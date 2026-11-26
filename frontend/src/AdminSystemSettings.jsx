@@ -4,9 +4,9 @@ import {
   CloudDownload, FileText, Globe2, Image, Mail, Palette, RotateCcw, Save, Search,
   ShieldCheck, SlidersHorizontal, Upload, Users, Wallet, X,
 } from 'lucide-react';
+import apiClient from './api/axios.js';
 import {
-  createDefaultAdminSystemSettings, loadAdminSystemSettings, saveAdminSystemSettings,
-  SYSTEM_SETTINGS_SECTIONS, validateAdminSetting,
+  createDefaultAdminSystemSettings, SYSTEM_SETTINGS_SECTIONS, validateAdminSetting,
 } from './adminSystemSettingsData.js';
 import { translate, useLanguage } from './language.js';
 import Logo from './components/Logo.js';
@@ -150,20 +150,25 @@ function Card({ title, description, children, className = '' }) {
 
 export default function AdminSystemSettings() {
   const language = useLanguage();
-  const [initial] = useState(() => {
-    try {
-      return loadAdminSystemSettings(window.localStorage);
-    } catch (error) {
-      return { settings: createDefaultAdminSystemSettings(), error: getErrorMessage(error), lastSaved: '' };
-    }
-  });
-  const [settings, setSettings] = useState(initial.settings);
-  const [savedSettings, setSavedSettings] = useState(() => clone(initial.settings));
+  const [initialSettings, setInitialSettings] = useState(createDefaultAdminSystemSettings());
+  const [settings, setSettings] = useState(createDefaultAdminSystemSettings());
+  const [savedSettings, setSavedSettings] = useState(() => clone(createDefaultAdminSystemSettings()));
   const [activeSection, setActiveSection] = useState('general');
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
-  const [error, setError] = useState(initial.error);
-  const [lastSaved, setLastSaved] = useState(initial.lastSaved);
+  const [error, setError] = useState('');
+  const [lastSaved, setLastSaved] = useState('');
+  useEffect(() => {
+    apiClient.get('/api/admin/settings')
+      .then((response) => {
+        setInitialSettings(response.data.data);
+        setSettings(response.data.data);
+      })
+      .catch((issue) => {
+        setInitialSettings(createDefaultAdminSystemSettings());
+        setError(getErrorMessage(issue));
+      });
+  }, []);
   const [confirm, setConfirm] = useState(null);
   const [preview, setPreview] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -188,10 +193,10 @@ export default function AdminSystemSettings() {
     setFieldErrors((errors) => ({ ...errors, [`${sectionId}.${key}`]: validateAdminSetting(sectionId, key, value) }));
   }
 
-  function saveSnapshot(snapshot, successMessage = 'Settings saved in this browser.') {
+  async function saveSnapshot(snapshot, successMessage = 'Settings saved.') {
     try {
-      const savedAt = new Date().toISOString();
-      saveAdminSystemSettings(snapshot, window.localStorage, savedAt);
+      const response = await apiClient.patch('/api/admin/settings', snapshot);
+      const savedAt = response.data.updated_at || new Date().toISOString();
       setSavedSettings(clone(snapshot));
       setLastSaved(savedAt);
       setError('');
@@ -228,30 +233,37 @@ export default function AdminSystemSettings() {
       setToast('');
       return;
     }
-    saveSnapshot(settings, 'All demonstration settings saved in this browser.');
+    saveSnapshot(settings, 'All settings saved.');
   }
 
-  function saveSection() {
+  async function saveSection() {
     if (!validateFields([activeSection])) {
       setError('Review the highlighted fields before saving.');
       setToast('');
       return;
     }
     const snapshot = { ...savedSettings, [activeSection]: clone(settings[activeSection]) };
-    if (saveSnapshot(snapshot)) setSettings((state) => ({ ...state, [activeSection]: clone(snapshot[activeSection]) }));
+    const success = await saveSnapshot(snapshot, 'Section settings saved.');
+    if (success) setSettings((state) => ({ ...state, [activeSection]: clone(snapshot[activeSection]) }));
   }
 
-  function resetSection() {
+function resetSection() {
     setConfirm({
       title: 'Reset this section?',
       message: `Discard unsaved changes to ${section.label} and restore the last saved values?`,
       confirmLabel: 'Discard changes',
-      onConfirm: () => {
-        setSettings((state) => ({ ...state, [activeSection]: clone(savedSettings[activeSection]) }));
-        setFieldErrors((errors) => Object.fromEntries(Object.entries(errors).filter(([key]) => !key.startsWith(`${activeSection}.`))));
+      onConfirm: async () => {
+        try {
+          const response = await apiClient.get(`/api/admin/settings/${activeSection}`);
+          setSettings((state) => ({ ...state, [activeSection]: response.data.data }));
+          setFieldErrors((errors) => Object.fromEntries(Object.entries(errors).filter(([key]) => !key.startsWith(`${activeSection}.`))));
+          setConfirm(null);
+          setToast('Section settings restored.');
+        } catch (issue) {
+          setError(getErrorMessage(issue));
+          setToast('');
+        }
         setConfirm(null);
-        setToast('Unsaved section changes were discarded.');
-        setError('');
       },
     });
   }
@@ -259,14 +271,19 @@ export default function AdminSystemSettings() {
   function resetAll() {
     setConfirm({
       title: 'Reset all settings?',
-      message: 'This replaces all saved demonstration settings in this browser with the original defaults. This does not change server settings.',
+      message: 'This replaces all settings with the original defaults from the server.',
       confirmLabel: 'Reset all settings',
       danger: true,
-      onConfirm: () => {
-        const defaults = createDefaultAdminSystemSettings();
-        setSettings(defaults);
-        setFieldErrors({});
-        saveSnapshot(defaults, 'All demonstration settings were reset to defaults.');
+      onConfirm: async () => {
+        try {
+          const response = await apiClient.post('/api/admin/settings/reset');
+          setSettings(response.data.data);
+          setFieldErrors({});
+          setToast('All settings reset to defaults.');
+        } catch (issue) {
+          setError(getErrorMessage(issue));
+          setToast('');
+        }
       },
     });
   }
@@ -328,7 +345,7 @@ export default function AdminSystemSettings() {
     }
   }
 
-  function createBackup() {
+  async function createBackup() {
     const safeSnapshot = { ...clone(settings), backup: { history: [], selectedBackup: '' } };
     const payload = JSON.stringify(safeSnapshot);
     const record = {
@@ -339,9 +356,12 @@ export default function AdminSystemSettings() {
       status: 'Ready',
       snapshot: safeSnapshot,
     };
-    update('backup', 'history', [record, ...settings.backup.history]);
-    update('backup', 'selectedBackup', record.id);
-    setToast('Demo backup created in this browser. It is not a database backup.');
+    try {
+      await apiClient.post('/api/admin/settings/backup', record);
+    } catch (issue) {
+      console.error('Backup API failed:', issue.message);
+    }
+    setToast('Demo backup recorded. It is not a database backup.');
   }
 
   function restoreBackup(record) {
@@ -353,10 +373,16 @@ export default function AdminSystemSettings() {
       title: 'Restore this demo backup?',
       message: 'The current demonstration settings will be replaced by this saved browser snapshot. This does not restore a database.',
       confirmLabel: 'Restore demo settings',
-      onConfirm: () => {
+      onConfirm: async () => {
         const restored = { ...clone(record.snapshot), backup: clone(settings.backup) };
         setSettings(restored);
-        saveSnapshot(restored, 'Demo settings restored from the selected browser snapshot.');
+        try {
+          await apiClient.post('/api/admin/settings', restored);
+          setToast('Demo settings restored from browser snapshot and saved to server.');
+        } catch (issue) {
+          setError(getErrorMessage(issue));
+          setToast('Settings restored in browser (server save failed).');
+        }
       },
     });
   }

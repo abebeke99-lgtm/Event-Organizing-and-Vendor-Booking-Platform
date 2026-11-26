@@ -236,7 +236,7 @@ export function createPostgresAdminBookingsRouter({ database }) {
   }
   const router = Router();
 
-  router.get('/bookings/export', requirePermission('bookings.moderate'), async (req, res, next) => {
+  router.get('/bookings/export', requirePermission('bookings.export'), async (req, res, next) => {
     const parsed = bookingExportSchema.safeParse(req.query);
     if (!parsed.success) return sendError(res, parsed.error);
     const { where, values } = addFilters(parsed.data);
@@ -272,7 +272,7 @@ export function createPostgresAdminBookingsRouter({ database }) {
     }
   });
 
-  router.get('/bookings/:id', requirePermission('bookings.moderate'), async (req, res, next) => {
+  router.get('/bookings/:id', requirePermission('bookings.view'), async (req, res, next) => {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Booking ID is invalid.' });
     try {
@@ -311,7 +311,7 @@ export function createPostgresAdminBookingsRouter({ database }) {
     }
   });
 
-  router.get('/bookings', requirePermission('bookings.moderate'), async (req, res, next) => {
+  router.get('/bookings', requirePermission('bookings.view'), async (req, res, next) => {
     const parsed = bookingListSchema.safeParse(req.query);
     if (!parsed.success) return sendError(res, parsed.error);
     const { page, pageSize, sortBy, sortDirection } = parsed.data;
@@ -342,7 +342,7 @@ export function createPostgresAdminBookingsRouter({ database }) {
     }
   });
 
-  router.patch('/bookings/:id/status', requirePermission('bookings.moderate'), async (req, res, next) => {
+  router.patch('/bookings/:id/status', requirePermission('bookings.approve'), async (req, res, next) => {
     const id = idSchema.safeParse(req.params.id);
     const parsed = bookingActionSchema.safeParse(req.body || {});
     if (!id.success || !parsed.success) {
@@ -411,7 +411,7 @@ export function createPostgresAdminBookingsRouter({ database }) {
     }
   });
 
-  router.post('/bookings/:id/reschedule', requirePermission('bookings.moderate'), async (req, res, next) => {
+  router.post('/bookings/:id/reschedule', requirePermission('bookings.manage'), async (req, res, next) => {
     const id = idSchema.safeParse(req.params.id);
     const parsed = bookingRescheduleSchema.safeParse(req.body || {});
     if (!id.success || !parsed.success) {

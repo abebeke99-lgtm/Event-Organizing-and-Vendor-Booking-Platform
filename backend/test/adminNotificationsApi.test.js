@@ -10,20 +10,23 @@ let nextId = 100;
 let sendEmail = async () => ({ messageId: 'provider-1' });
 let emailConfigured = false;
 
-async function execute(sql, values = []) {
-  statements.push({ sql, values });
+async function execute(queryText, values = []) {
+  statements.push({ sql: queryText, values });
+  const sql = queryText.trim().replace(/\s+/g, ' ').replace(/\$\d+/g, '?');
   if (sql.includes('FROM admin_sessions s')) {
     return [values[0] === hashToken(adminToken) ? [{
       id: 1, full_name: 'Platform Admin', email: 'admin@example.test',
       phone: null, status: 'active', roles: 'Admin',
     }] : []];
   }
-  if (sql.includes('COUNT(*) AS total FROM notifications')) return [[{ total: records.size }]];
+  if (sql.includes('COUNT(*)::integer AS total FROM notifications')) {
+    return [[{ total: [...records.values()].filter((row) => row.user_id === Number(values[0])).length }]];
+  }
   if (sql.includes('COUNT(*) AS unread FROM notifications')) {
     return [[{ unread: [...records.values()].filter((row) => row.user_id === Number(values[0]) && row.status !== 'read').length }]];
   }
   if (sql.startsWith('SELECT n.id, n.title, n.message, n.notification_type')) {
-    return [[...records.values()].filter((row) => row.user_id === Number(values[0]) || !sql.includes('n.user_id = ?'))
+    return [[...records.values()].filter((row) => row.user_id === Number(values[0]))
       .map((row) => ({ ...row }))];
   }
   if (sql.startsWith('SELECT DISTINCT u.id, u.email')) return [[
@@ -33,6 +36,10 @@ async function execute(sql, values = []) {
   if (sql.startsWith('SELECT delivery_status FROM notifications')) {
     const row = [...records.values()].find((item) => item.id === Number(values[0]) && item.user_id === Number(values[1]));
     return [row ? [{ delivery_status: row.delivery_status }] : []];
+  }
+  if (sql.startsWith('SELECT n.id, n.user_id AS recipient_id, n.title, n.message, n.delivery_channel')) {
+    const row = records.get(Number(values[0]));
+    return [row && row.user_id === Number(values[1]) ? [{ ...row, email: 'admin@example.test' }] : []];
   }
   if (sql.startsWith('SELECT n.id, n.title, n.message, n.delivery_status')) {
     const row = records.get(Number(values[0]));
@@ -44,25 +51,27 @@ async function execute(sql, values = []) {
   }
   if (sql.startsWith('SELECT h.id')) return [[]];
   if (sql.startsWith('INSERT INTO notifications')) {
-    const key = values[6];
+    const key = values[3];
     const existing = key && [...records.values()].find((row) => row.idempotency_key === key);
-    if (existing) return [{ insertId: existing.id, affectedRows: 0 }];
+    if (existing) return { rows: [], rowCount: 0 };
     const id = nextId++;
     records.set(id, {
       id, user_id: Number(values[0]), title: values[1], message: values[2],
-      notification_type: values[3], related_entity_type: values[4], related_entity_id: values[5],
-      idempotency_key: key, delivery_channel: values[7], delivery_status: values[8],
+      notification_type: 'announcement',
+      idempotency_key: key, delivery_channel: values[4], delivery_status: values[5],
       delivery_attempts: 0, status: 'queued', created_at: '2026-11-01 10:00:00',
     });
-    return [{ insertId: id, affectedRows: 1 }];
+    return { rows: [{ id }], rowCount: 1 };
   }
   if (sql.startsWith("UPDATE notifications SET status = 'read'")) {
     const id = Number(values[0]);
     const row = records.get(id);
-    if (!row || row.user_id !== Number(values[1]) || row.status === 'read') return [{ affectedRows: 0 }];
+    if (!row || row.user_id !== Number(values[1]) || row.status === 'read') {
+      return { rows: [], rowCount: 0 };
+    }
     row.status = 'read';
     row.read_at = '2026-11-02 10:00:00';
-    return [{ affectedRows: 1 }];
+    return { rows: [{ id }], rowCount: 1 };
   }
   if (sql.startsWith("UPDATE notifications SET delivery_status = 'pending'")) {
     const row = records.get(Number(values[0]));
@@ -155,10 +164,10 @@ test('admin notification listing is recipient-scoped and returns filters, read s
   assert.equal(result.data.length, 1);
   assert.equal(result.data[0].id, 10);
   assert.equal(result.data[0].relatedUrl, '/admin/complaints?focus=44');
-  assert.ok(statements.some(({ sql, values }) => sql.includes('n.user_id = ?') && values.includes(1)));
+  assert.ok(statements.some(({ sql, values }) => sql.includes('n.user_id = $1') && values.includes(1)));
   const history = await adminRequest('/api/admin/notifications/10/history');
   assert.equal(history.status, 200);
-  assert.ok(statements.some(({ sql, values }) => sql.includes('WHERE id = ? AND user_id = ?') && values[1] === 1));
+  assert.ok(statements.some(({ sql, values }) => sql.includes('WHERE id = $1 AND user_id = $2') && values[1] === 1));
 });
 
 test('mark-read rejects another administrator’s notification and marks owned rows read', async () => {
@@ -167,7 +176,8 @@ test('mark-read rejects another administrator’s notification and marks owned r
   const response = await adminRequest('/api/admin/notifications/10/read', { method: 'POST' });
   assert.equal(response.status, 200);
   assert.equal(records.get(10).status, 'read');
-  assert.ok(statements.some(({ sql }) => sql.includes("VALUES (?, ?, 'read')")));
+  assert.ok(statements.some(({ sql, values }) => sql.includes('INSERT INTO notification_history')
+    && values[2] === 'read'));
 });
 
 test('announcements are stored once per administrator and deduplicate by idempotency key', async () => {

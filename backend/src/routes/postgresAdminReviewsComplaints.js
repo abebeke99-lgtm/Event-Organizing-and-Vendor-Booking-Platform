@@ -181,7 +181,7 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
   }
   const router = Router();
 
-  router.get('/reviews/vendors', requirePermission('reviews.moderate'), asyncHandler(async (_req, res) => {
+  router.get('/reviews/vendors', requirePermission('reviews.view'), asyncHandler(async (_req, res) => {
     const rows = await database.query(
       `SELECT DISTINCT vp.id, vp.business_name
        FROM vendor_profiles vp JOIN bookings b ON b.vendor_id = vp.id
@@ -190,7 +190,7 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
     return res.json({ data: rows.rows.map(normalizeIds) });
   }));
 
-  router.get('/reviews/services', requirePermission('reviews.moderate'), asyncHandler(async (req, res) => {
+  router.get('/reviews/services', requirePermission('reviews.view'), asyncHandler(async (req, res) => {
     const vendorId = req.query.vendorId ? idSchema.safeParse(req.query.vendorId) : null;
     if (vendorId && !vendorId.success) return res.status(400).json({ error: 'Vendor ID is invalid.' });
     const rows = await database.query(
@@ -202,7 +202,7 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
     return res.json({ data: rows.rows.map(normalizeIds) });
   }));
 
-  router.get('/reviews', requirePermission('reviews.moderate'), asyncHandler(async (req, res) => {
+  router.get('/reviews', requirePermission('reviews.view'), asyncHandler(async (req, res) => {
     const parsed = reviewQuerySchema.safeParse(req.query);
     if (!parsed.success) return invalidRequest(res, parsed.error);
     const { page, pageSize, sortBy, sortDirection } = parsed.data;
@@ -225,7 +225,7 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
     return res.json({ data: rows.rows.map(normalizeIds), pagination: { page, pageSize, total: Number(count.rows[0]?.total || 0) } });
   }));
 
-  router.get('/reviews/:id', requirePermission('reviews.moderate'), asyncHandler(async (req, res) => {
+  router.get('/reviews/:id', requirePermission('reviews.view'), asyncHandler(async (req, res) => {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Review ID is invalid.' });
     const review = await database.query(
@@ -284,7 +284,7 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
     return res.json({ data: updated });
   }));
 
-  router.get('/complaints/assignees', requirePermission('complaints.manage'), asyncHandler(async (_req, res) => {
+  router.get('/complaints/assignees', requirePermission('contact.view'), asyncHandler(async (_req, res) => {
     const rows = await database.query(
       `SELECT DISTINCT u.id, u.full_name, u.email
        FROM users u JOIN user_roles ur ON ur.user_id = u.id
@@ -295,7 +295,7 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
     return res.json({ data: rows.rows.map(normalizeIds) });
   }));
 
-  router.get('/complaints', requirePermission('complaints.manage'), asyncHandler(async (req, res) => {
+  router.get('/complaints', requirePermission('contact.view'), asyncHandler(async (req, res) => {
     const parsed = complaintQuerySchema.safeParse(req.query);
     if (!parsed.success) return invalidRequest(res, parsed.error);
     const { page, pageSize, sortBy, sortDirection } = parsed.data;
@@ -319,7 +319,7 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
     return res.json({ data: rows.rows.map(normalizeIds), pagination: { page, pageSize, total: Number(count.rows[0]?.total || 0) } });
   }));
 
-  router.get('/complaints/:id', requirePermission('complaints.manage'), asyncHandler(async (req, res) => {
+  router.get('/complaints/:id', requirePermission('contact.view'), asyncHandler(async (req, res) => {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Complaint ID is invalid.' });
     const result = await database.query(
@@ -481,7 +481,7 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
     return res.status(201).json({ data: { id: Number(created) } });
   }));
 
-  router.get('/complaints/:id/attachments/:attachmentId', requirePermission('complaints.manage'), asyncHandler(async (req, res) => {
+  router.get('/complaints/:id/attachments/:attachmentId', requirePermission('contact.view'), asyncHandler(async (req, res) => {
     const id = idSchema.safeParse(req.params.id);
     const attachmentId = idSchema.safeParse(req.params.attachmentId);
     if (!id.success || !attachmentId.success) return res.status(400).json({ error: 'Attachment ID is invalid.' });

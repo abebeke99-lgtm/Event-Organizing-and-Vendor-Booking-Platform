@@ -55,6 +55,7 @@ test('PostgreSQL connection acquisition uses one bounded retry and recognizes co
   assert.deepEqual(delays, [250]);
   assert.equal(isTransientPostgresError({ code: 'ECONNREFUSED' }), true);
   assert.equal(isTransientPostgresError({ code: '57P03' }), true);
+  assert.equal(isTransientPostgresError({ code: '08P01' }), false);
   assert.equal(isTransientPostgresError({ code: '53300' }), false);
   assert.equal(isTransientPostgresError(new Error('Connection terminated unexpectedly')), true);
   assert.equal(isTransientPostgresError(new AggregateError([
@@ -62,6 +63,7 @@ test('PostgreSQL connection acquisition uses one bounded retry and recognizes co
   ])), true);
   assert.equal(isTransientPostgresError({ code: '42601', message: 'syntax error' }), false);
   assert.equal(isPostgresConnectionError({ code: '08006' }), true);
+  assert.equal(isPostgresConnectionError({ code: '08P01' }), false);
   assert.equal(isPostgresConnectionError({ code: '40001' }), false);
 });
 
@@ -108,7 +110,7 @@ test('node-postgres pool acquisition timeouts receive the bounded retry', async 
   assert.equal(isPostgresConnectionError(error), true);
 });
 
-test('PostgreSQL runtime pool retries connection acquisition, never replays failed queries, and logs only safe error codes', async () => {
+test('PostgreSQL runtime pool retries connection acquisition, never replays failed writes, and logs only safe error codes', async () => {
   const events = {};
   const statements = [];
   const logs = [];
@@ -122,7 +124,7 @@ test('PostgreSQL runtime pool retries connection acquisition, never replays fail
     },
     poolFactory(config) {
       assert.equal(config.max, 4);
-      assert.equal(config.connectionTimeoutMillis, 15000);
+      assert.equal(config.connectionTimeoutMillis, 5000);
       assert.equal(config.idleTimeoutMillis, 10000);
       assert.equal(config.keepAlive, true);
       assert.equal(config.keepAliveInitialDelayMillis, 10000);

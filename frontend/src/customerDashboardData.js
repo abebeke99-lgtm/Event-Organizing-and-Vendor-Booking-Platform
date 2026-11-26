@@ -6,6 +6,7 @@ const ENDPOINTS_BY_VIEW = {
   bookings: [],
   history: [],
   events: ['events'],
+  guests: ['events'],
   favorites: ['favorites', 'saved-services'],
   quotations: ['quotations'],
   payments: ['payments', 'refunds'],

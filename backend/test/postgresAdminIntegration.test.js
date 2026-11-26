@@ -33,7 +33,6 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
   let userId;
   let invitedVendorId;
   let customerUserId;
-  let createdAdminUserId;
   let adminRoleId;
   let secondAdminRoleId;
   let rosterChangeAdminRoleId;
@@ -52,6 +51,18 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
   let notificationEmailConfigured = false;
   const invitationMessages = [];
   let deliveryCalls = 0;
+  const profilePhotoObjects = new Map();
+  const profilePhotoStorage = {
+    async putObject(object) {
+      profilePhotoObjects.set(object.key, { body: object.body, contentType: object.contentType });
+    },
+    async getObject({ key }) {
+      return profilePhotoObjects.get(key);
+    },
+    async deleteObject({ key }) {
+      profilePhotoObjects.delete(key);
+    },
+  };
   let notificationEmailSender = async () => ({ messageId: `notification-${suffix}` });
   const ownedReadKey = `admin-notification-read-${suffix}`;
   const ownedBulkKey = `admin-notification-bulk-${suffix}`;
@@ -124,6 +135,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
       app = createApp({
         database: database.runtimeAdapter,
         databaseDialect: 'postgres',
+        storage: profilePhotoStorage,
         invitationEmailConfigured: () => true,
         invitationEmailSender: async (message) => invitationMessages.push(message),
         notificationEmailConfigured: () => notificationEmailConfigured,
@@ -394,35 +406,52 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     profilePhase('dashboard and role permissions');
 
     const organizerRole = roles.get('organizer');
-    const createdResponse = await request('/users', {
+    const userForm = new FormData();
+    Object.entries({
+      full_name: 'Postgres Admin Created User',
+      email: `pg-user-${suffix}@example.invalid`,
+      phone: `+1555${phoneSuffix}`,
+      password: 'StrongPass123',
+      confirm_password: 'StrongPass123',
+      fid_number: `FID-${suffix}`,
+      role_id: String(organizerRole.id),
+    }).forEach(([key, value]) => userForm.append(key, value));
+    const photoBytes = Buffer.from([0xff, 0xd8, 0xff, 0x01, 0x02]);
+    userForm.append('profile_photo', new Blob([photoBytes], { type: 'image/jpeg' }), 'profile.jpg');
+    const createdResponse = await fetch(`${baseUrl}/users`, {
       method: 'POST',
-      body: {
-        full_name: 'Postgres Admin Created User',
-        username: `pg_org_${phoneSuffix}`,
-        email: `pg-user-${suffix}@example.invalid`,
-        phone: `+1555${phoneSuffix}`,
-        password: 'StrongPass123',
-        confirm_password: 'StrongPass123',
-        fid_number: `FID-${suffix}`,
-        role_id: organizerRole.id,
-      },
+      headers: { Cookie: `admin_session=${adminToken}` },
+      body: userForm,
     });
     const createdUser = await createdResponse.json();
     assert.equal(createdResponse.status, 201, JSON.stringify(createdUser));
     userId = createdUser.data.id;
     assert.equal(invitationMessages.length, 0);
     assert.equal(createdUser.data.status, 'active');
+    assert.equal(createdUser.data.username, null);
+    assert.equal(createdUser.data.has_profile_photo, true);
     assert.match(createdUser.data.digital_id, /^EH-[A-F0-9]{32}$/);
     assert.equal(createdUser.data.fid_number, `FID-${suffix}`);
     assert.equal(JSON.stringify(createdUser).includes('password_hash'), false);
     const storedCreatedUser = await database.runtimeAdapter.query(
-      'SELECT password_hash, digital_id, fid_number, status FROM users WHERE id = $1',
+      `SELECT password_hash, username, digital_id, fid_number, status,
+              profile_photo, profile_photo_mime, profile_photo_object_key, profile_photo_sha256
+       FROM users WHERE id = $1`,
       [userId],
     );
+    assert.equal(storedCreatedUser.rows[0].username, null);
     assert.equal(storedCreatedUser.rows[0].digital_id, createdUser.data.digital_id);
     assert.equal(storedCreatedUser.rows[0].fid_number, `FID-${suffix}`);
     assert.equal(storedCreatedUser.rows[0].status, 'active');
     assert.notEqual(storedCreatedUser.rows[0].password_hash, 'StrongPass123');
+    assert.equal(storedCreatedUser.rows[0].profile_photo, null);
+    assert.equal(storedCreatedUser.rows[0].profile_photo_mime, 'image/jpeg');
+    assert.match(storedCreatedUser.rows[0].profile_photo_object_key, new RegExp(`^profile-photos/${userId}/`));
+    assert.match(storedCreatedUser.rows[0].profile_photo_sha256, /^[a-f0-9]{64}$/);
+    const profilePhotoResponse = await request(`/users/${userId}/profile-photo`);
+    assert.equal(profilePhotoResponse.status, 200);
+    assert.equal(profilePhotoResponse.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await profilePhotoResponse.arrayBuffer()), photoBytes);
     const apiOrigin = new URL(baseUrl).origin;
     const organizerLogin = await fetch(`${apiOrigin}/api/platform/login`, {
       method: 'POST',
@@ -523,28 +552,31 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         role_id: platformAdminRoleId,
       },
     });
-    assert.equal(adminCreation.status, 201);
-    const createdAdmin = await adminCreation.json();
-    createdAdminUserId = createdAdmin.data.id;
+    assert.equal(adminCreation.status, 400);
+    const rejectedAdminAccount = await database.runtimeAdapter.query(
+      'SELECT id FROM users WHERE email = $1',
+      [`pg-created-admin-${suffix}@example.invalid`],
+    );
+    assert.equal(rejectedAdminAccount.rowCount, 0);
     const adminEmailLogin = await fetch(`${apiOrigin}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: `pg-created-admin-${suffix}@example.invalid`, password: 'StrongPass123!' }),
+      body: JSON.stringify({ email: `pg-customer-${suffix}@example.invalid`, password: 'StrongPass123' }),
     });
     assert.equal(adminEmailLogin.status, 200);
     const adminUsernameLogin = await fetch(`${apiOrigin}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: `pg_admin_${phoneSuffix}`, password: 'StrongPass123!' }),
+      body: JSON.stringify({ email: `pg_customer_${phoneSuffix}`, password: 'StrongPass123' }),
     });
     assert.equal(adminUsernameLogin.status, 200);
-    const createdAdminCookie = adminUsernameLogin.headers.get('set-cookie')?.split(';', 1)[0];
-    assert.ok(createdAdminCookie?.startsWith('admin_session='));
-    const createdAdminDashboard = await fetch(
+    const promotedAdminCookie = adminUsernameLogin.headers.get('set-cookie')?.split(';', 1)[0];
+    assert.ok(promotedAdminCookie?.startsWith('admin_session='));
+    const promotedAdminDashboard = await fetch(
       `${apiOrigin}/api/admin/dashboard/overview?range=custom&from=${startDate}&to=${endDate}`,
-      { headers: { Cookie: createdAdminCookie } },
+      { headers: { Cookie: promotedAdminCookie } },
     );
-    assert.equal(createdAdminDashboard.status, 200);
+    assert.equal(promotedAdminDashboard.status, 200);
 
     const invitedVendorProfile = await database.runtimeAdapter.query(
       'SELECT business_name, category_id FROM vendor_profiles WHERE user_id = $1',
@@ -1124,7 +1156,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         await database.inTransaction(async (client) => {
           const fixtureUserIds = [
             adminId, secondAdminId, rosterChangeAdminId, userId, invitedVendorId,
-            customerUserId, createdAdminUserId,
+            customerUserId,
           ].filter(Boolean);
           const fixtureRoleIds = [
             adminRoleId, secondAdminRoleId, rosterChangeAdminRoleId, testRoleId,

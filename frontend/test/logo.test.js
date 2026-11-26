@@ -34,7 +34,7 @@ test('application branding uses the shared logo for auth, navigation, splash, si
   assert.match(appSource, /<BrandLogo[\s\S]*?className="site-brand"[\s\S]*?linkTo="\/"/);
   assert.match(appSource, /import AuthCard from '\.\/components\/AuthCard\.jsx'/);
   assert.match(appSource, /import SplashScreen from '\.\/components\/SplashScreen\.jsx'/);
-  assert.match(appSource, /className="dashboard-brand" href="\/"/);
+  assert.doesNotMatch(appSource, /className="dashboard-brand" href="\/"/);
   assert.match(appSource, /function EmptyState[\s\S]*?<Logo size="md"/);
   assert.doesNotMatch(appSource, /eventhub-logo\.png|eventhub-symbol\.png/);
 });

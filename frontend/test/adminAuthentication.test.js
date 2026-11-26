@@ -24,6 +24,7 @@ const registerSource = appSource.slice(
   appSource.indexOf('function RegisterPage('),
   appSource.indexOf('function ForgotPasswordPage('),
 );
+const registrationValidationSource = await readFile(new URL('../src/registrationValidation.js', import.meta.url), 'utf8');
 const forgotPasswordSource = appSource.slice(
   appSource.indexOf('function ForgotPasswordPage('),
   appSource.indexOf('function SetPasswordPage('),
@@ -148,10 +149,14 @@ test('unified login includes localization without quick logins or developer cred
   assert.match(loginSource, /t\('rememberMe'\)/);
   assert.match(loginSource, /navigateBrowserPath\('\/forgot-password'\)/);
   assert.match(loginSource, /navigateBrowserPath\('\/register'\)/);
-  assert.match(loginSource, /languageSelector=\{<LanguageSelector\/>\}/);
+  assert.match(loginSource, /languageSelector=\{administrator \? <LanguageSelector\/> : undefined\}/);
+  assert.match(loginSource, /showBrandingContent=\{administrator\}/);
+  assert.doesNotMatch(loginSource, /t\('loginSubtitle'\)/);
+  assert.match(loginSource, /className=\{!administrator && !pendingLink \? 'visually-hidden' : undefined\}/);
   assert.match(loginSource, /t\('loginHeading'\)/);
   assert.match(loginSource, /noValidate/);
   assert.match(loginSource, /login-loading-spinner/);
+  assert.doesNotMatch(loginSource, /authorized-access-banner|authorizedAccessOnly|authorizedAccessSupporting|🔒/);
   assert.match(loginSource, /t\('noAccount'\)/);
   assert.match(loginSource, /intent=\{administrator \? 'admin-login' : 'login'\}/);
   assert.match(loginSource, /window\.history\.replaceState/);
@@ -182,31 +187,34 @@ test('unified login includes localization without quick logins or developer cred
   assert.doesNotMatch(appSource, /function (?:Customer|Organizer|Vendor)Login/);
 });
 
-test('registration uses the shared layout and validates required fields, email, password length, and matching passwords', () => {
-  assert.match(registerSource, /languageSelector=\{<LanguageSelector\/>\}/);
+test('registration uses the shared layout with public roles and secure password confirmation', () => {
+  assert.doesNotMatch(registerSource, /languageSelector=/);
+  assert.match(registerSource, /showBrandingContent=\{false\}/);
+  assert.doesNotMatch(registerSource, /t\('registerAsRole'\)/);
   assert.match(registerSource, /noValidate/);
-  assert.match(registerSource, /registrationEmailRequired/);
-  assert.match(registerSource, /validEmailRequired/);
+  assert.match(registrationValidationSource, /email: !email/);
+  assert.match(registrationValidationSource, /validEmailRequired/);
   assert.match(registerSource, /minLength=\{8\}/);
   assert.match(registerSource, /maxLength=\{72\}/);
-  assert.match(registerSource, /registrationPasswordRequired/);
-  assert.match(registerSource, /registrationPasswordMinimum/);
-  assert.match(registerSource, /registrationConfirmPasswordRequired/);
-  assert.match(registerSource, /name="accountType"/);
-  assert.match(registerSource, /option value="Customer"/);
-  assert.match(registerSource, /option value="Organizer"/);
-  assert.match(registerSource, /option value="Vendor"/);
+  assert.match(registrationValidationSource, /registrationPasswordRequired/);
+  assert.match(registrationValidationSource, /registrationPasswordMinimum/);
+  assert.match(registerSource, /accountType:\s*'customer'/);
+  assert.doesNotMatch(registerSource, /name="accountType"/);
+  assert.match(registerSource, /name="confirmPassword"/);
+  assert.match(registrationValidationSource, /registrationConfirmPasswordRequired/);
+  assert.doesNotMatch(registerSource, /<progress|<small className="muted">\{t\('registrationPasswordRequirements'\)\}/);
   assert.doesNotMatch(registerSource, /OAuthButtons|oauth-divider/);
-  assert.match(registerSource, /registrationPasswordMinimum/);
-  assert.match(registerSource, /registrationPasswordTooLong/);
+  assert.match(registrationValidationSource, /registrationPasswordMinimum/);
+  assert.match(registrationValidationSource, /registrationPasswordTooLong/);
   assert.doesNotMatch(registerSource, /\/\[\^A-Za-z0-9\]\//);
-  assert.match(registerSource, /passwordMismatch/);
   assert.match(registerSource, /disabled=\{busy \|\| !registrationEnabled\}/);
   assert.match(registerSource, /registration-login-link/);
 });
 
 test('forgot password omits the language picker and keeps localized email validation', () => {
   assert.doesNotMatch(forgotPasswordSource, /LanguageSelector/);
+  assert.match(forgotPasswordSource, /step !== 1 && <p className="muted">/);
+  assert.doesNotMatch(forgotPasswordSource, /step === 1 \? t\('resetEmailCopy'\)/);
   assert.match(forgotPasswordSource, /t\('registrationEmailRequired'\)/);
   assert.match(forgotPasswordSource, /t\('validEmailRequired'\)/);
   assert.match(forgotPasswordSource, /placeholder="name@example\.com"/);

@@ -6,6 +6,7 @@ import { auditSeverityForAction, sanitizeAuditDetails } from '../lib/security.js
 import { validateProfilePhoto } from '../lib/profilePhoto.js';
 import { getRequestId } from '../lib/requestContext.js';
 import { requirePermission } from '../middleware/rbac.js';
+import { isValidCategoryName } from '../lib/categoryName.js';
 
 const vendorStatuses = ['pending', 'under_review', 'information_requested', 'verified', 'rejected', 'suspended'];
 const idSchema = z.coerce.number().int().positive();
@@ -28,7 +29,8 @@ const categoryListSchema = z.object({
   sortDirection: z.enum(['asc', 'desc']).default('asc'),
 }).strict();
 const categoryFieldsSchema = z.object({
-  name: z.string().trim().min(3).max(60),
+  name: z.string().trim().min(3).max(60)
+    .refine(isValidCategoryName, 'Enter a valid category name.'),
   description: z.string().trim().max(500).nullable().optional(),
   display_order: z.coerce.number().int().min(0).max(100000).default(0),
 }).strict();
@@ -572,6 +574,11 @@ export function createPostgresAdminCatalogRouter({ database }) {
       if (error.code === '23505') return res.status(409).json({ error: 'A category with this name already exists.' });
       return next(error);
     }
+  });
+
+  router.delete('/categories/:id', requirePermission('categories.delete'), (req, res) => {
+    res.set('Allow', 'PATCH');
+    return res.status(405).json({ error: 'Categories cannot be permanently deleted.' });
   });
 
   router.delete('/categories/:id/image', requirePermission('categories.edit'), async (req, res, next) => {

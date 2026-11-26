@@ -40,8 +40,13 @@ function createDatabase() {
   let nextServiceId = 1;
   let platformCurrency = 'ETB';
 
-  async function execute(sql, values = []) {
+  function normalizePlaceholder(sql) {
+  return sql.replace(/\$(\d+)/g, '?');
+}
+
+async function execute(sql, values = []) {
     statements.push({ sql, values });
+    const normalizedSql = normalizePlaceholder(sql);
     if (sql.includes('FROM system_settings')) {
       return [[{ setting_key: 'platform_currency', setting_value: platformCurrency }], []];
     }
@@ -103,7 +108,7 @@ function createDatabase() {
       service.status = 'archived';
       return [{ affectedRows: 1 }, []];
     }
-    if (sql.startsWith('UPDATE services SET')) {
+    if (normalizedSql.startsWith('UPDATE services SET')) {
       const fieldList = sql.match(/^UPDATE services SET (.+) WHERE id = \? AND vendor_id = \?$/)?.[1];
       const fields = fieldList?.split(', ').map((field) => field.split(' = ')[0]) || [];
       const id = Number(values[values.length - 2]);
@@ -113,8 +118,8 @@ function createDatabase() {
       fields.forEach((field, index) => { service[field] = values[index]; });
       return [{ affectedRows: 1 }, []];
     }
-    if (sql.startsWith('UPDATE vendor_profiles SET')) {
-      const fieldList = sql.match(/^UPDATE vendor_profiles SET (.+) WHERE user_id = \?$/)?.[1];
+    if (normalizedSql.startsWith('UPDATE vendor_profiles SET')) {
+      const fieldList = normalizedSql.match(/^UPDATE vendor_profiles SET (.+) WHERE user_id = \?$/)?.[1];
       const fields = fieldList?.split(', ').map((field) => field.split(' = ')[0]) || [];
       fields.forEach((field, index) => { vendor[field] = values[index]; });
       if (Object.hasOwn(vendor, 'category_id')) {
@@ -201,8 +206,8 @@ test('vendor can update only supported profile fields and persists them through 
   assert.equal(result.data.businessName, 'Updated Catering');
   assert.equal(result.data.businessType, 'Catering');
   assert.equal(result.data.phone, '+251900000000');
-  assert.equal(database.statements.some(({ sql }) => sql.includes('UPDATE vendor_profiles SET') && sql.includes('WHERE user_id = ?')), true);
-  assert.equal(database.statements.some(({ sql, values }) => sql === 'UPDATE users SET phone = ? WHERE id = ?' && values[1] === user.id), true);
+  assert.equal(database.statements.some(({ sql }) => sql.includes('UPDATE vendor_profiles SET') && (sql.includes('WHERE user_id = ?') || sql.includes('WHERE user_id = $'))), true);
+  assert.equal(database.statements.some(({ sql, values }) => (sql === 'UPDATE users SET phone = ? WHERE id = ?' || sql.includes('UPDATE users SET phone')) && values[1] === user.id), true);
 });
 
 test('vendor cannot update profile fields outside the schema', async () => {

@@ -124,7 +124,7 @@ export default function AdminReviewsComplaints({ kind }) {
     return () => { active = false; };
   }, [filters.vendorId, isReview]);
 
-  async function openDetails(row) {
+  const openDetails = useCallback(async (row) => {
     setError('');
     setReason('');
     setDetail(null);
@@ -139,19 +139,19 @@ export default function AdminReviewsComplaints({ kind }) {
           assignedTo: response.data.data.assigned_to ? String(response.data.data.assigned_to) : '',
         });
       }
-
-      useEffect(() => {
-        if (!focusId || loading || openedFocus.current === focusId) return;
-        const row = rows.find((entry) => Number(entry.id) === Number(focusId));
-        if (row) {
-          openedFocus.current = focusId;
-          openDetails(row);
-        }
-      }, [focusId, loading, rows]);
     } catch (issue) {
       setError(errorText(issue));
     }
-  }
+  }, [endpoint, isReview]);
+
+  useEffect(() => {
+    if (!focusId || loading || openedFocus.current === focusId) return;
+    const row = rows.find((entry) => Number(entry.id) === Number(focusId));
+    if (row) {
+      openedFocus.current = focusId;
+      void openDetails(row);
+    }
+  }, [focusId, loading, openDetails, rows]);
 
   function applyFilters(event) {
     event.preventDefault();

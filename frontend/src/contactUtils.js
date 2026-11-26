@@ -49,8 +49,30 @@ export function validateContactForm(values = {}, language = 'en') {
   return { normalized, errors };
 }
 
+export function getContactSubmissionReference(response) {
+  const reference = response?.data?.data?.reference;
+  return response?.status === 201
+    && response?.data?.success === true
+    && typeof reference === 'string'
+    && reference.trim()
+    ? reference
+    : '';
+}
+
+export function getContactSubmissionFieldErrors(details = []) {
+  const fields = new Set(['full_name', 'email', 'subject', 'message']);
+  if (!Array.isArray(details)) return {};
+
+  return details.reduce((errors, detail) => {
+    if (fields.has(detail?.field) && typeof detail.message === 'string') {
+      errors[detail.field] = detail.message;
+    }
+    return errors;
+  }, {});
+}
+
 export function buildContactInfo(settings = {}) {
-  const socials = Array.isArray(settings.socials)
+  const configuredSocials = Array.isArray(settings.socials)
     ? settings.socials.filter((entry) => {
       if (!entry || typeof entry !== 'object' || !entry.label || !entry.url) return false;
       try {
@@ -61,6 +83,14 @@ export function buildContactInfo(settings = {}) {
       }
     })
     : [];
+  const socialsByPlatform = new Map(
+    configuredSocials.map((entry) => [String(entry.label).trim().toLowerCase(), entry]),
+  );
+  const order = ['WhatsApp', 'Telegram', 'Facebook', 'LinkedIn', 'YouTube', 'X', 'Instagram'];
+  const socials = order.flatMap((label) => {
+    const entry = socialsByPlatform.get(label.toLowerCase());
+    return entry ? [entry] : [];
+  });
 
   return {
     email: String(settings.email ?? '').trim(),

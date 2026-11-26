@@ -1,7 +1,18 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { isPostgresConnectionError } from './postgresRetry.js';
+import { isPostgresConnectionError, isTransientPostgresError } from './postgresRetry.js';
 
-export function createPostgresAdapter(pool, { connect = () => pool.connect() } = {}) {
+const retryableReadQuery = /^\s*SELECT\b/i;
+const readQueryWithSideEffects = /\b(?:FOR\s+(?:(?:NO\s+KEY|KEY)\s+)?(?:UPDATE|SHARE)|INTO)\b|\bnextval\s*\(/i;
+const readQueryRetryAttempts = 3;
+
+function canRetryQuery(text) {
+  return retryableReadQuery.test(text) && !readQueryWithSideEffects.test(text);
+}
+
+export function createPostgresAdapter(pool, {
+  connect = () => pool.connect(),
+  sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+} = {}) {
   const transactionContext = new AsyncLocalStorage();
   let savepointSequence = 0;
 
@@ -21,15 +32,19 @@ export function createPostgresAdapter(pool, { connect = () => pool.connect() } =
         throw error;
       }
     }
-    const client = await connect();
-    let releaseError;
-    try {
-      return await client.query(text, values);
-    } catch (error) {
-      if (isPostgresConnectionError(error)) releaseError = error;
-      throw error;
-    } finally {
-      client.release(releaseError);
+    const retryable = canRetryQuery(text);
+    for (let attempt = 0; ; attempt += 1) {
+      const client = await connect();
+      let releaseError;
+      try {
+        return await client.query(text, values);
+      } catch (error) {
+        if (isPostgresConnectionError(error)) releaseError = error;
+        if (!retryable || attempt >= readQueryRetryAttempts - 1 || !isTransientPostgresError(error)) throw error;
+      } finally {
+        client.release(releaseError);
+      }
+      await sleep(250 * (2 ** attempt));
     }
   }
 

@@ -14,11 +14,19 @@ const validRegistration = (overrides = {}) => ({
   ...overrides,
 });
 
-test('public registration accepts supported non-administrator account types', () => {
-  for (const accountType of ['Customer', 'Organizer', 'Vendor']) {
-    assert.equal(parsePublicRegistration(validRegistration({ accountType })).success, true);
+test('public registration accepts Customer and Organizer but never Vendor or Admin', () => {
+  for (const [accountType, expectedRole] of [
+    ['Customer', 'customer'],
+    ['customer', 'customer'],
+    ['Organizer', 'organizer'],
+    ['event_organizer', 'organizer'],
+  ]) {
+    const result = parsePublicRegistration(validRegistration({ accountType }));
+    assert.equal(result.success, true);
+    assert.equal(result.data.accountType, expectedRole);
   }
-  for (const accountType of ['Admin', 'Other']) {
+  assert.equal(parsePublicRegistration(validRegistration({ accountType: undefined })).data.accountType, 'customer');
+  for (const accountType of ['Vendor', 'Admin', 'Other']) {
     assert.equal(parsePublicRegistration(validRegistration({ accountType })).success, false);
   }
 });
@@ -38,7 +46,7 @@ test('registration normalizes username, email, phone, and trims name', () => {
   assert.equal(parsePublicRegistration(validRegistration({ fullName: 'H', email: 'bad' })).success, false);
 });
 
-test('registration requires a username, valid phone, and accepted terms and defaults to customer', () => {
+test('registration requires a valid phone and accepted terms', () => {
   for (const invalid of [
     { username: '' },
     { phone: '' },
@@ -47,7 +55,6 @@ test('registration requires a username, valid phone, and accepted terms and defa
   ]) {
     assert.equal(parsePublicRegistration(validRegistration(invalid)).success, false);
   }
-  assert.equal(parsePublicRegistration(validRegistration({ accountType: undefined })).data.accountType, 'customer');
 });
 
 test('registration enforces password complexity and required terms acceptance', () => {
@@ -78,7 +85,7 @@ test('password hashing uses bcrypt and does not preserve plaintext', async () =>
 
 test('public role guard rejects privileged and unknown roles', () => {
   assert.equal(isPublicRole('customer'), true);
-  assert.equal(isPublicRole('vendor'), true);
+  assert.equal(isPublicRole('vendor'), false);
   assert.equal(isPublicRole('organizer'), true);
   assert.equal(isPublicRole('admin'), false);
   assert.equal(isPublicRole(''), false);

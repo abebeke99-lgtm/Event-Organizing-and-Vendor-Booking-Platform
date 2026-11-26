@@ -58,7 +58,7 @@ export default function ServiceCategoriesPage({ api, onNavigate }) {
     async function loadCategories() {
       setLoading(true);
       setError('');
-      const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+      const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE), scope: 'services' });
       if (searchQuery) params.set('search', searchQuery);
       try {
         const response = await api(`/platform/categories?${params}`, { signal: controller.signal });

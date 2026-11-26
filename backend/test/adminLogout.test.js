@@ -38,8 +38,8 @@ const database = {
     }
     return [[], []];
   },
-  async query() {
-    return [[], []];
+  async query(statement, values = []) {
+    return this.execute(statement.replace(/\$\d+/g, '?'), values);
   },
 };
 

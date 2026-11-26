@@ -1,5 +1,29 @@
 import '../src/lib/environment.js';
+import { inspectExistingEventHubServer } from '../src/lib/devServerGuard.js';
 import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
+
+const configuredPort = process.env.PORT?.trim();
+const port = configuredPort ? Number(configuredPort) : 4000;
+if (Number.isInteger(port) && port > 0 && port <= 65535) {
+  const existingServer = await inspectExistingEventHubServer({ port });
+  if (existingServer.state === 'running') {
+    console.log(`EventHub API is already healthy on port ${port}; reusing the existing instance.`);
+    process.exit(0);
+  }
+  if (existingServer.state === 'unhealthy') {
+    console.error(`An EventHub API already owns port ${port}, but its database health check failed. Refusing to start a duplicate.`);
+    process.exit(1);
+  }
+  if (existingServer.state === 'occupied') {
+    console.error(`Port ${port} is occupied by a service that is not EventHub. No process was stopped.`);
+    console.error('Inspect the owning PID before choosing another port or stopping that service.');
+    process.exit(1);
+  }
+  if (existingServer.state === 'unknown') {
+    console.error(`Could not safely verify whether port ${port} is available. Refusing to start another backend.`);
+    process.exit(1);
+  }
+}
 
 const environment = await loadNeonTestEnvironment();
 Object.assign(process.env, environment, { DB_DIALECT: 'postgres' });

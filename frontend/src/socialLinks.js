@@ -18,14 +18,7 @@ const viteEnvironment = typeof import.meta.env === 'undefined' ? {} : {
   VITE_WHATSAPP_URL: import.meta.env.VITE_WHATSAPP_URL,
 };
 
-const topBarPlatformIds = ['telegram', 'facebook', 'youtube', 'linkedin', 'whatsapp'];
-const topBarFallbackUrls = {
-  telegram: 'https://telegram.org',
-  facebook: 'https://www.facebook.com',
-  youtube: 'https://www.youtube.com',
-  linkedin: 'https://www.linkedin.com',
-  whatsapp: 'https://wa.me/251986481821',
-};
+const topBarPlatformIds = ['telegram', 'facebook', 'whatsapp', 'linkedin', 'youtube'];
 
 export function getFooterSocialLinks(environment = viteEnvironment) {
   return socialPlatforms.map((platform) => {
@@ -120,12 +113,5 @@ export function getTopBarSocialLinks(environment = viteEnvironment, settings = [
     if (topBarPlatformIds.includes(social.id)) configured.set(social.id, social);
   }
 
-  return topBarPlatformIds.map((id) => {
-    const platform = socialPlatforms.find((entry) => entry.id === id);
-    return configured.get(id) || {
-      id,
-      labelKey: platform.labelKey,
-      url: topBarFallbackUrls[id],
-    };
-  });
+  return topBarPlatformIds.flatMap((id) => configured.has(id) ? [configured.get(id)] : []);
 }

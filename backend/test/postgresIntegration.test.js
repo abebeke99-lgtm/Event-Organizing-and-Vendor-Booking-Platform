@@ -188,13 +188,13 @@ test('Neon PostgreSQL registration, login, session, and logout use persisted aut
       ...options,
       signal: AbortSignal.timeout(15000),
     });
-    const registerResponse = await fetchWithTimeout(`${baseUrl}/api/platform/register`, {
+    const registerResponse = await fetchWithTimeout(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept-Language': 'am' },
       body: JSON.stringify({
         fullName: 'Neon Auth Integration',
         email,
-        phone: '+12025550134',
+        phone: '+251912345678',
         password: 'NeonPass12345',
         accountType: 'Customer',
         acceptedTerms: true,

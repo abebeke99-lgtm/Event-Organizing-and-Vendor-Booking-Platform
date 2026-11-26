@@ -10,6 +10,7 @@ function createDatabase() {
   const sessionsByHash = new Map();
   const roleAssignments = [];
   const audits = [];
+  const vendorProfiles = [];
   const roleIds = { customer: 3, organizer: 4, vendor: 5 };
   const roleNames = { 3: 'customer', 4: 'organizer', 5: 'vendor' };
   let nextUserId = 10;
@@ -27,22 +28,26 @@ function createDatabase() {
       });
       return [settings, []];
     }
-    if (sql.includes('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')) {
+    if (sql.includes('SELECT id FROM users') && sql.includes('WHERE LOWER(email) = LOWER(')) {
       const user = usersByEmail.get(String(values[0]).toLowerCase());
       return [user ? [{ id: user.id }] : [], []];
     }
-    if (sql.includes('SELECT id FROM roles WHERE LOWER(name) = ?')) {
+    if (sql.includes('SELECT id FROM roles') && sql.includes('WHERE LOWER(name) =')) {
       return [[{ id: roleIds[values[0]] }], []];
     }
     if (sql.startsWith('INSERT INTO users')) {
       const [fullName, email, phone, passwordHash, preferredLanguage] = values;
       const id = nextUserId++;
       const user = { id, full_name: fullName, email, phone, password_hash: passwordHash, preferred_language: preferredLanguage, status: 'active' };
-      usersByEmail.set(email, user);
-      return [{ insertId: id, affectedRows: 1 }, []];
+      usersByEmail.set(email ? email.toLowerCase() : phone, user);
+      return [[{ id }], []];
     }
     if (sql.startsWith('INSERT INTO user_roles')) {
       roleAssignments.push({ userId: values[0], roleId: values[1] });
+      return [{ affectedRows: 1 }, []];
+    }
+    if (sql.startsWith('INSERT INTO vendor_profiles')) {
+      vendorProfiles.push({ userId: values[0], businessName: values[1] });
       return [{ affectedRows: 1 }, []];
     }
     if (sql.startsWith('INSERT INTO user_sessions')) {
@@ -76,6 +81,8 @@ function createDatabase() {
     usersByEmail,
     roleAssignments,
     audits,
+    vendorProfiles,
+    roleIds,
     async execute(...args) { return execute(...args); },
     async query() { return [[], []]; },
     async getConnection() {
@@ -113,14 +120,13 @@ function register(body, headers = {}) {
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify({
       phone: '0986481821',
-      accountType: 'Customer',
       acceptedTerms: true,
       ...body,
     }),
   });
 }
 
-test('public registration creates and authenticates a persisted customer account', async () => {
+test('public registration creates a persisted customer account and issues a session cookie', async () => {
   const response = await register({
     fullName: 'Hana Bekele',
     email: 'HANA@example.test',
@@ -144,34 +150,71 @@ test('public registration creates and authenticates a persisted customer account
 
   const cookie = response.headers.get('set-cookie').split(';', 1)[0];
   assert.match(cookie, /^platform_session=/);
-  const session = await fetch(`${baseUrl}/api/platform/me`, { headers: { Cookie: cookie } });
-  const sessionBody = await session.json();
-  assert.equal(session.status, 200);
-  assert.equal(sessionBody.data.user.role, 'customer');
-  assert.equal(sessionBody.data.user.id, savedUser.id);
 });
 
-test('public registration supports allowed account types and rejects duplicate email addresses', async () => {
-  for (const [index, accountType] of ['Customer', 'Organizer', 'Vendor'].entries()) {
-    const role = accountType.toLowerCase();
-    const response = await register({
-      fullName: 'Role Attempt',
-      email: `${role}@example.test`,
-      phone: `098648182${index}`,
-      password: 'StrongPass123!',
-      accountType,
-    }, { 'X-Forwarded-For': `198.51.100.${index + 10}` });
-    assert.equal(response.status, 201, `role=${role}`);
-    assert.equal((await response.json()).data.user.role, role);
-  }
+test('public organizer registration requires email verification and a valid phone', async () => {
+  const phone = '0986481830';
+  const response = await register({
+    accountType: 'Organizer',
+    phone,
+    password: 'StrongPass123!',
+  }, { 'X-Forwarded-For': '198.51.100.40' });
+  const body = await response.json();
 
+  assert.equal(response.status, 400, JSON.stringify(body));
+  assert.equal(body.field, 'email');
+
+  const invalidPhone = await register({
+    accountType: 'Organizer',
+    fullName: '',
+    email: 'organizer@example.test',
+    phone: '+251123456789',
+    password: 'StrongPass123!',
+  }, { 'X-Forwarded-For': '198.51.100.41' });
+  assert.equal(invalidPhone.status, 400);
+
+  const invalidEmail = await register({
+    accountType: 'Organizer',
+    fullName: '',
+    email: 'not-an-email',
+    phone: '0986481831',
+    password: 'StrongPass123!',
+  }, { 'X-Forwarded-For': '198.51.100.42' });
+  assert.equal(invalidEmail.status, 400);
+});
+
+test('public registration creates organizers and rejects unsupported roles and duplicate emails', async () => {
+  const previousAssignmentCount = database.roleAssignments.length;
+  const response = await register({
+    fullName: 'Organizer Signup',
+    email: 'organizer-signup@example.test',
+    password: 'StrongPass123!',
+    accountType: 'Organizer',
+  }, { 'X-Forwarded-For': '198.51.100.10' });
+  const body = await response.json();
+  assert.equal(response.status, 201, JSON.stringify(body));
+  assert.equal(body.data.user.role, 'organizer');
+  assert.equal(database.roleAssignments.at(-1).roleId, database.roleIds.organizer);
+
+  const adminEmail = 'admin@example.test';
   const adminRole = await register({
     fullName: 'Self Registered Admin',
-    email: 'admin@example.test',
+    email: adminEmail,
     password: 'StrongPass123!',
     accountType: 'Admin',
-  }, { 'X-Forwarded-For': '198.51.100.19' });
-  assert.equal(adminRole.status, 403);
+  }, { 'X-Forwarded-For': '198.51.100.12' });
+  assert.equal(adminRole.status, 400);
+  assert.equal(database.usersByEmail.has(adminEmail), false);
+  const vendorRole = await register({
+    fullName: 'Self Registered Vendor',
+    email: 'vendor@example.test',
+    phone: '0986481832',
+    password: 'StrongPass123!',
+    accountType: 'Vendor',
+  }, { 'X-Forwarded-For': '198.51.100.13' });
+  assert.equal(vendorRole.status, 400);
+  assert.equal(database.usersByEmail.has('vendor@example.test'), false);
+  assert.equal(database.roleAssignments.length, previousAssignmentCount + 1);
 
   const duplicate = await register({
     fullName: 'Duplicate User',

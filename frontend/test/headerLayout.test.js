@@ -5,14 +5,31 @@ import { readFile } from 'node:fs/promises';
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const navigationSource = await readFile(new URL('../src/PublicNavigation.jsx', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+const headerStyleSource = await readFile(new URL('../src/components/Header/Header.css', import.meta.url), 'utf8');
+const standaloneTopBarSource = await readFile(new URL('../src/components/Header/TopBar.jsx', import.meta.url), 'utf8');
 
 test('public header uses a scroll-away utility bar and a sticky main bar', () => {
-  assert.match(appSource, /<ContactTopBar contactInfo=\{siteContactInfo\} contactError=\{contactInfoError\}>/);
+  assert.match(appSource, /<ContactTopBar[\s\S]*?contactInfo=\{siteContactInfo\}[\s\S]*?contactError=\{contactInfoError\}[\s\S]*?>/);
   assert.match(appSource, /<header className="site-header">/);
   assert.match(styleSource, /\.contact-top-bar\{min-height:52px;background:var\(--public-utility\)/);
   assert.match(styleSource, /\.site-header\{[^}]*position:sticky;top:0;z-index:40/);
   assert.doesNotMatch(styleSource.match(/\.contact-top-bar\{([^}]*)\}/)?.[1] || '', /position:\s*(?:sticky|fixed)/);
   assert.match(styleSource, /--public-utility:#12376b/);
+});
+
+test('standalone EventHub header keeps the top bar scrollable and sticks only the navbar', () => {
+  const headerStyle = headerStyleSource.match(/\.eventhub-header\s*\{([^}]*)\}/)?.[1] || '';
+  const navbarStyle = headerStyleSource.match(/\.eventhub-navbar\s*\{([^}]*)\}/)?.[1] || '';
+
+  assert.doesNotMatch(headerStyle, /position:\s*sticky/);
+  assert.match(navbarStyle, /position:\s*sticky/);
+  assert.match(navbarStyle, /top:\s*0/);
+});
+
+test('standalone top bar places contact details before only configured social links', () => {
+  assert.ok(standaloneTopBarSource.indexOf('eventhub-topbar-contact') < standaloneTopBarSource.indexOf('eventhub-topbar-socials'));
+  assert.match(standaloneTopBarSource, /getTopBarSocialLinks/);
+  assert.doesNotMatch(standaloneTopBarSource, /href="https?:\/\//);
 });
 
 test('main header retains its logo and navigation without the search control', () => {

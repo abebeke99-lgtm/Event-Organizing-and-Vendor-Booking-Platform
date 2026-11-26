@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bell, CalendarDays, Check, Clock3, History, ImagePlus, Search, Trash2 } from 'lucide-react';
+import apiClient from './api/axios.js';
 import './vendorWorkspace.css';
 
 const money = (value, currency = 'ETB') => new Intl.NumberFormat('en-ET', {
@@ -26,15 +27,15 @@ function VendorMediaImage({ api, media, alt }) {
   const [url, setUrl] = useState('');
   useEffect(() => {
     let active = true;
-    let objectUrl = '';
-    api(`/vendor/media/${media.id}`, { responseType: 'blob' }).then((blob) => {
-      if (!active || !blob?.size) return;
-      objectUrl = URL.createObjectURL(blob);
-      setUrl(objectUrl);
+    api(`/vendor/media/${media.id}?format=url`).then((result) => {
+      if (!active || !result?.url) return;
+      const baseUrl = apiClient.defaults.baseURL;
+      setUrl(result.url.startsWith('/api/') && baseUrl && !baseUrl.startsWith('/')
+        ? new URL(result.url, baseUrl).toString()
+        : result.url);
     }).catch(() => {});
     return () => {
       active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [api, media.id]);
   return url ? <img className="vendor-media-thumb" src={url} alt={alt} /> : <div className="vendor-media-placeholder"><ImagePlus size={20}/></div>;

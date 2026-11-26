@@ -112,6 +112,16 @@ function createPaymentDatabase({
       const matches = state.payment.provider === values[0] && state.payment.provider_reference === values[1];
       return [matches ? [{ ...state.payment }] : [], []];
     }
+    if (statement.startsWith('select id, booking_id, amount, currency, status from payments')) {
+      const matches = state.payment.provider === values[0] && state.payment.provider_reference === values[1];
+      return [matches ? [{ ...state.payment }] : [], []];
+    }
+    if (statement.startsWith('select id, quoted_amount from bookings where id = ? for update')) {
+      return [[{ id: state.payment.booking_id, quoted_amount: '100.00' }], []];
+    }
+    if (statement.startsWith('select coalesce(sum(p.amount - coalesce(r.refunded, 0)), 0) as settled')) {
+      return [[{ settled: state.payment.status === 'paid' ? state.payment.amount : '0.00' }], []];
+    }
     if (statement.startsWith('insert into payment_provider_events')) {
       const key = `${values[0]}:${values[1]}`;
       if (state.providerEvents.has(key)) {
@@ -170,6 +180,9 @@ function createPaymentDatabase({
     if (statement.startsWith('update payments set status = ?')) {
       state.payment.status = values[0];
       return [{ affectedRows: 1 }, []];
+    }
+    if (statement.startsWith("update bookings set status = 'confirmed'")) {
+      return [{ affectedRows: 0 }, []];
     }
     throw new Error(`Unexpected SQL in payment test: ${statement}`);
   }

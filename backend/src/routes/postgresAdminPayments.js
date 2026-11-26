@@ -167,8 +167,16 @@ function sendCsv(res, filename, headers, rows) {
 
 function paymentProviderConfigured(provider) {
   return Boolean(typeof provider?.name === 'string' && provider.name.trim()
+    && typeof provider.initiatePayment === 'function'
+    && typeof provider.verifyPayment === 'function'
     && typeof provider.verifyWebhook === 'function'
-    && typeof provider.refundPayment === 'function');
+  );
+}
+
+function anyPaymentProviderConfigured(req) {
+  const providers = Object.values(req.app.locals.paymentProviders || {});
+  return providers.some(paymentProviderConfigured)
+    || paymentProviderConfigured(req.app.locals.paymentProvider);
 }
 
 function normalizePayment(row) {
@@ -218,7 +226,7 @@ export function createPostgresAdminPaymentsRouter({ database }) {
        ORDER BY p.created_at DESC, p.id DESC LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
       pageValues,
     );
-    const configured = paymentProviderConfigured(req.app.locals.paymentProvider);
+    const configured = anyPaymentProviderConfigured(req);
     return res.json({
       data: rows.rows.map(normalizePayment),
       pagination: { page: query.page, pageSize: query.pageSize, total: Number(count.rows[0].total) },
@@ -363,7 +371,7 @@ export function createPostgresAdminPaymentsRouter({ database }) {
        LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
       pageValues,
     );
-    const configured = paymentProviderConfigured(req.app.locals.paymentProvider);
+    const configured = anyPaymentProviderConfigured(req);
     return res.json({
       data: rows.rows.map(normalizeRefund),
       pagination: { page: query.page, pageSize: query.pageSize, total: Number(count.rows[0].total) },
@@ -383,6 +391,7 @@ export function createPostgresAdminPaymentsRouter({ database }) {
       actorId: req.admin.id,
       ip: req.ip,
       paymentProvider: req.app.locals.paymentProvider,
+      paymentProviders: req.app.locals.paymentProviders,
     });
     return res.json({ data: result });
   }));

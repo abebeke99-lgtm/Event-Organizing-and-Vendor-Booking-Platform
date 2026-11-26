@@ -21,11 +21,17 @@ export const phoneSchema = z.string()
   .transform(normalizePhoneNumber)
   .optional();
 
-const registrationPhoneSchema = z.string()
+export const registrationPhoneSchema = z.string()
   .trim()
   .max(24)
   .transform(normalizePhoneNumber)
-  .refine((phone) => /^\+[1-9]\d{7,14}$/.test(phone), 'Enter a valid phone number.');
+  .refine((phone) => /^\+2519\d{8}$/.test(phone), 'Enter a valid Ethiopian phone number.');
+
+const loginPhoneSchema = z.string()
+  .trim()
+  .max(24)
+  .transform(normalizePhoneNumber)
+  .refine((phone) => /^\+(?:251[79]\d{8}|(?!251)[1-9]\d{7,14})$/.test(phone), 'Enter a valid phone number.');
 
 export const emailSchema = z.string()
   .trim()
@@ -68,18 +74,45 @@ export const publicRegistrationPasswordSchema = z.string()
     message: 'Password must use 72 UTF-8 bytes or fewer.',
   });
 
+const optionalRegistrationNameSchema = z.preprocess(
+  (value) => value === null || (typeof value === 'string' && !value.trim()) ? undefined : value,
+  z.string().trim().min(2, 'Enter your full name using at least 2 characters.').max(160).optional(),
+).transform((value) => value ?? null);
+
+const publicRegistrationRoleSchema = z.preprocess(
+  (value) => {
+    if (typeof value !== 'string') return value;
+    const role = value.trim().toLowerCase();
+    return role === 'event_organizer' ? 'organizer' : role;
+  },
+  z.enum(['customer', 'organizer']).default('customer'),
+);
+
 export const publicRegistrationSchema = z.object({
-  fullName: z.string().trim().min(2, 'Enter your full name using at least 2 characters.').max(160),
+  fullName: optionalRegistrationNameSchema,
   username: usernameSchema.optional(),
   email: emailSchema,
   phone: registrationPhoneSchema,
   password: publicRegistrationPasswordSchema,
-  accountType: z.enum(['Customer', 'Organizer', 'Vendor']).default('Customer')
-    .transform((accountType) => accountType.toLowerCase()),
+  accountType: publicRegistrationRoleSchema,
   acceptedTerms: z.literal(true, {
-    error: 'You must accept the terms and privacy policy.',
+    error: 'You must accept the Terms and Conditions.',
   }),
-}).strict();
+}).strict().superRefine((account, context) => {
+  if (account.accountType !== 'customer') return;
+  if (!account.fullName) {
+    context.addIssue({
+      code: 'custom',
+      path: ['fullName'],
+      message: 'Full Name is required for customer accounts.',
+    });
+  }
+});
+
+export function parseLoginPhoneIdentifier(value) {
+  const parsed = loginPhoneSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
 
 export function parseLoginIdentifier(value) {
   const identifier = String(value ?? '').trim();
@@ -88,5 +121,5 @@ export function parseLoginIdentifier(value) {
     return parsedEmail.success ? parsedEmail.data : null;
   }
   const parsedUsername = usernameSchema.safeParse(identifier);
-  return parsedUsername.success ? parsedUsername.data : null;
+  return parsedUsername.success ? parsedUsername.data : parseLoginPhoneIdentifier(identifier);
 }

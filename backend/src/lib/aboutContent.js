@@ -122,8 +122,12 @@ export function buildAboutPagePayload(content = {}, catalog = {}) {
       id: entry.id,
       name: normalizeText(entry.name, 'Category'),
       slug: normalizeText(entry.slug || entry.name, 'category'),
+      serviceMenuName: normalizeText(entry.serviceMenuName, '') || null,
       description: normalizeText(entry.description, 'Category details.'),
       image: normalizeText(entry.image, 'https://images.unsplash.com/photo-1519167758481-83f550bbeb3b?auto=format&fit=crop&w=900&q=80'),
+      displayOrder: Number(entry.displayOrder || 0),
+      vendorCount: Number(entry.vendorCount || 0),
+      serviceCount: Number(entry.serviceCount || 0),
     })) : [];
 
   const base = {
@@ -133,7 +137,7 @@ export function buildAboutPagePayload(content = {}, catalog = {}) {
       subtitle: normalized.hero_subtitle,
     },
     categories: categoryList,
-    statistics: getAboutStatistics(catalog),
+    statistics: catalog.statistics || getAboutStatistics(catalog),
     team: [],
     partners: getAboutPartners(catalog),
     testimonials: getAboutTestimonials(catalog),

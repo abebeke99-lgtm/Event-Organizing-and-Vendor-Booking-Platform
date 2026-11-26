@@ -1,18 +1,50 @@
-﻿import { defineConfig } from 'vite';
-import { loadEnv } from 'vite';
+﻿import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { resolveApiBaseUrl } from './src/api/apiUrl.js';
 
 const i18nRuntimePath = fileURLToPath(new URL('./src/i18n', import.meta.url));
+const frontendEnvDir = fileURLToPath(new URL('.', import.meta.url));
+
+function loadEnvironmentWithoutApiUrlOverride(mode) {
+  const inheritedApiUrl = process.env.VITE_API_URL;
+  delete process.env.VITE_API_URL;
+
+  try {
+    return loadEnv(mode, frontendEnvDir, '');
+  } finally {
+    if (inheritedApiUrl !== undefined) {
+      process.env.VITE_API_URL = inheritedApiUrl;
+    }
+  }
+}
 
 export default defineConfig(({ mode }) => {
-  const environment = loadEnv(mode, process.cwd(), '');
   const isProduction = mode === 'production';
-  const apiUrl = isProduction
-    ? resolveApiBaseUrl(environment.VITE_API_URL, true)
-    : environment.VITE_API_PROXY_TARGET || 'http://127.0.0.1:5000/api';
-  const apiTarget = new URL(apiUrl).origin;
+  const inheritedApiUrl = process.env.VITE_API_URL;
+  const environment = loadEnvironmentWithoutApiUrlOverride(mode);
+
+  // VITE_API_URL configuration:
+  // - Development: use localhost http://127.0.0.1:4000/api from .env file
+  // - Production: use deployed HTTPS URL (set via build env or default)
+  let apiUrl;
+  if (isProduction) {
+    if (inheritedApiUrl) {
+      try {
+        apiUrl = resolveApiBaseUrl(inheritedApiUrl, true);
+      } catch {
+        apiUrl = environment.VITE_API_URL;
+      }
+    } else {
+      apiUrl = environment.VITE_API_URL;
+    }
+  } else {
+    // Development: loadEnv reads the frontend env files without a stale Windows override.
+    apiUrl = environment.VITE_API_URL || 'http://127.0.0.1:4000/api';
+  }
+
+  const resolvedApiUrl = resolveApiBaseUrl(apiUrl, isProduction);
+  const apiTarget = new URL(resolvedApiUrl).origin;
 
   return {
     plugins: [react({ jsxImportSource: '@eventflow/i18n' })],
@@ -43,6 +75,15 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: apiTarget,
           changeOrigin: true,
+        },
+        '/uploads': {
+          target: apiTarget,
+          changeOrigin: true,
+        },
+        '/socket.io': {
+          target: apiTarget,
+          changeOrigin: true,
+          ws: true,
         },
       },
     },

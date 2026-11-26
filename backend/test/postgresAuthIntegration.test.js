@@ -35,6 +35,27 @@ function cookiePair(response, name) {
   return cookie.split(';', 1)[0];
 }
 
+function ethiopianPhone(phoneSuffix, discriminator) {
+  return `+2519${phoneSuffix.slice(0, 7)}${discriminator}`;
+}
+
+async function waitForRegistrationNotification(database, userId, adminId) {
+  let result;
+  const deadline = Date.now() + 2000;
+  do {
+    result = await database.runtimeAdapter.query(
+      `SELECT n.id, COUNT(h.id)::integer AS history_count
+       FROM notifications n LEFT JOIN notification_history h ON h.notification_id = n.id
+       WHERE n.idempotency_key = $1 AND n.user_id = $2
+       GROUP BY n.id`,
+      [`user-registration:${userId}:${adminId}`, adminId],
+    );
+    if (result.rowCount) return result;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  } while (Date.now() < deadline);
+  return result;
+}
+
 test('Neon PostgreSQL authentication registration, sessions, vendor login, and rollback', {
   skip: integrationEnabled ? false : 'Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.',
 }, async () => {
@@ -160,13 +181,13 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     const rollbackApp = createServer(rollbackAdapter);
     const rollbackBaseUrl = await rollbackApp.start();
     servers.push(rollbackApp);
-    const rollbackResponse = await fetch(`${rollbackBaseUrl}/api/platform/register`, {
+    const rollbackResponse = await fetch(`${rollbackBaseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         fullName: 'Rollback Fixture',
         email: rollbackEmail,
-        phone: `+1555${phoneSuffix}`,
+        phone: ethiopianPhone(phoneSuffix, '0'),
         password,
         accountType: 'Customer',
         acceptedTerms: true,
@@ -226,21 +247,21 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     });
     assert.equal(revokedAdminSession.status, 401);
 
-    const invalidRole = await fetch(`${baseUrl}/api/platform/register`, {
+    const invalidRole = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.21' },
       body: JSON.stringify({
         fullName: 'Invalid Role Fixture',
         email: invalidRoleEmail,
-        phone: `+1666${phoneSuffix}`,
+        phone: ethiopianPhone(phoneSuffix, '1'),
         password,
         accountType: 'Admin',
         acceptedTerms: true,
       }),
     });
-    assert.equal(invalidRole.status, 403);
+    assert.equal(invalidRole.status, 400);
 
-    const registration = await fetch(`${baseUrl}/api/platform/register`, {
+    const registration = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -250,7 +271,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
       body: JSON.stringify({
         fullName: 'Neon Customer Fixture',
         email: customerEmail.toUpperCase(),
-        phone: `+1777${phoneSuffix}`,
+        phone: ethiopianPhone(phoneSuffix, '2'),
         password,
         accountType: 'Customer',
         acceptedTerms: true,
@@ -263,23 +284,21 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     assert.equal(registered.data.user.email, customerEmail);
     assert.equal(registered.data.user.role, 'customer');
     assert.equal(registered.data.user.preferred_language, 'am');
-    const registrationNotification = await database.runtimeAdapter.query(
-      `SELECT n.id, COUNT(h.id)::integer AS history_count
-       FROM notifications n LEFT JOIN notification_history h ON h.notification_id = n.id
-       WHERE n.idempotency_key = $1 AND n.user_id = $2
-       GROUP BY n.id`,
-      [`user-registration:${userId}:${admin.rows[0].id}`, admin.rows[0].id],
+    const registrationNotification = await waitForRegistrationNotification(
+      database,
+      userId,
+      admin.rows[0].id,
     );
     assert.equal(registrationNotification.rowCount, 1);
     assert.equal(registrationNotification.rows[0].history_count, 1);
 
-    const duplicate = await fetch(`${baseUrl}/api/platform/register`, {
+    const duplicate = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.23' },
       body: JSON.stringify({
         fullName: 'Duplicate Fixture',
         email: customerEmail,
-        phone: `+1888${phoneSuffix}`,
+        phone: ethiopianPhone(phoneSuffix, '3'),
         password,
         accountType: 'Customer',
         acceptedTerms: true,
@@ -287,28 +306,34 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     });
     assert.equal(duplicate.status, 409);
 
-    for (const [index, [email, role]] of [
-      [organizerSignupEmail, 'organizer'],
-      [vendorSignupEmail, 'vendor'],
-    ].entries()) {
-      const roleRegistration = await fetch(`${baseUrl}/api/platform/register`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Forwarded-For': `198.51.100.${24 + index}`,
-        },
-        body: JSON.stringify({
-          fullName: `Neon ${role} signup`,
-          email,
-          phone: `+1999${phoneSuffix.slice(0, 6)}${index}`,
-          password,
-          accountType: role === 'organizer' ? 'Organizer' : 'Vendor',
-          acceptedTerms: true,
-        }),
-      });
-      assert.equal(roleRegistration.status, 201);
-      assert.equal((await roleRegistration.json()).data.user.role, role);
-    }
+    const organizerRegistration = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.24' },
+      body: JSON.stringify({
+        fullName: 'Neon organizer signup',
+        email: organizerSignupEmail,
+        phone: ethiopianPhone(phoneSuffix, '4'),
+        password,
+        accountType: 'Organizer',
+        acceptedTerms: true,
+      }),
+    });
+    assert.equal(organizerRegistration.status, 201);
+    assert.equal((await organizerRegistration.json()).data.user.role, 'organizer');
+
+    const vendorRegistration = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.25' },
+      body: JSON.stringify({
+        fullName: 'Neon vendor signup',
+        email: vendorSignupEmail,
+        phone: ethiopianPhone(phoneSuffix, '5'),
+        password,
+        accountType: 'Vendor',
+        acceptedTerms: true,
+      }),
+    });
+    assert.equal(vendorRegistration.status, 400);
 
     const invalidLogin = await fetch(`${baseUrl}/api/platform/login`, {
       method: 'POST',

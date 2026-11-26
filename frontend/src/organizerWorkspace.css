@@ -10,6 +10,12 @@
 .organizer-market-item p { margin: 5px 0; color: var(--muted, #667085); }
 .organizer-market-item small { display: block; margin-top: 6px; color: var(--muted, #667085); }
 .organizer-market-actions, .organizer-quote-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.organizer-bulk-rfq { display: grid; gap: 12px; padding: 16px; }
+.organizer-bulk-rfq h3 { margin: 0 0 4px; }
+.organizer-bulk-rfq p { margin: 0; color: var(--muted, #667085); }
+.organizer-bulk-rfq-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.organizer-bulk-service { display: flex; align-items: center; gap: 6px; color: var(--muted, #667085); font-size: 12px; white-space: nowrap; }
+.organizer-bulk-service input { width: 16px; min-height: 16px; }
 .organizer-quote-actions { max-width: 340px; justify-content: flex-end; }
 .organizer-quote-actions .field { min-width: 180px; }
 .organizer-form { display: grid; gap: 12px; align-content: start; padding: 18px; }
@@ -43,6 +49,7 @@
   .organizer-workspace-filters { grid-template-columns: minmax(0, 1fr); }
   .organizer-market-item, .organizer-task, .organizer-message { align-items: stretch; flex-direction: column; }
   .organizer-market-actions, .organizer-quote-actions { justify-content: flex-start; }
+  .organizer-bulk-rfq-fields { grid-template-columns: minmax(0, 1fr); }
   .organizer-calendar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .organizer-calendar-grid.day { grid-template-columns: minmax(0, 1fr) !important; }
   .organizer-calendar-day { min-height: 86px; }

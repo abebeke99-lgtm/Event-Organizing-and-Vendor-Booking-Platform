@@ -15,7 +15,7 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
   if (req.app?.locals?.databaseDialect === 'postgres') {
     const adminRoleFilter = includeAdmins ? '' : 'AND r.is_admin = FALSE';
     const result = await database.query(
-      `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status,
+      `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, u.email_verified,
          CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator')
            THEN 'admin' ELSE LOWER(r.name) END AS role,
          ARRAY_REMOVE(ARRAY_AGG(DISTINCT p.permission_key), NULL) AS permission_keys
@@ -26,6 +26,7 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
        LEFT JOIN role_permissions rp ON rp.role_id = r.id
        LEFT JOIN permissions p ON p.id = rp.permission_id
        WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.status = 'active'
+         AND (u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
          AND r.is_active = TRUE ${adminRoleFilter}
        GROUP BY u.id, r.name, r.is_admin
        ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
@@ -45,7 +46,7 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
   }
   const adminRoleFilter = includeAdmins ? '' : 'AND r.is_admin = FALSE';
   const [rows] = await database.execute(
-    `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status,
+    `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, u.email_verified,
        CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator')
          THEN 'admin' ELSE LOWER(r.name) END AS role,
        GROUP_CONCAT(DISTINCT p.permission_key ORDER BY p.permission_key SEPARATOR ',') AS permission_keys
@@ -56,6 +57,7 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
      LEFT JOIN role_permissions rp ON rp.role_id = r.id
      LEFT JOIN permissions p ON p.id = rp.permission_id
      WHERE s.token_hash = ? AND s.expires_at > NOW() AND u.status = 'active'
+       AND (u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
        AND r.is_active = TRUE ${adminRoleFilter}
      GROUP BY u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, r.name, r.is_admin
      ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
@@ -79,8 +81,13 @@ function clearPlatformCookie(res) {
 }
 
 export async function requirePlatformUser(req, res, next) {
-  if (req.platformUser?.id) return next();
   if (!req.cookies?.platform_session) return res.status(401).json({ message: 'Unauthorized' });
+  if (req.platformUser?.id && req.platformUser.role !== 'admin') {
+    if (req.platformUser.email_verified === false) {
+      return res.status(403).json({ message: 'Verify your email address before accessing this feature.' });
+    }
+    return next();
+  }
 
   try {
     const user = await loadPlatformUser(req);

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Bell, CalendarDays, Check, ExternalLink, Search, Trash2 } from 'lucide-react';
+import EventGuestManagement from './EventGuestManagement.jsx';
 import './organizerWorkspace.css';
 
 const messageFor = (error, fallback) => error?.message || fallback;
@@ -97,6 +98,10 @@ export default function OrganizerWorkspace({ view, api, user, onNavigate }) {
   const [maxPrice, setMaxPrice] = useState('');
   const [request, setRequest] = useState(null);
   const [requestForm, setRequestForm] = useState({ eventId: '', guestCount: '', budget: '', notes: '' });
+  const [bulkEventId, setBulkEventId] = useState('');
+  const [bulkMessage, setBulkMessage] = useState('');
+  const [bulkServiceIds, setBulkServiceIds] = useState([]);
+  const [bulkRequestKey, setBulkRequestKey] = useState('');
   const [categoryForm, setCategoryForm] = useState({ name: '', budgetLimit: '' });
   const [expenseForm, setExpenseForm] = useState({ categoryId: '', bookingId: '', vendorId: '', description: '', plannedAmount: '', actualAmount: '', expenseDate: '' });
   const [taskForm, setTaskForm] = useState({ bookingId: '', title: '', details: '', dueAt: '' });
@@ -104,7 +109,6 @@ export default function OrganizerWorkspace({ view, api, user, onNavigate }) {
   const [revisionReasons, setRevisionReasons] = useState({});
   const [profileForm, setProfileForm] = useState({ fullName: user.full_name || user.name || '', phone: user.phone || '' });
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '' });
-
   useEffect(() => {
     let active = true;
     async function load() {
@@ -134,7 +138,11 @@ export default function OrganizerWorkspace({ view, api, user, onNavigate }) {
           if (view === 'services') {
             const [eventsResponse] = await Promise.all([api('/platform/events/mine')]);
             if (!active) return;
-            setEvents(rowsFrom(eventsResponse));
+            const eventRows = rowsFrom(eventsResponse);
+            setEvents(eventRows);
+            setBulkEventId((current) => eventRows.some((event) => String(event.id) === current)
+              ? current
+              : String(eventRows[0]?.id || ''));
           }
         } else if (view === 'favorites') {
           nextResource = rowsFrom(await api('/platform/organizer/favorites'));
@@ -155,6 +163,10 @@ export default function OrganizerWorkspace({ view, api, user, onNavigate }) {
               ? (await api(`/platform/organizer/events/${eventId}/budget`)).data
               : rowsFrom(await api(`/platform/organizer/events/${eventId}/tasks`))
             : view === 'budget' ? { event: null, categories: [], expenses: [], summary: {} } : [];
+        } else if (view === 'guests') {
+          const eventsResponse = await api('/platform/events/mine');
+          if (!active) return;
+          setEvents(rowsFrom(eventsResponse));
         } else if (view === 'messages') {
           const [messagesResponse, bookingsResponse] = await Promise.all([api('/platform/organizer/messages'), api('/platform/bookings')]);
           if (!active) return;
@@ -213,7 +225,7 @@ export default function OrganizerWorkspace({ view, api, user, onNavigate }) {
   if (view === 'calendar') return <CalendarWorkspace events={events} onNavigate={onNavigate}/>;
 
   const feedback = <>{error && <div className="alert error" role="alert">{error}</div>}{notice && <div className="alert success" role="status">{notice}</div>}</>;
-  const eventSelect = (value, onChange, label = 'Event') => <label className="field"><span>{label}</span><select value={value} onChange={onChange} required><option value="">Choose an event</option>{events.map((event) => <option value={event.id} key={event.id}>{event.title}</option>)}</select></label>;
+  const eventSelect = (value, onChange, label = 'Event', disabled = false) => <label className="field"><span>{label}</span><select value={value} onChange={onChange} required disabled={disabled}><option value="">Choose an event</option>{events.map((event) => <option value={event.id} key={event.id}>{event.title}</option>)}</select></label>;
 
   if (view === 'overview') return <section className="organizer-shell organizer-workspace">
     {feedback}
@@ -237,6 +249,8 @@ export default function OrganizerWorkspace({ view, api, user, onNavigate }) {
     {feedback}
   </section>;
 
+  if (view === 'guests') return <EventGuestManagement api={api} events={events}/>;
+
   if (view === 'vendors' || view === 'services') {
     const isVendor = view === 'vendors';
     const categoriesList = [...new Set((Array.isArray(resource) ? resource : []).map((row) => row.category).filter(Boolean))].sort();
@@ -253,10 +267,44 @@ export default function OrganizerWorkspace({ view, api, user, onNavigate }) {
         <div><span className={`pill ${vendor.verified ? 'verified' : 'pending'}`}>{vendor.verified ? 'Verified' : 'Unverified'}</span><h3>{vendor.name || vendor.business_name}</h3><p>{vendor.category || 'General'} · {vendor.city || 'Location not listed'}</p><p>{vendor.description}</p><small>{vendor.reviewCount || 0} reviews · {vendor.rating ? `${Number(vendor.rating).toFixed(1)} / 5` : 'No rating'} · From {money(vendor.priceFrom)}</small></div>
         <div className="organizer-market-actions"><a className="button secondary small" href={`/vendors/${vendor.id}`}>Profile <ExternalLink size={14}/></a><button className="button small" type="button" disabled={busy} onClick={() => mutate(() => api('/platform/organizer/favorites', { method: 'POST', body: JSON.stringify({ vendorId: Number(vendor.id) }) }), 'Vendor saved.')}>Save vendor</button></div>
       </article>)}{!filteredRows.length && <EmptyState>No vendors match those filters.</EmptyState>}</div>
-        : <div className="organizer-market-list">{filteredRows.map((service) => <article className="panel organizer-market-item" key={service.id}>
-          <div><span className="pill active">{service.category || 'Service'}</span><h3>{service.title}</h3><p>{service.vendorName || service.vendor_name} · {service.city || 'Location not listed'}</p><p>{service.description}</p><strong>{money(service.price, service.currency)}</strong><small>{service.reviewCount || 0} reviews · {service.rating ? `${Number(service.rating).toFixed(1)} / 5` : 'No rating'}</small></div>
-          <div className="organizer-market-actions"><button className="button secondary small" type="button" onClick={() => { setRequest({ kind: 'quote', service }); setRequestForm({ eventId: '', guestCount: '', budget: '', notes: '' }); }}>Request quote</button><button className="button small" type="button" onClick={() => { setRequest({ kind: 'booking', service }); setRequestForm({ eventId: '', guestCount: '', budget: '', notes: '' }); }}>Request booking</button></div>
-        </article>)}{!filteredRows.length && <EmptyState>No services match those filters.</EmptyState>}</div>}
+        : <>
+          <form className="panel organizer-bulk-rfq" onSubmit={(event) => {
+            event.preventDefault();
+            mutate(async () => {
+              const requestKey = bulkRequestKey || globalThis.crypto?.randomUUID?.();
+              if (!requestKey) throw new Error('Secure request IDs are unavailable in this browser.');
+              if (!bulkRequestKey) setBulkRequestKey(requestKey);
+              await api(`/platform/events/${bulkEventId}/bulk-rfq`, {
+                method: 'POST',
+                body: JSON.stringify({ serviceIds: bulkServiceIds, requestKey, message: bulkMessage }),
+              });
+              setBulkServiceIds([]);
+              setBulkMessage('');
+              setBulkRequestKey('');
+            }, `${bulkServiceIds.length} quotation requests sent.`);
+          }}>
+            <div><h3>Request quotes from multiple vendors</h3><p>Select up to 20 services below, then send one request using your event details.</p></div>
+            <div className="organizer-bulk-rfq-fields">
+              {eventSelect(bulkEventId, (event) => { setBulkEventId(event.target.value); setBulkRequestKey(''); }, 'Event', busy)}
+              <label className="field"><span>Message (optional)</span><textarea rows="2" maxLength="2000" value={bulkMessage} disabled={busy} onChange={(event) => { setBulkMessage(event.target.value); setBulkRequestKey(''); }} /></label>
+            </div>
+            <button className="button" type="submit" disabled={busy || !bulkEventId || !bulkServiceIds.length}>
+              {busy ? 'Sending...' : `Send RFQ to ${bulkServiceIds.length} selected service${bulkServiceIds.length === 1 ? '' : 's'}`}
+            </button>
+          </form>
+          <div className="organizer-market-list">{filteredRows.map((service) => {
+            const serviceId = Number(service.id);
+            const selected = bulkServiceIds.includes(serviceId);
+            return <article className="panel organizer-market-item" key={service.id}>
+              <div><span className="pill active">{service.category || 'Service'}</span><h3>{service.title}</h3><p>{service.vendorName || service.vendor_name} · {service.city || 'Location not listed'}</p><p>{service.description}</p><strong>{money(service.price, service.currency)}</strong><small>{service.reviewCount || 0} reviews · {service.rating ? `${Number(service.rating).toFixed(1)} / 5` : 'No rating'}</small></div>
+              <div className="organizer-market-actions">
+                <label className="organizer-bulk-service"><input type="checkbox" checked={selected} disabled={busy || (!selected && bulkServiceIds.length >= 20)} onChange={() => { setBulkServiceIds((current) => selected ? current.filter((id) => id !== serviceId) : [...current, serviceId]); setBulkRequestKey(''); }} /><span>Add to bulk RFQ</span></label>
+                <button className="button secondary small" type="button" onClick={() => { setRequest({ kind: 'quote', service }); setRequestForm({ eventId: '', guestCount: '', budget: '', notes: '' }); }}>Request quote</button>
+                <button className="button small" type="button" onClick={() => { setRequest({ kind: 'booking', service }); setRequestForm({ eventId: '', guestCount: '', budget: '', notes: '' }); }}>Request booking</button>
+              </div>
+            </article>;
+          })}{!filteredRows.length && <EmptyState>No services match those filters.</EmptyState>}</div>
+        </>}
       {request && <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && !busy && setRequest(null)}><form className="modal" onSubmit={(event) => {
         event.preventDefault();
         const body = request.kind === 'booking'

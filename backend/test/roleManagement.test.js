@@ -46,6 +46,8 @@ function createDatabase() {
         phone: null,
         status: 'active',
         roles: 'Admin',
+        is_super_admin: false,
+        permission_keys: ['roles.view', 'roles.manage', 'roles.create', 'roles.edit', 'roles.delete', 'users.manage'],
       }] : [], []];
     }
     if (sql.startsWith('SELECT COUNT(*) AS total FROM roles r')) {

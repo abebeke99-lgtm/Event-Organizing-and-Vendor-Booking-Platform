@@ -1,9 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import axios from 'axios';
+import { io } from 'socket.io-client';
 import { LockKeyhole, Mail } from 'lucide-react';
 import apiClient from './api/axios.js';
-import { Activity, ArrowLeft, ArrowRight, Award, BadgeCheck, BarChart3, Bell, BookOpen, BriefcaseBusiness, Building2, Cake, CalendarDays, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, ClipboardCheck, ClipboardList, Clock3, Compass, CreditCard, ExternalLink, Eye, EyeOff, GraduationCap, Heart, History, Image, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Menu, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, RotateCcw, Search, Send, Settings, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Trophy, UserCircle, UserRound, Users, Wallet, X } from 'lucide-react';
-import { INQUIRY_TYPES, buildContactInfo, validateContactForm } from './contactUtils.js';
+import AdminOfficeLocationSettings from './AdminOfficeLocationSettings.jsx';
+import { Activity, ArrowLeft, ArrowRight, Award, BadgeCheck, BarChart3, Bell, BookOpen, BriefcaseBusiness, Building2, Cake, CalendarDays, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, ClipboardCheck, ClipboardList, Clock3, Compass, CreditCard, ExternalLink, Eye, EyeOff, GraduationCap, Heart, History, Image, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Menu, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, RotateCcw, Search, Send, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Trophy, User, UserCircle, UserPlus, UserRound, Users, Wallet, X } from 'lucide-react';
+import {
+  INQUIRY_TYPES,
+  buildContactInfo,
+  getContactSubmissionFieldErrors,
+  getContactSubmissionReference,
+  validateContactForm,
+} from './contactUtils.js';
+import GoogleOfficeMap from './components/GoogleOfficeMap.jsx';
+import {
+  formatOfficeAddress,
+  getGoogleMapsLinks,
+  isValidOfficeCoordinates,
+} from './officeLocationUtils.js';
 import { formatEventBudget, formatEventDate, formatEventDateOnly, formatEventTime } from './eventUtils.js';
 import { formatNotificationBadgeCount, getLanguage, setLanguage, setPlatformDefaultLanguage, translate, translateText, useLanguage } from './language.js';
 import { setTheme, useTheme } from './theme.js';
@@ -14,7 +28,13 @@ import {
   hasPlatformSessionHint,
   setPlatformSessionHint,
 } from './authSession.js';
-import { adminPathForSlug, adminSlugFromPath } from './adminNavigation.js';
+import {
+  adminPathForSlug,
+  adminPermissionForSlug,
+  adminSlugFromPath,
+  filterAdminMenuItems,
+  hasAdminPermission,
+} from './adminNavigation.js';
 import {
   authenticateAdministrator,
   authenticatePlatformUser,
@@ -22,22 +42,22 @@ import {
   getAdministratorSessionExpiredRedirect,
 } from './adminAuthentication.js';
 import { withStableKeys } from './listKeys.js';
-import { getHomepageCategoryCounts, getHomepageCategoryTranslationKey, getHomepageLocationOptions, getHomepageStatistics, getHomepageTestimonials } from './homepageUtils.js';
-import { getHomepageVenueCards } from './homepageVenueUtils.js';
+import { getHomepageLocationOptions } from './homepageUtils.js';
 import HomepageSearch from './HomepageSearch.jsx';
-import HomepageEventsSection from './HomepageEventsSection.jsx';
 import HomepageImage from './HomepageImage.jsx';
-import HomepageVenueCarousel from './HomepageVenueCarousel.jsx';
-import HomepageTrustStrip from './HomepageTrustStrip.jsx';
-import BrandLogo from './components/common/BrandLogo.jsx';
 import AuthLayout from './components/AuthLayout.jsx';
 import AuthCard from './components/AuthCard.jsx';
+import Header from './components/Header/Header.jsx';
+import BrandLogo from './components/common/BrandLogo.jsx';
 import Logo from './components/Logo.js';
 import SplashScreen from './components/SplashScreen.jsx';
 import ContactTopBar from './ContactTopBar.js';
 import AppFooter from './AppFooter.js';
+import GuestRsvpPage from './GuestRsvpPage.jsx';
 import PublicNavigation from './PublicNavigation.jsx';
+import aboutHeroImage from './assets/auth-bg.jpg';
 import { getEventCategoryTranslationKey, getListingFiltersFromPath, validateCategoryName } from './publicNavigationUtils.js';
+import PostsFeed, { PostDetailPage } from './PostsFeed.jsx';
 const CompareVendorsPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ CompareVendorsPage }) => ({ default: CompareVendorsPage })));
 const EventCalendarPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ EventCalendarPage }) => ({ default: EventCalendarPage })));
 const MyFavoritesPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ MyFavoritesPage }) => ({ default: MyFavoritesPage })));
@@ -45,10 +65,10 @@ const PopularVenuesPage = React.lazy(() => import('./NavigationFeatures.jsx').th
 const RecentlyViewedPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ RecentlyViewedPage }) => ({ default: RecentlyViewedPage })));
 const RecommendationsPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ RecommendationsPage }) => ({ default: RecommendationsPage })));
 import { getComparedServiceIds, getComparedVendorIds, toggleComparedService, toggleComparedVendor } from './navigationFeatureUtils.js';
-import HorizontalCarousel from './HorizontalCarousel.jsx';
 import { clearDemoSession, isValidDemoPassword, readDemoProfile, readDemoSession, saveDemoAccount, saveDemoProfile, saveDemoSession } from './utils/demoAuth.js';
 import { readDemoProfilePhoto, removeDemoProfilePhoto, saveDemoProfilePhoto } from './utils/demoProfileStorage.js';
 import { buildOAuthStartUrl, getConfiguredOAuthProviders } from './oauthProviders.js';
+import { getRegistrationPasswordValidation, isValidRegistrationPhone, validateRegistrationForm } from './registrationValidation.js';
 const pageModules = () => import('./pages/index.jsx');
 const EventCountdown = React.lazy(() => pageModules().then(({ EventCountdown }) => ({ default: EventCountdown })));
 const EventDetailsPage = React.lazy(() => pageModules().then(({ EventDetailsPage }) => ({ default: EventDetailsPage })));
@@ -70,46 +90,47 @@ import {
 import { createOrganizerDashboardOverviewRequests } from './organizerDashboardData.js';
 import { getVendorDashboardEndpoints } from './vendorDashboardData.js';
 import { requestDashboardData } from './dashboardRequests.js';
-const adminModules = () => import('./dashboards/admin/index.jsx');
-const AdminUserManagement = React.lazy(() => adminModules().then(({ AdminUserManagement }) => ({ default: AdminUserManagement })));
-const AdminRoleManagement = React.lazy(() => adminModules().then(({ AdminRoleManagement }) => ({ default: AdminRoleManagement })));
-const AdminVendorVerification = React.lazy(() => adminModules().then(({ AdminVendorVerification }) => ({ default: AdminVendorVerification })));
-const AdminVendorManagement = React.lazy(() => adminModules().then(({ AdminVendorManagement }) => ({ default: AdminVendorManagement })));
-const AdminEventManagement = React.lazy(() => adminModules().then(({ AdminEventManagement }) => ({ default: AdminEventManagement })));
-const AdminBookingManagement = React.lazy(() => adminModules().then(({ AdminBookingManagement }) => ({ default: AdminBookingManagement })));
-const AdminReviewsComplaints = React.lazy(() => adminModules().then(({ AdminReviewsComplaints }) => ({ default: AdminReviewsComplaints })));
-const AdminPaymentManagement = React.lazy(() => adminModules().then(({ AdminPaymentManagement }) => ({ default: AdminPaymentManagement })));
-const AdminPaymentsManagement = React.lazy(() => adminModules().then(({ AdminPaymentsManagement }) => ({ default: AdminPaymentsManagement })));
-const AdminRefundManagement = React.lazy(() => adminModules().then(({ AdminRefundManagement }) => ({ default: AdminRefundManagement })));
-const AdminNotifications = React.lazy(() => adminModules().then(({ AdminNotifications }) => ({ default: AdminNotifications })));
-const AdminDashboardOverview = React.lazy(() => adminModules().then(({ AdminDashboardOverview }) => ({ default: AdminDashboardOverview })));
-const AdminAuditLogs = React.lazy(() => adminModules().then(({ AdminAuditLogs }) => ({ default: AdminAuditLogs })));
-const AdminProfile = React.lazy(() => adminModules().then(({ AdminProfile }) => ({ default: AdminProfile })));
-const AdminSystemSettings = React.lazy(() => adminModules().then(({ AdminSystemSettings }) => ({ default: AdminSystemSettings })));
-const AdminHeroImages = React.lazy(() => adminModules().then(({ AdminHeroImages }) => ({ default: AdminHeroImages })));
+const AdminUserManagement = React.lazy(() => import('./AdminUserManagement.jsx'));
+const AdminRoleManagement = React.lazy(() => import('./AdminRoleManagement.jsx'));
+const AdminVendorVerification = React.lazy(() => import('./AdminVendorVerification.jsx'));
+const AdminVendorManagement = React.lazy(() => import('./AdminVendorManagement.jsx'));
+const AdminEventManagement = React.lazy(() => import('./AdminEventManagement.jsx'));
+const AdminBookingManagement = React.lazy(() => import('./AdminBookingManagement.jsx'));
+const AdminReviewsComplaints = React.lazy(() => import('./AdminReviewsComplaints.jsx'));
+const AdminPaymentManagement = React.lazy(() => import('./AdminPaymentManagement.jsx'));
+const AdminPaymentsManagement = React.lazy(() => import('./AdminPaymentsManagement.jsx'));
+const AdminRefundManagement = React.lazy(() => import('./AdminRefundManagement.jsx'));
+const AdminNotifications = React.lazy(() => import('./AdminNotifications.jsx'));
+const AdminDashboardOverview = React.lazy(() => import('./AdminDashboardOverview.jsx'));
+const AdminAuditLogs = React.lazy(() => import('./AdminAuditLogs.jsx'));
+const AdminProfile = React.lazy(() => import('./AdminProfile.jsx'));
+const AdminSystemSettings = React.lazy(() => import('./AdminSystemSettings.jsx'));
+const AdminHeroImages = React.lazy(() => import('./AdminHeroImages.jsx'));
+const AdminHomepageContent = React.lazy(() => import('./AdminHomepageContent.jsx'));
+const AdminPosts = React.lazy(() => import('./AdminPosts.jsx'));
 import HomeHeroSlider from './HomeHeroSlider.jsx';
 import './vendorDirectory.css';
 
 const DEMO_AUTH_ENABLED = false;
 const menu = [
   ['overview','Dashboard Overview',LayoutDashboard],
+  ['posts','Posts & Announcements',BookOpen],
   ['users','User Management',Users],
-  ['vendors','Vendor Management',Store],
-  ['vendor-verification','Vendor Verification',ShieldCheck],
-  ['categories','Categories',Tags],
   ['events','Event Management',CalendarDays],
   ['bookings','Booking Management',ClipboardList],
+  ['vendors','Vendor Management',Store],
   ['payments','Payment Management',CreditCard],
-  ['refunds','Refund Management',RotateCcw],
   ['reports','Reports & Analytics',BarChart3],
   ['notifications','Notifications',Bell],
-  ['messages','Contact Messages',Mail],
   ['settings','System Settings',Settings],
   ['audit-logs','Audit Logs',History],
+  ['messages','Contact Management',MessageSquareWarning],
+  ['roles','Role Management',Shield],
   ['profile','Administrator Profile',UserCircle],
   ['logout','Logout',LogOut],
 ];
 const menuGroups = [{ id: 'admin', label: '', items: menu }];
+const staticAdminMenuGroups = menuGroups;
 const modules = {
   users:{title:'User Management', endpoint:'users', columns:['id','full_name','email','phone','roles','status','created_at'], fields:[['full_name','Full name','text'],['email','Email','email'],['phone','Phone','text']], create:true, actions:['role','status']},
   roles:{title:'Role and Permission Management', endpoint:'roles', columns:['id','name','description','is_active','created_at'], fields:[['name','Role name','text'],['description','Description','text']], create:true, actions:['permissions']},
@@ -286,9 +307,10 @@ async function api(path, options={}) {
       data: options.body,
       signal: options.signal,
       responseType: options.responseType,
+      timeout: options.timeout,
       headers: { ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {}) },
     });
-    if (['/platform/login', '/auth/login', '/platform/register'].includes(path)) setPlatformSessionHint();
+    if (['/platform/login', '/auth/login', '/platform/account/verification/verify'].includes(path)) setPlatformSessionHint();
     if (['/platform/logout', '/auth/logout'].includes(path)) clearPlatformSessionHint();
     if (response.status === 204) return null;
     return response.data === '' || response.data === undefined ? {} : response.data;
@@ -616,8 +638,11 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
   const [notificationActionError, setNotificationActionError] = useState('');
   const [notificationRetry, setNotificationRetry] = useState(0);
   const [notificationBusy, setNotificationBusy] = useState(false);
-  const [siteContactInfo, setSiteContactInfo] = useState({});
+  const [socketStatus, setSocketStatus] = useState('disconnected');
+  const [siteContactInfo, setSiteContactInfo] = useState(buildContactInfo());
+  const [contactInfoLoading, setContactInfoLoading] = useState(true);
   const [contactInfoError, setContactInfoError] = useState(false);
+  const [contactInfoRetry, setContactInfoRetry] = useState(0);
   const isAuthenticated = Boolean(user);
   const routePath = currentPath.split('?')[0];
   const accountMenuRef = useRef(null);
@@ -637,6 +662,8 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
 
   useEffect(() => {
     const controller = new AbortController();
+    setContactInfoLoading(true);
+    setContactInfoError(false);
     api('/contact', { signal: controller.signal })
       .then((response) => {
         if (!response?.data?.contact || typeof response.data.contact !== 'object') {
@@ -649,9 +676,12 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
         if (controller.signal.aborted) return;
         setContactInfoError(true);
         console.error('Public contact settings could not be loaded:', error.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setContactInfoLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [contactInfoRetry]);
 
   useEffect(() => {
     if (!notificationEndpoint) {
@@ -691,6 +721,36 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
 
     return () => controller.abort();
   }, [notificationEndpoint, notificationRetry, role]);
+
+  useEffect(() => {
+    if (!notificationEndpoint || authSessionState.status !== 'authenticated') {
+      setSocketStatus('disconnected');
+      return undefined;
+    }
+    let origin;
+    try {
+      origin = new URL(apiClient.defaults.baseURL || window.location.origin, window.location.origin).origin;
+    } catch {
+      setSocketStatus('unavailable');
+      return undefined;
+    }
+    const socket = io(origin, {
+      withCredentials: true,
+      reconnection: true,
+      reconnectionDelayMax: 5000,
+    });
+    setSocketStatus('connecting');
+    socket.on('connect', () => setSocketStatus('connected'));
+    socket.on('disconnect', () => setSocketStatus('connecting'));
+    socket.on('connect_error', () => setSocketStatus('unavailable'));
+    socket.on('notification:new', () => {
+      setNotificationRetry((retry) => retry + 1);
+    });
+    return () => {
+      socket.disconnect();
+      setSocketStatus('disconnected');
+    };
+  }, [authSessionState.status, notificationEndpoint, role, user?.id]);
 
   useEffect(() => {
     function handlePointerDown(event) {
@@ -750,13 +810,16 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
     onNavigate(role === 'admin' ? '/admin/notifications' : `${dashboardPath}?view=notifications`);
   }
 
-  return <>
+  return <Header>
     <a className="skip-to-content" href="#main-content">{translate('skipToContent', language)}</a>
-    <ContactTopBar contactInfo={siteContactInfo} contactError={contactInfoError}>
+    <ContactTopBar
+      contactInfo={siteContactInfo}
+      contactLoading={contactInfoLoading}
+      contactError={contactInfoError}
+      onRetryContact={() => setContactInfoRetry((retry) => retry + 1)}
+    >
       <LanguageSelector user={user} showIcon={false} />
-      <span className="utility-divider" aria-hidden="true" />
       <ThemeToggle />
-      <span className="utility-divider" aria-hidden="true" />
       {isAuthenticated ? <details className="public-account" ref={accountMenuRef}>
         <summary className="public-account-trigger" aria-label={`${displayName}, ${translate(`${role}Dashboard`, language)}. ${translate('accountControl', language)}`}>
           <span className="public-account-avatar" aria-hidden="true">{displayName.trim().charAt(0).toUpperCase()}</span>
@@ -789,10 +852,10 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
           mobileOpen={mobileMenuOpen}
           onCloseMobile={closeMobileMenu}
           onNavigate={onNavigate}
-          api={api}
-          user={user}
           contactInfo={siteContactInfo}
+          contactSettingsLoading={contactInfoLoading}
           contactSettingsError={contactInfoError}
+          onRetryContact={() => setContactInfoRetry((retry) => retry + 1)}
         />
         <div className="header-actions public-header-actions">
           <div className="public-header-tools" ref={headerToolsRef}>
@@ -800,7 +863,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
               <button type="button" className="public-header-icon-button public-notification-toggle" aria-label={`${translate('notifications', language)}${unreadCount ? `, ${unreadCount} ${translate('unread', language)}` : ''}`} title={translate('notifications', language)} aria-expanded={notificationsOpen} aria-controls="header-notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}><Bell size={19} aria-hidden="true"/>{unreadCount > 0 && <span className="notification-count" aria-label={`${unreadCount} ${translate('unread', language)}`}>{formatNotificationBadgeCount(unreadCount)}</span>}</button>
               {notificationsOpen && <section id="header-notifications-panel" className="public-notification-panel" aria-label={translate('notifications', language)} aria-live="polite">
                 <div className="public-notification-heading">
-                  <div><strong>{translate('notifications', language)}</strong><span>{unreadCount ? `${unreadCount} ${translate('unread', language)}` : translate('allCaughtUp', language)}</span></div>
+                  <div><strong>{translate('notifications', language)}</strong><span>{unreadCount ? `${unreadCount} ${translate('unread', language)}` : translate('allCaughtUp', language)}</span><small className={`notification-connection-status is-${socketStatus}`}>{translate(`socketStatus${socketStatus.charAt(0).toUpperCase()}${socketStatus.slice(1)}`, language)}</small></div>
                   {unreadCount > 0 && <button type="button" onClick={markAllNotificationsRead} disabled={notificationBusy}>{translate('markAllAsRead', language)}</button>}
                 </div>
                 {notificationLoading ? <div className="public-notification-empty" role="status">{translate('notificationsLoading', language)}</div>
@@ -827,7 +890,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
       </div>
     </header>
     {['error', 'rate-limited', 'waking'].includes(authSessionState.status) && <SessionStatusNotice sessionState={authSessionState} />}
-  </>;
+  </Header>;
 }
 
 function LanguageFlag({ language }) {
@@ -1211,11 +1274,6 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
 
   return <header className={`dashboard-header ${sidebarExpanded ? 'sidebar-expanded' : ''}`} ref={headerRef}>
     <div className="dashboard-header-start">
-      <a className="dashboard-brand" href="/" aria-label="EventHub home">
-        <Logo className="dashboard-brand-full" size="sm" variant="mono-white" />
-        <Logo className="dashboard-brand-icon" size="xs" variant="icon" />
-        <span>EventHub</span>
-      </a>
       <button className="icon-button dashboard-sidebar-toggle" type="button" onClick={onToggleSidebar} aria-label={sidebarExpanded ? 'Collapse dashboard navigation' : 'Expand dashboard navigation'} aria-expanded={sidebarExpanded} title={sidebarExpanded ? 'Collapse navigation' : 'Expand navigation'}>{sidebarExpanded ? <PanelLeftClose size={19}/> : <PanelLeftOpen size={19}/>}</button>
     </div>
     {isCustomer && <form className="dashboard-global-search" role="search" onSubmit={submitGlobalSearch}>
@@ -1496,6 +1554,7 @@ function SearchResultsPage({ initialQuery, initialCategory = '', initialLocation
 }
 
 function VendorApplicationPage({ user, onNavigate }) {
+  const language = useLanguage();
   const [application, setApplication] = useState(null);
   const [categories, setCategories] = useState([]);
   const [documents, setDocuments] = useState([]);
@@ -1647,485 +1706,40 @@ function VendorApplicationPage({ user, onNavigate }) {
 function PublicOverview({ user, currentPath, onNavigate, onLogout }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
-  const [vendors, setVendors] = useState([]);
-  const [services, setServices] = useState([]);
-  const [events, setEvents] = useState([]);
-  const [featuredEvents, setFeaturedEvents] = useState([]);
-  const [popularVenues, setPopularVenues] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [eventCategories, setEventCategories] = useState([]);
-  const [testimonials, setTestimonials] = useState([]);
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [loadErrors, setLoadErrors] = useState({});
-  const [retryKey, setRetryKey] = useState(0);
-  const [savedVendorIds, setSavedVendorIds] = useState([]);
-  const [savedVendorCategories, setSavedVendorCategories] = useState([]);
-  const [favoriteBusyId, setFavoriteBusyId] = useState(null);
-  const [favoriteMessage, setFavoriteMessage] = useState('');
-  const [favoriteError, setFavoriteError] = useState('');
-  const [requestService, setRequestService] = useState(null);
-
-  const translateCategoryName = (name) => {
-    const key = getHomepageCategoryTranslationKey(name);
-    return key ? t(key) : translateText(name, language);
-  };
-
-  const categoryCards = categories.map((category) => ({
-    ...category,
-    path: `/service-categories/${encodeURIComponent(category.slug || category.name)}`,
-  }));
 
   useEffect(() => {
-    const controller = new AbortController();
-    async function loadLandingData() {
-      setLoading(true);
-      const results = await Promise.allSettled([
-        api('/about/homepage-statistics', { signal: controller.signal }),
-        api('/platform/categories', { signal: controller.signal }),
-        api('/platform/vendors?page=1&limit=4&sort=recommended', { signal: controller.signal }),
-        api('/platform/services?page=1&limit=4&sort=recommended', { signal: controller.signal }),
-        api('/platform/events?filter=upcoming&page=1&limit=6&sort=upcoming', { signal: controller.signal }),
-        api('/platform/events?filter=featured&status=upcoming&page=1&limit=6&sort=upcoming', { signal: controller.signal }),
-        api('/platform/events/categories', { signal: controller.signal }),
-        api('/platform/events/popular-venues?limit=12', { signal: controller.signal }),
-      ]);
-      if (controller.signal.aborted) return;
-
-      const [statisticsResult, categoriesResult, vendorsResult, servicesResult, eventsResult, featuredResult, eventCategoriesResult, venuesResult] = results;
-      const nextErrors = {};
-      const getData = (result, key, expected = 'array') => {
-        if (result.status === 'rejected') {
-          nextErrors[key] = true;
-          return null;
-        }
-        const data = result.value?.data;
-        const valid = expected === 'object'
-          ? data && typeof data === 'object' && !Array.isArray(data)
-          : Array.isArray(data);
-        if (!valid) nextErrors[key] = true;
-        return valid ? data : null;
-      };
-      const statistics = getData(statisticsResult, 'statistics', 'object');
-      const categoryData = getData(categoriesResult, 'categories');
-      const vendorData = getData(vendorsResult, 'vendors');
-      const serviceData = getData(servicesResult, 'services');
-      const eventData = getData(eventsResult, 'events');
-      const featuredData = getData(featuredResult, 'featuredEvents');
-      const eventCategoryData = getData(eventCategoriesResult, 'eventCategories');
-      const venueData = getData(venuesResult, 'venues');
-      const reviewVendors = Array.isArray(vendorData)
-        ? vendorData.filter((vendor) => vendor?.id && (
-          vendor.verified === true
-          || vendor.verificationStatus === 'verified'
-          || vendor.verification_status === 'verified'
-        )).slice(0, 4)
-        : [];
-      const reviewResults = await Promise.allSettled(reviewVendors.map((vendor) =>
-        api(`/platform/vendors/${encodeURIComponent(vendor.id)}`, { signal: controller.signal })));
-      if (controller.signal.aborted) return;
-      const validReviewResults = reviewResults.filter((result) =>
-        result.status === 'fulfilled' && Array.isArray(result.value?.data?.reviews));
-      if (reviewVendors.length > 0 && validReviewResults.length === 0) nextErrors.testimonials = true;
-      const reviewGroups = reviewResults.flatMap((result, index) => (
-        result.status === 'fulfilled' && Array.isArray(result.value?.data?.reviews)
-          ? [{ vendor: reviewVendors[index], reviews: result.value.data.reviews }]
-          : []
-      ));
-      setSummary(statistics && typeof statistics === 'object' ? statistics : null);
-      setCategories(Array.isArray(categoryData) ? categoryData : []);
-      setVendors(Array.isArray(vendorData) ? vendorData : []);
-      setServices(Array.isArray(serviceData) ? serviceData : []);
-      setEvents(Array.isArray(eventData) ? eventData : []);
-      setFeaturedEvents(Array.isArray(featuredData) ? featuredData : featuredData && typeof featuredData === 'object' ? [featuredData] : []);
-      setPopularVenues(getHomepageVenueCards(
-        Array.isArray(venueData) ? venueData : [],
-        [
-          ...(Array.isArray(eventData) ? eventData : []),
-          ...(Array.isArray(featuredData) ? featuredData : featuredData && typeof featuredData === 'object' ? [featuredData] : []),
-        ],
-      ));
-      setEventCategories(Array.isArray(eventCategoryData) ? eventCategoryData : []);
-      setTestimonials(getHomepageTestimonials(reviewGroups));
-      setLoadErrors(nextErrors);
-      setLoading(false);
-    }
-
-    loadLandingData();
-    return () => controller.abort();
-  }, [retryKey]);
-
-  useEffect(() => {
-    if (!user || !['customer', 'organizer'].includes(user.role)) {
-      setSavedVendorIds([]);
-      setSavedVendorCategories([]);
-      return undefined;
-    }
-    const controller = new AbortController();
-    const endpoint = user.role === 'organizer' ? '/platform/organizer/favorites' : '/customer/favorites';
-    api(endpoint, { signal: controller.signal }).then((response) => {
-      if (!controller.signal.aborted) {
-        const savedVendors = Array.isArray(response?.data) ? response.data : [];
-        setSavedVendorIds(savedVendors.map((vendor) => Number(vendor.id)).filter(Number.isFinite));
-        setSavedVendorCategories(savedVendors.map((vendor) => String(vendor.category || '').trim().toLocaleLowerCase()).filter(Boolean));
-        setFavoriteError('');
-      }
-    }).catch((error) => {
-      if (error.name !== 'AbortError' && !controller.signal.aborted) setFavoriteError(error.message || t('publicHomeFavoriteFailed'));
-    });
-    return () => controller.abort();
-  }, [user?.id, user?.role]);
-
-  const displayVendors = vendors.filter((vendor) => vendor.verified === true || vendor.verificationStatus === 'verified' || vendor.verification_status === 'verified').slice(0, 4);
-  const displayServices = services.slice(0, 4);
-  const stats = getHomepageStatistics(summary);
-  const savedCategorySet = new Set(savedVendorCategories);
-  const recommendedVendors = user && savedCategorySet.size
-    ? displayVendors.filter((vendor) => !savedVendorIds.includes(Number(vendor.id)) && savedCategorySet.has(String(vendor.category || '').trim().toLocaleLowerCase()))
-    : [];
-  const servicePackages = services.flatMap((service) => (Array.isArray(service.packages) ? service.packages : [])
-    .filter((item) => item?.isActive !== false && item?.is_active !== 0 && (!item?.status || ['active', 'published'].includes(String(item.status).toLowerCase())))
-    .map((item) => ({ ...item, serviceId: service.id, serviceTitle: service.title })));
-  async function toggleVendorFavorite(vendor) {
-    const supportedRole = user && ['customer', 'organizer'].includes(user.role);
-    if (!supportedRole) {
-      try {
-        sessionStorage.setItem('eventhub_after_login', '/');
-      } catch (error) {
-        console.error('Could not save the post-login destination:', error);
-      }
-      onNavigate('/login');
-      return;
-    }
-    if (!vendor?.id || favoriteBusyId !== null) return;
-
-    const vendorId = Number(vendor.id);
-    const wasSaved = savedVendorIds.includes(vendorId);
-    const nextSaved = wasSaved ? savedVendorIds.filter((id) => id !== vendorId) : [...savedVendorIds, vendorId];
-    const endpoint = user.role === 'organizer' ? '/platform/organizer/favorites' : '/customer/favorites';
-    setSavedVendorIds(nextSaved);
-    setFavoriteBusyId(vendorId);
-    setFavoriteError('');
-    setFavoriteMessage('');
-    try {
-      await api(wasSaved ? `${endpoint}/${vendorId}` : endpoint, {
-        method: wasSaved ? 'DELETE' : 'POST',
-        body: wasSaved ? undefined : JSON.stringify({ vendorId }),
+    const params = new URLSearchParams(String(currentPath).split('?')[1] || '');
+    if (params.get('section') !== 'updates') return undefined;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById('homepage-featured-updates')?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
       });
-      setFavoriteMessage(t(wasSaved ? 'publicHomeRemovedVendor' : 'publicHomeSavedVendor'));
-    } catch (error) {
-      setSavedVendorIds(savedVendorIds);
-      setFavoriteError(error.message || t('publicHomeFavoriteFailed'));
-    } finally {
-      setFavoriteBusyId(null);
-    }
-  }
-
-  function becomeVendor() {
-    if (!user) {
-      onNavigate('/vendor-application');
-    } else if (user.role === 'vendor') {
-      onNavigate('/vendor/dashboard');
-    } else if (user.role === 'admin') {
-      onNavigate('/admin');
-    } else {
-      onNavigate('/vendor-application');
-    }
-  }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [currentPath]);
 
   return <>
     <AppHeader user={user} currentPath={currentPath || '/'} onNavigate={onNavigate} onLogout={onLogout} onOpenLogin={() => onNavigate('/login')} onOpenRegister={() => onNavigate('/register')} />
     <main className="platform-landing" id="main-content" tabIndex="-1">
       <section className="homepage-hero">
-        <HomeHeroSlider onNavigate={onNavigate} />
+        <HomeHeroSlider onNavigate={onNavigate}/>
         <div className="homepage-hero-content">
-          <p className="homepage-welcome-badge"><Sparkles size={14} aria-hidden="true"/>{t('publicHomeHeroWelcome')}</p>
           <h1 aria-label={`${t('publicHomeHeroTitle')} ${t('publicHomeHeroAccent')}`}>
             <span className="homepage-hero-title-line">{t('publicHomeHeroTitle')}</span>
             <span className="homepage-hero-accent">{t('publicHomeHeroAccent')}</span>
           </h1>
           <p>{t('publicHomeHeroDescription')}</p>
-          <div className="cta-row">
-            <button className="button" type="button" onClick={() => onNavigate('/events')}>{t('publicNavBrowseEvents')}</button>
-            <button className="button homepage-hero-outline" type="button" onClick={() => onNavigate('/vendors')}>{t('findVendorsNav')}</button>
-            <button className="button homepage-hero-outline" type="button" onClick={() => onNavigate('/services')}>{t('browseServices')}</button>
-          </div>
         </div>
       </section>
-
       <div className="homepage-search-panel">
         <HomepageSearch api={api} onNavigate={onNavigate} />
-        {categories.length > 0 && <div className="homepage-quick-categories" aria-label={t('publicHomeQuickCategories')}>
-          <span>{t('publicHomeQuickCategories')}</span>
-          {categories.slice(0, 5).map((category) => <button key={category.id} type="button" onClick={() => onNavigate(`/search?category=${encodeURIComponent(category.name)}`)}>{translateCategoryName(category.name)}</button>)}
-        </div>}
       </div>
-
-      <Reveal className="section-block" direction="up">
-        <HomepageVenueCarousel
-          venues={popularVenues}
-          loading={loading}
-          error={Boolean(loadErrors.venues)}
-          onRetry={() => setRetryKey((value) => value + 1)}
-          onNavigate={onNavigate}
-        />
-      </Reveal>
-
-      <Reveal className="stat-strip" direction="up">
-        {loading ? <div className="home-stat-skeletons" role="status" aria-label={t('publicHomeStatisticsLoading')}><span/><span/><span/><span/></div>
-          : loadErrors.statistics ? <div className="home-data-error" role="alert"><span>{t('publicStatisticsUnavailable')}</span><button type="button" onClick={() => setRetryKey((value) => value + 1)}>{t('publicHomeRetry')}</button></div>
-            : stats.map(({ label, value, rating }) => <div key={label} className="stat-pill"><strong>{rating ? `${value.toLocaleString(language === 'am' ? 'am-ET' : 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}/5` : value.toLocaleString(language === 'am' ? 'am-ET' : 'en-US')}</strong><span>{t(label)}</span></div>)}
-      </Reveal>
-
-      {!loading && <HomepageTrustStrip summary={summary} />}
-
-      <Reveal className="section-block" direction="up">
-        <div className="section-header compact-header">
-          <div>
-            <p className="eyebrow">{t('popularCategories')}</p>
-            <h2>{t('exploreServicesByType')}</h2>
-          </div>
-          <button className="button secondary small" onClick={() => onNavigate('/categories')}>{t('browseAll')}</button>
-        </div>
-        {loadErrors.categories && <div className="home-data-error" role="alert">{t('publicHomeDataUnavailable')}<button type="button" onClick={() => setRetryKey((value) => value + 1)}>{t('publicHomeRetry')}</button></div>}
-        <HorizontalCarousel label={t('popularCategories')}>
-          {loading ? <div className="home-card-skeletons" role="status" aria-label={t('publicHomeCategoriesLoading')}><span/><span/><span/><span/></div>
-            : !loadErrors.categories && !categories.length
-            ? <div className="empty-card">{t('publicNoCategories')} <button type="button" className="button secondary small" onClick={() => onNavigate('/categories')}>{t('publicBrowseCategories')}</button></div>
-            : categoryCards.map((category) => (
-            <button key={category.name} type="button" className="category-card" onClick={() => onNavigate(category.path)}>
-              <HomepageImage className="category-card-image" src={category.image} alt={translateCategoryName(category.name)} fallbackLabel={t('publicHomeImageUnavailable').replace('{name}', translateCategoryName(category.name))} />
-              <span className="category-card-copy">
-                <span className="category-card-name">{translateCategoryName(category.name)}</span>
-                <span className="category-card-description">{category.description ? translateText(category.description, language) : t('availableServiceCategory')}</span>
-                {(() => {
-                  const counts = getHomepageCategoryCounts(category);
-                  const labels = [];
-                  if (counts.vendorCount !== null) labels.push(`${counts.vendorCount.toLocaleString(language === 'am' ? 'am-ET' : 'en-US')} ${t('publicHomeVendorCount')}`);
-                  if (counts.serviceCount !== null) labels.push(`${counts.serviceCount.toLocaleString(language === 'am' ? 'am-ET' : 'en-US')} ${t('publicHomeServiceCount')}`);
-                  return labels.length ? <span className="category-card-counts">{labels.join(' · ')}</span> : null;
-                })()}
-              </span>
-            </button>
-          ))}
-        </HorizontalCarousel>
-      </Reveal>
-
-      <Reveal className="section-block" direction="up">
-        <HomepageEventsSection title={t('publicHomeFeaturedEvents')} events={featuredEvents} loading={loading} error={loadErrors.featuredEvents} onRetry={() => setRetryKey((value) => value + 1)} onNavigate={onNavigate}/>
-      </Reveal>
-
-      <Reveal className="section-block" direction="up">
-        <div className="section-header compact-header">
-          <div>
-            <p className="eyebrow">{t('publicEventDiscovery')}</p>
-            <h2>{t('publicHomeEventCategories')}</h2>
-          </div>
-          <button className="button secondary small" type="button" onClick={() => onNavigate('/events')}>{t('exploreEvents')}</button>
-        </div>
-        {loadErrors.eventCategories && <div className="home-data-error" role="alert">{t('publicHomeDataUnavailable')}<button type="button" onClick={() => setRetryKey((value) => value + 1)}>{t('publicHomeRetry')}</button></div>}
-        <div className="card-grid">
-          {loading ? <div className="home-card-skeletons" role="status" aria-label={t('publicHomeCategoriesLoading')}><span/><span/><span/><span/></div>
-            : loadErrors.eventCategories ? null
-              : eventCategories.length ? eventCategories.slice(0, 8).map((category) => (
-                <button key={category.id} type="button" className="category-card" onClick={() => onNavigate(`/events?category=${encodeURIComponent(category.id)}`)}>
-                  <HomepageImage className="category-card-image" src={category.image} alt={translateCategoryName(category.name)} fallbackLabel={t('publicHomeImageUnavailable').replace('{name}', translateCategoryName(category.name))}/>
-                  <span className="category-card-copy">
-                    <span className="category-card-name">{translateCategoryName(category.name)}</span>
-                    <span className="category-card-description">{category.description ? translateText(category.description, language) : t('exploreEvents')}</span>
-                    <span className="category-card-counts">{Number(category.total || 0).toLocaleString(language === 'am' ? 'am-ET' : 'en-US')} {t('publicHomeEventCount')}</span>
-                  </span>
-                </button>
-              ))
-              : <div className="empty-card">{t('publicNoCategories')} <button type="button" className="button secondary small" onClick={() => onNavigate('/events')}>{t('exploreEvents')}</button></div>}
-        </div>
-      </Reveal>
-
-      {user && recommendedVendors.length > 0 && <Reveal className="section-block" direction="up">
-        <div className="section-header compact-header">
-          <div>
-            <p className="eyebrow">{t('featuredVendors')}</p>
-            <h2>{t('publicHomeRecommendations')}</h2>
-          </div>
-          <button className="button secondary small" type="button" onClick={() => onNavigate('/vendors')}>{t('seeAllVendors')}</button>
-        </div>
-        <div className="card-grid">
-          {recommendedVendors.slice(0, 4).map((vendor) => {
-            const vendorName = vendor.business_name || vendor.name || t('publicHomeVendorFallback');
-            return <article className="vendor-card" key={`recommended-${vendor.id}`}>
-              <HomepageImage className="card-media-image" src={vendor.coverImageUrl || vendor.logoUrl || vendor.image || vendor.logo} alt={translateText(vendorName, language)} fallbackLabel={t('publicHomeImageUnavailable').replace('{name}', translateText(vendorName, language))}/>
-              <div className="card-body">
-                <div className="meta-row"><span>{vendor.category ? translateCategoryName(vendor.category) : t('publicHomeEventServices')}</span>{vendor.reviewCount > 0 && Number.isFinite(Number(vendor.rating)) && <span>★ {Number(vendor.rating).toFixed(1)}</span>}</div>
-                <h3>{vendorName}</h3>
-                <p>{vendor.description || vendor.city || vendor.location || t('publicHomeServiceAreaAvailable')}</p>
-                <button className="button secondary small" type="button" onClick={() => onNavigate(`/vendors/${encodeURIComponent(vendor.id)}`)}>{t('viewProfile')}</button>
-              </div>
-            </article>;
-          })}
-        </div>
-      </Reveal>}
-
-      <Reveal className="section-block" direction="up">
-        <div className="section-header compact-header">
-          <div>
-            <p className="eyebrow">{t('featuredVendors')}</p>
-            <h2>{t('publicHomePopularVendors')}</h2>
-          </div>
-          <button className="button secondary small" onClick={() => onNavigate('/vendors')}>{t('seeAllVendors')}</button>
-        </div>
-        {loadErrors.vendors && <div className="home-data-error" role="alert">{t('publicHomeDataUnavailable')}<button type="button" onClick={() => setRetryKey((value) => value + 1)}>{t('publicHomeRetry')}</button></div>}
-        {favoriteError && <p className="alert error" role="alert">{translateText(favoriteError, language)}</p>}
-        {favoriteMessage && <p className="alert success" role="status">{favoriteMessage}</p>}
-        <div className="card-grid">
-          {loading ? <div className="home-card-skeletons" role="status" aria-label={t('publicHomeVendorsLoading')}><span/><span/><span/><span/></div>
-            : displayVendors.length ? displayVendors.map((vendor) => {
-              const vendorName = vendor.business_name || vendor.name || t('publicHomeVendorFallback');
-              const vendorImage = vendor.coverImageUrl || vendor.logoUrl || vendor.image || vendor.logo;
-              const quoteService = Array.isArray(vendor.services) ? vendor.services.find((service) => service && service.published !== false && service.visibility !== 'private') : null;
-              const isVerified = vendor.verified === true || vendor.verificationStatus === 'verified' || vendor.verification_status === 'verified';
-              return (
-              <article key={vendor.id} className="vendor-card">
-                <div className="card-image-wrap">
-                  <HomepageImage className="card-media-image" src={vendorImage} alt={translateText(vendorName, language)} fallbackLabel={t('publicHomeImageUnavailable').replace('{name}', translateText(vendorName, language))} />
-                  {isVerified && <span className="verify-badge">{t('verified')}</span>}
-              </div>
-              <div className="card-body">
-                <div className="meta-row"><span>{vendor.category ? translateCategoryName(vendor.category) : t('publicHomeEventServices')}</span>{vendor.reviewCount > 0 && Number.isFinite(Number(vendor.rating)) && <span>★ {Number(vendor.rating).toFixed(1)} ({vendor.reviewCount})</span>}</div>
-                <h3>{vendorName}</h3>
-                <p>{vendor.description || vendor.city || vendor.location || t('publicHomeServiceAreaAvailable')}</p>
-                {Number.isFinite(Number(vendor.priceFrom)) && Number(vendor.priceFrom) > 0 && <p className="muted">{t('publicHomeFromPrice').replace('{amount}', Number(vendor.priceFrom).toLocaleString(language === 'am' ? 'am-ET' : 'en-US'))}</p>}
-                <div className="card-actions">
-                  <button className="button secondary small" type="button" onClick={() => onNavigate(vendor.id ? `/vendors/${encodeURIComponent(vendor.id)}` : '/vendors')}>{t('viewProfile')}</button>
-                  <button className="button small" type="button" onClick={() => quoteService ? setRequestService(quoteService) : onNavigate(vendor.id ? `/vendors/${encodeURIComponent(vendor.id)}` : '/vendors')}>{t('publicRequestQuoteButton')}</button>
-                  {(!user || ['customer', 'organizer'].includes(user.role)) && <button className="icon-button homepage-favorite-button" type="button" aria-label={`${t(savedVendorIds.includes(Number(vendor.id)) ? 'publicHomeRemoveSavedVendor' : 'publicHomeSaveVendor')}: ${vendorName}`} title={t(savedVendorIds.includes(Number(vendor.id)) ? 'publicHomeRemoveSavedVendor' : 'publicHomeSaveVendor')} aria-pressed={savedVendorIds.includes(Number(vendor.id))} disabled={favoriteBusyId === Number(vendor.id)} onClick={() => toggleVendorFavorite(vendor)}><Heart size={17} fill={savedVendorIds.includes(Number(vendor.id)) ? 'currentColor' : 'none'} aria-hidden="true"/></button>}
-                </div>
-              </div>
-            </article>
-          );}) : loadErrors.vendors ? null : <div className="empty-card">{t('noVendorProfiles')} <button type="button" className="button secondary small" onClick={() => onNavigate('/vendors')}>{t('seeAllVendors')}</button></div>}
-        </div>
-      </Reveal>
-
-      <Reveal className="section-block" direction="up">
-        <div className="section-header compact-header">
-          <div>
-            <p className="eyebrow">{t('publicHomeEventServices')}</p>
-            <h2>{t('publicHomeAvailableServices')}</h2>
-          </div>
-          <button className="button secondary small" onClick={() => onNavigate('/services')}>{t('browseServices')}</button>
-        </div>
-        {loadErrors.services && <div className="home-data-error" role="alert">{t('publicHomeDataUnavailable')}<button type="button" onClick={() => setRetryKey((value) => value + 1)}>{t('publicHomeRetry')}</button></div>}
-        <div className="card-grid">
-          {loading ? <div className="home-card-skeletons" role="status" aria-label={t('publicHomeServicesLoading')}><span/><span/><span/><span/></div>
-            : displayServices.length ? displayServices.map((service) => {
-              const serviceImage = service.images?.[0]?.url || service.image || service.coverImage;
-              return (
-            <article key={service.id} className="service-card">
-              <div className="card-image-wrap">
-                <HomepageImage className="card-media-image" src={serviceImage} alt={service.title} fallbackLabel={t('publicHomeImageUnavailable').replace('{name}', service.title || t('publicHomeEventService'))} />
-              </div>
-              <div className="card-body">
-                <div className="meta-row"><span>{service.category ? translateCategoryName(service.category) : t('publicHomeEventService')}</span>{service.reviewCount > 0 && Number.isFinite(Number(service.rating)) && <span>★ {Number(service.rating).toFixed(1)}</span>}</div>
-                <h3>{service.title}</h3>
-                <p>{service.description || service.vendorName || t('publicHomeServiceDetailsAvailable')}</p>
-                <div className="pricing-row">
-                  <strong>{service.price !== null && service.price !== undefined && service.price !== '' && Number.isFinite(Number(service.price)) && Number(service.price) >= 0 ? formatEventBudget(service.price, language) : t('requestQuote')}</strong>
-                  <button type="button" className="button small" onClick={() => setRequestService(service)}>{t('publicRequestService')}</button>
-                </div>
-                <button type="button" className="button secondary small" onClick={() => onNavigate(`/services/${encodeURIComponent(service.id)}`)}>{t('publicHomeViewDetails')}</button>
-              </div>
-            </article>
-          );}) : loadErrors.services ? null : <div className="empty-card">{t('noServicesPublished')} <button type="button" className="button secondary small" onClick={() => onNavigate('/services')}>{t('browseServices')}</button></div>}
-        </div>
-      </Reveal>
-
-      {!loading && servicePackages.length > 0 && <Reveal className="section-block" direction="up">
-        <div className="section-header compact-header">
-          <div>
-            <p className="eyebrow">{t('publicHomeEventServices')}</p>
-            <h2>{t('publicHomeServicePackages')}</h2>
-          </div>
-        </div>
-        <div className="card-grid homepage-package-grid">
-          {servicePackages.slice(0, 4).map((item, index) => {
-            const features = Array.isArray(item.includedFeatures) ? item.includedFeatures.filter((feature) => typeof feature === 'string' && feature.trim()) : [];
-            const extras = Array.isArray(item.extras) ? item.extras.filter((extra) => extra && typeof extra.name === 'string') : [];
-            return <article className="info-card homepage-package-card" key={item.id || `${item.serviceId}-${index}`}>
-              <p className="eyebrow">{item.serviceTitle}</p>
-              <h3>{item.name}</h3>
-              {item.description && <p>{item.description}</p>}
-              <strong className="homepage-event-price">{formatEventBudget(item.price, language) || t('requestQuote')}</strong>
-              {item.minimumBooking !== undefined && item.minimumBooking !== null && <small>{t('publicHomeMinimumBooking')}: {Number(item.minimumBooking).toLocaleString(language === 'am' ? 'am-ET' : 'en-US')}</small>}
-              <div><strong>{t('publicHomePackageIncludes')}</strong>{features.length ? <ul>{features.map((feature) => <li key={feature}>{feature}</li>)}</ul> : <p>{t('publicHomePackageNoFeatures')}</p>}</div>
-              {extras.length > 0 && <div><strong>{t('publicHomePackageExtras')}</strong>{extras.map((extra) => <p key={extra.name}>{extra.name}{extra.price !== undefined ? ` · ${formatEventBudget(extra.price, language) || ''}` : ''}</p>)}</div>}
-              <button type="button" className="button secondary small" onClick={() => onNavigate(`/services/${encodeURIComponent(item.serviceId)}`)}>{t('publicHomeViewDetails')}</button>
-            </article>;
-          })}
-        </div>
-      </Reveal>}
-
-      <Reveal className="section-block" direction="up">
-        <HomepageEventsSection title={t('publicHomeUpcomingEvents')} events={events} loading={loading} error={loadErrors.events} onRetry={() => setRetryKey((value) => value + 1)} onNavigate={onNavigate}/>
-      </Reveal>
-
-      <Reveal className="section-block" direction="up">
-        <div className="section-header compact-header">
-          <div>
-            <p className="eyebrow">{t('publicHomeTrustHeading')}</p>
-            <h2>{t('publicHomeTestimonials')}</h2>
-          </div>
-        </div>
-        {loadErrors.testimonials && <div className="home-data-error" role="alert">{t('publicHomeDataUnavailable')}<button type="button" onClick={() => setRetryKey((value) => value + 1)}>{t('publicHomeRetry')}</button></div>}
-        {testimonials.length > 0 ? <div className="card-grid">
-          {testimonials.map((testimonial) => <article className="info-card homepage-testimonial" key={testimonial.id}>
-            <p className="meta-row" aria-label={`${testimonial.rating}/5`}><span aria-hidden="true">{'★'.repeat(testimonial.rating)}</span></p>
-            <blockquote>{testimonial.quote}</blockquote>
-            <p className="muted">{testimonial.customerName}{testimonial.vendorName ? ` · ${testimonial.vendorName}` : ''}</p>
-          </article>)}
-        </div> : !loadErrors.testimonials && <div className="empty-card" role="status">{t('publicHomeNoTestimonials')}</div>}
-      </Reveal>
-
-      <Reveal className="section-block" direction="up">
-        <div className="section-header compact-header">
-          <div>
-            <p className="eyebrow">{t('publicHomeTrustHeading')}</p>
-            <h2>{t('publicHomeHowItWorks')}</h2>
-          </div>
-        </div>
-        <div className="process-grid">
-          {[
-            ['1', t('discover'), t('discoverCopy')],
-            ['2', t('compare'), t('compareCopy')],
-            ['3', t('bookStep'), t('bookCopy')],
-          ].map(([step, title, copy]) => (
-            <button type="button" key={step} className="process-card" onClick={() => onNavigate(step === '1' ? '/vendors' : step === '2' ? '/services' : '/events')}>
-              <span className="process-number">{step}</span>
-              <h3>{title}</h3>
-              <p>{copy}</p>
-              <span className="process-card-action">{step === '1' ? t('publicHomeVendorAction') : step === '2' ? t('publicHomeServiceAction') : t('publicHomeEventAction')}</span>
-            </button>
-          ))}
-        </div>
-      </Reveal>
-
-      <Reveal className="section-block" direction="up">
-        <div className="cta-banner">
-          <div>
-            <p className="eyebrow light">{t('readyToPlan')}</p>
-            <h2>{t('findRightPeople')}</h2>
-          </div>
-          <div className="cta-banner-actions">
-            <button className="button" onClick={() => onNavigate('/register')}>{t('publicHomeRegister')}</button>
-            <button className="button pale" onClick={() => onNavigate('/events')}>{t('publicHomeStartPlanning')}</button>
-            <button className="button" onClick={() => onNavigate('/vendors')}>{t('findVendorsNav')}</button>
-            <button className="button pale" onClick={becomeVendor}>{user?.role === 'vendor' ? t('publicHomeOpenVendorDashboard') : t('becomeVendor')}</button>
-          </div>
-        </div>
-      </Reveal>
+      <PostsFeed api={api} onNavigate={onNavigate} showHeading={false} showFilters={false}/>
     </main>
-    <AppFooter />
-    <BackToTopButton />
+    <AppFooter/>
+    <BackToTopButton/>
     <AIChatWidget user={user} onNavigate={onNavigate}/>
-    {requestService && <QuoteRequestModal service={requestService} user={user} onNavigate={onNavigate} onClose={() => setRequestService(null)} />}
   </>;
 }
 
@@ -3126,6 +2740,7 @@ function VendorsPage({ onNavigate, user, currentPath }) {
   const [comparedVendorIds, setComparedVendorIds] = useState(comparisonSelection.ids);
   const [compareNotice, setCompareNotice] = useState(comparisonSelection.error);
   const lastRoutePath = useRef(currentPath);
+  const vendorSearchInputRef = useRef(null);
 
   useEffect(() => {
     if (lastRoutePath.current === currentPath) return;
@@ -3144,6 +2759,19 @@ function VendorsPage({ onNavigate, user, currentPath }) {
     setSort(params.get('sort') || 'recommended');
     setFeaturedOnly(params.get('filter') === 'featured');
     setVerifiedOnly(params.get('verified') === 'true');
+  }, [currentPath]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(String(currentPath).split('?')[1] || '');
+    if (params.get('focus') !== 'search') return undefined;
+    const frame = requestAnimationFrame(() => {
+      vendorSearchInputRef.current?.focus({ preventScroll: true });
+      vendorSearchInputRef.current?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'center',
+      });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [currentPath]);
 
   const fetchVendors = useCallback(async (nextPage, nextFilters, signal) => {
@@ -3273,7 +2901,7 @@ function VendorsPage({ onNavigate, user, currentPath }) {
     {filterError && <div className="alert error" role="alert">{filterError}</div>}
     <div className="panel" style={{ padding: '18px 20px' }}>
       <div className="toolbar vendor-directory-toolbar">
-        <div className="search-box"><Search size={16}/><input aria-label={t('searchVendors')} value={searchInput} onChange={(event) => { setPage(1); setSearchInput(event.target.value); }} placeholder={t('searchVendors')} /></div>
+        <div className="search-box"><Search size={16}/><input ref={vendorSearchInputRef} id="vendor-directory-search" aria-label={t('searchVendors')} value={searchInput} onChange={(event) => { setPage(1); setSearchInput(event.target.value); }} placeholder={t('searchVendors')} /></div>
         <select className="filter-select" aria-label={t('allCategories')} value={category} onChange={(event) => { setPage(1); setCategory(event.target.value); }}>
           <option value="all">{t('allCategories')}</option>
           {categoryOptions.map((item) => <option key={item.id} value={item.slug || item.name}>{item.name}</option>)}
@@ -3355,10 +2983,19 @@ function readServicePage(path = '') {
   return Math.max(1, Number(params.get('page')) || 1);
 }
 
-function serviceListingPath(page = 1, search = '', category = '') {
+const SERVICE_SORT_OPTIONS = ['recommended', 'relevance', 'popular', 'newest', 'highest-rated', 'most-reviewed', 'price-low', 'price-high', 'alphabetical'];
+
+function readServiceSort(path = '') {
+  const params = new URLSearchParams(String(path).split('?')[1] || '');
+  const sort = params.get('sort') || 'recommended';
+  return SERVICE_SORT_OPTIONS.includes(sort) ? sort : 'recommended';
+}
+
+function serviceListingPath(page = 1, search = '', category = '', sort = 'recommended') {
   const params = new URLSearchParams();
   if (search.trim()) params.set('search', search.trim());
   if (category) params.set('category', category);
+  if (sort !== 'recommended') params.set('sort', sort);
   if (page > 1) params.set('page', String(page));
   const query = params.toString();
   return `/services${query ? `?${query}` : ''}`;
@@ -3376,6 +3013,7 @@ function ServicesPage({ onNavigate, user, currentPath }) {
   const [searchInput, setSearchInput] = useState(initialFilters.search);
   const [search, setSearch] = useState(initialFilters.search);
   const [category, setCategory] = useState(initialFilters.category);
+  const [sort, setSort] = useState(() => readServiceSort(currentPath));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [categoryError, setCategoryError] = useState('');
@@ -3388,11 +3026,13 @@ function ServicesPage({ onNavigate, user, currentPath }) {
     lastRoutePath.current = currentPath;
     const nextPage = readServicePage(currentPath);
     const nextFilters = getListingFiltersFromPath(currentPath);
+    const nextSort = readServiceSort(currentPath);
     setPage(nextPage);
     setSearchInput(nextFilters.search);
     setSearch(nextFilters.search);
     setCategory(nextFilters.category);
-    void loadServices(nextPage, nextFilters.search, nextFilters.category);
+    setSort(nextSort);
+    void loadServices(nextPage, nextFilters.search, nextFilters.category, nextSort);
   }, [currentPath]);
 
   useEffect(() => {
@@ -3400,7 +3040,7 @@ function ServicesPage({ onNavigate, user, currentPath }) {
     async function loadCategories() {
       setCategoryError('');
       try {
-        const response = await api('/platform/categories', { signal: controller.signal });
+        const response = await api('/platform/categories?scope=services', { signal: controller.signal });
         if (!controller.signal.aborted) setCategories(Array.isArray(response.data) ? response.data : []);
       } catch (issue) {
         if (issue.name !== 'AbortError' && !controller.signal.aborted) {
@@ -3413,14 +3053,14 @@ function ServicesPage({ onNavigate, user, currentPath }) {
     return () => controller.abort();
   }, [categoryRetry]);
 
-  async function loadServices(nextPage = 1, nextSearch = search, nextCategory = category) {
+  async function loadServices(nextPage = 1, nextSearch = search, nextCategory = category, nextSort = sort) {
     serviceRequestController.current?.abort();
     const controller = new AbortController();
     serviceRequestController.current = controller;
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams({ page: String(nextPage), limit: '12', sort: 'recommended' });
+      const params = new URLSearchParams({ page: String(nextPage), limit: '12', sort: nextSort });
       if (nextSearch.trim()) params.set('search', nextSearch.trim());
       if (nextCategory) params.set('category', nextCategory);
       const response = await api(`/platform/services?${params.toString()}`, { signal: controller.signal });
@@ -3438,22 +3078,23 @@ function ServicesPage({ onNavigate, user, currentPath }) {
   }
 
   useEffect(() => {
-    void loadServices(page);
+    void loadServices(page, search, category, sort);
     return () => serviceRequestController.current?.abort();
   }, []);
 
   const navigateToPage = (nextPage) => {
-    const path = serviceListingPath(nextPage, search, category);
+    const path = serviceListingPath(nextPage, search, category, sort);
     setPage(nextPage);
     if (path === currentPath) void loadServices(nextPage);
     else onNavigate(path);
   };
-  const updateServiceFilters = (nextSearch, nextCategory) => {
-    const path = serviceListingPath(1, nextSearch, nextCategory);
+  const updateServiceFilters = (nextSearch, nextCategory, nextSort = sort) => {
+    const path = serviceListingPath(1, nextSearch, nextCategory, nextSort);
     setSearch(nextSearch);
     setCategory(nextCategory);
+    setSort(nextSort);
     setPage(1);
-    if (path === currentPath) void loadServices(1, nextSearch, nextCategory);
+    if (path === currentPath) void loadServices(1, nextSearch, nextCategory, nextSort);
     else onNavigate(path);
   };
   return <main className="page-shell"><div className="content-stack">
@@ -3465,6 +3106,16 @@ function ServicesPage({ onNavigate, user, currentPath }) {
     }}>
       <label className="field"><span>Search services</span><input type="search" maxLength="120" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search services, vendors, or descriptions" /></label>
       <label className="field"><span>Category</span><select value={category} onChange={(event) => updateServiceFilters(searchInput.trim(), event.target.value)}><option value="">All categories</option>{categories.map((item) => <option value={item.slug || item.name} key={item.id}>{item.name}</option>)}</select></label>
+      <label className="field"><span>{t('publicSortServices')}</span><select value={sort} onChange={(event) => updateServiceFilters(searchInput.trim(), category, event.target.value)}>
+        <option value="recommended">{t('recommended')}</option>
+        <option value="highest-rated">{t('highestRated')}</option>
+        <option value="most-reviewed">{t('mostReviewed')}</option>
+        <option value="popular">{t('nav.discover.popularServices')}</option>
+        <option value="newest">{t('publicRecentlyAdded')}</option>
+        <option value="price-low">{t('priceLowHigh')}</option>
+        <option value="price-high">{t('priceHighLow')}</option>
+        <option value="alphabetical">{t('alphabetical')}</option>
+      </select></label>
       <button className="button" type="submit" disabled={loading}>{t('search')}</button>
     </form>
     {!loading && !error && <p role="status">{pagination.total ?? services.length} {t('publicServicesFound')}</p>}
@@ -3637,17 +3288,20 @@ function AboutPage({ onNavigate, currentPath }) {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
 
     async function loadAboutPage() {
       try {
         setLoading(true);
-        const response = await api('/about');
+        const response = await api('/about', { signal: controller.signal, timeout: 10_000 });
         if (active) {
           setAboutData(response?.data || null);
           setError('');
         }
       } catch (issue) {
-        console.error('About page content could not be loaded:', issue);
+        if (issue.name !== 'AbortError') {
+          console.error('About page content could not be loaded:', issue);
+        }
         if (active) {
           setError(t('aboutLoadError'));
         }
@@ -3657,7 +3311,10 @@ function AboutPage({ onNavigate, currentPath }) {
     }
 
     loadAboutPage();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [language, reloadKey]);
 
   useEffect(() => {
@@ -3665,49 +3322,64 @@ function AboutPage({ onNavigate, currentPath }) {
     setOpenFaq(null);
   }, [aboutPagePath]);
 
-  const closingCallToAction = <section className="about-cta">
-    <div><p className="about-eyebrow">{t('aboutCtaEyebrow')}</p><h2>{t('aboutCtaTitle')}</h2><p>{t('aboutCtaCopy')}</p></div>
-    <div className="about-button-row">
-      <button type="button" className="button" onClick={() => onNavigate('/vendors')}>{t('aboutFindVendors')}<ArrowRight size={16} aria-hidden="true"/></button>
-      <button type="button" className="button about-cta-secondary" onClick={() => onNavigate('/events')}>{t('aboutExploreEvents')}</button>
-      <button type="button" className="button about-cta-outline" onClick={() => onNavigate('/contact')}>{t('aboutContactUs')}</button>
-    </div>
-  </section>;
+  useEffect(() => {
+    const section = new URLSearchParams(String(currentPath || '').split('?')[1] || '').get('section');
+    if (aboutPagePath !== '/about/mission-vision' || !['mission', 'vision'].includes(section) || loading) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(`about-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [aboutPagePath, currentPath, loading]);
 
   const missionObjectives = ['aboutMissionObjective1', 'aboutMissionObjective2', 'aboutMissionObjective3', 'aboutMissionObjective4', 'aboutMissionObjective5', 'aboutMissionObjective6'];
   const visionPriorities = ['aboutVisionPriority1', 'aboutVisionPriority2', 'aboutVisionPriority3', 'aboutVisionPriority4', 'aboutVisionPriority5', 'aboutVisionPriority6'];
   const coreValues = [
-    { title: 'trustTransparency', icon: ShieldCheck },
-    { title: 'qualityService', icon: Award },
-    { title: 'customerSatisfaction', icon: Heart },
+    { title: 'aboutValueTrustTitle', description: 'aboutValueTrustCopy', icon: ShieldCheck },
+    { title: 'aboutValueTransparencyTitle', description: 'aboutValueTransparencyCopy', icon: Eye },
+    { title: 'aboutValueInnovationTitle', description: 'aboutValueInnovationCopy', icon: Sparkles },
+    { title: 'aboutValueSatisfactionTitle', description: 'aboutValueSatisfactionCopy', icon: Heart },
+    { title: 'aboutValueConvenienceTitle', description: 'aboutValueConvenienceCopy', icon: Clock3 },
+    { title: 'aboutValueProfessionalismTitle', description: 'aboutValueProfessionalismCopy', icon: BriefcaseBusiness },
+    { title: 'aboutValueReliabilityTitle', description: 'aboutValueReliabilityCopy', icon: Check },
   ];
   const workSteps = [
-    { title: 'aboutStepDiscoverTitle', description: 'aboutStepDiscoverCopy', icon: Search },
-    { title: 'aboutStepCompareTitle', description: 'aboutStepCompareCopy', icon: SlidersHorizontal },
-    { title: 'aboutStepConnectTitle', description: 'aboutStepConnectCopy', icon: MessageSquareWarning },
-    { title: 'aboutStepPlanTitle', description: 'aboutStepPlanCopy', icon: ClipboardCheck },
+    { title: 'aboutJourneyAccountTitle', description: 'aboutJourneyAccountCopy', icon: UserPlus },
+    { title: 'aboutJourneyExploreTitle', description: 'aboutJourneyExploreCopy', icon: Search },
+    { title: 'aboutJourneyFindTitle', description: 'aboutJourneyFindCopy', icon: Store },
+    { title: 'aboutJourneyReviewTitle', description: 'aboutJourneyReviewCopy', icon: Eye },
+    { title: 'aboutJourneyRequestTitle', description: 'aboutJourneyRequestCopy', icon: ClipboardList },
+    { title: 'aboutJourneyCommunicateTitle', description: 'aboutJourneyCommunicateCopy', icon: MessageSquareWarning },
+    { title: 'aboutJourneyPaymentTitle', description: 'aboutJourneyPaymentCopy', icon: CreditCard },
+    { title: 'aboutJourneyTrackTitle', description: 'aboutJourneyTrackCopy', icon: LayoutDashboard },
+  ];
+  const coreServices = [
+    { title: 'aboutServiceEventManagementTitle', description: 'aboutServiceEventManagementCopy', icon: CalendarDays },
+    { title: 'aboutServiceVendorDiscoveryTitle', description: 'aboutServiceVendorDiscoveryCopy', icon: Search },
+    { title: 'aboutServiceVendorBookingTitle', description: 'aboutServiceVendorBookingCopy', icon: ClipboardList },
+    { title: 'aboutServiceEventRegistrationTitle', description: 'aboutServiceEventRegistrationCopy', icon: UserPlus },
+    { title: 'aboutServicePaymentsTitle', description: 'aboutServicePaymentsCopy', icon: CreditCard },
+    { title: 'aboutServiceNotificationsTitle', description: 'aboutServiceNotificationsCopy', icon: Bell },
+    { title: 'aboutServiceDashboardTitle', description: 'aboutServiceDashboardCopy', icon: LayoutDashboard },
   ];
   const platformFeatures = [
     { title: 'aboutFeatureDiscoveryTitle', description: 'aboutFeatureDiscoveryCopy', icon: Search },
     { title: 'aboutFeatureMarketplaceTitle', description: 'aboutFeatureMarketplaceCopy', icon: Store },
-    { title: 'aboutFeatureComparisonTitle', description: 'aboutFeatureComparisonCopy', icon: SlidersHorizontal },
     { title: 'aboutFeatureRequestsTitle', description: 'aboutFeatureRequestsCopy', icon: ClipboardList },
-    { title: 'aboutFeatureResponsiveTitle', description: 'aboutFeatureResponsiveCopy', icon: MonitorSmartphone },
     { title: 'aboutFeatureSupportTitle', description: 'aboutFeatureSupportCopy', icon: LifeBuoy },
+    { title: 'aboutFeatureComparisonTitle', description: 'aboutFeatureComparisonCopy', icon: Eye },
     { title: 'aboutFeatureDashboardsTitle', description: 'aboutFeatureDashboardsCopy', icon: LayoutDashboard },
-    { title: 'aboutFeatureLanguagesTitle', description: 'aboutFeatureLanguagesCopy', icon: Languages },
+    { title: 'aboutFeatureResponsiveTitle', description: 'aboutFeatureResponsiveCopy', icon: MonitorSmartphone },
   ];
   const audiences = [
     { title: 'aboutAudienceCustomersTitle', description: 'aboutWorkflowCustomersCopy', action: 'aboutAudienceCustomersAction', destination: '/events', icon: UserRound },
-    { title: 'aboutAudienceOrganizersTitle', description: 'aboutWorkflowOrganizersCopy', action: 'aboutAudienceOrganizersAction', destination: '/login', icon: CalendarDays },
+    { title: 'aboutAudienceOrganizersTitle', description: 'aboutWorkflowOrganizersCopy', action: 'aboutAudienceOrganizersAction', destination: '/register', icon: CalendarDays },
     { title: 'aboutAudienceVendorsTitle', description: 'aboutWorkflowVendorsCopy', action: 'aboutAudienceVendorsAction', destination: '/vendor-application', icon: BriefcaseBusiness },
-    { title: 'aboutAudienceAdminsTitle', description: 'aboutWorkflowAdminsCopy', action: 'aboutAudienceAdminsAction', destination: '/login', icon: Shield },
   ];
   const partners = Array.isArray(aboutData?.partners) ? aboutData.partners : [];
   const team = Array.isArray(aboutData?.team) ? aboutData.team : [];
   const testimonials = Array.isArray(aboutData?.testimonials) ? aboutData.testimonials : [];
   const configuredContent = aboutData?.language === language ? aboutData : null;
-  const displayValues = coreValues.map((value) => ({ ...value, title: t(value.title) }));
+  const displayValues = coreValues.map((value) => ({ ...value, title: t(value.title), description: t(value.description) }));
 
   return <main className="page-shell about-shell"><div className="content-stack about-page">
     {loading && <div className="content-stack" role="status" aria-label={t('loadingAbout')}>
@@ -3715,29 +3387,84 @@ function AboutPage({ onNavigate, currentPath }) {
     </div>}
     {error && <div className="about-load-error" role="alert"><span>{error}</span><button type="button" className="button secondary small" onClick={() => setReloadKey((key) => key + 1)}>{t('retry')}</button></div>}
 
-    {pageKey === '' && <section className="about-content-section">
-      <div className="about-section-heading">
-        <p className="about-eyebrow">{t('aboutStoryEyebrow')}</p>
-        <h1>{configuredContent?.hero?.heading || t('aboutStoryTitle')}</h1>
-        <p>{configuredContent?.introduction || t('aboutStoryCopy')}</p>
+    {pageKey === '' && <>
+    <section className="about-hero">
+      <div className="about-hero-copy">
+        <h1>{t('aboutPageTitle')}</h1>
+        <p>{t('aboutPageIntro')}</p>
       </div>
-      <div className="about-feature-grid">{platformFeatures.slice(0, 4).map(({ title, description, icon: Icon }) => <article className="about-feature-card" key={title}>
-        <Icon size={20} aria-hidden="true"/><div><h2>{t(title)}</h2><p>{t(description)}</p></div>
+      <div className="about-hero-visual">
+        <img src={aboutHeroImage} alt={t('aboutHeroImageAlt')}/>
+        <div className="about-hero-image-caption"><CalendarDays size={18} aria-hidden="true"/><span>{t('aboutHeroImageCaption')}</span></div>
+      </div>
+    </section>
+
+    <section className="about-purpose-section">
+      <div className="about-section-heading"><h2>{t('aboutPurposeHeading')}</h2></div>
+      <div className="about-purpose-grid">
+        <article className="about-purpose-card">
+          <div className="about-purpose-icon"><Target size={23} aria-hidden="true"/></div>
+          <h3>{t('aboutMissionTitle')}</h3>
+          <p>{t('aboutMissionCopy')}</p>
+          <h4>{t('aboutMissionObjectives')}</h4>
+          <ul>{missionObjectives.map((key) => <li key={key}><Check size={15} aria-hidden="true"/><span>{t(key)}</span></li>)}</ul>
+        </article>
+        <article className="about-purpose-card">
+          <div className="about-purpose-icon"><Compass size={23} aria-hidden="true"/></div>
+          <h3>{t('aboutVisionTitle')}</h3>
+          <p>{t('aboutVisionCopy')}</p>
+        </article>
+      </div>
+    </section>
+
+    <section className="about-content-section">
+      <div className="about-section-heading"><h2>{t('aboutServicesTitle')}</h2></div>
+      <div className="about-feature-grid">{coreServices.map(({ title, description, icon: Icon }) => <article className="about-feature-card" key={title}>
+        <Icon size={20} aria-hidden="true"/><div><h3>{t(title)}</h3><p>{t(description)}</p></div>
       </article>)}</div>
-    </section>}
+    </section>
+
+    <section className="about-content-section">
+      <div className="about-section-heading"><h2>{t('aboutAudienceTitle')}</h2></div>
+      <div className="about-audience-grid">{audiences.map(({ title, description, action, destination, icon: Icon }) => <article className="about-audience-card" key={title}>
+        <div className="about-card-icon"><Icon size={21} aria-hidden="true"/></div><h3>{t(title)}</h3><p>{t(description)}</p><button className="about-text-link" type="button" onClick={() => onNavigate(destination)}>{t(action)}<ArrowRight size={15} aria-hidden="true"/></button>
+      </article>)}</div>
+    </section>
+
+    <section className="about-content-section">
+      <div className="about-section-heading"><h2>{t('aboutProcessTitle')}</h2></div>
+      <div className="about-step-grid">{workSteps.map(({ title, description, icon: Icon }, index) => <article className="about-step-card" key={title}>
+        <div className="about-step-top"><span className="about-step-number">{String(index + 1).padStart(2, '0')}</span><Icon size={22} aria-hidden="true"/></div><h3>{t(title)}</h3><p>{t(description)}</p>
+      </article>)}</div>
+    </section>
+
+    <section className="about-content-section">
+      <div className="about-section-heading"><h2>{t('aboutWhyTitle')}</h2></div>
+      <div className="about-feature-grid">{platformFeatures.map(({ title, description, icon: Icon }) => <article className="about-feature-card" key={title}>
+        <Icon size={20} aria-hidden="true"/><div><h3>{t(title)}</h3><p>{t(description)}</p></div>
+      </article>)}</div>
+    </section>
+
+    <section className="about-content-section">
+      <div className="about-section-heading"><h2>{t('aboutValuesTitle')}</h2></div>
+      <div className="about-value-grid">{displayValues.map(({ title, description, icon: Icon }) => <article className="about-value-card" key={title}>
+        <div className="about-card-icon"><Icon size={21} aria-hidden="true"/></div><h3>{title}</h3><p>{description}</p>
+      </article>)}</div>
+    </section>
+    </>}
 
     {pageKey === 'mission-vision' && <>
     <section className="about-purpose-section">
-      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutPurposeEyebrow')}</p><h2>{t('aboutPurposeHeading')}</h2></div>
+      <div className="about-section-heading"><h2>{t('aboutPurposeHeading')}</h2></div>
       <div className="about-purpose-grid">
-        <article className="about-purpose-card">
+        <article className="about-purpose-card" id="about-mission">
           <div className="about-purpose-icon"><Target size={23} aria-hidden="true"/></div>
           <h3>{t('aboutMissionTitle')}</h3>
           <p>{configuredContent?.mission || t('aboutMissionCopy')}</p>
           <h4>{t('aboutMissionObjectives')}</h4>
           <ul>{missionObjectives.map((key) => <li key={key}><Check size={15} aria-hidden="true"/><span>{t(key)}</span></li>)}</ul>
         </article>
-        <article className="about-purpose-card">
+        <article className="about-purpose-card" id="about-vision">
           <div className="about-purpose-icon"><Compass size={23} aria-hidden="true"/></div>
           <h3>{t('aboutVisionTitle')}</h3>
           <p>{configuredContent?.vision || t('aboutVisionCopy')}</p>
@@ -3747,21 +3474,16 @@ function AboutPage({ onNavigate, currentPath }) {
       </div>
     </section>
 
-    <section className="about-story">
-      <div className="about-story-mark" aria-hidden="true"><BookOpen size={29}/></div>
-      <div><p className="about-eyebrow">{t('aboutStoryEyebrow')}</p><h2>{t('aboutStoryTitle')}</h2><p>{t('aboutStoryCopy')}</p></div>
-    </section>
-
     <section className="about-content-section">
-      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutValuesEyebrow')}</p><h2>{t('aboutValuesTitle')}</h2></div>
-      <div className="about-value-grid">{displayValues.map(({ title, icon: Icon }) => <article className="about-value-card" key={title}>
-        <div className="about-card-icon"><Icon size={21} aria-hidden="true"/></div><h3>{title}</h3>
+      <div className="about-section-heading"><h2>{t('aboutValuesTitle')}</h2></div>
+      <div className="about-value-grid">{displayValues.map(({ title, description, icon: Icon }) => <article className="about-value-card" key={title}>
+        <div className="about-card-icon"><Icon size={21} aria-hidden="true"/></div><h3>{title}</h3><p>{description}</p>
       </article>)}</div>
     </section>
     </>}
 
     {pageKey === 'how-it-works' && <section className="about-content-section">
-      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutProcessEyebrow')}</p><h2>{t('aboutProcessTitle')}</h2><p>{t('aboutProcessIntro')}</p></div>
+      <div className="about-section-heading"><h2>{t('aboutProcessTitle')}</h2></div>
       <div className="about-step-grid">{workSteps.map(({ title, description, icon: Icon }, index) => <article className="about-step-card" key={title}>
         <div className="about-step-top"><span className="about-step-number">{String(index + 1).padStart(2, '0')}</span><Icon size={22} aria-hidden="true"/></div><h3>{t(title)}</h3><p>{t(description)}</p>
       </article>)}</div>
@@ -3769,14 +3491,14 @@ function AboutPage({ onNavigate, currentPath }) {
 
     {pageKey === 'why-choose' && <>
     <section className="about-content-section">
-      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutWhyEyebrow')}</p><h2>{t('aboutWhyTitle')}</h2><p>{t('aboutWhyIntro')}</p></div>
+      <div className="about-section-heading"><h2>{t('aboutWhyTitle')}</h2></div>
       <div className="about-feature-grid">{platformFeatures.map(({ title, description, icon: Icon }) => <article className="about-feature-card" key={title}>
         <Icon size={20} aria-hidden="true"/><div><h3>{t(title)}</h3><p>{t(description)}</p></div>
       </article>)}</div>
     </section>
 
     <section className="about-content-section">
-      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutAudienceEyebrow')}</p><h2>{t('aboutAudienceTitle')}</h2><p>{t('aboutAudienceIntro')}</p></div>
+      <div className="about-section-heading"><h2>{t('aboutAudienceTitle')}</h2></div>
       <div className="about-audience-grid">{audiences.map(({ title, description, action, destination, icon: Icon }) => <article className="about-audience-card" key={title}>
         <div className="about-card-icon"><Icon size={21} aria-hidden="true"/></div><h3>{t(title)}</h3><p>{t(description)}</p><button className="about-text-link" type="button" onClick={() => onNavigate(destination)}>{t(action)}<ArrowRight size={15} aria-hidden="true"/></button>
       </article>)}</div>
@@ -3817,21 +3539,22 @@ function AboutPage({ onNavigate, currentPath }) {
       </article>)}</div>
     </section>}
 
-    {closingCallToAction}
   </div></main>;
 }
 
-function ContactPage() {
+function ContactPage({ currentPath }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const emptyForm = {
     full_name: '',
     email: '',
     phone: '',
-    subject: '',
     message: '',
   };
   const [page, setPage] = useState({ contact: {} });
+  const [officeLocation, setOfficeLocation] = useState(null);
+  const [officeLocationLoading, setOfficeLocationLoading] = useState(true);
+  const [officeLocationError, setOfficeLocationError] = useState('');
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(true);
@@ -3839,9 +3562,22 @@ function ContactPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState('');
+  const [successReference, setSuccessReference] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [contactDetailsOpen, setContactDetailsOpen] = useState(true);
   const [emailDeliveryWarning, setEmailDeliveryWarning] = useState('');
+  const [mapSearch, setMapSearch] = useState('');
+  const [mapSuggestions, setMapSuggestions] = useState([]);
+  const [mapSearchLoading, setMapSearchLoading] = useState(false);
+  const [mapSearchError, setMapSearchError] = useState('');
+  const [selectedMapLocation, setSelectedMapLocation] = useState(null);
+  const [directionsOpen, setDirectionsOpen] = useState(false);
+  const [routeOriginInput, setRouteOriginInput] = useState('');
+  const [routeOrigin, setRouteOrigin] = useState('');
+  const [travelMode, setTravelMode] = useState('driving');
+  const [routeError, setRouteError] = useState('');
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [fullMapOpen, setFullMapOpen] = useState(false);
   const submitLock = useRef(false);
 
   useEffect(() => {
@@ -3866,19 +3602,206 @@ function ContactPage() {
     return () => { active = false; };
   }, [language, reloadKey]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setOfficeLocationLoading(true);
+    setOfficeLocationError('');
+
+    api('/contact/location', { signal: controller.signal }).then((response) => {
+      if (controller.signal.aborted) return;
+      const location = response?.data || null;
+      if (location && !isValidOfficeCoordinates(location)) {
+        setOfficeLocation(null);
+        setOfficeLocationError(t('contactLocationInvalid'));
+        return;
+      }
+      setOfficeLocation(location);
+    }).catch((issue) => {
+      if (issue.name !== 'AbortError' && !controller.signal.aborted) {
+        setOfficeLocation(null);
+        const errorMessage = issue.status >= 500
+          ? 'Location service is temporarily unavailable. Please try again later.'
+          : issue.status
+            ? t('contactLocationLoadError')
+            : t('contactLocationNetworkError');
+        setOfficeLocationError(errorMessage);
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setOfficeLocationLoading(false);
+    });
+
+    return () => controller.abort();
+  }, [reloadKey]);
+
+  useEffect(() => {
+    if (!mapSearch.trim()) {
+      setMapSuggestions([]);
+      setMapSearchError('');
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setMapSearchLoading(true);
+      setMapSearchError('');
+      try {
+        const response = await api(
+          `/contact/location/search?q=${encodeURIComponent(mapSearch.trim())}`,
+          { signal: controller.signal },
+        );
+        const suggestions = Array.isArray(response?.data) ? response.data : [];
+        setMapSuggestions(suggestions);
+        if (!suggestions.length) setMapSearchError('No matching location was found.');
+      } catch (issue) {
+        if (issue.name !== 'AbortError') {
+          setMapSuggestions([]);
+          setMapSearchError(issue.status === 503
+            ? 'Location service is temporarily unavailable. Please try again later.'
+            : 'Location search is unavailable right now.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setMapSearchLoading(false);
+      }
+    }, 450);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [mapSearch]);
+
+  useEffect(() => {
+    if (!fullMapOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setFullMapOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [fullMapOpen]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setReloadKey((value) => value + 1), 30_000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const section = new URLSearchParams(String(currentPath || '').split('?')[1] || '').get('section');
+    const targetId = section === 'message' ? 'contact-message-form'
+      : ['information', 'support'].includes(section) ? 'contact-information-section' : '';
+    if (!targetId || loading) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [currentPath, loading]);
+
   function updateValue(key, value) {
     setForm((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: '' }));
     setSubmitError('');
     setSuccess('');
+    setSuccessReference('');
     setEmailDeliveryWarning('');
+  }
+
+  async function executeMapSearch(event) {
+    event?.preventDefault();
+    const query = mapSearch.trim();
+    if (!query) {
+      setMapSuggestions([]);
+      setMapSearchError('Enter a location to search.');
+      return;
+    }
+
+    setMapSearchLoading(true);
+    setMapSearchError('');
+    try {
+      const response = await api(`/contact/location/search?q=${encodeURIComponent(query)}`);
+      const suggestions = Array.isArray(response?.data) ? response.data : [];
+      setMapSuggestions(suggestions);
+      if (!suggestions.length) {
+        setSelectedMapLocation(null);
+        setMapSearchError('No matching location was found.');
+        return;
+      }
+      selectMapLocation(suggestions[0]);
+    } catch (issue) {
+      setMapSuggestions([]);
+      setSelectedMapLocation(null);
+      setMapSearchError(issue.status === 503
+        ? 'Location service is temporarily unavailable. Please try again later.'
+        : 'Location search is unavailable right now.');
+    } finally {
+      setMapSearchLoading(false);
+    }
+  }
+
+  function selectMapLocation(location) {
+    setMapSearch(location.address);
+    setSelectedMapLocation(location);
+    setMapSuggestions([]);
+    setMapSearchError('');
+  }
+
+  function useBrowserLocation() {
+    if (!navigator.geolocation) {
+      setRouteError('Browser geolocation is not available. Enter a starting location manually.');
+      return;
+    }
+    setRouteLoading(true);
+    setRouteError('');
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const origin = `${position.coords.latitude.toFixed(6)},${position.coords.longitude.toFixed(6)}`;
+        setRouteOriginInput(origin);
+        setRouteOrigin(origin);
+        setRouteLoading(false);
+      },
+      (issue) => {
+        setRouteLoading(false);
+        setRouteOrigin('');
+        setRouteError(issue.code === 1
+          ? 'Location permission was denied. Enter your starting location manually.'
+          : 'Your location could not be determined. Enter a starting location manually.');
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60_000 },
+    );
+  }
+
+  function calculateRoute(event) {
+    event?.preventDefault();
+    if (!officeLocation) {
+      setRouteError('Directions are unavailable because no office location is published.');
+      return;
+    }
+    const origin = routeOriginInput.trim();
+    if (!origin) {
+      setRouteError('Enter or choose a starting location.');
+      return;
+    }
+    setRouteError('');
+    setRouteOrigin(origin);
+  }
+
+  function clearRoute() {
+    setRouteOrigin('');
+    setRouteOriginInput('');
+    setRouteError('');
   }
 
   async function submitContact(event) {
     event.preventDefault();
     if (submitLock.current) return;
 
-    const { normalized, errors: validationErrors } = validateContactForm(form, language);
+    const { normalized, errors: validationErrors } = validateContactForm({
+      ...form,
+      subject: 'Contact form submission',
+    }, language);
     if (Object.keys(validationErrors).length) {
       setErrors(validationErrors);
       return;
@@ -3888,19 +3811,16 @@ function ContactPage() {
     setSubmitting(true);
     setSubmitError('');
     setSuccess('');
+    setSuccessReference('');
     setErrors({});
 
     try {
-      const response = await api('/contact', {
-        method: 'POST',
-        body: JSON.stringify(normalized),
-      });
-      if (!response?.success || !response?.data?.reference) {
-        throw new Error(response?.message || t('contactSubmitError'));
-      }
-      const reference = response.data.reference;
-      setSuccess(reference ? `${t('messageSaved')} ${t('reference')}: ${reference}` : t('messageSaved'));
-      const emailDelivery = response.data.email;
+      const response = await apiClient.post('/contact', normalized);
+      const reference = getContactSubmissionReference(response);
+      if (!reference) throw new Error(t('contactSubmitError'));
+      setSuccess(t('contactSuccessMessage'));
+      setSuccessReference(reference);
+      const emailDelivery = response.data.data.email;
       if (emailDelivery && (
         emailDelivery.administrator !== 'sent' || emailDelivery.customer !== 'sent'
       )) {
@@ -3908,30 +3828,224 @@ function ContactPage() {
       }
       setForm({ ...emptyForm });
     } catch (issue) {
-      setSubmitError(issue.status === 429 ? issue.message : issue.message || t('contactSubmitError'));
+      const serverFieldErrors = getContactSubmissionFieldErrors(issue.details);
+      if (Object.keys(serverFieldErrors).length) setErrors(serverFieldErrors);
+      if (issue.status >= 500) {
+        setSubmitError(t('contactSubmitError'));
+      } else if (issue.status === 400 && Object.keys(serverFieldErrors).length) {
+        setSubmitError('');
+      } else {
+        setSubmitError(issue.message || t('contactSubmitError'));
+      }
     } finally {
       submitLock.current = false;
       setSubmitting(false);
     }
   }
 
-  const contactInfo = buildContactInfo(page.contact || {});
+  const savedContactInfo = buildContactInfo(page.contact || {});
+  const contactInfo = {
+    ...savedContactInfo,
+    address: officeLocation ? formatOfficeAddress(officeLocation) : '',
+  };
   const hasContactInfo = Boolean(contactInfo.email || contactInfo.phone || contactInfo.address || contactInfo.hours || contactInfo.socials.length);
   if (loading) {
     return <main className="page-shell"><div className="content-stack"><div className="loading" role="status"><span className="spinner" />{t('loadingContactInfo')}</div></div></main>;
   }
 
   const phoneLink = contactInfo.phone.replace(/[^\d+]/g, '');
-  const mapUrl = contactInfo.address
-    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(contactInfo.address)}`
-    : '';
+  const mapsLinks = officeLocation ? getGoogleMapsLinks(officeLocation) : { view: '', directions: '' };
+  const mapUrl = mapsLinks.view;
+  const fallbackMapQuery = String(mapSearch || 'Ethiopia').trim();
+  const fallbackMapEmbedUrl = `https://www.google.com/maps?q=${encodeURIComponent(fallbackMapQuery)}&z=6&output=embed`;
 
   return <main className="page-shell contact-page">
     <div className="content-stack contact-content">
       {loadError && <div className="alert error contact-load-error" role="alert">{loadError}<button type="button" className="button secondary small" onClick={() => setReloadKey((value) => value + 1)}>{t('retry')}</button></div>}
 
+      <section className="panel contact-card contact-location-card" aria-labelledby="contact-location-title">
+        <div className="contact-location-heading">
+          <span className="contact-location-heading-icon"><MapPin size={30} aria-hidden="true" /></span>
+          <div>
+            <h2 id="contact-location-title">{t('eventhubLocation')}</h2>
+            <p>{t('eventhubLocationDescription')}</p>
+          </div>
+        </div>
+        {!officeLocationLoading && !officeLocationError && <form className="contact-location-search" onSubmit={executeMapSearch} role="search">
+          <label htmlFor="eventhub-location-search">Find a location</label>
+          <div>
+            <input
+              id="eventhub-location-search"
+              type="search"
+              value={mapSearch}
+              maxLength="255"
+              placeholder="Search address or place"
+              autoComplete="off"
+              aria-expanded={mapSuggestions.length > 0}
+              aria-controls="eventhub-location-suggestions"
+              onChange={(event) => setMapSearch(event.target.value)}
+            />
+            <button className="button secondary" type="submit" disabled={mapSearchLoading}>
+              {mapSearchLoading ? <span className="spinner" aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
+              Search
+            </button>
+          </div>
+          {mapSuggestions.length > 0 && <ul className="contact-location-suggestions" id="eventhub-location-suggestions">
+            {mapSuggestions.map((suggestion) => <li key={`${suggestion.latitude}-${suggestion.longitude}-${suggestion.address}`}>
+              <button type="button" onClick={() => selectMapLocation(suggestion)}>
+                <strong>{suggestion.name || suggestion.address}</strong>
+                <span>{suggestion.address}</span>
+              </button>
+            </li>)}
+          </ul>}
+          {mapSearchError && <p className="contact-location-search-error" role="alert">{mapSearchError}</p>}
+        </form>}
+        {officeLocationLoading && <div className="contact-location-state" role="status"><span className="spinner" />{t('loadingContactLocation')}</div>}
+        {!officeLocationLoading && officeLocationError && <div className="contact-location-state contact-location-error" role="alert">
+          <p>{officeLocationError}</p>
+          <button type="button" className="button secondary small" onClick={() => setReloadKey((value) => value + 1)}>{t('retry')}</button>
+        </div>}
+        {!officeLocationLoading && !officeLocationError && !officeLocation && <div className="contact-location-online">
+          <div className="contact-location-fallback-map">
+            <GoogleOfficeMap
+              location={null}
+              searchOnly
+              searchQuery={selectedMapLocation
+                ? `${selectedMapLocation.latitude},${selectedMapLocation.longitude}`
+                : fallbackMapQuery}
+            />
+            <div className="contact-location-fallback-actions">
+              <button
+                className="button secondary"
+                type="button"
+                disabled
+                title="Configure an office location before requesting directions."
+              >
+                Get Directions
+              </button>
+              <button
+                className="button"
+                type="button"
+                onClick={() => setFullMapOpen(true)}
+              >
+                View Full Map <ExternalLink size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          {selectedMapLocation && <div className="contact-location-selected" role="status">
+            <strong>{selectedMapLocation.name || selectedMapLocation.address}</strong>
+            <span>{selectedMapLocation.address}</span>
+          </div>}
+        </div>}
+        {!officeLocationLoading && !officeLocationError && officeLocation && <GoogleOfficeMap
+          location={officeLocation}
+          routeOrigin={routeOrigin}
+          travelMode={travelMode}
+          searchQuery={selectedMapLocation
+            ? `${selectedMapLocation.latitude},${selectedMapLocation.longitude}`
+            : ''}
+        />}
+        {!officeLocationLoading && !officeLocationError && officeLocation && directionsOpen && <form className="contact-directions-panel" onSubmit={calculateRoute}>
+          <div className="contact-directions-heading">
+            <div>
+              <strong>Get Directions</strong>
+              <span>Destination: {formatOfficeAddress(officeLocation)}</span>
+            </div>
+            {routeOrigin && <span className="contact-route-active" role="status">Route active</span>}
+          </div>
+          <div className="contact-directions-fields">
+            <label htmlFor="eventhub-route-origin">
+              <span>Starting location</span>
+              <input
+                id="eventhub-route-origin"
+                type="text"
+                value={routeOriginInput}
+                maxLength="255"
+                placeholder="Enter address or place"
+                onChange={(event) => setRouteOriginInput(event.target.value)}
+              />
+            </label>
+            <label htmlFor="eventhub-travel-mode">
+              <span>Travel mode</span>
+              <select
+                id="eventhub-travel-mode"
+                value={travelMode}
+                onChange={(event) => setTravelMode(event.target.value)}
+              >
+                <option value="driving">Driving</option>
+                <option value="walking">Walking</option>
+                <option value="cycling">Cycling</option>
+              </select>
+            </label>
+          </div>
+          <div className="contact-directions-actions">
+            <button className="button secondary" type="button" onClick={useBrowserLocation} disabled={routeLoading}>
+              {routeLoading ? <span className="spinner" aria-hidden="true" /> : null}
+              Use My Location
+            </button>
+            <button className="button" type="submit">Calculate Route</button>
+            {routeOrigin && <button className="button secondary" type="button" onClick={clearRoute}>Clear Route</button>}
+          </div>
+          {routeError && <p className="contact-directions-error" role="alert">{routeError}</p>}
+        </form>}
+        {!officeLocationLoading && !officeLocationError && officeLocation && <div className="contact-location-details">
+          <div className="contact-location-info-group">
+            <span className="contact-location-office-icon"><Building2 size={25} aria-hidden="true" /></span>
+            <div className="contact-location-office-copy">
+              <span className="contact-location-group-label">{t('officeInformation')}</span>
+              {officeLocation
+                ? <>
+                  <h3>{officeLocation.office_name}</h3>
+                  <p><MapPin size={16} aria-hidden="true" />{formatOfficeAddress(officeLocation)}</p>
+                </>
+                : <p className="contact-location-address-needed">Office location has not been configured yet.</p>}
+            </div>
+          </div>
+          <div className="contact-location-contact">
+            <h4 className="contact-location-group-label">{t('contactInformation')}</h4>
+            <div className="contact-location-contact-items">
+              {contactInfo.phone && <a href={`tel:${phoneLink}`}><Phone size={18} aria-hidden="true" /><span><small>{t('phone')}</small>{contactInfo.phone}</span></a>}
+              {contactInfo.email && <a href={`mailto:${contactInfo.email}`}><Mail size={18} aria-hidden="true" /><span><small>{t('emailAddress')}</small>{contactInfo.email}</span></a>}
+              {!contactInfo.phone && !contactInfo.email && <p className="contact-location-contact-unavailable">{t('contactInfoUnavailable')}</p>}
+            </div>
+          </div>
+          {officeLocation && <div className="contact-location-actions">
+            <h4 className="contact-location-group-label">{t('mapActions')}</h4>
+            <div className="contact-location-action-buttons">
+              <button className="button contact-location-view-button" type="button" onClick={() => setFullMapOpen(true)}><MapPin size={18} aria-hidden="true" />View Full Map <ExternalLink size={14} aria-hidden="true" /></button>
+              <button className="button secondary contact-location-directions-button" type="button" onClick={() => setDirectionsOpen((open) => !open)}><Compass size={18} aria-hidden="true" />{t('getDirections')}</button>
+              {routeOrigin && <button className="button secondary" type="button" onClick={clearRoute}>Clear Route</button>}
+            </div>
+          </div>}
+        </div>}
+      </section>
+
+      {fullMapOpen && <div className="contact-full-map-overlay" role="dialog" aria-modal="true" aria-label="Full screen map">
+        <div className="contact-full-map-toolbar">
+          <div>
+            <strong>{officeLocation?.office_name || 'EventHub Location Map'}</strong>
+            {officeLocation && <span>{formatOfficeAddress(officeLocation)}</span>}
+          </div>
+          <button className="button secondary" type="button" onClick={() => setFullMapOpen(false)}>Close Map</button>
+        </div>
+        <div className="contact-full-map-canvas">
+          <GoogleOfficeMap
+            location={officeLocation}
+            searchOnly={!officeLocation}
+            routeOrigin={routeOrigin}
+            travelMode={travelMode}
+            searchQuery={selectedMapLocation
+              ? `${selectedMapLocation.latitude},${selectedMapLocation.longitude}`
+              : officeLocation
+                ? ''
+                : 'Ethiopia'}
+          />
+        </div>
+      </div>}
+
       <div className="contact-layout">
-        <section className="panel contact-card contact-information">
+        <div className="contact-information-stack">
+        <section className="panel contact-card contact-information" id="contact-information-section">
           <h2 className="contact-details-heading">
             <button type="button" id="contact-details-toggle" aria-expanded={contactDetailsOpen} aria-controls="contact-details-content" onClick={() => setContactDetailsOpen((open) => !open)}>
               <span>{t('contactDetails')}</span><ChevronDown size={20} aria-hidden="true" />
@@ -3951,29 +4065,26 @@ function ContactPage() {
                   </div>}
                   {contactInfo.address && <div className="contact-method">
                     <span className="contact-method-icon"><MapPin size={19} aria-hidden="true" /></span>
-                    <div><h3>{t('office')}</h3><p>{contactInfo.address}</p><a tabIndex={contactDetailsOpen ? 0 : -1} className="contact-detail-link" href={mapUrl} target="_blank" rel="noreferrer">{t('viewMap')} <ExternalLink size={13} aria-hidden="true" /></a></div>
+                    <div><h3>{t('office')}</h3><p>{contactInfo.address}</p>{mapUrl && <a tabIndex={contactDetailsOpen ? 0 : -1} className="contact-detail-link" href={mapUrl} target="_blank" rel="noopener noreferrer">{t('viewMap')} <ExternalLink size={13} aria-hidden="true" /></a>}</div>
                   </div>}
                   {contactInfo.hours && <div className="contact-method">
                     <span className="contact-method-icon"><Clock3 size={19} aria-hidden="true" /></span>
                     <div><h3>{t('supportHours')}</h3><p>{contactInfo.hours}</p></div>
                   </div>}
                 </div>
-                {contactInfo.socials.length > 0 && <div className="contact-socials">
-                  <h3>{t('followUs')}</h3>
-                  <div>{withStableKeys(contactInfo.socials, (entry) => entry.url).map(({ item: entry, key }) => <a tabIndex={contactDetailsOpen ? 0 : -1} key={key} href={entry.url} target="_blank" rel="noopener noreferrer"><Share2 size={15} aria-hidden="true" />{entry.label}<ExternalLink size={13} aria-hidden="true" /></a>)}</div>
-                </div>}
               </> : <p className="contact-info-empty">{t('contactInfoUnavailable')}</p>}
             </div>
           </div>
         </section>
 
-        <section className="panel contact-card contact-form-card" aria-labelledby="contact-form-title">
+        </div>
+
+        <section className="panel contact-card contact-form-card" id="contact-message-form" aria-labelledby="contact-form-title">
           <div className="contact-card-heading">
             <h2 id="contact-form-title">{t('sendMessage')}</h2>
-            <p>{t('sendMessageDescription')}</p>
           </div>
           {submitError && <div className="alert error" role="alert">{submitError}</div>}
-          {success && <div className="alert success" role="status">{success}</div>}
+          {success && <div className="alert success" role="status">{success} {successReference && <span>{t('reference')}: {successReference}</span>}</div>}
           {emailDeliveryWarning && <div className="alert error" role="status">{emailDeliveryWarning}</div>}
           <form className="contact-form" onSubmit={submitContact} noValidate>
             <div className="contact-form-grid">
@@ -3991,11 +4102,6 @@ function ContactPage() {
                 <span>{t('phoneOptional')}</span>
                 <input name="phone" type="tel" autoComplete="tel" maxLength="40" placeholder={t('phonePlaceholder')} aria-invalid={Boolean(errors.phone)} aria-describedby={errors.phone ? 'contact-phone-error' : undefined} value={form.phone} onChange={(event) => updateValue('phone', event.target.value)} />
                 {errors.phone && <small className="field-error" id="contact-phone-error">{errors.phone}</small>}
-              </label>
-              <label className="contact-field">
-                <span>{t('subject')} <b aria-hidden="true">*</b></span>
-                <input name="subject" minLength="4" maxLength="200" placeholder={t('subjectPlaceholder')} aria-invalid={Boolean(errors.subject)} aria-describedby={errors.subject ? 'contact-subject-error' : undefined} value={form.subject} onChange={(event) => updateValue('subject', event.target.value)} required />
-                {errors.subject && <small className="field-error" id="contact-subject-error">{errors.subject}</small>}
               </label>
             </div>
             <label className="contact-field">
@@ -4050,6 +4156,23 @@ function LoginPage({
   const registrationSucceeded = queryParams.get('registered') === '1';
   const passwordResetSucceeded = queryParams.get('passwordReset') === '1';
   const sessionExpired = queryParams.get('sessionExpired') === '1';
+  const [loginSuccessful, setLoginSuccessful] = useState(false);
+  const [loginRole, setLoginRole] = useState('');
+  const [loginContinuation, setLoginContinuation] = useState('');
+  useEffect(() => {
+    if (!loginSuccessful) return;
+    const notification = document.createElement('div');
+    notification.className = 'alert success login-notification' ;
+    notification.role = 'status';
+    notification.setAttribute('aria-live', 'polite');
+    notification.innerHTML = `<span>${t('loginSuccess')}</span>`;
+    document.body.appendChild(notification);
+    setTimeout(() => {
+      document.body.removeChild(notification);
+      const targetPath = loginContinuation || dashboardPathForRole(loginRole);
+      navigatePublic(targetPath);
+    }, 3500);
+  }, [loginSuccessful, loginRole, loginContinuation]);
   useEffect(() => {
     if (!callbackError) return;
     const currentUrl = new URL(window.location.href);
@@ -4070,7 +4193,8 @@ function LoginPage({
     else if (administrator || pendingLink
       ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
       : !(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-        || /^[A-Za-z0-9_]{3,32}$/.test(email.trim()))) {
+        || /^[A-Za-z0-9_]{3,32}$/.test(email.trim())
+        || isValidRegistrationPhone(email.trim()))) {
       nextFieldErrors.email = administrator || pendingLink ? t('validEmailRequired') : t('validLoginIdentifier');
     }
     if (!password) nextFieldErrors.password = t('registrationPasswordRequired');
@@ -4086,7 +4210,14 @@ function LoginPage({
     setAccountNotFound(false);
     try {
       if (pendingLink && onOAuthLink) await onOAuthLink(email, password);
-      else await onLogin(email, password, rememberMe);
+      else {
+        const result = await onLogin(email, password, rememberMe);
+        if (result && result.user) {
+          setLoginSuccessful(true);
+          setLoginRole(result.role);
+          setLoginContinuation(result.continuation || '');
+        }
+      }
     } catch (issue) {
       setError(issue.message);
       setAccountNotFound(issue.status === 404);
@@ -4095,9 +4226,12 @@ function LoginPage({
     }
   }
 
-  return <AuthLayout languageSelector={<LanguageSelector/>}><AuthCard>
+  return <AuthLayout
+    languageSelector={administrator ? <LanguageSelector/> : undefined}
+    showBrandingContent={administrator}
+  ><AuthCard>
     <h1>{t('loginHeading')}</h1>
-    <p className="muted">{administrator ? t('useAdminAccount') : t('loginSubtitle')}</p>
+    {administrator && <p className="muted">{t('useAdminAccount')}</p>}
     {!callbackError && !callbackErrorDismissed && oauthNotice
       && <div className={`alert ${queryParams.get('oauth') === 'link_required' ? 'error' : 'success'}`} role={queryParams.get('oauth') === 'link_required' ? 'alert' : 'status'}>{oauthNotice}</div>}
     {registrationSucceeded && <div className="alert success" role="status">{t('registrationSuccess')}</div>}
@@ -4111,7 +4245,7 @@ function LoginPage({
       }}>{t('createAccountAction')}</a></>}</div>}
     <form className="login-form" noValidate onSubmit={submit}>
       <label className="auth-field" htmlFor="login-email">
-        <span>{administrator || pendingLink ? t('emailAddress') : t('usernameOrEmail')}</span>
+        <span className={!administrator && !pendingLink ? 'visually-hidden' : undefined}>{administrator || pendingLink ? t('emailAddress') : t('usernameOrEmail')}</span>
         <span className="auth-input-wrap">
           <Mail className="auth-input-icon" size={18} aria-hidden="true" />
           <input id="login-email" type={administrator || pendingLink ? 'email' : 'text'} name="email" autoComplete="username" autoCapitalize="none" maxLength="254" placeholder={administrator || pendingLink ? t('loginEmailPlaceholder') : t('usernameOrEmail')} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'login-email-error' : undefined} required value={email} onChange={(event) => { setEmail(event.target.value); setFieldErrors((current) => ({ ...current, email: '' })); }} />
@@ -4168,7 +4302,13 @@ function LoginPage({
   </AuthCard></AuthLayout>;
 }
 
-function RegisterPage({ onRegister, onRegistrationComplete, registrationEnabled = true }) {
+function RegisterPage({
+  onRegister,
+  onVerifyRegistration,
+  onResendVerification,
+  onRegistrationComplete,
+  registrationEnabled = true,
+}) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const searchParams = new URLSearchParams(window.location.search);
@@ -4176,13 +4316,18 @@ function RegisterPage({ onRegister, onRegistrationComplete, registrationEnabled 
     fullName: searchParams.get('name') || '',
     email: searchParams.get('email') || '',
     phone: '',
+    accountType: 'customer',
     password: '',
-    accountType: 'Customer',
+    confirmPassword: '',
     acceptedTerms: false,
   });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [duplicateEmail, setDuplicateEmail] = useState(false);
+  const [serverError, setServerError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [verificationEmail, setVerificationEmail] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [verificationError, setVerificationError] = useState('');
+  const [verificationNotice, setVerificationNotice] = useState('');
   const [validationAttempted, setValidationAttempted] = useState(false);
   const [callbackError, setCallbackError] = useState(() => searchParams.get('oauth') === 'error'
     ? { reason: searchParams.get('reason') || '', provider: searchParams.get('provider') || '' }
@@ -4200,65 +4345,102 @@ function RegisterPage({ onRegister, onRegistrationComplete, registrationEnabled 
     );
     return undefined;
   }, [callbackError]);
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
-  const phoneCompact = form.phone.trim().replace(/[\s().-]/g, '');
-  const phoneValid = /^(?:0[79]\d{8}|251[79]\d{8}|\+[1-9]\d{7,14})$/.test(phoneCompact);
-  const passwordValid = form.password.length >= 8
-    && form.password.length <= 128
-    && new TextEncoder().encode(form.password).length <= 72
-    && /[A-Z]/.test(form.password)
-    && /[a-z]/.test(form.password)
-    && /\d/.test(form.password);
-  const passwordStrength = form.password
-    ? [form.password.length >= 8, /[A-Z]/.test(form.password) && /[a-z]/.test(form.password),
-      /\d/.test(form.password)]
-      .filter(Boolean).length
-    : 0;
-  const passwordError = !form.password
-    ? t('registrationPasswordRequired')
-    : form.password.length < 8
-      ? t('registrationPasswordMinimum')
-      : new TextEncoder().encode(form.password).length > 72
-        ? t('registrationPasswordTooLong')
-        : passwordValid ? '' : t('registrationPasswordRequirements');
-  const validationErrors = { // registrationConfirmPasswordRequired // passwordMismatch
-    fullName: form.fullName.trim().length >= 2 ? '' : t('fullNameMinimum'),
-    email: !form.email.trim()
-      ? t('registrationEmailRequired')
-      : emailValid ? '' : t('validEmailRequired'),
-    phone: phoneValid ? '' : t('validPhoneRequired'),
-    password: passwordError,
-    accountType: ['Customer', 'Organizer', 'Vendor'].includes(form.accountType) ? '' : t('accountTypeRequired'),
-    acceptedTerms: form.acceptedTerms ? '' : t('termsAcceptanceRequired'),
-  };
+  const strength = getRegistrationPasswordValidation(form.password).strength;
 
-  async function submit(event) {
-    event.preventDefault();
-    setError('');
-    setDuplicateEmail(false);
+  function updateFormField(field, value) {
+    const updatedForm = { ...form, [field]: value };
+    setForm(updatedForm);
+    setServerError('');
+    setFieldErrors((current) => {
+      const updatedErrors = { ...current, [field]: '' };
+      if (field === 'password') updatedErrors.confirmPassword = '';
+      if (field === 'accountType' && validationAttempted) {
+        const roleErrors = validateRegistrationForm(updatedForm);
+        updatedErrors.fullName = roleErrors.fullName ? t(roleErrors.fullName) : '';
+        updatedErrors.email = roleErrors.email ? t(roleErrors.email) : '';
+      }
+      return updatedErrors;
+    });
+  }
+
+  async function submitRegistration() {
     setValidationAttempted(true);
-    if (Object.values(validationErrors).some(Boolean)) return;
+    const validationErrors = validateRegistrationForm(form);
+    const visibleErrors = Object.fromEntries(
+      Object.entries(validationErrors)
+        .filter(([, errorKey]) => Boolean(errorKey))
+        .map(([field, errorKey]) => [field, t(errorKey)]),
+    );
+    setFieldErrors(visibleErrors);
+    if (Object.keys(visibleErrors).length) return;
+
+    setServerError('');
     setBusy(true);
     try {
       const result = await onRegister({
         fullName: form.fullName.trim(),
         email: form.email.trim(),
         phone: form.phone.trim(),
-        password: form.password,
         accountType: form.accountType,
+        password: form.password,
         acceptedTerms: form.acceptedTerms,
       });
+      if (result?.data?.verificationRequired) {
+        setVerificationEmail(result.data.email || form.email.trim());
+        setVerificationNotice(t('emailVerificationSent'));
+        return;
+      }
       onRegistrationComplete(result);
     } catch (issue) {
-      setError(translateText(issue.message, language));
-      setDuplicateEmail(issue.status === 409 && /email|ኢሜይል/i.test(issue.message || ''));
+      const duplicateField = issue.field
+        || (issue.status === 409 && /email/i.test(issue.message || '') ? 'email' : '')
+        || (issue.status === 409 && /phone/i.test(issue.message || '') ? 'phone' : '');
+      if (['fullName', 'email', 'phone', 'acceptedTerms', 'password', 'confirmPassword'].includes(duplicateField)) {
+        setFieldErrors((current) => ({ ...current, [duplicateField]: issue.message }));
+      } else {
+        setServerError(issue.message || t('registrationServerError'));
+      }
     } finally {
       setBusy(false);
     }
   }
-  return <AuthLayout languageSelector={<LanguageSelector/>}><AuthCard className="registration-card">
+
+  async function submit(event) {
+    event.preventDefault();
+    await submitRegistration();
+  }
+  async function submitVerification(event) {
+    event.preventDefault();
+    if (!/^\d{6}$/.test(verificationCode)) {
+      setVerificationError(t('emailVerificationInvalid'));
+      return;
+    }
+    setBusy(true);
+    setVerificationError('');
+    try {
+      const result = await onVerifyRegistration(verificationEmail, verificationCode);
+      onRegistrationComplete(result);
+    } catch (issue) {
+      setVerificationError(issue.message || t('emailVerificationInvalid'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function resendVerification() {
+    setBusy(true);
+    setVerificationError('');
+    setVerificationNotice('');
+    try {
+      await onResendVerification(verificationEmail);
+      setVerificationNotice(t('emailVerificationResent'));
+    } catch (issue) {
+      setVerificationError(issue.message || t('emailVerificationResendError'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <AuthLayout showBrandingContent={false}><AuthCard className="registration-card">
     <h1>{t('createAccountHeading')}</h1>
-    <p className="muted">{t('registerAsRole')}</p>
     {!registrationEnabled && <div className="alert warning" role="status">{t('publicRegistrationDisabled')}</div>}
     {callbackError && <div className="oauth-callback-notice" role="alert">
       <span>{oauthNoticeFromPath(
@@ -4271,33 +4453,46 @@ function RegisterPage({ onRegister, onRegistrationComplete, registrationEnabled 
     </div>}
     {!callbackError && oauthNoticeFromPath(window.location.search, language)
       && <div className="alert error" role="alert">{oauthNoticeFromPath(window.location.search, language)}</div>}
-    {error && <div className="alert error" role="alert">{duplicateEmail
-      ? <>{t('registrationDuplicateAccount')} <a className="text-link" href={`/login?email=${encodeURIComponent(form.email.trim())}`}>{t('login')}</a></>
-      : error}</div>}
-    <form onSubmit={submit} noValidate>
+    {serverError && <div className="alert error registration-server-error" role="alert">
+      <span>{serverError}</span>
+      <button type="button" className="registration-retry" onClick={() => void submitRegistration()} disabled={busy}>
+        {t('tryAgain')}
+      </button>
+    </div>}
+    {verificationEmail ? <section className="email-verification-panel">
+      <h2>{t('emailVerificationHeading')}</h2>
+      <p>{t('emailVerificationSentTo').replace('{email}', verificationEmail)}</p>
+      {verificationNotice && <div className="alert success" role="status">{verificationNotice}</div>}
+      {verificationError && <div className="alert error" role="alert">{verificationError}</div>}
+      <form onSubmit={submitVerification}>
+        <label className="field">
+          <span>{t('emailVerificationCode')}</span>
+          <input name="verificationCode" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))} aria-label={t('emailVerificationCode')} required />
+        </label>
+        <button className="button login-button" type="submit" disabled={busy || verificationCode.length !== 6}>
+          {busy ? t('emailVerificationChecking') : t('emailVerificationConfirm')}
+        </button>
+      </form>
+      <button className="text-link" type="button" onClick={() => void resendVerification()} disabled={busy}>
+        {t('emailVerificationResend')}
+      </button>
+    </section> : <form onSubmit={submit} noValidate>
       <label className="field">
-        <span>{t('fullName')}</span>
-        <input name="fullName" type="text" autoComplete="name" minLength="2" maxLength="160" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} required aria-invalid={Boolean(validationAttempted && validationErrors.fullName)} aria-describedby={validationAttempted && validationErrors.fullName ? 'registration-name-error' : undefined} />
-        {validationAttempted && validationErrors.fullName && <small id="registration-name-error" className="field-error" role="alert">{validationErrors.fullName}</small>}
+        <span>{form.accountType === 'customer'
+          ? <>{t('registrationFullName')} <b aria-hidden="true">*</b></>
+          : t('registrationFullNameOptional')}</span>
+        <input name="fullName" type="text" autoComplete="name" minLength="2" maxLength="160" value={form.fullName} onChange={(e) => updateFormField('fullName', e.target.value)} required={form.accountType === 'customer'} aria-invalid={Boolean(fieldErrors.fullName)} aria-describedby={fieldErrors.fullName ? 'registration-name-error' : undefined} />
+        {fieldErrors.fullName && <small id="registration-name-error" className="field-error" role="alert">{fieldErrors.fullName}</small>}
       </label>
       <label className="field">
-        <span>{t('emailAddress')}</span>
-        <input name="email" type="email" autoComplete="email" maxLength="254" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required aria-invalid={Boolean(validationAttempted && validationErrors.email)} aria-describedby={validationAttempted && validationErrors.email ? 'registration-email-error' : undefined} />
-        {validationAttempted && validationErrors.email && <small id="registration-email-error" className="field-error" role="alert">{validationErrors.email}</small>}
+        <span>{t('registrationEmailAddress')} <b aria-hidden="true">*</b></span>
+        <input name="email" type="email" autoComplete="email" maxLength="254" value={form.email} onChange={(e) => updateFormField('email', e.target.value)} required aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'registration-email-error' : undefined} />
+        {fieldErrors.email && <small id="registration-email-error" className="field-error" role="alert">{fieldErrors.email}</small>}
       </label>
       <label className="field">
-        <span>{t('phoneNumber')}</span>
-        <input name="phone" type="tel" autoComplete="tel" maxLength="24" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required aria-invalid={Boolean(validationAttempted && validationErrors.phone)} aria-describedby={validationAttempted && validationErrors.phone ? 'registration-phone-error' : undefined} />
-        {validationAttempted && validationErrors.phone && <small id="registration-phone-error" className="field-error" role="alert">{validationErrors.phone}</small>}
-      </label>
-      <label className="field">
-        <span>{t('accountType')}</span>
-        <select name="accountType" value={form.accountType} onChange={(e) => setForm({ ...form, accountType: e.target.value })} required aria-invalid={Boolean(validationAttempted && validationErrors.accountType)} aria-describedby={validationAttempted && validationErrors.accountType ? 'registration-role-error' : undefined}>
-          <option value="Customer">{t('customerRole')}</option>
-          <option value="Organizer">{t('organizerRole')}</option>
-          <option value="Vendor">{t('vendorRole')}</option>
-        </select>
-        {validationAttempted && validationErrors.accountType && <small id="registration-role-error" className="field-error" role="alert">{validationErrors.accountType}</small>}
+        <span>{t('registrationPhoneLabel')} <b aria-hidden="true">*</b></span>
+        <input name="phone" type="tel" autoComplete="tel" inputMode="tel" maxLength="24" placeholder={t('registrationPhonePlaceholder')} value={form.phone} onChange={(e) => updateFormField('phone', e.target.value)} required aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? 'registration-phone-error' : undefined} />
+        {fieldErrors.phone && <small id="registration-phone-error" className="field-error" role="alert">{fieldErrors.phone}</small>}
       </label>
       <div className="registration-password-field">
         <PasswordField
@@ -4309,24 +4504,39 @@ function RegisterPage({ onRegister, onRegistrationComplete, registrationEnabled 
           placeholder={t('passwordPlaceholder')}
           minLength={8}
           maxLength={72}
-          describedBy={validationAttempted && validationErrors.password ? 'registration-password-error' : undefined}
-          invalid={Boolean(validationAttempted && validationErrors.password)}
-          onChange={(e) => setForm({ ...form, password: e.target.value })}
+          describedBy={fieldErrors.password ? 'registration-password-error' : undefined}
+          invalid={Boolean(fieldErrors.password)}
+          onChange={(e) => updateFormField('password', e.target.value)}
         />
-        {validationAttempted && validationErrors.password && <p id="registration-password-error" className="field-error" role="alert">{validationErrors.password}</p>}
-        <small className="muted">{t('registrationPasswordRequirements')}</small>
-        <div className="password-strength" aria-live="polite">
-          <span>{t('passwordStrength')}:</span>
-          <strong>{passwordStrength < 2 ? t('passwordStrengthWeak') : passwordStrength < 3 ? t('passwordStrengthMedium') : t('passwordStrengthStrong')}</strong>
-          <progress max="3" value={passwordStrength} aria-label={t('passwordStrength')} />
-        </div>
+        {fieldErrors.password && <p id="registration-password-error" className="field-error" role="alert">{fieldErrors.password}</p>}
+        {form.password && <div className="password-strength" aria-live="polite"><span>{t('passwordStrength')}</span><strong className={`strength-${strength === 6 ? 'strong' : strength >= 4 ? 'medium' : 'weak'}`}>{t(strength === 6 ? 'strengthStrong' : strength >= 4 ? 'strengthMedium' : 'strengthWeak')}</strong></div>}
+      </div>
+      <div className="registration-confirm-field">
+        <PasswordField
+          name="confirmPassword"
+          label={t('confirmPassword')}
+          value={form.confirmPassword}
+          autoComplete="new-password"
+          language={language}
+          placeholder={t('confirmPassword')}
+          minLength={8}
+          maxLength={72}
+          describedBy={fieldErrors.confirmPassword ? 'registration-confirm-password-error' : undefined}
+          invalid={Boolean(fieldErrors.confirmPassword)}
+          onChange={(e) => updateFormField('confirmPassword', e.target.value)}
+        />
+        {fieldErrors.confirmPassword && <p id="registration-confirm-password-error" className="field-error" role="alert">{fieldErrors.confirmPassword}</p>}
       </div>
       <label className="registration-terms field">
-        <span><input name="acceptedTerms" type="checkbox" checked={form.acceptedTerms} onChange={(e) => setForm({ ...form, acceptedTerms: e.target.checked })} aria-invalid={Boolean(validationAttempted && validationErrors.acceptedTerms)} aria-describedby={validationAttempted && validationErrors.acceptedTerms ? 'registration-terms-error' : undefined} required /> {t('acceptTerms')} <a href="/terms">{t('termsConditions')}</a></span>
-        {validationAttempted && validationErrors.acceptedTerms && <small id="registration-terms-error" className="field-error" role="alert">{validationErrors.acceptedTerms}</small>}
+        <input name="acceptedTerms" type="checkbox" checked={form.acceptedTerms} onChange={(e) => updateFormField('acceptedTerms', e.target.checked)} aria-invalid={Boolean(fieldErrors.acceptedTerms)} aria-describedby={fieldErrors.acceptedTerms ? 'registration-terms-error' : undefined} required />
+        <span className="registration-terms-copy">{t('acceptTerms')}</span>
+        {fieldErrors.acceptedTerms && <small id="registration-terms-error" className="field-error" role="alert">{fieldErrors.acceptedTerms}</small>}
       </label>
-      <button className="button login-button" type="submit" disabled={busy || !registrationEnabled}>{busy ? t('creatingAccount') : t('registerNow')}</button>
-    </form>
+      <button className="button login-button" type="submit" disabled={busy || !registrationEnabled}>
+        {busy && <span className="registration-spinner" aria-hidden="true" />}
+        {busy ? t('creatingAccount') : t('registerNow')}
+      </button>
+    </form>}
     <div className="registration-login-link"><span>{t('alreadyHaveAccount')}</span><button type="button" onClick={() => navigateBrowserPath('/login')}>{t('loginHere')}</button></div>
     <div className="auth-home-footer"><AuthHomeLink /></div>
   </AuthCard></AuthLayout>;
@@ -4505,7 +4715,7 @@ function ForgotPasswordPage({ onSubmit, onVerify, onReset }) {
 
   return <main className="login-wrap reset-screen"><AuthCard className="reset-card">
     <h1>{step === 1 ? t('forgotPasswordTitle') : step === 2 ? t('verifyCodeTitle') : t('createNewPasswordTitle')}</h1>
-    <p className="muted">{step === 1 ? t('resetEmailCopy') : step === 2 ? <>{t('maskedEmailIntro')} <strong>{maskedEmail}</strong>.</> : t('resetPasswordRequirements')}</p>
+    {step !== 1 && <p className="muted">{step === 2 ? <>{t('maskedEmailIntro')} <strong>{maskedEmail}</strong>.</> : t('resetPasswordRequirements')}</p>}
     {error && <div className="alert error" role="alert" aria-live="assertive">{error}</div>}
     {success && <div className="alert success" role="status" aria-live="polite">{success}</div>}
     <form onSubmit={submit} noValidate>
@@ -4883,7 +5093,7 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     notes: '',
   });
   const customerMenu = [
-    ['overview', 'nav.dashboard.overview'], ['vendors', 'nav.dashboard.browseVendors'], ['services', 'nav.dashboard.searchServices'], ['categories', 'nav.dashboard.serviceCategories'], ['bookings', 'nav.dashboard.myBookings'], ['history', 'nav.dashboard.bookingHistory'], ['events', 'nav.dashboard.myEvents'], ['favorites', 'nav.dashboard.wishlist'], ['quotations', 'nav.dashboard.requestQuotations'], ['payments', 'nav.dashboard.paymentsTransactions'], ['messages', 'nav.dashboard.messages', undefined, data.overview?.unreadMessages], ['reviews', 'nav.dashboard.reviewsRatings'], ['notifications', 'nav.dashboard.notifications', undefined, data.overview?.unreadNotifications], ['support', 'nav.contactUs'], ['profile', 'nav.dashboard.profile']
+    ['overview', 'nav.dashboard.overview'], ['updates', 'Updates & Announcements'], ['vendors', 'nav.dashboard.browseVendors'], ['services', 'nav.dashboard.searchServices'], ['categories', 'nav.dashboard.serviceCategories'], ['bookings', 'nav.dashboard.myBookings'], ['history', 'nav.dashboard.bookingHistory'], ['events', 'nav.dashboard.myEvents'], ['guests', 'Guest list and RSVPs'], ['favorites', 'nav.dashboard.wishlist'], ['quotations', 'nav.dashboard.requestQuotations'], ['payments', 'nav.dashboard.paymentsTransactions'], ['messages', 'nav.dashboard.messages', undefined, data.overview?.unreadMessages], ['reviews', 'nav.dashboard.reviewsRatings'], ['notifications', 'nav.dashboard.notifications', undefined, data.overview?.unreadNotifications], ['support', 'nav.contactUs'], ['profile', 'nav.dashboard.profile']
   ];
 
   useEffect(() => {
@@ -5122,7 +5332,7 @@ function OrganizerDashboard({ user, onLogout, onUserChange }) {
       ['overview', 'nav.dashboard.overview'], ['events', 'nav.dashboard.myEvents'], ['calendar', 'nav.dashboard.eventCalendar'],
       ['vendors', 'nav.dashboard.findVendors'], ['services', 'nav.dashboard.browseServices'], ['favorites', 'nav.dashboard.savedVendors'],
       ['bookings', 'nav.dashboard.bookingManagement'], ['quotations', 'nav.dashboard.requestQuotations'], ['budget', 'nav.dashboard.budgetExpenses'],
-      ['coordination', 'nav.dashboard.vendorCoordination'], ['messages', 'nav.dashboard.messages'], ['notifications', 'nav.dashboard.notifications'],
+      ['coordination', 'nav.dashboard.vendorCoordination'], ['guests', 'Guests and RSVPs'], ['messages', 'nav.dashboard.messages'], ['notifications', 'nav.dashboard.notifications'],
       ['reports', 'nav.dashboard.reports'], ['profile', 'nav.dashboard.profile'], ['settings', 'nav.dashboard.accountSettings'],
     ];
     return <div className={`app-shell dashboard-role-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={translate('organizerDashboard', language).toUpperCase()} groups={[{ id: 'organizer', label: 'nav.dashboard.groupWorkspace', items: organizerMenu }]} activePage={dashboardView} onNavigate={setDashboardView} onToggle={toggleSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language}/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isOrganizer onNavigate={setDashboardView} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{content}</div></main></div>;
@@ -5955,7 +6165,9 @@ function GenericDataPage({slug,user,onUserChange}) {
 }
 
 function DataPage(props) {
-  return props.slug === 'categories'
+  return props.slug === 'roles'
+    ? <AdminRoleManagement user={props.user} />
+    : props.slug === 'categories'
     ? <AdminServiceCategories />
     : props.slug === 'payments'
       ? <AdminPaymentManagement />
@@ -6355,6 +6567,7 @@ function ApiSettingsPage() {
   if (loading) return <div className="loading"><span className="spinner" />{t('loading')}</div>;
 
   return (
+    <>
     <form className="system-settings-page" onSubmit={saveSettings}>
       <div className="page-heading">
         <div>
@@ -6528,6 +6741,8 @@ function ApiSettingsPage() {
         </>
       )}
     </form>
+    <AdminOfficeLocationSettings api={api} />
+    </>
   );
 }
 
@@ -6554,6 +6769,10 @@ export default function App(){
   const language = useLanguage();
   const authSessionState = useAuthSessionSnapshot();
   const [user,setUser]=useState(null);const [checking,setChecking]=useState(true);const [slug,setSlug]=useState('overview');const [sidebarOpen,setSidebarOpen]=useState(false);const [sidebarCollapsed,setSidebarCollapsed]=useState(false);const [globalError,setGlobalError]=useState('');const [showLogin,setShowLogin]=useState(false);const [portal,setPortal]=useState('admin');const [currentPath,setCurrentPath]=useState(() => `${window.location.pathname || '/'}${window.location.search || ''}`);const [platformAvailability,setPlatformAvailability]=useState(null);
+  const menuGroups = useMemo(() => staticAdminMenuGroups.map((group) => ({
+    ...group,
+    items: filterAdminMenuItems(group.items, user),
+  })), [user]);
 
   const normalizePath = useCallback((path) => {
     if (!path || path === '') return '/';
@@ -6723,20 +6942,9 @@ export default function App(){
     const role = platformUser.role;
     authSessionLoader.setAuthenticated(platformUser, role);
     setUser(platformUser);setPortal(role);setGlobalError('');setShowLogin(false);
-    let continuation = null;
-    try {
-      continuation = sessionStorage.getItem('eventhub_after_login');
-      sessionStorage.removeItem('eventhub_after_login');
-    } catch (error) {
-      console.error('Post-login navigation state could not be read:', error);
-    }
-    const canContinue = continuation && (
-      canRoleAccessPath(role, continuation)
-      || continuation === '/' && ['customer', 'organizer'].includes(role)
-      || role === 'customer' && (/^\/events\/\d+$/.test(continuation) || continuation === '/vendor-application')
-      || role === 'organizer' && continuation === '/vendor-application'
-    );
-    navigatePublic(canContinue ? continuation : dashboardPathForRole(role));
+    const continuation = sessionStorage.getItem('eventhub_after_login');
+    sessionStorage.removeItem('eventhub_after_login');
+    return { user: platformUser, role, continuation };
   }
   async function loginAdministrator(email, password, rememberMe=false) {
     const administrator = await authenticateAdministrator(api, email, password, rememberMe);
@@ -6788,29 +6996,52 @@ export default function App(){
   }
   function completeRegistration(result) {
     const registeredUser = result?.demo ? result.profile : result?.data?.user;
-    if (!registeredUser?.email) {
-      setGlobalError('Account created, but the sign-in email could not be confirmed. Please sign in.');
+    if (result?.demo) {
+      navigatePublic(`/login?registered=1${registeredUser?.email ? `&email=${encodeURIComponent(registeredUser.email)}` : ''}`);
+      return;
+    }
+    const role = String(registeredUser.role || '').toLowerCase();
+    if (!['customer', 'organizer', 'vendor'].includes(role)) {
+      setGlobalError('The server did not confirm a valid account type. Please sign in.');
       navigatePublic('/login');
       return;
     }
+    authSessionLoader.setAuthenticated(registeredUser, role);
+    setUser(registeredUser);
+    setPortal(role);
     setGlobalError('');
-    navigatePublic(`/login?registered=1&email=${encodeURIComponent(registeredUser.email)}`);
+    navigatePublic(role === 'customer' ? '/' : dashboardPathForRole(role));
   }
   async function registerPublic(form){
     const { fullName, email, phone, password, accountType, acceptedTerms } = form;
     if (DEMO_AUTH_ENABLED) {
-      if (!fullName || fullName.trim().length < 2) throw new Error('Enter your full name (at least 2 characters).');
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw new Error('Enter a valid email address.');
-      if (!phone || !/^(?:0[79]\d{8}|251[79]\d{8}|\+[1-9]\d{7,14})$/.test(phone.trim().replace(/[\s().-]/g, ''))) throw new Error('Enter a valid phone number.');
+      const validationErrors = validateRegistrationForm(form);
+      if (Object.values(validationErrors).some(Boolean)) throw new Error('Please correct the registration fields and try again.');
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw new Error('Enter a valid email address.');
+      if (!phone || !/^(?:09\d{8}|\+2519\d{8})$/.test(phone.trim().replace(/[\s().-]/g, ''))) throw new Error('Enter a valid Ethiopian phone number.');
       if (!isValidDemoPassword(password) || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) throw new Error('Password must be at least 8 characters and include uppercase, lowercase, and a number.');
-      if (!acceptedTerms) throw new Error('Accept the Terms and Conditions to create an account.');
-      const profile = saveDemoAccount({ name: fullName, email, role: accountType.toLowerCase() });
+      const profile = saveDemoAccount({ name: fullName, email, role: accountType });
       return { demo: true, profile };
     }
-    const response = await api('/platform/register',{method:'POST',body:JSON.stringify({fullName,email,phone,accountType,password,acceptedTerms})});
-    const registeredUser = response?.data?.user;
-    if (!registeredUser || registeredUser.role !== accountType.toLowerCase()) throw new Error('The server did not confirm the requested account.');
+    const response = await api('/platform/register',{method:'POST',body:JSON.stringify({fullName,email,phone,password,accountType,acceptedTerms})});
+    if (!response?.data?.verificationRequired || String(response.data.email || '').toLowerCase() !== email.trim().toLowerCase()) {
+      throw new Error('The server did not confirm that an account verification code was sent.');
+    }
     return response;
+  }
+  async function verifyRegistrationEmail(email, code) {
+    if (DEMO_AUTH_ENABLED) throw Object.assign(new Error('Email verification is unavailable in browser-only demo mode.'), { status: 503 });
+    return api('/platform/account/verification/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
+    });
+  }
+  async function resendRegistrationEmail(email) {
+    if (DEMO_AUTH_ENABLED) throw Object.assign(new Error('Email verification is unavailable in browser-only demo mode.'), { status: 503 });
+    return api('/platform/account/verification/resend', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
   }
   async function setPassword(token, password) {
     return api('/platform/set-password', { method: 'POST', body: JSON.stringify({ token, password }) });
@@ -6856,7 +7087,7 @@ export default function App(){
     '/service-categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>,
     '/categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CategoriesPage onNavigate={navigatePublic} /></PublicPageLayout>,
     '/login': <LoginPage onLogin={loginPublic} demoMode={DEMO_AUTH_ENABLED} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
-    '/register': <RegisterPage onRegister={registerPublic} onRegistrationComplete={completeRegistration} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true} />,
+    '/register': <RegisterPage onRegister={registerPublic} onVerifyRegistration={verifyRegistrationEmail} onResendVerification={resendRegistrationEmail} onRegistrationComplete={completeRegistration} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true} />,
     '/forgot-password': <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />,
     '/set-password': <SetPasswordPage onSubmit={setPassword} />,
     '/help': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><HelpPage /></PublicPageLayout>,
@@ -6865,6 +7096,7 @@ export default function App(){
   const routePath = currentPath.split('?')[0];
   const isAiChatRoute = routePath === '/ai-chat' || /^\/ai-chat\/\d+$/.test(routePath);
   const eventRoute = routePath.match(/^\/events\/(\d+)$/);
+  const postRoute = routePath.match(/^\/posts\/(\d+)$/);
   const serviceRoute = routePath.match(/^\/services\/(\d+)$/);
   const vendorRoute = routePath.match(/^\/vendors\/(\d+)$/);
   const customerBookingRoute = routePath.match(/^\/customer\/bookings\/(\d+)$/);
@@ -6893,6 +7125,13 @@ export default function App(){
   if (routePath.startsWith('/admin') && (!user || String(user.role || '').toLowerCase() !== 'admin')) {
     return <ProtectedRoute user={user} allowedRoles={['admin']} onNavigate={navigatePublic} />;
   }
+  if (routePath.startsWith('/admin') && user) {
+    const requestedAdminSlug = adminSlugFromPath(routePath);
+    const requiredPermission = adminPermissionForSlug(requestedAdminSlug);
+    if (!hasAdminPermission(user, requiredPermission)) {
+      return <AccessDeniedPage onNavigate={navigatePublic} />;
+    }
+  }
   if (roleDashboardRoute) {
     const requiredRole = routePath.split('/')[1];
     if (!user || String(user.role || '').toLowerCase() !== requiredRole) {
@@ -6902,6 +7141,9 @@ export default function App(){
   if (platformAvailability?.maintenanceMode && !(user && portal === 'admin') && routePath !== '/login' && !routePath.startsWith('/admin')) {
     return <MaintenancePage platformName={platformAvailability.platformName} message={platformAvailability.maintenanceMessage} onAdminSignIn={() => navigatePublic('/login')} />;
   }
+  if (postRoute) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><PostDetailPage api={api} postId={postRoute[1]} onNavigate={navigatePublic}/></PublicPageLayout>;
+  const rsvpRoute = routePath.match(/^\/rsvp\/([a-f0-9]{64})$/i);
+  if (rsvpRoute) return <GuestRsvpPage token={rsvpRoute[1]} api={api}/>;
   if (customerBookingRoute) {
     if (!user || user.role !== 'customer') return <ProtectedRoute user={user} allowedRoles={['customer']} onNavigate={navigatePublic} />;
     return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CustomerBookingDetailsPage bookingId={customerBookingRoute[1]} api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
@@ -6945,7 +7187,7 @@ export default function App(){
     '/about/success-stories',
     '/about/faqs',
   ].includes(routePath)) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><AboutPage onNavigate={navigatePublic} currentPath={currentPath} /></PublicPageLayout>;
-  if (routePath === '/contact') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ContactPage /></PublicPageLayout>;
+  if (routePath === '/contact') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ContactPage currentPath={currentPath} /></PublicPageLayout>;
   if (routePath === '/privacy') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><PrivacyPage /></PublicPageLayout>;
   if (routePath === '/terms') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><TermsPage /></PublicPageLayout>;
   if (routePath === '/cookie-policy') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CookiePolicyPage /></PublicPageLayout>;
@@ -6968,7 +7210,7 @@ export default function App(){
   }
   if(!user){
     if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
-    if (routePath === '/register') return <><RegisterPage onRegister={registerPublic} onRegistrationComplete={completeRegistration} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}/><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
+    if (routePath === '/register') return <><RegisterPage onRegister={registerPublic} onVerifyRegistration={verifyRegistrationEmail} onResendVerification={resendRegistrationEmail} onRegistrationComplete={completeRegistration} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}/><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (routePath === '/forgot-password') return <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />;
     if (routePath === '/set-password') return <><SetPasswordPage onSubmit={setPassword} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (currentPath === '/help') return <PublicPageLayout currentPath={currentPath} user={null} onNavigate={navigatePublic} onLogout={logout}><HelpPage /></PublicPageLayout>;
@@ -6980,6 +7222,7 @@ export default function App(){
   if (portal === 'customer') return <><CustomerDashboard user={user} onLogout={logout} onUserChange={setUser} onNavigatePublic={navigatePublic}/></>;
   if (portal === 'organizer') return <><OrganizerDashboard user={user} onLogout={logout} onUserChange={setUser}/></>;
   if (portal === 'vendor') return <><VendorDashboard user={user} onLogout={logout} onUserChange={setUser}/></>;
-  return <><div className={`app-shell dashboard-admin-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}><DashboardSidebar roleTitle={translate('adminDashboard',language).toUpperCase()} groups={menuGroups.map((group) => ({ ...group, flyoutWhenCollapsed: true }))}  activePage={slug}  onNavigate={(target)=>navigate(target==='settings'?'account-settings':target)} onToggle={toggleAdminSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={()=>setSidebarOpen(false)} language={language} className="admin-dashboard-sidebar"/><div className={`mobile-scrim ${sidebarOpen?'visible':''}`} onClick={()=>setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} onNavigate={(target)=>navigate(target==='settings'?'account-settings':target)} onLogout={logout} onToggleSidebar={toggleAdminSidebar} onUserChange={setUser} isAdmin={!user.role || user.role === 'admin'} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{globalError&&<div className="alert error">{globalError}<button className="dismiss" onClick={()=>setGlobalError('')}>{translate('dismiss',language)}</button></div>}{slug==='account-settings'?<DashboardSettings user={user}/>:slug==='overview'?<Overview onNavigate={navigate}/>:slug==='users'?  <AdminUserManagement currentAdminId={user.id}/>:slug==='vendors'?<AdminVendorManagement/>:slug==='vendor-verification'?<AdminVendorVerification/>:slug==='events'?<AdminEventManagement/>:slug==='hero-images'?<AdminHeroImages/>:slug==='bookings'?<AdminBookingManagement/>:slug==='payments'?<AdminPaymentsManagement/>:slug==='refunds'?<AdminRefundManagement/>:slug==='notifications'?<AdminNotifications/>:slug==='audit-logs'?<AdminAuditLogs/>:slug==='profile'?(DEMO_AUTH_ENABLED?<DataPage slug="profile" user={user} onUserChange={setUser}/>:<AdminProfile user={user} onUserChange={setUser}/>):slug==='reports'?<Reports/>:slug==='settings'?<SettingsPage/>:<DataPage slug={slug} user={user} onUserChange={setUser}/>}</div><footer className="footer">{translate('adminDashboard',language)} <span>•</span> {translateText('Operational data is server-backed',language)}</footer></main></div></>;
-  return <><div className={`app-shell dashboard-admin-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}><DashboardSidebar roleTitle={translate('adminDashboard',language).toUpperCase()} groups={menuGroups.map((group) => ({ ...group, flyoutWhenCollapsed: true }))}  activePage={slug}  onNavigate={navigate} onToggle={toggleAdminSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={()=>setSidebarOpen(false)} language={language} className="admin-dashboard-sidebar"/><div className={`mobile-scrim ${sidebarOpen?'visible':''}`} onClick={()=>setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} onNavigate={navigate} onLogout={logout} onToggleSidebar={toggleAdminSidebar} onUserChange={setUser} isAdmin={!user.role || user.role === 'admin'} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{globalError&&<div className="alert error">{globalError}<button className="dismiss" onClick={()=>setGlobalError('')}>{translate('dismiss',language)}</button></div>}{slug==='account-settings'?<DashboardSettings user={user}/>:slug==='overview'?<Overview onNavigate={navigate}/>:slug==='users'?  <AdminUserManagement currentAdminId={user.id}/>:slug==='vendors'?<AdminVendorManagement/>:slug==='vendor-verification'?<AdminVendorVerification/>:slug==='events'?<AdminEventManagement/>:slug==='hero-images'?<AdminHeroImages/>:slug==='bookings'?<AdminBookingManagement/>:slug==='payments'?<AdminPaymentsManagement/>:slug==='refunds'?<AdminRefundManagement/>:slug==='notifications'?<AdminNotifications/>:slug==='audit-logs'?<AdminAuditLogs/>:slug==='profile'?(DEMO_AUTH_ENABLED?<DataPage slug="profile" user={user} onUserChange={setUser}/>:<AdminProfile user={user} onUserChange={setUser}/>):slug==='reports'?<Reports/>:slug==='settings'?<SettingsPage/>:<DataPage slug={slug} user={user} onUserChange={setUser}/>}</div><footer className="footer">{translate('adminDashboard',language)} <span>•</span> {translate('securePlatform',language)}</footer></main></div></>;
+  if (slug === 'posts') return <div className={`app-shell dashboard-admin-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={translate('adminDashboard', language).toUpperCase()} groups={menuGroups.map((group) => ({ ...group, flyoutWhenCollapsed: true }))} activePage={slug} onNavigate={(target) => navigate(target === 'settings' ? 'account-settings' : target)} onToggle={toggleAdminSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} className="admin-dashboard-sidebar"/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} onNavigate={(target) => navigate(target === 'settings' ? 'account-settings' : target)} onLogout={logout} onToggleSidebar={toggleAdminSidebar} onUserChange={setUser} isAdmin sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content"><AdminPosts/></div><footer className="footer">{translate('adminDashboard', language)} <span>•</span> {translateText('Operational data is server-backed', language)}</footer></main></div>;
+  return <><div className={`app-shell dashboard-admin-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}><DashboardSidebar roleTitle={translate('adminDashboard',language).toUpperCase()} groups={menuGroups.map((group) => ({ ...group, flyoutWhenCollapsed: true }))}  activePage={slug}  onNavigate={(target)=>navigate(target==='settings'?'account-settings':target)} onToggle={toggleAdminSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={()=>setSidebarOpen(false)} language={language} className="admin-dashboard-sidebar"/><div className={`mobile-scrim ${sidebarOpen?'visible':''}`} onClick={()=>setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} onNavigate={(target)=>navigate(target==='settings'?'account-settings':target)} onLogout={logout} onToggleSidebar={toggleAdminSidebar} onUserChange={setUser} isAdmin={!user.role || user.role === 'admin'} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{globalError&&<div className="alert error">{globalError}<button className="dismiss" onClick={()=>setGlobalError('')}>{translate('dismiss',language)}</button></div>}{slug==='account-settings'?<DashboardSettings user={user}/>:slug==='overview'?<Overview onNavigate={navigate}/>:slug==='homepage-content'?<AdminHomepageContent/>:slug==='users'?  <AdminUserManagement currentAdminId={user.id}/>:slug==='vendors'?<AdminVendorManagement/>:slug==='vendor-verification'?<AdminVendorVerification/>:slug==='events'?<AdminEventManagement/>:slug==='hero-images'?<AdminHeroImages/>:slug==='bookings'?<AdminBookingManagement/>:slug==='payments'?<AdminPaymentsManagement/>:slug==='refunds'?<AdminRefundManagement/>:slug==='notifications'?<AdminNotifications/>:slug==='audit-logs'?<AdminAuditLogs/>:slug==='profile'?(DEMO_AUTH_ENABLED?<DataPage slug="profile" user={user} onUserChange={setUser}/>:<AdminProfile user={user} onUserChange={setUser}/>):slug==='reports'?<Reports/>:slug==='settings'?<SettingsPage/>:<DataPage slug={slug} user={user} onUserChange={setUser}/>}</div><footer className="footer">{translate('adminDashboard',language)} <span>•</span> {translateText('Operational data is server-backed',language)}</footer></main></div></>;
+  return <><div className={`app-shell dashboard-admin-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}><DashboardSidebar roleTitle={translate('adminDashboard',language).toUpperCase()} groups={menuGroups.map((group) => ({ ...group, flyoutWhenCollapsed: true }))}  activePage={slug}  onNavigate={navigate} onToggle={toggleAdminSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={()=>setSidebarOpen(false)} language={language} className="admin-dashboard-sidebar"/><div className={`mobile-scrim ${sidebarOpen?'visible':''}`} onClick={()=>setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} onNavigate={navigate} onLogout={logout} onToggleSidebar={toggleAdminSidebar} onUserChange={setUser} isAdmin={!user.role || user.role === 'admin'} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{globalError&&<div className="alert error">{globalError}<button className="dismiss" onClick={()=>setGlobalError('')}>{translate('dismiss',language)}</button></div>}{slug==='account-settings'?<DashboardSettings user={user}/>:slug==='overview'?<Overview onNavigate={navigate}/>:slug==='homepage-content'?<AdminHomepageContent/>:slug==='users'?  <AdminUserManagement currentAdminId={user.id}/>:slug==='vendors'?<AdminVendorManagement/>:slug==='vendor-verification'?<AdminVendorVerification/>:slug==='events'?<AdminEventManagement/>:slug==='hero-images'?<AdminHeroImages/>:slug==='bookings'?<AdminBookingManagement/>:slug==='payments'?<AdminPaymentsManagement/>:slug==='refunds'?<AdminRefundManagement/>:slug==='notifications'?<AdminNotifications/>:slug==='audit-logs'?<AdminAuditLogs/>:slug==='profile'?(DEMO_AUTH_ENABLED?<DataPage slug="profile" user={user} onUserChange={setUser}/>:<AdminProfile user={user} onUserChange={setUser}/>):slug==='reports'?<Reports/>:slug==='settings'?<SettingsPage/>:<DataPage slug={slug} user={user} onUserChange={setUser}/>}</div><footer className="footer">{translate('adminDashboard',language)} <span>•</span> {translate('securePlatform',language)}</footer></main></div></>;
 }

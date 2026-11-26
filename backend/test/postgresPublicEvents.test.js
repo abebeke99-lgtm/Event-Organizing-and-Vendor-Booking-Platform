@@ -14,6 +14,7 @@ test('PostgreSQL public event routes use positional parameters and map empty res
   const database = {
     async query(sql, values = []) {
       queries.push({ sql, values });
+      if (sql.includes('public_event_type_counts')) return { rows: [], rowCount: 0 };
       return { rows: sql.includes('COUNT(*)') ? [{ total: '0' }] : [], rowCount: 0 };
     },
   };
@@ -47,6 +48,9 @@ test('PostgreSQL public event routes use positional parameters and map empty res
     assert.ok(queries.some(({ sql, values }) => sql.includes('ILIKE $1') && values.includes('%music%')));
     assert.ok(queries.some(({ sql }) => sql.includes("INTERVAL '15 minutes'")));
     assert.ok(queries.some(({ sql }) => sql.includes('FROM (VALUES') && !sql.includes('service_categories')));
+    const categoryQuery = queries.find(({ sql }) => sql.includes('public_event_type_counts'))?.sql || '';
+    assert.match(categoryQuery, /GROUP BY LOWER\(TRIM\(e\.event_type\)\)/);
+    assert.equal((categoryQuery.match(/FROM events e/g) || []).length, 1);
     const festivalQueries = queries.filter(({ sql, values }) => (
       sql.includes('LOWER(TRIM(e.event_type)) = ANY($1::text[])')
       && values.some((value) => Array.isArray(value) && value.includes('festival'))

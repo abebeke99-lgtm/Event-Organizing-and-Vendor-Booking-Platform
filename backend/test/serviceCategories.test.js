@@ -57,22 +57,28 @@ function createDatabase() {
   const statements = [];
   let nextId = 4;
 
-  async function execute(sql, values = []) {
+  function normalizePlaceholder(sql) {
+  return sql.replace(/\$(\d+)/g, '?');
+}
+
+async function execute(sql, values = []) {
     statements.push({ sql, values });
-    if (sql.includes('FROM admin_sessions s')) {
+    const normalizedSql = normalizePlaceholder(sql);
+    if (normalizedSql.startsWith('SELECT pg_advisory_xact_lock')) return [[], []];
+    if (normalizedSql.includes('FROM admin_sessions s')) {
       return [values[0] === hashToken(adminToken) ? [{ ...admin }] : [], []];
     }
-    if (sql.startsWith('SELECT COUNT(*) AS total FROM service_categories sc')) {
+    if (normalizedSql.startsWith('SELECT COUNT(*) AS total FROM service_categories sc')) {
       let rows = [...categories];
-      if (sql.includes('sc.name LIKE')) rows = rows.filter((row) => `${row.name} ${row.description || ''}`.includes(values[0].slice(1, -1)));
-      if (sql.includes('sc.is_active = ?')) rows = rows.filter((row) => Number(row.is_active) === Number(values[values.length - 1]));
+      if (normalizedSql.includes('sc.name LIKE')) rows = rows.filter((row) => `${row.name} ${row.description || ''}`.includes(values[0].slice(1, -1)));
+      if (normalizedSql.includes('sc.is_active = ?')) rows = rows.filter((row) => Number(row.is_active) === Number(values[values.length - 1]));
       return [[{ total: rows.length }], []];
     }
-    if (sql.includes('FROM service_categories sc') && sql.includes('LEFT JOIN services s')) {
+    if (normalizedSql.includes('FROM service_categories sc') && normalizedSql.includes('LEFT JOIN services s')) {
       const filterValues = values.slice(0, -2);
       let rows = [...categories];
-      if (sql.includes('sc.name LIKE')) rows = rows.filter((row) => `${row.name} ${row.description || ''}`.toLowerCase().includes(filterValues[0].slice(1, -1).toLowerCase()));
-      if (sql.includes('sc.is_active = ?')) rows = rows.filter((row) => Number(row.is_active) === Number(filterValues[filterValues.length - 1]));
+      if (normalizedSql.includes('sc.name LIKE')) rows = rows.filter((row) => `${row.name} ${row.description || ''}`.toLowerCase().includes(filterValues[0].slice(1, -1).toLowerCase()));
+      if (normalizedSql.includes('sc.is_active = ?')) rows = rows.filter((row) => Number(row.is_active) === Number(filterValues[filterValues.length - 1]));
       const orderBy = sql.match(/ORDER BY ([\w.]+) (ASC|DESC)/i);
       const column = orderBy?.[1].replace('sc.', '');
       const direction = orderBy?.[2] === 'DESC' ? -1 : 1;
@@ -88,28 +94,28 @@ function createDatabase() {
         service_count: services.filter((service) => service.category_id === row.id).length,
       })), []];
     }
-    if (sql.startsWith('SELECT id, name, is_active FROM service_categories WHERE id = ? FOR UPDATE')) {
+    if (normalizedSql.startsWith('SELECT id, name, is_active FROM service_categories WHERE id = ? FOR UPDATE')) {
       const row = categories.find((category) => category.id === Number(values[0]));
       return [row ? [{ id: row.id, name: row.name, is_active: row.is_active }] : [], []];
     }
-    if (sql.startsWith('SELECT id, name, image_mime FROM service_categories WHERE id = ? FOR UPDATE')) {
+    if (normalizedSql.startsWith('SELECT id, name, image_mime FROM service_categories WHERE id = ? FOR UPDATE')) {
       const row = categories.find((category) => category.id === Number(values[0]));
       return [row ? [{ id: row.id, name: row.name, image_mime: row.image_mime }] : [], []];
     }
-    if (sql.startsWith('SELECT id, name, description, display_order FROM service_categories WHERE id = ? FOR UPDATE')) {
+    if (normalizedSql.startsWith('SELECT id, name, description, display_order FROM service_categories WHERE id = ? FOR UPDATE')) {
       const row = categories.find((category) => category.id === Number(values[0]));
       return [row ? [{ id: row.id, name: row.name, description: row.description, display_order: row.display_order }] : [], []];
     }
-    if (sql.startsWith('SELECT id FROM service_categories')) {
+    if (normalizedSql.startsWith('SELECT id FROM service_categories')) {
       const [name, excludeId] = values;
       const row = categories.find((category) => category.name.toLowerCase() === String(name).toLowerCase()
         && (excludeId === undefined || category.id !== Number(excludeId)));
       return [row ? [{ id: row.id }] : [], []];
     }
-    if (sql.startsWith('SELECT COUNT(*) AS service_count FROM services WHERE category_id = ?')) {
+    if (normalizedSql.startsWith('SELECT COUNT(*)::int AS service_count FROM services WHERE category_id = ?')) {
       return [[{ service_count: services.filter((service) => service.category_id === Number(values[0])).length }], []];
     }
-    if (sql.startsWith('INSERT INTO service_categories')) {
+    if (normalizedSql.startsWith('INSERT INTO service_categories')) {
       const [name, description, displayOrder] = values;
       if (categories.some((category) => category.name.toLowerCase() === name.toLowerCase())) {
         throw Object.assign(new Error('Duplicate category'), { code: 'ER_DUP_ENTRY' });
@@ -126,19 +132,19 @@ function createDatabase() {
         created_at: '2026-02-01T00:00:00.000Z',
         updated_at: '2026-02-01T00:00:00.000Z',
       });
-      return [{ insertId: id, affectedRows: 1 }, []];
+      return [[{ id }], []];
     }
-    if (sql.startsWith('UPDATE service_categories SET')) {
+    if (/^UPDATE service_categories\s+SET/.test(normalizedSql)) {
       const categoryId = Number(values.at(-1));
       const category = categories.find((row) => row.id === categoryId);
       if (!category) return [{ affectedRows: 0 }, []];
-      if (sql.includes('image = NULL')) {
+      if (normalizedSql.includes('image = NULL')) {
         category.image = null;
         category.image_mime = null;
         return [{ affectedRows: 1 }, []];
       }
-      const fields = sql.match(/^UPDATE service_categories SET (.+) WHERE id = \?$/)?.[1]
-        .split(', ')
+      const fields = normalizedSql.match(/^UPDATE service_categories\s+SET (.+) WHERE id = \?$/)?.[1]
+        .split(/,\s*/)
         .map((field) => field.split(' = ')[0]) || [];
       const nameIndex = fields.indexOf('name');
       if (nameIndex >= 0 && categories.some((row) => row.id !== categoryId && row.name.toLowerCase() === String(values[nameIndex]).toLowerCase())) {
@@ -147,17 +153,17 @@ function createDatabase() {
       fields.forEach((field, index) => { category[field] = values[index]; });
       return [{ affectedRows: 1 }, []];
     }
-    if (sql.startsWith('SELECT COUNT(*) AS total FROM audit_logs')) {
+    if (normalizedSql.startsWith('SELECT COUNT(*) AS total FROM audit_logs')) {
       const categoryId = String(values[0]);
       return [[{ total: audit.filter((entry) => entry.entity_id === categoryId).length }], []];
     }
-    if (sql.includes('FROM audit_logs WHERE entity_id = ?')) {
+    if (/FROM audit_logs\s+WHERE entity_id = \?/.test(normalizedSql)) {
       const categoryId = String(values[0]);
       const offset = Number(values.at(-1));
       const limit = Number(values.at(-2));
       return [audit.filter((entry) => entry.entity_id === categoryId).slice().reverse().slice(offset, offset + limit), []];
     }
-    if (sql.startsWith('INSERT INTO audit_logs')) {
+    if (normalizedSql.startsWith('INSERT INTO audit_logs')) {
       const [actor_id, action, entity_type, entity_id, details, ip_address] = values;
       audit.push({
         id: audit.length + 1,
@@ -171,7 +177,7 @@ function createDatabase() {
       });
       return [{ insertId: audit.length, affectedRows: 1 }, []];
     }
-    if (sql.startsWith('SELECT image, image_mime FROM service_categories')) {
+    if (normalizedSql.startsWith('SELECT image, image_mime FROM service_categories')) {
       const category = categories.find((row) => row.id === Number(values[0]));
       return [category?.image ? [{ image: category.image, image_mime: category.image_mime }] : [], []];
     }
@@ -180,12 +186,19 @@ function createDatabase() {
 
   async function query(sql, values = []) {
     statements.push({ sql, values });
-    if (sql.includes('FROM services s')) return [[], []];
-    if (sql.includes('FROM vendor_profiles vp')) return [[], []];
-    if (sql.includes('FROM service_categories')) {
-      const serviceScope = sql.includes('sc.service_menu_order IS NOT NULL');
+    const normalizedSql = normalizePlaceholder(sql);
+    if (normalizedSql.startsWith('SELECT COUNT(*) AS total FROM service_categories sc')
+      || normalizedSql.includes('LEFT JOIN services s ON s.category_id = sc.id')) {
+      return execute(sql, values);
+    }
+    if (/SELECT image, image_mime FROM service_categories\s+WHERE id = \?/.test(normalizedSql)) {
+      return execute(sql, values);
+    }
+    if (normalizedSql.includes('FROM service_categories')) {
+      const serviceScope = normalizedSql.includes('sc.service_menu_order IS NOT NULL');
       let rows = categories.filter((category) => category.is_active && (!serviceScope || category.service_menu_order != null));
-      if (sql.includes('LOWER(sc.name) LIKE ?')) {
+      if (normalizedSql.includes('LOWER(sc.name) LIKE ?')
+        || normalizedSql.includes('LOWER(COALESCE(sc.service_menu_name, sc.name)) LIKE ?')) {
         const search = String(values[0] || '').slice(1, -1).toLowerCase();
         rows = rows.filter((category) => `${category.service_menu_name || category.name} ${category.description || ''}`.toLowerCase().includes(search));
       }
@@ -201,10 +214,14 @@ function createDatabase() {
         service_count: services.filter((service) => service.category_id === category.id).length,
       })), []];
     }
+    if (normalizedSql.includes('FROM audit_logs')) return execute(sql, values);
+    if (normalizedSql.includes('FROM services s')) return [[], []];
+    if (normalizedSql.includes('FROM vendor_profiles vp')) return [[], []];
     throw new Error(`Unexpected test query: ${sql}`);
   }
 
   return {
+    dialect: 'postgres',
     categories,
     services,
     audit,
@@ -281,16 +298,16 @@ test('service navigation categories are active, ordered, and retain database IDs
 });
 
 test('public service categories support database-backed search and pagination', async () => {
-  const { response, payload } = await request('/api/platform/categories?search=food&page=1&limit=1', { authenticated: false });
+  const { response, payload } = await request('/api/platform/categories?scope=services&search=food&page=1&limit=1', { authenticated: false });
   assert.equal(response.status, 200);
-  assert.deepEqual(payload.data.map((category) => category.name), ['Catering']);
+  assert.deepEqual(payload.data.map((category) => category.name), ['Catering Services']);
   assert.equal(payload.data[0].serviceCount, 1);
   assert.deepEqual(payload.pagination, { page: 1, limit: 1, total: 1, totalPages: 1 });
   assert.deepEqual(payload.categories, payload.data);
   const listingQuery = database.statements.at(-1).sql;
-  assert.match(listingQuery, /LOWER\(sc\.name\) LIKE \?/);
+  assert.match(listingQuery, /LOWER\(COALESCE\(sc\.service_menu_name, sc\.name\)\) LIKE \$1/);
   assert.match(listingQuery, /vp\.verification_status = 'verified' AND u\.status = 'active'/);
-  assert.match(listingQuery, /s\.status = 'active' AND s\.category_id = sc\.id/);
+  assert.match(listingQuery, /s\.status = 'active' AND vp\.verification_status = 'verified' AND u\.status = 'active'/);
 
   const invalid = await request('/api/platform/categories?page=0', { authenticated: false });
   assert.equal(invalid.response.status, 400);

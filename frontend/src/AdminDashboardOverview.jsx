@@ -92,7 +92,6 @@ export default function AdminDashboardOverview({ onNavigate }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-  const [lastUpdated, setLastUpdated] = useState(null);
   const requestId = useRef(0);
   const query = useMemo(() => dashboardQuery(appliedRange), [appliedRange]);
   const today = isoDate(new Date());
@@ -127,7 +126,6 @@ export default function AdminDashboardOverview({ onNavigate }) {
           throw new Error('The dashboard returned an invalid response.');
         }
         setData(response.data.data);
-        setLastUpdated(new Date());
       })
       .catch((issue) => {
         if (controller.signal.aborted && !timedOut) return;
@@ -226,9 +224,6 @@ export default function AdminDashboardOverview({ onNavigate }) {
         <p className="muted">Live database metrics for {data.period.from} through {data.period.to}</p>
       </div>
       <div className="dashboard-header-actions">
-        <span className="live-dot" title={lastUpdated ? `Last updated ${lastUpdated.toLocaleString()}` : 'Live database data'}>
-          Live data{lastUpdated ? ` · ${lastUpdated.toLocaleTimeString()}` : ''}
-        </span>
         <button type="button" className="button secondary" disabled={loading} onClick={() => setRefreshKey((current) => current + 1)}>Refresh</button>
       </div>
     </header>

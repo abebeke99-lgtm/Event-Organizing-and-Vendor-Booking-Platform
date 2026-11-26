@@ -10,21 +10,21 @@ test('production API URL is required', () => {
 });
 
 test('development defaults to the local API', () => {
-  assert.equal(resolveApiBaseUrl('', false), 'http://127.0.0.1:5000/api');
+  assert.equal(resolveApiBaseUrl('', false), 'http://127.0.0.1:4000/api');
 });
 
 test('development API host follows the browser hostname for loopback addresses', () => {
   assert.equal(
     resolveApiBaseUrl('', false, 'localhost'),
-    'http://localhost:5000/api',
+    'http://localhost:4000/api',
   );
   assert.equal(
-    resolveApiBaseUrl('http://127.0.0.1:5000/api', false, 'localhost'),
-    'http://localhost:5000/api',
+    resolveApiBaseUrl('http://127.0.0.1:4000/api', false, 'localhost'),
+    'http://localhost:4000/api',
   );
   assert.equal(
-    resolveApiBaseUrl('http://localhost:5000/api', false, '127.0.0.1'),
-    'http://127.0.0.1:5000/api',
+    resolveApiBaseUrl('http://localhost:4000/api', false, '127.0.0.1'),
+    'http://127.0.0.1:4000/api',
   );
 });
 

@@ -143,6 +143,32 @@ test('maintenance middleware blocks public operations with the configured messag
   assert.deepEqual(res.body, { error: 'Platform maintenance', message: 'Back shortly.' });
 });
 
+test('maintenance middleware shares concurrent platform settings reads', async () => {
+  let queryCount = 0;
+  const app = {
+    locals: {
+      database: {
+        dialect: 'postgres',
+        async query() {
+          queryCount += 1;
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return { rows: [{ setting_key: 'platform_status', setting_value: 'open' }] };
+        },
+      },
+    },
+  };
+  let continued = 0;
+
+  await Promise.all(Array.from({ length: 5 }, () => requirePlatformAvailable(
+    { path: '/events', app },
+    createMiddlewareResponse(),
+    () => { continued += 1; },
+  )));
+
+  assert.equal(queryCount, 1);
+  assert.equal(continued, 5);
+});
+
 test('maintenance middleware allows logout and propagates database errors', async () => {
   const logoutReq = { path: '/logout', app: { locals: {} } };
   let logoutContinued = false;

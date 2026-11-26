@@ -8,6 +8,8 @@ import { clearComparedServices, getComparedServiceIds, getComparedVendorIds, tog
 import ServiceCategoriesPage from './ServiceCategoriesPage.jsx';
 import { CustomerBookingsList } from './CustomerBookings.jsx';
 import CustomerBookingHistory from './CustomerBookingHistory.jsx';
+import EventGuestManagement from './EventGuestManagement.jsx';
+import PostsFeed from './PostsFeed.jsx';
 import './customerWorkspace.css';
 
 const formatDate = (value) => {
@@ -401,6 +403,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
   const [serviceDisplay, setServiceDisplay] = useState('grid');
   const [catalogReload, setCatalogReload] = useState(0);
   const [eventForm, setEventForm] = useState({ title: '', type: '', description: '', city: '', venue: '', startDate: '', endDate: '', guestCount: '', budget: '', capacity: '', notes: '', coverImageUrl: '' });
+  const [eventCoverFile, setEventCoverFile] = useState(null);
   const [editingEventId, setEditingEventId] = useState(null);
   const [eventFormOpen, setEventFormOpen] = useState(false);
   const [requestService, setRequestService] = useState(null);
@@ -715,17 +718,31 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
       endDate: eventForm.endDate || null,
     };
     await mutate(async () => {
-      await api(editingEventId ? `/platform/events/${editingEventId}` : '/platform/events', {
+      const saved = await api(editingEventId ? `/platform/events/${editingEventId}` : '/platform/events', {
         method: editingEventId ? 'PATCH' : 'POST', body: JSON.stringify(body),
       });
+      const eventId = editingEventId || saved?.data?.id;
+      if (eventCoverFile && eventId) {
+        const uploaded = await api(`/platform/events/${eventId}/media`, {
+          method: 'POST',
+          body: eventCoverFile,
+          headers: { 'Content-Type': eventCoverFile.type },
+        });
+        await api(`/platform/events/${eventId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ coverImageUrl: uploaded.data.url }),
+        });
+      }
       setEventFormOpen(false);
       setEditingEventId(null);
+      setEventCoverFile(null);
       setEventForm({ title: '', type: '', description: '', city: '', venue: '', startDate: '', endDate: '', guestCount: '', budget: '', capacity: '', notes: '', coverImageUrl: '' });
     }, editingEventId ? 'Event updated.' : 'Event saved as a draft.');
   }
 
   function startEditEvent(event) {
     setEditingEventId(event.id);
+    setEventCoverFile(null);
     setEventForm({
       title: event.title || '', type: event.type || '', description: event.description || '', city: event.location || event.city || '',
       venue: event.venue || '', startDate: String(event.startDate || event.date || '').replace(' ', 'T').slice(0, 16),
@@ -770,6 +787,8 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     }
   }
 
+  if (view === 'updates') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="EVENTHUB NEWSROOM" title="Updates & Announcements" description="The latest news, announcements, event highlights, and offers from EventHub."/><PostsFeed api={api} endpoint="/customer/posts" limit={9} onNavigate={onNavigatePublic}/></section>;
+
   if (view === 'overview') {
     const paidTotals = Array.isArray(overview.totalPaidByCurrency) ? overview.totalPaidByCurrency : [];
     const paymentTotalLabel = paidTotals.length
@@ -792,6 +811,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     return <section className="customer-workspace">{feedback}
       <PageHeading className="customer-overview-heading" eyebrow="YOUR EVENT SPACE" title={`Welcome back, ${user.full_name || user.name || 'Customer'}!`} description="Everything you need to plan, book, and keep up with your events." action={<div className="customer-overview-actions"><button className="button customer-overview-cta" type="button" onClick={() => onNavigate('services')}><Sparkles size={16}/>Discover services<ArrowUpRight size={15}/></button><span className="customer-overview-illustration" aria-hidden="true"><CalendarDays/><Sparkles/></span></div>} />
       <div className="metric-grid customer-overview-metrics">{summaryCards.map(([label, value, Icon, description, target]) => <button className="metric-card customer-overview-stat" key={label} type="button" onClick={() => onNavigate(target)} aria-label={`${label}: ${value ?? 0}. ${description}`}><span className="customer-overview-stat-icon"><Icon size={18}/></span><span className="customer-overview-stat-copy"><span className="customer-overview-stat-label">{label}</span><strong>{value ?? 0}</strong><span className="customer-overview-stat-detail">{description}</span></span><ArrowUpRight className="customer-overview-stat-arrow" size={16}/></button>)}</div>
+      <PostsFeed api={api} endpoint="/customer/posts" limit={3} compact title="Featured Updates & Announcements" onNavigate={onNavigatePublic}/>
       <div className="customer-overview-grid">
         <section className="panel customer-overview-panel">
           <div className="panel-header"><h3><CalendarDays size={17}/>Upcoming events</h3><button className="button secondary small" type="button" onClick={() => onNavigate('events')}>View all</button></div>
@@ -924,10 +944,31 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
 
   if (view === 'history') return <CustomerBookingHistory api={api} onNavigate={onNavigatePublic} />;
 
-  if (view === 'events') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="EVENT PLANNING" title="My events" description="Create events, track linked bookings, and update your own event details." action={<button className="button" type="button" onClick={() => { setEditingEventId(null); setEventForm({ title: '', type: '', description: '', city: '', venue: '', startDate: '', endDate: '', guestCount: '', budget: '', capacity: '', notes: '', coverImageUrl: '' }); setEventFormOpen((current) => !current); }}>New event</button>} />
-    {eventFormOpen && <form className="panel customer-workspace-form" onSubmit={saveEvent}><h3>{editingEventId ? 'Edit event' : 'Create event'}</h3><div className="customer-form-grid"><label className="field"><span>Event name</span><input required minLength="2" maxLength="180" value={eventForm.title} onChange={(event) => setEventForm((current) => ({ ...current, title: event.target.value }))} /></label><label className="field"><span>Event type</span><input required minLength="2" maxLength="80" value={eventForm.type} onChange={(event) => setEventForm((current) => ({ ...current, type: event.target.value }))} /></label><label className="field"><span>Start date and time</span><input type="datetime-local" required value={eventForm.startDate} onChange={(event) => setEventForm((current) => ({ ...current, startDate: event.target.value }))} /></label><label className="field"><span>End date and time</span><input type="datetime-local" value={eventForm.endDate} onChange={(event) => setEventForm((current) => ({ ...current, endDate: event.target.value }))} /></label><label className="field"><span>Location / city</span><input maxLength="120" value={eventForm.city} onChange={(event) => setEventForm((current) => ({ ...current, city: event.target.value }))} /></label><label className="field"><span>Venue</span><input maxLength="180" value={eventForm.venue} onChange={(event) => setEventForm((current) => ({ ...current, venue: event.target.value }))} /></label><label className="field"><span>Expected guests</span><input type="number" min="1" max="100000" value={eventForm.guestCount} onChange={(event) => setEventForm((current) => ({ ...current, guestCount: event.target.value }))} /></label><label className="field"><span>Budget</span><input type="number" min="0" max="100000000" step="0.01" value={eventForm.budget} onChange={(event) => setEventForm((current) => ({ ...current, budget: event.target.value }))} /></label><label className="field customer-form-wide"><span>Cover image URL</span><input type="url" maxLength="1000" value={eventForm.coverImageUrl} onChange={(event) => setEventForm((current) => ({ ...current, coverImageUrl: event.target.value }))} /></label><label className="field customer-form-wide"><span>Description</span><textarea maxLength="10000" value={eventForm.description} onChange={(event) => setEventForm((current) => ({ ...current, description: event.target.value }))} /></label><label className="field customer-form-wide"><span>Planning notes</span><textarea maxLength="2000" value={eventForm.notes} onChange={(event) => setEventForm((current) => ({ ...current, notes: event.target.value }))} /></label></div><div className="customer-actions"><button className="button" disabled={busy}>{busy ? 'Saving...' : editingEventId ? 'Save changes' : 'Save draft'}</button><button className="button secondary" type="button" onClick={() => setEventFormOpen(false)}>Cancel</button></div></form>}
+  if (view === 'events') return <section className="customer-workspace">
+    {feedback}
+    <PageHeading eyebrow="EVENT PLANNING" title="My events" description="Create events, track linked bookings, and update your own event details." action={<button className="button" type="button" onClick={() => { setEditingEventId(null); setEventCoverFile(null); setEventForm({ title: '', type: '', description: '', city: '', venue: '', startDate: '', endDate: '', guestCount: '', budget: '', capacity: '', notes: '', coverImageUrl: '' }); setEventFormOpen((current) => !current); }}>New event</button>} />
+    {eventFormOpen && <form className="panel customer-workspace-form" onSubmit={saveEvent}>
+      <h3>{editingEventId ? 'Edit event' : 'Create event'}</h3>
+      <div className="customer-form-grid">
+        <label className="field"><span>Event name</span><input required minLength="2" maxLength="180" value={eventForm.title} onChange={(event) => setEventForm((current) => ({ ...current, title: event.target.value }))} /></label>
+        <label className="field"><span>Event type</span><input required minLength="2" maxLength="80" value={eventForm.type} onChange={(event) => setEventForm((current) => ({ ...current, type: event.target.value }))} /></label>
+        <label className="field"><span>Start date and time</span><input type="datetime-local" required value={eventForm.startDate} onChange={(event) => setEventForm((current) => ({ ...current, startDate: event.target.value }))} /></label>
+        <label className="field"><span>End date and time</span><input type="datetime-local" value={eventForm.endDate} onChange={(event) => setEventForm((current) => ({ ...current, endDate: event.target.value }))} /></label>
+        <label className="field"><span>Location / city</span><input maxLength="120" value={eventForm.city} onChange={(event) => setEventForm((current) => ({ ...current, city: event.target.value }))} /></label>
+        <label className="field"><span>Venue</span><input maxLength="180" value={eventForm.venue} onChange={(event) => setEventForm((current) => ({ ...current, venue: event.target.value }))} /></label>
+        <label className="field"><span>Expected guests</span><input type="number" min="1" max="100000" value={eventForm.guestCount} onChange={(event) => setEventForm((current) => ({ ...current, guestCount: event.target.value }))} /></label>
+        <label className="field"><span>Budget</span><input type="number" min="0" max="100000000" step="0.01" value={eventForm.budget} onChange={(event) => setEventForm((current) => ({ ...current, budget: event.target.value }))} /></label>
+        <label className="field customer-form-wide"><span>Cover image URL</span><input type="url" maxLength="1000" value={eventForm.coverImageUrl} onChange={(event) => setEventForm((current) => ({ ...current, coverImageUrl: event.target.value }))} /></label>
+        <label className="field customer-form-wide"><span>Upload cover image (JPG, PNG, or WebP; max 5 MB)</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setEventCoverFile(event.target.files?.[0] || null)} /></label>
+        <label className="field customer-form-wide"><span>Description</span><textarea maxLength="10000" value={eventForm.description} onChange={(event) => setEventForm((current) => ({ ...current, description: event.target.value }))} /></label>
+        <label className="field customer-form-wide"><span>Planning notes</span><textarea maxLength="2000" value={eventForm.notes} onChange={(event) => setEventForm((current) => ({ ...current, notes: event.target.value }))} /></label>
+      </div>
+      <div className="customer-actions"><button className="button" disabled={busy}>{busy ? 'Saving...' : editingEventId ? 'Save changes' : 'Save draft'}</button><button className="button secondary" type="button" onClick={() => { setEventCoverFile(null); setEventFormOpen(false); }}>Cancel</button></div>
+    </form>}
     {events.map((event) => <article className="panel customer-event-card" key={event.id}><div><span className={`pill ${statusClass(event.status)}`}>{event.status}</span><h3>{event.title}</h3><p>{event.type} · {formatDate(event.startDate || event.date)} · {event.location || event.city}</p><p>{event.guestCount ?? 0} guests · Budget {money(event.budget, event.currency)}</p><small>{event.description || event.notes}</small></div><div className="customer-actions"><button className="button secondary small" type="button" onClick={() => startEditEvent(event)}>Edit</button>{statusClass(event.status) === 'draft' && <><button className="button small" type="button" disabled={busy} onClick={() => mutate(() => api(`/platform/events/${event.id}/publish`, { method: 'PATCH' }), 'Event published.')}>Publish</button><button className="button danger small" type="button" disabled={busy} onClick={() => window.confirm(translateText('Delete this draft event? It must not have bookings or planning records.')) && mutate(() => api(`/platform/events/${event.id}`, { method: 'DELETE' }), 'Draft event deleted.')}>Delete draft</button></>}{!['completed', 'cancelled'].includes(statusClass(event.status)) && <button className="button danger small" type="button" disabled={busy} onClick={() => window.confirm(translateText('Cancel this event? Active bookings must be resolved first.')) && mutate(() => api(`/platform/events/${event.id}/cancel`, { method: 'PATCH' }), 'Event cancelled.')}>Cancel</button>}<button className="button secondary small" type="button" onClick={() => onNavigate('bookings')}>View bookings</button></div></article>)}{!events.length && !eventFormOpen && <EmptyState>No events yet. Create your first event to start planning.</EmptyState>}
   </section>;
+
+  if (view === 'guests') return <EventGuestManagement api={api} events={events}/>;
 
   if (view === 'favorites') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="WISHLIST" title="Saved vendors and services" description="Keep preferred providers and packages for later comparison." />
     <h3>Vendors</h3>{favorites.map((vendor) => <article className="panel customer-saved-card" key={`vendor-${vendor.id}`}><div><h3>{vendor.name}</h3><p>{vendor.category} · {vendor.city}</p><small>{vendor.description}</small></div><div className="customer-actions"><button className="button secondary small" type="button" onClick={() => onNavigate('vendors')}>Browse vendors</button><button className="button danger small" type="button" disabled={busy} onClick={() => mutate(() => api(`/customer/favorites/${vendor.id}`, { method: 'DELETE' }), 'Vendor removed from wishlist.')}>Remove</button></div></article>)}{!favorites.length && <p className="muted">No saved vendors.</p>}
@@ -954,7 +995,10 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
   </section>;
 
   if (view === 'payments') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="FINANCIAL RECORDS" title="Payments and refunds" description="Statuses are read-only and reflect verified payment/refund records." />
-    <div className="table-wrap"><table><thead><tr><th>Payment</th><th>Event</th><th>Service</th><th>Provider</th><th>Status</th><th>Amount</th><th>Date</th><th></th></tr></thead><tbody>{payments.map((payment) => <tr key={payment.id}><td>{payment.reference}</td><td>{payment.event}</td><td>{payment.service}</td><td>{payment.provider || '—'}</td><td><span className={`pill ${statusClass(payment.status)}`}>{payment.status}</span></td><td>{money(payment.amount, payment.currency)}</td><td>{formatDate(payment.date)}</td><td><div className="customer-actions">{['paid', 'partially_refunded'].includes(statusClass(payment.status)) && <button className="button secondary small" type="button" onClick={() => setRefundForm({ payment, amount: String(payment.amount ?? 0), reason: '' })}>Request refund</button>}{['paid', 'partially_refunded', 'refunded'].includes(statusClass(payment.status)) && <button className="button secondary small" type="button" disabled={busy} onClick={() => mutate(async () => {
+    <div className="table-wrap"><table><thead><tr><th>Payment</th><th>Event</th><th>Service</th><th>Provider</th><th>Status</th><th>Amount</th><th>Date</th><th></th></tr></thead><tbody>{payments.map((payment) => <tr key={payment.id}><td>{payment.reference}</td><td>{payment.event}</td><td>{payment.service}</td><td>{payment.provider || '—'}</td><td><span className={`pill ${statusClass(payment.status)}`}>{payment.status}</span></td><td>{money(payment.amount, payment.currency)}</td><td>{formatDate(payment.date)}</td><td><div className="customer-actions">{['pending', 'authorized'].includes(statusClass(payment.status)) && <button className="button secondary small" type="button" disabled={busy} onClick={() => mutate(async () => {
+      const response = await api(`/customer/payments/${payment.id}/verify`, { method: 'POST' });
+      return response?.data?.status;
+    }, (status) => status === 'paid' ? 'Payment verified by the provider.' : 'The provider has not confirmed this payment; its status remains unchanged.')}>Verify status</button>}{['paid', 'partially_refunded'].includes(statusClass(payment.status)) && <button className="button secondary small" type="button" onClick={() => setRefundForm({ payment, amount: String(payment.amount ?? 0), reason: '' })}>Request refund</button>}{['paid', 'partially_refunded', 'refunded'].includes(statusClass(payment.status)) && <button className="button secondary small" type="button" disabled={busy} onClick={() => mutate(async () => {
       const response = await api(`/customer/payments/${payment.id}`);
       const receipt = buildCustomerPaymentReceipt(response?.data?.payment);
       const blob = new Blob([receipt], { type: 'text/plain;charset=utf-8' });

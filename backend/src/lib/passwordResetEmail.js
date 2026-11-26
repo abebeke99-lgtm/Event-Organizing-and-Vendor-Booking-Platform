@@ -124,6 +124,51 @@ export function buildPasswordResetOtpEmail({
   };
 }
 
+export function buildAccountVerificationOtpEmail({
+  email,
+  name,
+  otp,
+  language = 'en',
+  expiryMinutes = 10,
+}, environment = process.env) {
+  const config = getPasswordResetEmailConfig(environment);
+  if (!config) throw new Error('Account verification email is not configured.');
+
+  const isAmharic = language === 'am';
+  const greetingName = String(name || '').trim();
+  const safeName = greetingName.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
+  const greeting = isAmharic
+    ? `${greetingName ? `${greetingName}፣ ` : ''}ሰላም፣`
+    : greetingName ? `Hello ${greetingName},` : 'Hello,';
+  const subject = isAmharic
+    ? 'የEventHub መለያ ማረጋገጫ ኮድ'
+    : 'EventHub Account Verification Code';
+  const instruction = isAmharic
+    ? 'መለያዎን ለማረጋገጥ ይህን ኮድ ያስገቡ፦'
+    : 'Enter this code to verify your EventHub account:';
+  const expiry = isAmharic
+    ? `ይህ ኮድ በ${expiryMinutes} ደቂቃ ውስጥ ጊዜው ያልፋል።`
+    : `This code expires in ${expiryMinutes} minutes.`;
+  const ignore = isAmharic
+    ? 'ይህን መለያ ካልፈጠሩ፣ ይህን ኢሜይል ችላ ይበሉ።'
+    : 'If you did not create this account, ignore this email.';
+  const brandFooter = getEmailBrandFooter(environment);
+
+  return {
+    from: config.from,
+    to: email,
+    subject,
+    text: `${greeting}\n\n${instruction}\n\n${otp}\n\n${expiry}\n\n${ignore}\n\n${brandFooter.text}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:32px;color:#17233a"><h1 style="font-size:24px;color:#17466c">${subject}</h1><p>${isAmharic ? safeName ? `${safeName}፣ ሰላም፣` : 'ሰላም፣' : safeName ? `Hello ${safeName},` : 'Hello,'}</p><p>${instruction}</p><p style="font-size:30px;font-weight:700;letter-spacing:8px;color:#2165a6">${otp}</p><p>${expiry}</p><p>${ignore}</p>${brandFooter.html}</div>`,
+  };
+}
+
 export function buildPasswordChangedEmail({ email, name, language = 'en' }, environment = process.env) {
   const config = getPasswordResetEmailConfig(environment);
   if (!config) throw new Error('Password reset email is not configured.');
@@ -199,6 +244,25 @@ export async function sendPasswordResetOtpEmail(
     return String(value || '').toLowerCase() === message.email.toLowerCase();
   });
   if (!accepted || result.rejected?.length) throw new Error('SMTP provider did not accept the reset email.');
+}
+
+export async function sendAccountVerificationOtpEmail(
+  message,
+  environment = process.env,
+  transportFactory = nodemailer.createTransport
+) {
+  const transporter = createSmtpTransport(environment, transportFactory);
+  let result;
+  try {
+    result = await transporter.sendMail(buildAccountVerificationOtpEmail(message, environment));
+  } finally {
+    transporter.close?.();
+  }
+  const accepted = (result.accepted || []).some((address) => {
+    const value = typeof address === 'string' ? address : address.address;
+    return String(value || '').toLowerCase() === message.email.toLowerCase();
+  });
+  if (!accepted || result.rejected?.length) throw new Error('SMTP provider did not accept the verification email.');
 }
 
 export async function sendPasswordChangedEmail(

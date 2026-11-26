@@ -1,0 +1,809 @@
+:root {
+  --topbar-bg: #05366b;
+  --topbar-text: #ffffff;
+  --nav-bg: #ffffff;
+  --nav-text: #0b2a5b;
+  --text: #0b2a5b;
+  --dropdown-bg: #ffffff;
+  --hover-bg: #e8f0fe;
+  --active-bg: #e8f0fe;
+  --nav-hover-bg: rgba(29, 78, 216, 0.08);
+  --nav-border: #e2e8f0;
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+  --accent: #f59e0b;
+  --accent-soft: #fef3c7;
+  --focus-color: #60a5fa;
+  --muted-border: #cbd5e1;
+  --muted-border-hover: #94a3b8;
+  --topbar-divider: rgba(255, 255, 255, 0.35);
+  --youtube-color: #ff0000;
+  --surface: #f8fafc;
+  --border: #e2e8f0;
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.12);
+  --radius: 10px;
+  --transition: 0.2s ease;
+}
+
+[data-theme="dark"] {
+  --topbar-bg: #020617;
+  --nav-bg: #0b1220;
+  --nav-text: #e2e8f0;
+  --text: #e2e8f0;
+  --dropdown-bg: #1e293b;
+  --hover-bg: #334155;
+  --active-bg: #1e293b;
+  --nav-hover-bg: rgba(96, 165, 250, 0.12);
+  --nav-border: #1e293b;
+  --primary: #60a5fa;
+  --primary-hover: #93c5fd;
+  --accent: #fbbf24;
+  --accent-soft: #422006;
+  --focus-color: #93c5fd;
+  --muted-border: #475569;
+  --muted-border-hover: #64748b;
+  --topbar-divider: rgba(255, 255, 255, 0.25);
+  --surface: #111827;
+  --border: #1f2937;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.eventhub-header,
+.eventhub-header * { box-sizing: border-box; }
+
+.eventhub-header {
+  width: 100%;
+}
+
+/* Top bar */
+.eventhub-topbar {
+  background: var(--topbar-bg);
+  color: var(--topbar-text);
+  min-height: 56px;
+}
+
+.eventhub-topbar-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 24px;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.eventhub-topbar-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+
+.eventhub-topbar-socials {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.eventhub-topbar-socials li {
+  display: flex;
+}
+
+.eventhub-social-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  color: var(--topbar-text);
+  text-decoration: none;
+  transition: transform var(--transition), opacity var(--transition);
+}
+
+.eventhub-social-link:hover {
+  transform: scale(1.12);
+  opacity: 0.85;
+}
+
+.eventhub-social-youtube {
+  color: var(--youtube-color);
+}
+
+.eventhub-social-unconfigured {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.eventhub-topbar-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--topbar-divider);
+  margin: 0 6px;
+}
+
+.eventhub-topbar-contact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.eventhub-topbar-right {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.eventhub-contact-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--topbar-text);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  transition: opacity var(--transition);
+}
+
+.eventhub-contact-link:hover { opacity: 0.85; }
+
+.eventhub-email-text {
+  display: inline;
+}
+
+.eventhub-language-picker-wrap {
+  position: relative;
+}
+
+.eventhub-language-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  color: var(--topbar-text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: 6px;
+  transition: background var(--transition);
+}
+
+.eventhub-language-trigger:hover {
+  background: var(--nav-hover-bg);
+}
+
+.eventhub-flag {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.eventhub-language-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  background: var(--dropdown-bg);
+  color: var(--text);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  min-width: 140px;
+  z-index: 60;
+}
+
+.eventhub-language-menu button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.eventhub-language-menu button:hover {
+  background: var(--hover-bg);
+}
+
+/* Navbar */
+.eventhub-navbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--nav-bg);
+  border-bottom: 1px solid var(--nav-border);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+
+.eventhub-navbar-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 24px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.eventhub-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--nav-text);
+}
+
+.eventhub-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eventhub-brand-name {
+  font-family: 'Poppins', 'Inter', system-ui, sans-serif;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.5px;
+}
+
+.eventhub-brand-event {
+  color: var(--text);
+}
+
+.eventhub-brand-hub {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.eventhub-desktop-menu {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+}
+
+.eventhub-navbar-menu {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex-wrap: wrap;
+}
+
+.eventhub-nav-item {
+  position: relative;
+}
+
+.eventhub-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  color: var(--nav-text);
+  text-decoration: none;
+  font-size: 18px;
+  font-weight: 500;
+  font-family: 'Poppins', 'Inter', system-ui, sans-serif;
+  transition: background var(--transition), color var(--transition);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.eventhub-nav-link:hover {
+  background: var(--nav-hover-bg);
+  color: var(--primary);
+}
+
+.eventhub-nav-link.active {
+  background: var(--active-bg);
+  color: var(--primary);
+  border-radius: 10px;
+}
+
+.eventhub-chevron {
+  transition: transform var(--transition);
+}
+
+/* Dropdown */
+.eventhub-nav-dropdown {
+  position: relative;
+}
+
+.eventhub-nav-dropdown .eventhub-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  background: var(--dropdown-bg);
+  border-radius: 12px;
+  box-shadow: var(--shadow-md);
+  padding: 8px;
+  min-width: 200px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity var(--transition), transform var(--transition), visibility var(--transition);
+  z-index: 55;
+}
+
+.eventhub-nav-dropdown:hover .eventhub-dropdown-menu,
+.eventhub-nav-dropdown.open .eventhub-dropdown-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.eventhub-dropdown-menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eventhub-dropdown-menu button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 15px;
+  color: var(--text);
+  font-family: 'Poppins', 'Inter', system-ui, sans-serif;
+  transition: background var(--transition), color var(--transition);
+}
+
+.eventhub-dropdown-menu button:hover {
+  background: var(--hover-bg);
+  color: var(--primary);
+}
+
+.eventhub-dropdown-menu button.active {
+  background: var(--active-bg);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+[data-theme="dark"] .eventhub-dropdown-menu button:hover {
+  background: var(--hover-bg);
+  color: var(--primary);
+}
+
+.eventhub-nav-dropdown .eventhub-vendor-dropdown-menu {
+  width: 260px;
+  min-width: 260px;
+  max-height: max(0px, calc(100vh - 150px));
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.eventhub-vendor-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text);
+}
+
+.eventhub-vendor-list {
+  display: block !important;
+  flex: 0 0 220px;
+  height: 220px;
+  max-height: 220px;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eventhub-vendor-list li {
+  height: 44px;
+  margin: 0;
+  padding: 0;
+}
+
+.eventhub-dropdown-menu .eventhub-vendor-category,
+.eventhub-vendor-menu .eventhub-vendor-category {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--text);
+}
+
+.eventhub-vendor-category-name {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+}
+
+.eventhub-vendor-category-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eventhub-vendor-count {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.eventhub-vendor-menu .eventhub-vendor-category:hover,
+.eventhub-vendor-menu .eventhub-vendor-category.active {
+  background: var(--hover-bg);
+  color: var(--primary);
+}
+
+.eventhub-vendor-scroll-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 28px;
+  height: 28px;
+  padding: 4px;
+  color: var(--text);
+  border-radius: 6px;
+}
+
+.eventhub-vendor-scroll-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.eventhub-vendor-menu .eventhub-vendor-scroll-button:not(:disabled):hover {
+  background: var(--hover-bg);
+}
+
+.eventhub-vendor-state {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 10px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.eventhub-dropdown-menu .eventhub-vendor-footer,
+.eventhub-vendor-menu .eventhub-vendor-footer {
+  flex: 0 0 auto;
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--text);
+  font-size: 14px;
+  text-align: center;
+}
+
+.eventhub-vendor-menu .eventhub-vendor-footer:hover {
+  background: var(--hover-bg);
+}
+
+@supports (height: 100dvh) {
+  .eventhub-nav-dropdown .eventhub-vendor-dropdown-menu {
+    max-height: max(0px, calc(100dvh - 150px));
+  }
+}
+
+/* Right actions */
+.eventhub-navbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.eventhub-theme-toggle {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: transform var(--transition), box-shadow var(--transition);
+}
+
+.eventhub-theme-toggle:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.eventhub-desktop-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eventhub-login-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  border-radius: var(--radius);
+  background: var(--nav-bg);
+  color: var(--nav-text);
+  border: 1px solid var(--muted-border);
+  font-size: 15px;
+  font-weight: 600;
+  font-family: 'Poppins', 'Inter', system-ui, sans-serif;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition);
+}
+
+.eventhub-login-button:hover {
+  background: var(--hover-bg);
+  border-color: var(--muted-border-hover);
+}
+
+.eventhub-register-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: var(--topbar-text);
+  border: 0;
+  font-size: 15px;
+  font-weight: 600;
+  font-family: 'Poppins', 'Inter', system-ui, sans-serif;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.eventhub-register-button:hover {
+  background: var(--primary-hover);
+}
+
+/* Hamburger */
+.eventhub-hamburger {
+  display: none;
+  background: transparent;
+  border: 0;
+  color: var(--nav-text);
+  cursor: pointer;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.eventhub-hamburger:hover {
+  background: var(--nav-hover-bg);
+}
+
+/* Mobile menu */
+.eventhub-mobile-menu {
+  display: none;
+  padding: 12px 24px 20px;
+  border-top: 1px solid var(--nav-border);
+  background: var(--nav-bg);
+  animation: eventhub-menu-enter var(--transition) ease both;
+}
+
+.eventhub-mobile-navbar-menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.eventhub-mobile-nav-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.eventhub-mobile-dropdown-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--nav-text);
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: 'Poppins', 'Inter', system-ui, sans-serif;
+}
+
+.eventhub-mobile-dropdown-trigger:hover {
+  background: var(--nav-hover-bg);
+}
+
+.eventhub-mobile-dropdown-items {
+  list-style: none;
+  margin: 4px 0 8px 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eventhub-mobile-dropdown-items a {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--nav-text);
+  text-decoration: none;
+  font-size: 15px;
+}
+
+.eventhub-mobile-dropdown-items a:hover {
+  background: var(--hover-bg);
+  color: var(--primary);
+}
+
+.eventhub-vendor-menu.mobile {
+  width: 260px;
+  max-width: calc(100vw - 64px);
+  max-height: calc(100vh - 200px);
+  margin: 4px 0 8px 12px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--dropdown-bg);
+  box-shadow: var(--shadow-sm);
+}
+
+@supports (height: 100dvh) {
+  .eventhub-vendor-menu.mobile {
+    max-height: calc(100dvh - 200px);
+  }
+}
+
+.eventhub-mobile-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.eventhub-mobile-menu .eventhub-nav-link {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.eventhub-navbar :focus-visible,
+.eventhub-topbar :focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 3px;
+}
+
+@keyframes eventhub-menu-enter {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Responsive */
+@media (max-width: 1099px) {
+  .eventhub-desktop-menu {
+    display: none;
+  }
+
+  .eventhub-hamburger {
+    display: inline-flex;
+  }
+
+  .eventhub-mobile-menu {
+    display: block;
+  }
+
+  .eventhub-desktop-actions {
+    display: none;
+  }
+
+  .eventhub-navbar-inner {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 767px) {
+  .eventhub-topbar-inner {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 16px;
+  }
+
+  .eventhub-topbar-left {
+    width: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .eventhub-email-text {
+    display: none;
+  }
+
+  .eventhub-topbar-contact {
+    justify-content: center;
+  }
+
+  .eventhub-social-link {
+    width: 32px;
+  }
+
+  .eventhub-topbar-right {
+    margin-left: 0;
+  }
+
+  .eventhub-brand-name {
+    font-size: 26px;
+  }
+
+  .eventhub-navbar-inner {
+    padding: 0 16px;
+  }
+
+  .eventhub-navbar-actions {
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .eventhub-theme-toggle {
+    width: 42px;
+    height: 42px;
+  }
+
+  .eventhub-mobile-actions > .eventhub-login-button,
+  .eventhub-mobile-actions > .eventhub-register-button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .eventhub-topbar-divider {
+    margin: 0 2px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1099px) {
+  .eventhub-topbar-inner {
+    flex-wrap: wrap;
+  }
+}
+
+.rotated {
+  transform: rotate(180deg);
+}

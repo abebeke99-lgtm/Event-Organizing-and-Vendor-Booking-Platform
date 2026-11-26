@@ -16,15 +16,15 @@ const user = {
 };
 
 const vendorRows = [
-  { id: 10, user_id: 110, business_name: 'Aster Catering', city: 'Addis Ababa', description: 'Wedding meals', verification_status: 'verified', category: 'Catering', min_price: 20000, rating: 4.8, review_count: 12 },
-  { id: 11, user_id: 111, business_name: 'Blue Photo', city: 'Bahir Dar', description: 'Event photography', verification_status: 'verified', category: 'Photography', min_price: 10000, rating: 4.5, review_count: 8 },
-  { id: 12, user_id: 112, business_name: 'Cedar Catering', city: 'Addis Ababa', description: 'Corporate catering', verification_status: 'verified', category: 'Catering', min_price: 30000, rating: 4.9, review_count: 20 },
+  { id: 10, user_id: 110, business_name: 'Aster Catering', city: 'Addis Ababa', description: 'Wedding meals', verification_status: 'verified', category: 'Catering', category_id: 3, min_price: 20000, rating: 4.8, review_count: 12, booking_count: 2 },
+  { id: 11, user_id: 111, business_name: 'Blue Photo', city: 'Bahir Dar', description: 'Event photography', verification_status: 'verified', category: 'Photography', category_id: 4, min_price: 10000, rating: 4.5, review_count: 8, booking_count: 0 },
+  { id: 12, user_id: 112, business_name: 'Cedar Catering', city: 'Addis Ababa', description: 'Corporate catering', verification_status: 'verified', category: 'Catering', category_id: 3, min_price: 30000, rating: 4.9, review_count: 20, booking_count: 5 },
 ];
 
 const serviceRows = [
-  { id: 100, vendor_id: 10, title: 'Wedding Buffet', description: 'Wedding meals', price: 20000, currency: 'ETB', business_name: 'Aster Catering', city: 'Addis Ababa', verification_status: 'verified', category: 'Catering', rating: 4.8, review_count: 12 },
-  { id: 101, vendor_id: 11, title: 'Event Photography', description: 'Photo coverage', price: 10000, currency: 'ETB', business_name: 'Blue Photo', city: 'Bahir Dar', verification_status: 'verified', category: 'Photography', rating: 4.5, review_count: 8 },
-  { id: 102, vendor_id: 12, title: 'Corporate Lunch', description: 'Corporate catering', price: 30000, currency: 'ETB', business_name: 'Cedar Catering', city: 'Addis Ababa', verification_status: 'verified', category: 'Catering', rating: 4.9, review_count: 20 },
+  { id: 100, vendor_id: 10, category_id: 3, title: 'Wedding Buffet', description: 'Wedding meals', price: 20000, currency: 'ETB', business_name: 'Aster Catering', city: 'Addis Ababa', verification_status: 'verified', category: 'Catering', rating: 4.8, review_count: 12 },
+  { id: 101, vendor_id: 11, category_id: 4, title: 'Event Photography', description: 'Photo coverage', price: 10000, currency: 'ETB', business_name: 'Blue Photo', city: 'Bahir Dar', verification_status: 'verified', category: 'Photography', rating: 4.5, review_count: 8 },
+  { id: 102, vendor_id: 12, category_id: 3, title: 'Corporate Lunch', description: 'Corporate catering', price: 30000, currency: 'ETB', business_name: 'Cedar Catering', city: 'Addis Ababa', verification_status: 'verified', category: 'Catering', rating: 4.9, review_count: 20 },
 ];
 
 function createDatabase() {
@@ -49,6 +49,20 @@ function createDatabase() {
     if (sql.startsWith("SELECT id FROM notifications WHERE user_id = ?")) return [[{ id: 1 }], []];
     if (sql === "SELECT id FROM vendor_profiles WHERE id = ? AND verification_status = 'verified'") {
       return [vendorRows.some((vendor) => vendor.id === Number(values[0])) ? [{ id: Number(values[0]) }] : [], []];
+    }
+    if (sql.startsWith('INSERT INTO favorites (user_id, vendor_id) VALUES (?, ?)') && sql.includes('ON CONFLICT')) {
+      if (favorites.some((favorite) => favorite.user_id === Number(values[0]) && favorite.vendor_id === Number(values[1]))) {
+        return [[], []];
+      }
+      const favorite = { id: nextFavoriteId++, user_id: Number(values[0]), vendor_id: Number(values[1]) };
+      favorites.push(favorite);
+      return [[{ id: favorite.id }], []];
+    }
+    if (sql === 'DELETE FROM favorites WHERE user_id = ? AND vendor_id = ? RETURNING vendor_id') {
+      const index = favorites.findIndex((favorite) => favorite.user_id === Number(values[0]) && favorite.vendor_id === Number(values[1]));
+      if (index < 0) return [[], []];
+      const [favorite] = favorites.splice(index, 1);
+      return [[{ vendor_id: favorite.vendor_id }], []];
     }
     if (sql === 'INSERT INTO favorites (user_id, vendor_id) VALUES (?, ?)') {
       if (favorites.some((favorite) => favorite.user_id === Number(values[0]) && favorite.vendor_id === Number(values[1]))) {
@@ -84,20 +98,69 @@ function createDatabase() {
     throw new Error(`Unexpected test SQL: ${sql}`);
   }
 
-  async function query(sql) {
-    statements.push({ sql, values: [] });
+  async function query(sql, values = []) {
+    statements.push({ sql, values });
+    if (sql.includes('WITH booking_summary AS')) {
+      return [[{
+        total_bookings: 3,
+        pending_bookings: 1,
+        confirmed_bookings: 1,
+        completed_bookings: 1,
+        completed_events: 0,
+        upcoming_events: 1,
+        pending_quotations: 1,
+        unread_messages: 1,
+        unread_notifications: 1,
+        outstanding_payments: '25.50',
+        paid_payment_count: 0,
+        total_paid_by_currency: [],
+      }], []];
+    }
+    if (sql.includes('WITH vendor_candidates AS')) {
+      let candidates = vendorRows.map((row) => ({ ...row, is_featured: false, created_at: '2026-01-01' }));
+      const parameter = (expression) => {
+        const match = sql.match(expression);
+        return match ? values[Number(match[1]) - 1] : undefined;
+      };
+      const categoryId = parameter(/vp\.category_id = \$(\d+)/);
+      if (categoryId !== undefined) candidates = candidates.filter((row) => row.category_id === Number(categoryId));
+      const location = parameter(/POSITION\(\$(\d+) IN LOWER\(COALESCE\(city/);
+      if (location !== undefined) candidates = candidates.filter((row) => row.city.toLowerCase().includes(String(location).toLowerCase()));
+      const minRating = parameter(/rating >= \$(\d+)/);
+      if (minRating !== undefined) candidates = candidates.filter((row) => row.rating >= Number(minRating));
+      const minPrice = parameter(/min_price >= \$(\d+)/);
+      if (minPrice !== undefined) candidates = candidates.filter((row) => row.min_price >= Number(minPrice));
+      if (sql.includes('available = TRUE') || sql.includes('va.available_date = $')) {
+        candidates = candidates.filter((row) => [10, 12].includes(row.id));
+      }
+      if (sql.includes('ORDER BY paged_vendors.min_price ASC')) candidates.sort((a, b) => a.min_price - b.min_price);
+      else if (sql.includes('ORDER BY paged_vendors.booking_count DESC')) candidates.sort((a, b) => b.booking_count - a.booking_count);
+      const limit = Number(values[values.length - 2]) || 6;
+      const page = Number(values[values.length - 1]) || 1;
+      const total = candidates.length;
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const rows = candidates.slice((page - 1) * limit, page * limit)
+        .map((row) => ({ ...row, total, page: Math.min(page, totalPages), total_pages: totalPages }));
+      return [rows.length ? rows : [{ id: null, total, page: Math.min(page, totalPages), total_pages: totalPages }], []];
+    }
+    if (sql.includes('FROM service_packages') || sql.includes('FROM vendor_media')) return [[], []];
+    if (sql.includes('FROM vendor_availability')) return [[{ vendor_id: 10 }, { vendor_id: 12 }], []];
+    if (sql.includes('FROM services s')) {
+      const vendorIds = sql.includes('s.vendor_id = ANY($1::bigint[])') ? new Set(values[0].map(Number)) : null;
+      return [serviceRows.filter((row) => !vendorIds || vendorIds.has(row.vendor_id)).map((row) => ({ ...row })), []];
+    }
     if (sql.includes('FROM vendor_profiles vp')) return [vendorRows.map((row) => ({ ...row })), []];
-    if (sql.includes('FROM services s')) return [serviceRows.map((row) => ({ ...row })), []];
     if (sql.includes('FROM service_categories')) {
       return [[
-        { id: 3, name: 'Catering', description: 'Food services', is_active: 1 },
-        { id: 4, name: 'Photography', description: 'Photo services', is_active: 1 },
+        { id: 3, name: 'Catering', service_menu_name: 'Catering', description: 'Food services', is_active: true },
+        { id: 4, name: 'Photography', service_menu_name: 'Photography', description: 'Photo services', is_active: true },
       ], []];
     }
     throw new Error(`Unexpected test query: ${sql}`);
   }
 
   return {
+    dialect: 'postgres',
     favorites,
     statements,
     execute,
@@ -147,13 +210,16 @@ test('customer overview qualifies booking status and returns dashboard counts', 
     pendingBookings: 1,
     confirmedBookings: 1,
     completedBookings: 1,
+    completedEvents: 0,
     upcomingEvents: 1,
     pendingQuotations: 1,
     unreadMessages: 1,
     unreadNotifications: 1,
     outstandingPayments: 25.5,
+    paidPaymentCount: 0,
+    totalPaidByCurrency: [],
   });
-  assert.ok(database.statements.some(({ sql }) => sql.startsWith('SELECT b.status FROM bookings b')));
+  assert.ok(database.statements.some(({ sql }) => sql.includes('WITH booking_summary AS')));
 });
 
 test('customer marketplace filters and sorts vendors with pagination metadata', async () => {
@@ -181,7 +247,7 @@ test('customer vendor directory validates and applies date-specific availability
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.deepEqual(result.data.map((vendor) => vendor.id), [12, 10]);
-  assert.ok(database.statements.some(({ sql, values }) => sql.includes('va.available_date = DATE(?)') && values[0] === '2026-11-18'));
+  assert.ok(database.statements.some(({ sql, values }) => sql.includes('va.available_date = $') && values.includes('2026-11-18')));
 
   const invalidDate = await request('/api/customer/vendors?availableDate=2026-02-31');
   assert.equal(invalidDate.status, 400);
@@ -224,7 +290,7 @@ test('service search combines location, category, actual review counts, and veri
   const result = await response.json();
   assert.deepEqual(result.data.map((service) => service.id), [102, 100]);
   assert.ok(result.data.every((service) => service.available));
-  assert.ok(database.statements.some(({ sql, values }) => sql.includes('va.available_date = DATE(?)') && values[0] === '2026-11-18'));
+  assert.ok(database.statements.some(({ sql, values }) => sql.includes('va.available_date = $') && values.includes('2026-11-18')));
 
   const invalidRange = await request('/api/customer/services?minReviews=10&maxReviews=2');
   assert.equal(invalidRange.status, 400);

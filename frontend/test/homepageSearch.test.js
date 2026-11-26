@@ -14,9 +14,10 @@ test('homepage hero search contains only its query field and submit control', ()
   assert.doesNotMatch(componentSource, /<select\b|homepage-search-filter|useState\('(?:category|location)'\)/);
   assert.match(appSource, /<HomepageSearch api=\{api\} onNavigate=\{onNavigate\} \/>/);
   assert.doesNotMatch(appSource, /<HomepageSearch[^>]*(?:categories|locations)=/);
-  assert.match(appSource, /onNavigate\(`\/search\?category=\$\{encodeURIComponent\(category\.name\)\}`\)/);
+  assert.doesNotMatch(appSource, /homepage-quick-categories|onNavigate\(`\/search\?category=\$\{encodeURIComponent\(category\.name\)\}`\)/);
   assert.match(componentSource, /`\/service-categories\/\$\{encodeURIComponent\(item\.slug \|\| item\.name\)\}`/);
-  assert.match(appSource, /`\/service-categories\/\$\{encodeURIComponent\(category\.slug \|\| category\.name\)\}`/);
+  const homepage = appSource.slice(appSource.indexOf('function PublicOverview('), appSource.indexOf('function PublicPageLayout('));
+  assert.doesNotMatch(homepage, /categoryCards|service-categories/);
 });
 
 test('homepage hero search submits only a non-empty text query', () => {

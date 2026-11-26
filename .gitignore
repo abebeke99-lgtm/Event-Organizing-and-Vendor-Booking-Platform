@@ -9,6 +9,8 @@ coverage/
 *.bak
 backend/uploads/secrets/
 uploads/secrets/
+backend/uploads/*
+!backend/uploads/.gitkeep
 *.key
 
 personalportofolio/

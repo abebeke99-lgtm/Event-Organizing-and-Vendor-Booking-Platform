@@ -57,7 +57,10 @@ async function removePaymentFixtures(database, suffix) {
     if (providerNames.length) {
       await transaction.query('DELETE FROM payment_provider_events WHERE provider = ANY($1::varchar[])', [providerNames]);
     }
-    if (bookingIds.length) await transaction.query('DELETE FROM bookings WHERE id = ANY($1::bigint[])', [bookingIds]);
+    if (bookingIds.length) {
+      await transaction.query('DELETE FROM booking_history WHERE booking_id = ANY($1::bigint[])', [bookingIds]);
+      await transaction.query('DELETE FROM bookings WHERE id = ANY($1::bigint[])', [bookingIds]);
+    }
     if (eventIds.length) await transaction.query('DELETE FROM events WHERE id = ANY($1::bigint[])', [eventIds]);
     if (vendorIds.length) await transaction.query('DELETE FROM vendor_profiles WHERE id = ANY($1::bigint[])', [vendorIds]);
     if (categoryIds.length) await transaction.query('DELETE FROM service_categories WHERE id = ANY($1::bigint[])', [categoryIds]);
@@ -75,19 +78,46 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
   timeout: 120000,
 }, async () => {
   const environment = await loadNeonTestEnvironment();
-  const environmentKeys = ['DB_DIALECT', 'DATABASE_URL', 'DIRECT_URL', 'DB_SSL', 'NODE_ENV'];
+  const environmentKeys = [
+    'DB_DIALECT', 'DATABASE_URL', 'DIRECT_URL', 'DB_SSL', 'NODE_ENV', 'PAYMENT_RETURN_URL',
+  ];
   const previousEnvironment = Object.fromEntries(
     environmentKeys.map((key) => [key, process.env[key]]),
   );
   Object.assign(process.env, environment, { DB_DIALECT: 'postgres' });
+  process.env.PAYMENT_RETURN_URL = 'https://eventhub-test.example/customer/dashboard?view=payments';
   const [{ createApp }, { pool: sharedPool }] = await Promise.all([
     import('../src/app.js'),
     import('../src/db.js'),
   ]);
   const database = createPostgresDatabase(environment);
   const suffix = randomUUID();
+  const initializedPayments = new Map();
+  let initiationCalls = 0;
   const provider = {
     name: `pg-${suffix.slice(0, 32)}`,
+    initiatePayment: async (input) => {
+      initiationCalls += 1;
+      initializedPayments.set(input.transactionReference, {
+        amount: input.amount,
+        currency: input.currency,
+      });
+      return {
+        checkoutUrl: `https://checkout.chapa.co/checkout/payment/${input.transactionReference}`,
+      };
+    },
+    verifyPayment: async ({ transactionReference }) => {
+      const transaction = initializedPayments.get(transactionReference);
+      if (!transaction) throw new Error('Unknown integration payment reference.');
+      return {
+        eventId: `provider-verified-${transactionReference}`,
+        type: 'payment.succeeded',
+        transactionReference,
+        providerTransactionId: `external-${transactionReference}`,
+        amount: transaction.amount,
+        currency: transaction.currency,
+      };
+    },
     verifyWebhook: async () => true,
   };
   let organizerId;
@@ -121,9 +151,9 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
       [organizerId, `Neon payment event ${suffix}`],
     )).rows[0].id;
     const bookingId = (await database.runtimeAdapter.query(
-      `INSERT INTO bookings (event_id, vendor_id, service_description, quoted_amount)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      [eventId, vendorId, 'Neon payment integration booking', '20.00'],
+      `INSERT INTO bookings (event_id, vendor_id, service_description, quoted_amount, currency, status)
+       VALUES ($1, $2, $3, $4, 'ETB', 'accepted') RETURNING id`,
+      [eventId, vendorId, 'Neon payment integration booking', '40.00'],
     )).rows[0].id;
     paymentId = (await database.runtimeAdapter.query(
       `INSERT INTO payments (booking_id, amount, currency, provider, provider_reference, status)
@@ -212,6 +242,10 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
     };
     assert.equal((await sendWebhook(paymentEvent, 'missing')).status, 401);
     assert.equal((await sendWebhook(paymentEvent, 'invalid')).status, 401);
+    assert.equal((await database.runtimeAdapter.query(
+      'SELECT status FROM bookings WHERE id = $1',
+      [bookingId],
+    )).rows[0].status, 'accepted');
     const firstDelivery = await sendWebhook();
     assert.equal(firstDelivery.status, 200);
     assert.deepEqual((await firstDelivery.json()).data, { duplicate: false, eventId: paymentEvent.eventId });
@@ -224,6 +258,67 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
     );
     assert.equal(paid.rows[0].status, 'paid');
     assert.ok(paid.rows[0].verified_at);
+    assert.equal((await database.runtimeAdapter.query(
+      'SELECT status FROM bookings WHERE id = $1',
+      [bookingId],
+    )).rows[0].status, 'confirmed');
+
+    const availableProviders = await fetch(`${baseUrl}/api/customer/payment-providers`, {
+      headers: { Cookie: `platform_session=${sessionToken}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(availableProviders.status, 200);
+    assert.ok((await availableProviders.json()).data.some((item) => item.id === provider.name));
+    const checkoutKey = randomUUID();
+    const unauthorizedCheckout = await fetch(`${baseUrl}/api/customer/bookings/${bookingId}/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: `platform_session=${otherCustomerToken}` },
+      body: JSON.stringify({ amount: '5.00', provider: provider.name, idempotencyKey: randomUUID() }),
+      signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(unauthorizedCheckout.status, 404);
+    const checkoutResponse = await fetch(`${baseUrl}/api/customer/bookings/${bookingId}/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: `platform_session=${sessionToken}` },
+      body: JSON.stringify({ amount: '5.00', provider: provider.name, idempotencyKey: checkoutKey }),
+      signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(checkoutResponse.status, 201);
+    const checkout = (await checkoutResponse.json()).data;
+    assert.equal(checkout.status, 'pending');
+    assert.match(checkout.checkoutUrl, /^https:\/\/checkout\.chapa\.co\//);
+    assert.equal(initiationCalls, 1);
+    const duplicateCheckout = await fetch(`${baseUrl}/api/customer/bookings/${bookingId}/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: `platform_session=${sessionToken}` },
+      body: JSON.stringify({ amount: '5.00', provider: provider.name, idempotencyKey: checkoutKey }),
+      signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(duplicateCheckout.status, 200);
+    assert.equal((await duplicateCheckout.json()).data.checkoutUrl, checkout.checkoutUrl);
+    assert.equal(initiationCalls, 1);
+
+    const checkoutVerification = await fetch(`${baseUrl}/api/customer/payments/${checkout.id}/verify`, {
+      method: 'POST',
+      headers: { Cookie: `platform_session=${sessionToken}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(checkoutVerification.status, 200);
+    assert.equal((await checkoutVerification.json()).data.status, 'paid');
+    const checkoutPayment = await database.runtimeAdapter.query(
+      'SELECT status, provider_transaction_id FROM payments WHERE id = $1',
+      [checkout.id],
+    );
+    assert.equal(checkoutPayment.rows[0].status, 'paid');
+    assert.equal(checkoutPayment.rows[0].provider_transaction_id, `external-${checkout.transactionReference}`);
+    const overpaymentResponse = await fetch(`${baseUrl}/api/customer/bookings/${bookingId}/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: `platform_session=${sessionToken}` },
+      body: JSON.stringify({ amount: '15.01', provider: provider.name, idempotencyKey: randomUUID() }),
+      signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(overpaymentResponse.status, 409);
+
     const outOfOrderEvent = {
       ...paymentEvent,
       eventId: `payment-out-of-order-${suffix}`,

@@ -1,0 +1,420 @@
+import express from 'express';
+import multer from 'multer';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, unlink } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import { asyncHandler } from '../middleware/asyncHandler.js';
+import { validateProfilePhoto, MAX_PROFILE_PHOTO_BYTES } from '../lib/profilePhoto.js';
+import { getRequestId } from '../lib/requestContext.js';
+import { auditSeverityForAction, sanitizeAuditDetails } from '../lib/security.js';
+
+export const POST_UPLOADS_DIRECTORY = fileURLToPath(new URL('../../uploads/posts/', import.meta.url));
+const uploadExtensions = new Map([
+  ['image/jpeg', '.jpg'],
+  ['image/png', '.png'],
+  ['image/webp', '.webp'],
+]);
+const categories = [
+  'Announcement',
+  'News',
+  'Event Highlight',
+  'Vendor Spotlight',
+  'Tips & Guides',
+  'Promotion',
+];
+const postColumns = `id, title, description, summary, category, image_url, status,
+  is_featured, author_id, published_at, created_at, updated_at`;
+const idSchema = z.coerce.number().int().positive();
+const postSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  description: z.string().trim().min(2).max(20000),
+  summary: z.preprocess((value) => value === '' ? undefined : value, z.string().trim().max(200).optional()),
+  category: z.enum(categories),
+  status: z.enum(['draft', 'published']).default('draft'),
+  is_featured: z.union([
+    z.boolean(),
+    z.enum(['true', 'false']).transform((value) => value === 'true'),
+  ]).default(false),
+}).strict();
+const listSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(12),
+  status: z.enum(['draft', 'published']).optional(),
+  category: z.enum(categories).optional(),
+  search: z.string().trim().max(120).default(''),
+}).strict();
+const publicListSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(30).default(9),
+  featured: z.enum(['true', 'false']).optional(),
+  category: z.enum(categories).optional(),
+}).strict();
+
+await mkdir(POST_UPLOADS_DIRECTORY, { recursive: true });
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, callback) => callback(null, POST_UPLOADS_DIRECTORY),
+    filename: (_req, file, callback) => callback(null, `${randomUUID()}${uploadExtensions.get(file.mimetype) || '.bin'}`),
+  }),
+  limits: { fileSize: MAX_PROFILE_PHOTO_BYTES, files: 1 },
+  fileFilter: (_req, file, callback) => {
+    const extension = path.extname(file.originalname || '').toLowerCase();
+    const expected = uploadExtensions.get(file.mimetype);
+    if (!expected || extension !== expected) {
+      return callback(Object.assign(new Error('Choose a matching JPG, PNG, or WebP image.'), { status: 400 }));
+    }
+    return callback(null, true);
+  },
+});
+
+function parseUpload(req, res, next) {
+  upload.single('image')(req, res, (error) => {
+    if (!error) return next();
+    if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ error: 'Images must be 5 MB or smaller.' });
+    }
+    if (error instanceof multer.MulterError) {
+      return res.status(400).json({ error: 'Upload one image using the image field.' });
+    }
+    return res.status(error.status || 400).json({ error: error.message || 'The image upload is invalid.' });
+  });
+}
+
+async function removeUpload(filePath) {
+  if (!filePath) return;
+  try {
+    await unlink(filePath);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
+async function validateUpload(file) {
+  if (!file) return null;
+  const buffer = await readFile(file.path);
+  const validation = validateProfilePhoto(file.mimetype, buffer);
+  if (!validation.valid) {
+    await removeUpload(file.path);
+    return validation.error;
+  }
+  return null;
+}
+
+function uploadUrl(file) {
+  return file ? `/uploads/posts/${path.basename(file.filename)}` : null;
+}
+
+async function removeOldPostImage(imageUrl) {
+  if (!imageUrl || !imageUrl.startsWith('/uploads/posts/')) return;
+  const filename = path.basename(imageUrl);
+  if (filename !== imageUrl.slice('/uploads/posts/'.length)) return;
+  await removeUpload(path.join(POST_UPLOADS_DIRECTORY, filename));
+}
+
+function normalizePost(row) {
+  return {
+    id: Number(row.id),
+    title: row.title,
+    description: row.description,
+    summary: row.summary,
+    category: row.category,
+    imageUrl: row.image_url,
+    status: row.status,
+    isFeatured: Boolean(row.is_featured),
+    authorId: row.author_id == null ? null : Number(row.author_id),
+    publishedAt: row.published_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function validationError(res, error) {
+  return res.status(400).json({
+    error: 'Check the post fields and try again.',
+    details: error.issues?.map(({ path: field, message }) => ({ field: field.join('.'), message })),
+  });
+}
+
+async function writePostAudit(transaction, req, action, postId, details) {
+  await transaction.query(
+    `INSERT INTO audit_logs
+      (actor_id, action, entity_type, entity_id, details, ip_address, request_id, outcome, severity)
+     VALUES ($1, $2, 'post', $3, $4::jsonb, $5, $6, 'success', $7)`,
+    [
+      req.admin.id,
+      action,
+      String(postId),
+      JSON.stringify(sanitizeAuditDetails(details)),
+      req.ip || null,
+      getRequestId(),
+      auditSeverityForAction(action),
+    ],
+  );
+}
+
+function applyPublicFilters(query, values, category, featured) {
+  const clauses = ["status = 'published'", 'published_at IS NOT NULL', 'published_at <= NOW()'];
+  if (category) {
+    values.push(category);
+    clauses.push(`category = $${values.length}`);
+  }
+  if (featured === 'true') clauses.push('is_featured = TRUE');
+  if (featured === 'false') clauses.push('is_featured = FALSE');
+  return `${query} WHERE ${clauses.join(' AND ')}`;
+}
+
+export function createPostRouters({ database }) {
+  const publicRouter = express.Router();
+  const customerRouter = express.Router();
+  const adminRouter = express.Router();
+
+  const listPublished = async (req, res) => {
+    const parsed = publicListSchema.safeParse(req.query);
+    if (!parsed.success) return validationError(res, parsed.error);
+    const { page, limit, category, featured } = parsed.data;
+    const values = [];
+    const where = applyPublicFilters('SELECT * FROM posts', values, category, featured);
+    const [items, count] = await Promise.all([
+      database.query(
+        `${where} ORDER BY is_featured DESC, published_at DESC, id DESC
+         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+        [...values, limit, (page - 1) * limit],
+      ),
+      database.query(`SELECT COUNT(*)::int AS total FROM (${where}) published_posts`, values),
+    ]);
+    const total = Number(count.rows[0]?.total || 0);
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      data: items.rows.map(normalizePost),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    });
+  };
+
+  const getPublished = async (req, res) => {
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(404).json({ error: 'Post not found.' });
+    const result = await database.query(
+      `SELECT ${postColumns} FROM posts
+       WHERE id = $1 AND status = 'published' AND published_at IS NOT NULL AND published_at <= NOW()`,
+      [id.data],
+    );
+    if (!result.rows[0]) return res.status(404).json({ error: 'Post not found.' });
+    res.set('Cache-Control', 'no-store');
+    return res.json({ data: normalizePost(result.rows[0]) });
+  };
+
+  publicRouter.get('/posts', asyncHandler(listPublished));
+  publicRouter.get('/posts/:id', asyncHandler(getPublished));
+  publicRouter.use((_req, res) => res.status(403).json({ error: 'Access denied.' }));
+  customerRouter.get('/', asyncHandler(listPublished));
+  customerRouter.get('/:id', asyncHandler(getPublished));
+  customerRouter.use((_req, res) => res.status(403).json({ error: 'Access denied.' }));
+
+  adminRouter.get('/posts', asyncHandler(async (req, res) => {
+    const parsed = listSchema.safeParse(req.query);
+    if (!parsed.success) return validationError(res, parsed.error);
+    const { page, limit, status, category, search } = parsed.data;
+    const values = [];
+    const clauses = [];
+    for (const [column, value] of [['status', status], ['category', category]]) {
+      if (!value) continue;
+      values.push(value);
+      clauses.push(`${column} = $${values.length}`);
+    }
+    if (search) {
+      values.push(`%${search}%`);
+      clauses.push(`(title ILIKE $${values.length} OR description ILIKE $${values.length} OR summary ILIKE $${values.length})`);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const [items, count] = await Promise.all([
+      database.query(
+        `SELECT ${postColumns} FROM posts ${where}
+         ORDER BY updated_at DESC, id DESC
+         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+        [...values, limit, (page - 1) * limit],
+      ),
+      database.query(`SELECT COUNT(*)::int AS total FROM posts ${where}`, values),
+    ]);
+    const total = Number(count.rows[0]?.total || 0);
+    return res.json({
+      data: items.rows.map(normalizePost),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    });
+  }));
+
+  adminRouter.get('/posts/:id', asyncHandler(async (req, res) => {
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Post ID is invalid.' });
+    const result = await database.query(`SELECT ${postColumns} FROM posts WHERE id = $1`, [id.data]);
+    if (!result.rows[0]) return res.status(404).json({ error: 'Post not found.' });
+    return res.json({ data: normalizePost(result.rows[0]) });
+  }));
+
+  adminRouter.post('/posts', parseUpload, asyncHandler(async (req, res) => {
+    const parsed = postSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      await removeUpload(req.file?.path);
+      return validationError(res, parsed.error);
+    }
+    const invalidImage = await validateUpload(req.file);
+    if (invalidImage) return res.status(400).json({ error: invalidImage });
+    const record = parsed.data;
+    try {
+      const result = await database.inTransaction(async (transaction) => {
+        const inserted = await transaction.query(
+          `INSERT INTO posts (title, description, summary, category, image_url, status, is_featured, author_id, published_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+             CASE WHEN $6::varchar = 'published' THEN NOW() ELSE NULL END)
+           RETURNING ${postColumns}`,
+          [
+            record.title, record.description, record.summary || null, record.category,
+            uploadUrl(req.file), record.status, record.is_featured, req.admin.id,
+          ],
+        );
+        await writePostAudit(transaction, req, 'post.created', inserted.rows[0].id, {
+          status: inserted.rows[0].status,
+          category: inserted.rows[0].category,
+          isFeatured: inserted.rows[0].is_featured,
+          hasImage: Boolean(inserted.rows[0].image_url),
+        });
+        return inserted;
+      });
+      return res.status(201).json({ data: normalizePost(result.rows[0]) });
+    } catch (error) {
+      await removeUpload(req.file?.path);
+      throw error;
+    }
+  }));
+
+  adminRouter.put('/posts/:id', parseUpload, asyncHandler(async (req, res) => {
+    const id = idSchema.safeParse(req.params.id);
+    const parsed = postSchema.safeParse(req.body || {});
+    if (!id.success) {
+      await removeUpload(req.file?.path);
+      return res.status(400).json({ error: 'Post ID is invalid.' });
+    }
+    if (!parsed.success) {
+      await removeUpload(req.file?.path);
+      return validationError(res, parsed.error);
+    }
+    const invalidImage = await validateUpload(req.file);
+    if (invalidImage) return res.status(400).json({ error: invalidImage });
+    const record = parsed.data;
+    let updated;
+    try {
+      updated = await database.inTransaction(async (transaction) => {
+        const previous = await transaction.query(
+          'SELECT status, category, is_featured, image_url FROM posts WHERE id = $1 FOR UPDATE',
+          [id.data],
+        );
+        if (!previous.rows[0]) return null;
+        const result = await transaction.query(
+          `UPDATE posts SET title = $1, description = $2, summary = $3, category = $4,
+             image_url = COALESCE($5, image_url), status = $6, is_featured = $7,
+             published_at = CASE WHEN $6::varchar = 'published' THEN COALESCE(published_at, NOW()) ELSE NULL END,
+             author_id = COALESCE(author_id, $8)
+           WHERE id = $9 RETURNING ${postColumns}`,
+          [
+            record.title, record.description, record.summary || null, record.category,
+            uploadUrl(req.file), record.status, record.is_featured, req.admin.id, id.data,
+          ],
+        );
+        await writePostAudit(transaction, req, 'post.updated', id.data, {
+          fromStatus: previous.rows[0].status,
+          toStatus: result.rows[0].status,
+          category: result.rows[0].category,
+          isFeatured: result.rows[0].is_featured,
+          imageUpdated: Boolean(req.file),
+        });
+        return { post: result.rows[0], previousImage: previous.rows[0].image_url };
+      });
+    } catch (error) {
+      await removeUpload(req.file?.path);
+      throw error;
+    }
+    if (!updated) {
+      await removeUpload(req.file?.path);
+      return res.status(404).json({ error: 'Post not found.' });
+    }
+    if (req.file && updated.previousImage !== updated.post.image_url) {
+      await removeOldPostImage(updated.previousImage);
+    }
+    return res.json({ data: normalizePost(updated.post) });
+  }));
+
+  adminRouter.patch('/posts/:id/publish', asyncHandler(async (req, res) => {
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Post ID is invalid.' });
+    const updated = await database.inTransaction(async (transaction) => {
+      const selected = await transaction.query(
+        'SELECT status FROM posts WHERE id = $1 FOR UPDATE',
+        [id.data],
+      );
+      if (!selected.rows[0]) return null;
+      const nextStatus = selected.rows[0].status === 'published' ? 'draft' : 'published';
+      const result = await transaction.query(
+        `UPDATE posts SET status = $1, published_at = CASE WHEN $1::varchar = 'published' THEN NOW() ELSE NULL END
+         WHERE id = $2 RETURNING ${postColumns}`,
+        [nextStatus, id.data],
+      );
+      await writePostAudit(
+        transaction,
+        req,
+        nextStatus === 'published' ? 'post.published' : 'post.unpublished',
+        id.data,
+        { fromStatus: selected.rows[0].status, toStatus: nextStatus },
+      );
+      return result.rows[0];
+    });
+    if (!updated) return res.status(404).json({ error: 'Post not found.' });
+    return res.json({ data: normalizePost(updated) });
+  }));
+
+  adminRouter.patch('/posts/:id/feature', asyncHandler(async (req, res) => {
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Post ID is invalid.' });
+    const updated = await database.inTransaction(async (transaction) => {
+      const result = await transaction.query(
+        `UPDATE posts SET is_featured = NOT is_featured WHERE id = $1 RETURNING ${postColumns}`,
+        [id.data],
+      );
+      if (!result.rows[0]) return null;
+      await writePostAudit(
+        transaction,
+        req,
+        result.rows[0].is_featured ? 'post.featured' : 'post.unfeatured',
+        id.data,
+        { isFeatured: result.rows[0].is_featured },
+      );
+      return result.rows[0];
+    });
+    if (!updated) return res.status(404).json({ error: 'Post not found.' });
+    return res.json({ data: normalizePost(updated) });
+  }));
+
+  adminRouter.delete('/posts/:id', asyncHandler(async (req, res) => {
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Post ID is invalid.' });
+    const deleted = await database.inTransaction(async (transaction) => {
+      const result = await transaction.query(
+        'DELETE FROM posts WHERE id = $1 RETURNING id, image_url, status, category',
+        [id.data],
+      );
+      if (!result.rows[0]) return null;
+      await writePostAudit(transaction, req, 'post.deleted', result.rows[0].id, {
+        status: result.rows[0].status,
+        category: result.rows[0].category,
+        hadImage: Boolean(result.rows[0].image_url),
+      });
+      return result.rows[0];
+    });
+    if (!deleted) return res.status(404).json({ error: 'Post not found.' });
+    await removeOldPostImage(deleted.image_url);
+    return res.status(204).end();
+  }));
+
+  return { publicRouter, customerRouter, adminRouter };
+}

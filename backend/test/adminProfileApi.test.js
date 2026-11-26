@@ -28,8 +28,9 @@ let profile = {
   profile_photo_mime: null,
 };
 
-async function execute(sql, values = []) {
-  statements.push({ sql, values });
+async function execute(queryText, values = []) {
+  statements.push({ sql: queryText, values });
+  const sql = queryText.replace(/\$\d+/g, '?');
   if (sql.startsWith('SELECT u.id, u.full_name, u.email, u.preferred_language, u.password_hash, u.status')) {
     return [[profile.email === values[0] ? {
       id: profile.id,
@@ -75,7 +76,7 @@ async function execute(sql, values = []) {
     if (emailChangeChallenge?.expired || emailChangeChallenge?.consumed) emailChangeChallenge = null;
     return [{ affectedRows: 1 }];
   }
-  if (sql.startsWith('SELECT (last_sent_at > DATE_SUB(NOW(), INTERVAL 60 SECOND)) AS cooldown_active')) {
+  if (sql.startsWith('SELECT last_sent_at > NOW() - INTERVAL')) {
     return [emailChangeChallenge ? [{ cooldown_active: false }] : []];
   }
   if (sql.startsWith('DELETE FROM admin_email_change_otp_challenges WHERE user_id = ?')) {
@@ -93,7 +94,7 @@ async function execute(sql, values = []) {
       failed_attempts: 0,
       expired: false,
     };
-    return [{ insertId: 44, affectedRows: 1 }];
+    return { rows: [{ id: 44 }], rowCount: 1 };
   }
   if (sql.startsWith('DELETE FROM admin_email_change_otp_challenges WHERE id = ?')) {
     if (emailChangeChallenge?.id === values[0]) emailChangeChallenge = null;
@@ -128,7 +129,7 @@ async function execute(sql, values = []) {
       has_profile_photo: Boolean(profile.profile_photo),
     }]];
   }
-  if (sql.startsWith('SELECT id, action, entity_type, entity_id, outcome, severity, request_id')) {
+  if (sql.startsWith('SELECT id, action, entity_type, entity_id, details, ip_address, request_id')) {
     return [[{
       id: 92,
       action: 'admin.profile_updated',
@@ -150,8 +151,13 @@ async function execute(sql, values = []) {
     return [[{ id: profile.id, full_name: profile.full_name, phone: profile.phone }]];
   }
   if (sql.startsWith('UPDATE users SET full_name') || sql.startsWith('UPDATE users SET phone')) {
-    const fields = sql.match(/SET (.+) WHERE/)[1].split(', ').map((field) => field.split(' =')[0]);
+    const fields = sql.match(/SET ([\s\S]+?)\s+WHERE/)[1].replace(/\s+/g, ' ').split(', ')
+      .map((field) => field.split(' =')[0]);
     fields.forEach((field, index) => { profile[field] = values[index]; });
+    return [{ affectedRows: 1 }];
+  }
+  if (sql === 'UPDATE users SET preferred_language = ? WHERE id = ?') {
+    profile.preferred_language = values[0];
     return [{ affectedRows: 1 }];
   }
   if (sql.startsWith('SELECT password_hash FROM users')) return [[{ password_hash: passwordHash }]];
@@ -190,7 +196,9 @@ const database = {
   execute,
   async query(sql, values) {
     if (sql.startsWith('SELECT profile_photo, profile_photo_mime FROM users')
-      || sql.startsWith('UPDATE users SET profile_photo')) {
+        || sql.startsWith('UPDATE users SET profile_photo')
+        || sql.startsWith('UPDATE users SET preferred_language')
+        || sql.startsWith('DELETE FROM admin_email_change_otp_challenges')) {
       return execute(sql, values);
     }
     return [[], []];
@@ -261,7 +269,7 @@ test('administrator profile activity only queries the authenticated actor', asyn
   assert.equal(result.data[0].action, 'admin.profile_updated');
   const activityQuery = statements.find(({ sql }) => sql.startsWith('SELECT id, action, entity_type'));
   assert.deepEqual(activityQuery.values, [profile.id]);
-  assert.match(activityQuery.sql, /WHERE actor_id = \?/);
+  assert.match(activityQuery.sql, /WHERE actor_id = \$1/);
 });
 
 test('administrator can update only permitted profile fields and changes are audited', async () => {
@@ -292,7 +300,7 @@ test('administrator language preference accepts supported locales and rejects in
   });
   assert.equal(saved.status, 200);
   assert.deepEqual((await saved.json()).data, { language: 'am' });
-  assert.ok(statements.some(({ sql, values }) => sql === 'UPDATE users SET preferred_language = ? WHERE id = ?'
+  assert.ok(statements.some(({ sql, values }) => sql === 'UPDATE users SET preferred_language = $1 WHERE id = $2'
     && values[0] === 'am' && values[1] === profile.id));
 
   const invalid = await adminRequest('/api/admin/profile/language', {

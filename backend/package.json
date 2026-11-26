@@ -3,9 +3,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node --watch scripts/dev-neon.js",
+    "dev": "node scripts/dev.js",
     "start": "node scripts/start.js",
     "migrate": "node scripts/migrate.js",
+    "migrate:posts": "node scripts/migrate-posts.js",
     "db:init": "node scripts/db-init.js",
     "db:check": "node scripts/check-db.js",
     "db:check:neon-test": "node scripts/check-neon-test-db.js",
@@ -24,6 +25,8 @@
     "node": "20.x"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "@aws-sdk/s3-request-presigner": "^3.1178.0",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -36,9 +39,11 @@
     "nodemailer": "^10.3.1",
     "openai": "^6.49.0",
     "pg": "^8.23.1",
+    "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@babel/parser": "^7.29.11"
+    "@babel/parser": "^7.29.11",
+    "socket.io-client": "^4.8.4"
   }
 }

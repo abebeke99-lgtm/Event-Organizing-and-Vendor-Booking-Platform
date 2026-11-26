@@ -82,10 +82,10 @@ function createDatabase() {
         roles: 'Admin',
       }] : [], []];
     }
-    if (sql.startsWith('SELECT DISTINCT u.id, u.full_name, u.email')) return [[organizer], []];
-    if (sql.startsWith('SELECT id, name FROM service_categories')) return [[{ id: 1, name: 'Music' }, { id: 2, name: 'Catering' }], []];
-    if (sql.startsWith('SELECT COUNT(*) AS total FROM events e')) return [[{ total: events.size }], []];
-    if (sql.startsWith('SELECT e.id, e.organizer_id, e.title')) {
+    if (sql.trimStart().startsWith('SELECT DISTINCT u.id, u.full_name, u.email')) return [[organizer], []];
+    if (sql.trimStart().startsWith('SELECT id, name FROM service_categories')) return [[{ id: 1, name: 'Music' }, { id: 2, name: 'Catering' }], []];
+    if (sql.trimStart().startsWith('SELECT COUNT(*) AS total FROM events e')) return [[{ total: events.size }], []];
+    if (sql.trimStart().startsWith('SELECT e.id, e.organizer_id, e.title')) {
       return [[...events.values()].map((event) => ({
         ...event,
         booking_count: (bookings.get(event.id) || []).length,
@@ -97,7 +97,7 @@ function createDatabase() {
     if (sql.includes('SELECT u.id FROM users u') && sql.includes("LOWER(r.name) IN ('organizer', 'customer')")) {
       return [Number(values[0]) === organizer.id ? [{ id: organizer.id }] : [], []];
     }
-    if (sql.startsWith('SELECT id FROM users WHERE id = ? FOR UPDATE')) return [[{ id: values[0] }], []];
+    if (sql.trimStart().startsWith('SELECT id FROM users WHERE id = $1 FOR UPDATE')) return [[{ id: values[0] }], []];
     if (sql.includes('SELECT id, title FROM events') && sql.includes('organizer_id = ?')) {
       const [organizerId, requestedEnd, requestedStart, , excludingId] = values;
       const start = new Date(requestedStart).getTime();
@@ -112,12 +112,12 @@ function createDatabase() {
       });
       return [match ? [{ id: match.id, title: match.title }] : [], []];
     }
-    if (sql.startsWith('INSERT INTO events')) {
+    if (sql.trimStart().startsWith('INSERT INTO events')) {
       const id = nextId++;
       const fields = ['organizer_id', 'title', 'event_type', 'description', 'city', 'venue', 'cover_image_url', 'gallery_images', 'start_date', 'end_date', 'budget', 'capacity', 'guest_count', 'notes'];
       const event = Object.fromEntries(fields.map((field, index) => [field, values[index]]));
       events.set(id, { ...eventRecord(), ...event, id, status: 'draft', rejection_reason: null });
-      return [{ insertId: id, affectedRows: 1 }, []];
+      return { rows: [{ id }], rowCount: 1 };
     }
     if (sql.startsWith('INSERT INTO event_history')) {
       history.push({ sql, values });
@@ -129,40 +129,40 @@ function createDatabase() {
     }
     if (sql.startsWith('INSERT INTO notifications')) {
       notifications.push(values);
-      return [{ insertId: notifications.length, affectedRows: 1 }, []];
+      return { rows: [{ id: notifications.length }], rowCount: 1 };
     }
-    if (sql.startsWith('SELECT e.*, u.full_name AS organizer_name')) {
+    if (sql.trimStart().startsWith('SELECT e.*, u.full_name AS organizer_name')) {
       const event = events.get(Number(values[0]));
       return [event ? [{ ...event }] : [], []];
     }
-    if (sql.startsWith('SELECT b.id, b.event_id, b.vendor_id')) {
+    if (sql.trimStart().startsWith('SELECT b.id, b.event_id, b.vendor_id')) {
       return [bookings.get(Number(values[0])) || [], []];
     }
-    if (sql.startsWith('SELECT etb.id, etb.booking_reference')) return [ticketBookings.get(Number(values[0])) || [], []];
-    if (sql.startsWith('SELECT etb.customer_id AS user_id')) return [[{ user_id: 90 }, { user_id: 91 }], []];
-    if (sql.startsWith('SELECT h.id, h.actor_id')) return [[], []];
-    if (sql.startsWith('SELECT a.id, a.actor_id')) return [[], []];
-    if (sql.startsWith('SELECT id, organizer_id, title, status, start_date, end_date, capacity')) {
+    if (sql.trimStart().startsWith('SELECT etb.id, etb.booking_reference')) return [ticketBookings.get(Number(values[0])) || [], []];
+    if (sql.trimStart().startsWith('SELECT etb.customer_id AS user_id')) return [[{ user_id: 90 }, { user_id: 91 }], []];
+    if (sql.trimStart().startsWith('SELECT h.id, h.actor_id')) return [[], []];
+    if (sql.trimStart().startsWith('SELECT a.id, a.actor_id')) return [[], []];
+    if (sql.trimStart().startsWith('SELECT id, organizer_id, title, status, start_date, end_date, capacity')) {
       const event = events.get(Number(values[0]));
       return [event ? [{ ...event }] : [], []];
     }
-    if (sql.startsWith('SELECT id, organizer_id, title, status, start_date, end_date FROM events')) {
+    if (sql.trimStart().startsWith('SELECT id, organizer_id, title, status, start_date, end_date')) {
       const event = events.get(Number(values[0]));
       return [event ? [{ ...event }] : [], []];
     }
-    if (sql.startsWith('SELECT COALESCE(SUM(tt.sold_quantity)')) return [[{ sold: 0, reserved: 0 }], []];
-    if (sql.includes('SET status = ?') && sql.includes('rejection_reason')) {
-      const event = events.get(Number(values[4]));
+    if (sql.trimStart().startsWith('SELECT COALESCE(SUM(tt.sold_quantity)')) return [[{ sold: 0, reserved: 0 }], []];
+    if (sql.includes('SET status = $1::varchar') && sql.includes('rejection_reason')) {
+      const event = events.get(Number(values[2]));
       if (event) {
         event.status = values[0];
-        event.rejection_reason = values[2] === 'rejected' ? values[3] : null;
-        if (values[1] === 'active') event.published_at ||= '2030-01-01 10:00:00';
+        event.rejection_reason = values[0] === 'rejected' ? values[1] : null;
+        if (values[0] === 'active') event.published_at ||= '2030-01-01 10:00:00';
       }
       return [{ affectedRows: event ? 1 : 0 }, []];
     }
-    if (sql.startsWith('UPDATE events SET')) {
+    if (sql.trimStart().startsWith('UPDATE events SET')) {
       const event = events.get(Number(values.at(-1)));
-      const fields = [...sql.matchAll(/`([^`]+)` = \?/g)].map((match) => match[1]);
+      const fields = [...sql.matchAll(/([a-z_]+) = \$\d+/g)].map((match) => match[1]);
       if (event) fields.forEach((field, index) => { event[field] = values[index]; });
       return [{ affectedRows: event ? 1 : 0 }, []];
     }
@@ -377,15 +377,15 @@ test('featuring an event changes only its featured flag', async () => {
   assert.equal(updated.title, original.title);
   assert.equal(updated.description, original.description);
   assert.equal(updated.city, original.city);
-  const update = database.statements.findLast(({ sql }) => sql.startsWith('UPDATE events SET'));
-  assert.equal(update.sql, 'UPDATE events SET `is_featured` = ? WHERE id = ?');
+  const update = database.statements.findLast(({ sql }) => sql.trimStart().startsWith('UPDATE events SET'));
+  assert.match(update.sql, /UPDATE events SET is_featured = \$1 WHERE id = \$2/);
   assert.deepEqual(update.values, [true, 11]);
 });
 
 test('event search covers organizer, customer, ID, vendor category, and location fields', async () => {
   const response = await adminRequest('/api/admin/events?q=festival&status=published');
   assert.equal(response.status, 200);
-  const searchQuery = database.statements.findLast(({ sql }) => sql.includes('CAST(e.id AS CHAR) = ?'));
+  const searchQuery = database.statements.findLast(({ sql }) => sql.includes('e.id::text = $'));
   assert.ok(searchQuery);
   assert.match(searchQuery.sql, /customer\.full_name/);
   assert.match(searchQuery.sql, /u\.full_name/);

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import apiClient from './api/axios.js';
 
 function resolveHomepageAssetUrl(path) {
-  if (!path || !path.startsWith('/api/')) return path;
+  if (!path || (!path.startsWith('/api/') && !path.startsWith('/uploads/'))) return path;
   const baseUrl = apiClient.defaults.baseURL;
   if (!baseUrl || baseUrl.startsWith('/')) return path;
   return new URL(path, baseUrl).toString();

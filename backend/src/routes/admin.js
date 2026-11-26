@@ -56,7 +56,7 @@ const categoryImageParser = express.raw({
   limit: MAX_PROFILE_PHOTO_BYTES,
 });
 const idSchema = z.coerce.number().int().positive();
-const adminCreatableRoles = new Set(['organizer', 'vendor']);
+const adminCreatableRoles = new Set(['customer', 'organizer']);
 const adminEmailChangeRateLimit = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -1571,7 +1571,7 @@ router.post('/users', async (req, res, next) => {
     const id = await inDatabaseTransaction(database, async (db) => {
       const [[role]] = await db.execute('SELECT id, name FROM roles WHERE id = ? AND is_active = TRUE AND is_admin = FALSE FOR UPDATE', [parsed.data.role_id]);
       if (!role || !adminCreatableRoles.has(String(role.name).toLowerCase())) {
-        throw Object.assign(new Error('Administrator-created accounts must use the Organizer or Vendor role.'), { status: 400 });
+        throw Object.assign(new Error('Administrator-created accounts must use the Customer or Organizer role.'), { status: 400 });
       }
       const [[existing]] = await db.execute('SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1', [parsed.data.email]);
       if (existing) throw Object.assign(new Error('An account with this email already exists.'), { status: 409 });
@@ -1835,8 +1835,55 @@ router.patch('/users/:id/status', async (req, res, next) => {
   }
 });
 
-router.delete('/users/:id', async (req, res, next) => {
-  res.status(405).json({ error: 'The admin users resource does not support deletion.' });
+router.delete('/users/:id', requirePermission('users.delete'), async (req, res, next) => {
+  const id = idSchema.safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: 'User ID is invalid.' });
+  if (id.data === req.admin.id) {
+    return res.status(409).json({ error: 'You cannot delete your own administrator account.' });
+  }
+
+  try {
+    const database = getDatabase(req);
+    await inDatabaseTransaction(database, async (db) => {
+      const [[target]] = await db.execute(
+        'SELECT id, status FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
+        [id.data],
+      );
+      if (!target) throw Object.assign(new Error('User not found.'), { status: 404 });
+      if (target.status !== 'active') {
+        throw Object.assign(new Error('Only active user accounts can be deleted.'), { status: 409 });
+      }
+
+      const [[adminRole]] = await db.execute(
+        `SELECT COUNT(*) AS total FROM user_roles ur
+         JOIN roles r ON r.id = ur.role_id
+         WHERE ur.user_id = ? AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))`,
+        [id.data],
+      );
+      if (Number(adminRole.total) > 0) {
+        throw Object.assign(new Error('Administrator accounts cannot be deleted.'), { status: 409 });
+      }
+
+      await db.execute(
+        "UPDATE users SET status = 'suspended', deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL",
+        [id.data],
+      );
+      await db.execute('DELETE FROM user_sessions WHERE user_id = ?', [id.data]);
+      await db.execute('DELETE FROM admin_sessions WHERE user_id = ?', [id.data]);
+      await writeAudit(db, {
+        actorId: req.admin.id,
+        action: 'user.deleted',
+        entityType: 'user',
+        entityId: id.data,
+        details: { soft_deleted: true, previous_status: target.status },
+        ip: req.ip,
+      });
+    });
+    return res.json({ data: { id: id.data, deleted: true } });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    return next(error);
+  }
 });
 
 router.get('/users/export', async (req, res, next) => {

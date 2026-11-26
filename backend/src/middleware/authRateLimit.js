@@ -5,6 +5,7 @@ export function createAuthRateLimiter({
   limit,
   message,
   skipSuccessfulRequests = false,
+  skipFailedRequests = false,
   onLimit,
   keyGenerator,
 }) {
@@ -12,6 +13,7 @@ export function createAuthRateLimiter({
     windowMs,
     limit,
     skipSuccessfulRequests,
+    skipFailedRequests,
     ...(keyGenerator ? { keyGenerator } : {}),
     standardHeaders: true,
     legacyHeaders: false,

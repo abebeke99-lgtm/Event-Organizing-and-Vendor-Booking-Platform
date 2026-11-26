@@ -27,6 +27,7 @@ The registration form lists **Admin**, **Customer**, **Organizer**, and **Vendor
 - Service catalog management and publication controls
 - Search, filtering, and comparison tools
 - Booking requests with approval and status transitions
+- Event-scoped bulk requests for quotes from up to 20 verified vendors/services, with owner checks and idempotent retries
 - Availability validation and double-booking prevention
 - Payment transaction reporting, refund review, audit history, and provider-gated processing
 - Review and rating management for completed bookings
@@ -48,6 +49,8 @@ The platform applies the required business states from the project brief:
 - expired
 
 The booking logic is enforced in the backend with explicit transition checks so invalid moves are rejected.
+
+Organizers can send a single event-scoped request for quotes from up to 20 selected services with `POST /api/platform/events/:eventId/bulk-rfq`. The API uses the organizer-owned event's date, location, guest count, and budget, accepts a client-generated UUID `requestKey`, and creates all quotations, vendor notifications, and the audit record in one transaction. Repeating the same request key returns the existing quotations; reusing it for different services or an event owned by another user is rejected. Selected services must belong to active, verified vendors.
 
 ## 5. Architecture
 
@@ -106,7 +109,7 @@ The test environment loader compares the configured test host with both producti
 
 - Blueprint: the existing GitHub repository's `main` branch, repository-root directory, Node 20 (`.node-version` and `engines.node`), build command `npm ci`, start command `npm run start`, health path `/api/ready`.
 - Required Render variables: `NODE_ENV=production`, `WEB_ORIGIN` (exact HTTPS frontend origin), `DB_DIALECT=postgres`, Neon pooled `DATABASE_URL`, `DB_SSL=true`, `COOKIE_SECURE=true`, and `COOKIE_SAME_SITE=none`. Render supplies `PORT`; Express binds to `0.0.0.0`. Set secrets only in the Render Dashboard.
-- Optional Render variables: `FRONTEND_URL` for email links; `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, and `SMTP_SECURE` for password-reset email; `OPENAI_API_KEY`, `OPENAI_MODEL`, and `OPENAI_CHAT_MODELS` for AI Assistant; `PAYMENT_PROVIDER_ADAPTER` only when a real payment adapter is configured; `PLATFORM_STATUS` and `MAINTENANCE_MODE` for explicit platform status overrides. Do not set `SESSION_SECRET`; it is reserved and unused. Do not create fake administrator accounts or run database initialization, migration, or seed commands against production.
+- Optional Render variables: `FRONTEND_URL` for email links; `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, and `SMTP_SECURE` for password-reset and account-verification email; `OTP_HMAC_SECRET` (a private random value of at least 32 bytes) and `OTP_EXPIRY_MINUTES` for account verification; `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` for Cloudflare R2 file storage; `OPENAI_API_KEY`, `OPENAI_MODEL`, and `OPENAI_CHAT_MODELS` for AI Assistant; `PAYMENT_PROVIDER_ADAPTER` only when a real payment adapter is configured; `PLATFORM_STATUS` and `MAINTENANCE_MODE` for explicit platform status overrides. Do not set `SESSION_SECRET`; it is reserved and unused. Do not create fake administrator accounts or run database initialization, migration, or seed commands against production.
 - To enable AI, configure the secret `OPENAI_API_KEY` in Render's **Environment** settings, then save and redeploy. Verify provider access with `GET /api/ai/health` and configuration with `GET /api/ai/status`. TLS certificate verification remains enabled, with Node's system CA store or the optional provider CA.
 - Hero slide files are stored under `backend/uploads/hero-slides`. Configure persistent shared storage for this directory in production (especially across deploys or multiple API instances); the database stores only generated filenames and the API serves the image bytes.
 - `GET /` is a liveness response. Both `GET /api/health` and `GET /api/ready` run `SELECT 1` and return HTTP 200 with `db: true` only when Neon PostgreSQL is available; on database failure they return HTTP 503 with `db: false` and no database credentials or connection details. Render uses `/api/ready` as its service health check. `GET /api/version` reports the commit from `RENDER_GIT_COMMIT` and the runtime environment.
@@ -257,7 +260,7 @@ The platform includes the requested features for:
 
 1. Use Node.js 20 and install dependencies from the repository root with `npm install`.
 2. The frontend always uses the Express API; browser-only demo authentication and sample API data are disabled. Configure `VITE_API_URL` for the API, and configure the backend with the isolated Neon test database in `backend/.env.neon-test` for local development. Use production Neon secrets only in the production environment.
-3. Run `npm run dev` to start the frontend at `http://127.0.0.1:5173` and the backend API.
+3. Run `npm run dev` from the repository root to start the backend API and then the frontend at `http://127.0.0.1:5173`. The frontend waits for the API health check before Vite starts; starting only the frontend workspace requires the backend to already be healthy.
 4. Apply only reviewed migrations to the intended Neon database with `npm run migrate`; startup does not reset or seed the database.
 
 ### Open the isolated Neon PostgreSQL database in VS Code
@@ -300,6 +303,16 @@ In a second PowerShell terminal from the repository root, start the frontend:
 $env:VITE_API_URL = 'http://127.0.0.1:5000/api'
 npm run dev --prefix frontend
 ```
+
+### Account email verification, live notifications, and file storage
+
+Apply migrations with `npm run migrate --prefix backend`; this includes migrations `033_account_email_verification.sql`, `034_r2_file_metadata.sql`, and `035_notification_socket_delivery.sql`. Existing active users are retained as verified. New public customer and organizer registrations require a verified email before a session is created; the six-digit OTP is sent through the configured SMTP account and is rate-limited, expires, and has bounded verification attempts. Configure `SMTP_*`, `OTP_HMAC_SECRET`, and `OTP_EXPIRY_MINUTES` in the backend environment. SMTP or OTP configuration failures are reported rather than silently bypassing verification.
+
+The backend sends notification IDs to the authenticated user's Socket.IO room. PostgreSQL notification rows remain authoritative, and its `LISTEN/NOTIFY` trigger provides cross-process delivery. Connections use the existing HttpOnly session cookies; event rooms are joined only after database ownership or booking authorization.
+
+Cloudflare R2 is optional for existing profile-photo and vendor-file flows; without R2 configured, these continue using their existing PostgreSQL storage. New event image uploads require R2. Keep the bucket private and configure all four `R2_*` variables in the backend secret store. Profile photos are streamed through authenticated API routes; vendor documents and media, and public event images, use access-checked redirects to five-minute signed URLs. Never expose R2 credentials or make private vendor documents public. Apply migration 034 before enabling R2-backed uploads.
+
+Telebirr live payments are not enabled. The repository deliberately does not invent a merchant endpoint, signing scheme, callback format, or credentials. A production adapter requires the official Telebirr merchant integration specification, merchant/sandbox access, and provider-issued test credentials; until then, keep the payment provider unconfigured and use the existing verified-provider safeguards.
 
 ## 10. Test Access
 

@@ -294,7 +294,7 @@ export default function AdminEventManagement() {
     }
   }
 
-  async function openDetails(event) {
+  const openDetails = useCallback(async (event) => {
     setSaving(true);
     setError('');
     try {
@@ -305,16 +305,16 @@ export default function AdminEventManagement() {
     } finally {
       setSaving(false);
     }
+  }, []);
 
-    useEffect(() => {
-      if (!focusId || loading || openedFocus.current === focusId) return;
-      const event = events.find((row) => Number(row.id) === Number(focusId));
-      if (event) {
-        openedFocus.current = focusId;
-        openDetails(event);
-      }
-    }, [events, focusId, loading]);
-  }
+  useEffect(() => {
+    if (!focusId || loading || openedFocus.current === focusId) return;
+    const event = events.find((row) => Number(row.id) === Number(focusId));
+    if (event) {
+      openedFocus.current = focusId;
+      void openDetails(event);
+    }
+  }, [events, focusId, loading, openDetails]);
 
   function openAction(action, event) {
     setModal({ kind: 'action', action, event, reason: '' });

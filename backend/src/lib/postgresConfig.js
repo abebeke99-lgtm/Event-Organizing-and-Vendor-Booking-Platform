@@ -134,7 +134,7 @@ export function createPostgresPoolConfig(environment = process.env, { purpose = 
     connectionString: connectionUrl.toString(),
     ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
     max: purpose === 'migration' ? 2 : isNeonPooledEndpoint ? 4 : 8,
-    connectionTimeoutMillis: purpose === 'runtime' ? 15000 : 10000,
+    connectionTimeoutMillis: purpose === 'runtime' ? 5000 : 10000,
     idleTimeoutMillis: purpose === 'runtime' ? 10000 : 30000,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10000,

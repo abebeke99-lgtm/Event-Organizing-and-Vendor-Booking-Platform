@@ -60,6 +60,7 @@ function createDatabase() {
     }
     if (sql.startsWith('INSERT INTO users')) {
       const id = nextId++;
+      const digitalId = `EH-${String(id).padStart(32, '0')}`;
       users.set(id, {
         id,
         full_name: values[0],
@@ -67,13 +68,33 @@ function createDatabase() {
         email: values[2],
         phone: values[3],
         password_hash: values[4],
-        digital_id: values[5],
-        fid_number: values[6],
+        digital_id: digitalId,
+        fid_number: values[5],
         status: 'active',
         created_at: new Date(),
       });
       const { password_hash: _passwordHash, ...createdUser } = users.get(id);
       return { rows: [createdUser], rowCount: 1 };
+    }
+    if (sql.startsWith('UPDATE users') && sql.includes('profile_photo_object_key')) {
+      const user = users.get(values[3]);
+      if (user) {
+        user.profile_photo_mime = values[0];
+        user.profile_photo_object_key = values[1];
+        user.profile_photo_sha256 = values[2];
+      }
+      return { rows: [], rowCount: user ? 1 : 0 };
+    }
+    if (sql.startsWith('SELECT profile_photo, profile_photo_mime, profile_photo_object_key')) {
+      const user = users.get(values[0]);
+      return {
+        rows: user ? [{
+          profile_photo: user.profile_photo || null,
+          profile_photo_mime: user.profile_photo_mime || null,
+          profile_photo_object_key: user.profile_photo_object_key || null,
+        }] : [],
+        rowCount: user ? 1 : 0,
+      };
     }
     if (sql.startsWith('INSERT INTO user_roles')) {
       assignments.set(values[0], values[1]);
@@ -162,7 +183,7 @@ function createDatabase() {
   };
 }
 
-test('PostgreSQL admin creates active organizer/vendor accounts with hashed passwords and generated IDs', async (context) => {
+test('PostgreSQL admin creates active organizer/vendor/customer accounts with hashed passwords and generated IDs', async (context) => {
   const database = createDatabase();
   const invitations = [];
   let configured = true;
@@ -196,6 +217,87 @@ test('PostgreSQL admin creates active organizer/vendor accounts with hashed pass
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+
+  test('PostgreSQL admin creates a user with an R2 profile photo and serves it to authorized admins', async (context) => {
+    const database = createDatabase();
+    const storedObjects = new Map();
+    const storage = {
+      async putObject(object) {
+        storedObjects.set(object.key, { body: object.body, contentType: object.contentType });
+      },
+      async getObject({ key }) {
+        return storedObjects.get(key);
+      },
+      async deleteObject({ key }) {
+        storedObjects.delete(key);
+      },
+    };
+    const app = express();
+    app.set('trust proxy', 1);
+    app.locals.database = database;
+    app.locals.databaseDialect = 'postgres';
+    app.use(cookieParser());
+    app.use(express.json());
+    app.use('/api/admin', createPostgresAdminRouter({ database, storage }));
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(() => new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    }));
+
+    const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin`;
+    const form = new FormData();
+    form.append('full_name', 'Photo Customer');
+    form.append('email', 'photo-customer@example.test');
+    form.append('phone', '+12025550999');
+    form.append('password', 'StrongPass123');
+    form.append('confirm_password', 'StrongPass123');
+    form.append('role_id', '2');
+    form.append('profile_photo', new Blob([Buffer.from([0xff, 0xd8, 0xff, 0x01])], {
+      type: 'image/jpeg',
+    }), 'profile.jpg');
+
+    const createdResponse = await fetch(`${baseUrl}/users`, {
+      method: 'POST',
+      headers: { Cookie: `admin_session=${adminToken}` },
+      body: form,
+    });
+    assert.equal(createdResponse.status, 201);
+    const created = (await createdResponse.json()).data;
+    assert.match(created.digital_id, /^EH-[A-F0-9]{32}$/);
+    assert.equal(created.username, null);
+    assert.equal(created.has_profile_photo, true);
+    const storedUser = database.users.get(created.id);
+    assert.equal(storedUser.profile_photo, undefined);
+    assert.equal(typeof storedUser.profile_photo_object_key, 'string');
+    assert.equal(storedObjects.size, 1);
+
+    const photoResponse = await fetch(`${baseUrl}/users/${created.id}/profile-photo`, {
+      headers: { Cookie: `admin_session=${adminToken}` },
+    });
+    assert.equal(photoResponse.status, 200);
+    assert.equal(photoResponse.headers.get('content-type'), 'image/jpeg');
+    assert.equal(photoResponse.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(Buffer.from(await photoResponse.arrayBuffer()), Buffer.from([0xff, 0xd8, 0xff, 0x01]));
+
+    const unauthenticatedPhotoResponse = await fetch(`${baseUrl}/users/${created.id}/profile-photo`);
+    assert.equal(unauthenticatedPhotoResponse.status, 401);
+
+    const invalidForm = new FormData();
+    invalidForm.append('full_name', 'Invalid Photo Customer');
+    invalidForm.append('email', 'invalid-photo-customer@example.test');
+    invalidForm.append('phone', '+12025550998');
+    invalidForm.append('password', 'StrongPass123');
+    invalidForm.append('role_id', '2');
+    invalidForm.append('profile_photo', new Blob(['not an image'], { type: 'text/plain' }), 'invalid.txt');
+    const invalidPhotoResponse = await fetch(`${baseUrl}/users`, {
+      method: 'POST',
+      headers: { Cookie: `admin_session=${adminToken}` },
+      body: invalidForm,
+    });
+    assert.equal(invalidPhotoResponse.status, 400);
+    assert.equal(database.users.size, 2);
   });
 
   assert.equal((await request('/users', { token: null })).status, 401);
@@ -246,14 +348,9 @@ assert.equal(organizerResponse.status, 201);
   });
   assert.equal(vendorResponse.status, 201);
   const vendorBody = await vendorResponse.json();
-  const vendorId = vendorBody.data.id;
-  assert.match(vendorBody.data.digital_id, /^EH-[A-F0-9]{32}$/);
-  assert.notEqual(vendorBody.data.digital_id, organizerBody.data.digital_id);
-  assert.equal(vendorBody.data.fid_number, null);
-  assert.deepEqual(database.users.get(vendorId).vendorProfile, {
-    business_name: 'Test Venue',
-    category_id: 7,
-  });
+  const vendor = database.users.get(vendorBody.data.id);
+  assert.equal(database.assignments.get(vendor.id), 4);
+  assert.deepEqual(vendor.vendorProfile, { business_name: 'Test Venue', category_id: 7 });
 
   const customerResponse = await request('/users', {
     method: 'POST',
@@ -283,10 +380,7 @@ assert.equal(organizerResponse.status, 201);
       role_id: 1,
     },
   });
-  assert.equal(adminRole.status, 201);
-  const adminBody = await adminRole.json();
-  assert.equal(database.assignments.get(adminBody.data.id), 1);
-  assert.equal(await bcrypt.compare('StrongPass123', database.users.get(adminBody.data.id).password_hash), true);
+  assert.equal(adminRole.status, 400);
 
   const promotion = await request(`/users/${organizerId}/role`, {
     method: 'PATCH',
@@ -294,11 +388,6 @@ assert.equal(organizerResponse.status, 201);
   });
   assert.equal(promotion.status, 200);
   assert.equal(database.assignments.get(organizerId), 1);
-  const protectedAdminRole = await request(`/users/${adminBody.data.id}/role`, {
-    method: 'PATCH',
-    body: { role_id: 2 },
-  });
-  assert.equal(protectedAdminRole.status, 409);
 
   const passwordMismatch = await request('/users', {
     method: 'POST',

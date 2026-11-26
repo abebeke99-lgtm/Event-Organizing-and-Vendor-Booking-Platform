@@ -9,6 +9,17 @@ import SocialMediaLink from '../src/SocialMediaLink.js';
 import AppFooter from '../src/AppFooter.js';
 import ContactTopBar from '../src/ContactTopBar.js';
 
+function renderFooterWithContactSettings(settings, socialEnvironment) {
+  const previousDocument = globalThis.document;
+  globalThis.document = { documentElement: { dataset: settings } };
+  try {
+    return renderToStaticMarkup(React.createElement(AppFooter, { socialEnvironment }));
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+}
+
 test('footer only enables configured profile URLs', () => {
   const links = getFooterSocialLinks({
     VITE_TELEGRAM_URL: 'https://t.me/eventhub_official',
@@ -73,20 +84,22 @@ test('footer social links reject malformed or non-HTTPS URLs', () => {
   );
 });
 
-test('footer omits the contact column and social links when profiles are configured', () => {
-  const markup = renderToStaticMarkup(React.createElement(AppFooter, {
-    socialEnvironment: {
+test('footer includes contact details and only links verified social profiles', () => {
+  const markup = renderFooterWithContactSettings(
+    { supportEmail: 'support@eventhub.test', supportPhone: '+251 11 111 1111' },
+    {
       VITE_TELEGRAM_URL: 'https://t.me/YOUR_CHANNEL',
       VITE_YOUTUBE_URL: 'https://youtube.com/@YOUR_CHANNEL',
       VITE_FACEBOOK_URL: 'https://facebook.com/YOUR_PAGE',
       VITE_LINKEDIN_URL: 'https://linkedin.com/company/YOUR_PAGE',
     },
-  }));
-  assert.doesNotMatch(markup, /Contact Us|mailto:|EventHub on (?:Telegram|YouTube|Facebook|LinkedIn)/);
-  assert.doesNotMatch(markup, /t\.me\/YOUR_CHANNEL|youtube\.com\/@YOUR_CHANNEL|facebook\.com\/YOUR_PAGE|linkedin\.com\/company\/YOUR_PAGE/);
+  );
+  assert.match(markup, /mailto:support@eventhub\.test/);
+  assert.match(markup, /href="tel:\+251111111111"/);
+  assert.match(markup, /t\.me\/YOUR_CHANNEL|youtube\.com\/@YOUR_CHANNEL|facebook\.com\/YOUR_PAGE|linkedin\.com\/company\/YOUR_PAGE/);
 });
 
-test('footer does not render a contact column or setup notice when profiles are empty', () => {
+test('footer omits unconfigured contact details and WhatsApp', () => {
   const markup = renderToStaticMarkup(React.createElement(AppFooter, {
     socialEnvironment: {
       VITE_TELEGRAM_URL: '',
@@ -96,15 +109,19 @@ test('footer does not render a contact column or setup notice when profiles are 
     },
   }));
 
-  assert.doesNotMatch(markup, /Contact Us|mailto:|Official social profile links are not configured yet\./);
-  assert.doesNotMatch(markup, /EventHub on (?:Telegram|YouTube|Facebook|LinkedIn)/);
+  assert.doesNotMatch(markup, /mailto:|href="tel:|wa\.me/);
+  assert.match(markup, /aria-disabled="true"/);
 });
 
-test('footer contact column is not rendered while SHOW_FOOTER_CONTACT is false', () => {
-  const markup = renderToStaticMarkup(React.createElement(AppFooter));
-
-  assert.doesNotMatch(markup, /footer-contact-column|footer-contact-email|footer-social-links|footer-social-notice/);
-  assert.doesNotMatch(markup, /Contact Us|abebeke99@gmail\.com|Official social profile links are not configured yet\./);
+test('footer contact column includes configured support contact details', () => {
+  const markup = renderFooterWithContactSettings({
+    supportEmail: 'support@eventhub.test',
+    supportPhone: '+251 11 111 1111',
+  });
+  assert.match(markup, /footer-contact-column/);
+  assert.match(markup, /footer-contact-email/);
+  assert.match(markup, /mailto:support@eventhub\.test/);
+  assert.match(markup, /href="tel:\+251111111111"/);
 });
 
 test('footer service categories link opens the service category listing', () => {
@@ -143,7 +160,7 @@ test('social media links open safely in a new tab and expose an accessible label
   assert.match(markup, /<svg[^>]*aria-hidden="true"/);
 });
 
-test('contact top bar uses the central site contact settings', () => {
+test('contact top bar uses server contact settings and does not invent defaults', () => {
   const markup = renderToStaticMarkup(React.createElement(ContactTopBar, {
     contactInfo: {
       email: 'support@eventhub.test',
@@ -151,16 +168,16 @@ test('contact top bar uses the central site contact settings', () => {
     },
   }));
 
-  assert.match(markup, /href="mailto:abebeke99@gmail\.com"/);
-  assert.match(markup, /aria-label="Email: abebeke99@gmail\.com"/);
-  assert.match(markup, />abebeke99@gmail\.com<\/span>/);
-  assert.match(markup, /href="tel:\+251986481821"/);
-  assert.match(markup, /aria-label="Phone: 0986481821"/);
-  assert.match(markup, />0986481821<\/span>/);
-  assert.doesNotMatch(markup, /VITE_CONTACT_ADDRESS|Addis Ababa/);
+  assert.match(markup, /href="mailto:support@eventhub\.test"/);
+  assert.match(markup, /aria-label="Email: support@eventhub\.test"/);
+  assert.match(markup, />support@eventhub\.test<\/span>/);
+  assert.match(markup, /href="tel:\+251111111111"/);
+  assert.match(markup, /aria-label="Phone: \+251 11 111 1111"/);
+  assert.match(markup, />\+251 11 111 1111<\/span>/);
+  assert.doesNotMatch(markup, /0986481821|abebeke99@gmail\.com/);
 });
 
-test('contact top bar keeps central contacts and always shows the five social links', () => {
+test('contact top bar leaves empty contact and social settings empty', () => {
   const markup = renderToStaticMarkup(React.createElement(ContactTopBar, {
     environment: {
       VITE_TELEGRAM_URL: '',
@@ -173,37 +190,37 @@ test('contact top bar keeps central contacts and always shows the five social li
     contactInfo: { email: '', phone: '', socials: [] },
   }));
 
-  assert.match(markup, /mailto:abebeke99@gmail\.com/);
-  assert.match(markup, /href="tel:\+251986481821"/);
+  assert.doesNotMatch(markup, /mailto:|href="tel:/);
   assert.match(markup, /contact-top-bar-social-icons/);
-  assert.equal((markup.match(/target="_blank"/g) || []).length, 5);
+  assert.equal((markup.match(/target="_blank"/g) || []).length, 0);
+  assert.doesNotMatch(markup, /wa\.me/);
+  assert.match(markup, /official profile not configured/);
 });
 
-test('top bar exposes the five requested social links and uses configured profiles', () => {
+test('top bar renders configured social links in the required order', () => {
   const settings = [
-    { label: 'Instagram', url: 'https://www.instagram.com/eventhub' },
-    { label: 'X', url: 'https://x.com/eventhub' },
     { label: 'Facebook', url: 'https://facebook.com/eventhub' },
     { label: 'Unrecognized', url: 'https://example.com/eventhub' },
     { label: 'YouTube', url: 'http://youtube.com/@eventhub' },
-    { label: 'WhatsApp', url: 'https://wa.me/251986481821' },
+    { label: 'WhatsApp', url: 'https://wa.me/eventhub' },
   ];
   assert.deepEqual(getTopBarSocialLinks({}, settings), [
-    { id: 'telegram', labelKey: 'telegram', url: 'https://telegram.org' },
     { id: 'facebook', labelKey: 'facebook', url: 'https://facebook.com/eventhub' },
-    { id: 'youtube', labelKey: 'youtube', url: 'https://www.youtube.com' },
-    { id: 'linkedin', labelKey: 'linkedin', url: 'https://www.linkedin.com' },
-    { id: 'whatsapp', labelKey: 'whatsapp', url: 'https://wa.me/251986481821' },
+    { id: 'whatsapp', labelKey: 'whatsapp', url: 'https://wa.me/eventhub' },
   ]);
   const markup = renderToStaticMarkup(React.createElement(ContactTopBar, {
     environment: {},
     contactInfo: { socials: settings },
   }));
+  assert.ok(markup.indexOf('EventHub on Telegram') < markup.indexOf('EventHub on Facebook'));
+  assert.ok(markup.indexOf('EventHub on Facebook') < markup.indexOf('EventHub on WhatsApp'));
+  assert.ok(markup.indexOf('EventHub on WhatsApp') < markup.indexOf('EventHub on LinkedIn'));
+  assert.ok(markup.indexOf('EventHub on LinkedIn') < markup.indexOf('EventHub on YouTube'));
   assert.match(markup, /href="https:\/\/facebook\.com\/eventhub"/);
-  assert.match(markup, /href="https:\/\/wa\.me\/251986481821"/);
-  assert.doesNotMatch(markup, /example\.com|x\.com\/eventhub|instagram\.com\/eventhub/);
-  assert.equal((markup.match(/target="_blank"/g) || []).length, 5);
-  assert.equal((markup.match(/rel="noopener noreferrer"/g) || []).length, 5);
+  assert.match(markup, /href="https:\/\/wa\.me\/eventhub"/);
+  assert.doesNotMatch(markup, /example\.com|x\.com\/eventhub/);
+  assert.equal((markup.match(/target="_blank"/g) || []).length, 2);
+  assert.equal((markup.match(/rel="noopener noreferrer"/g) || []).length, 2);
 });
 
 test('top bar renders only valid configured HTTPS profile URLs with safe, translated links', () => {
@@ -212,29 +229,27 @@ test('top bar renders only valid configured HTTPS profile URLs with safe, transl
     VITE_YOUTUBE_URL: 'http://youtube.com/@eventhub',
     VITE_FACEBOOK_URL: 'https://facebook.com/eventhub',
     VITE_LINKEDIN_URL: 'https://example.com/company/eventhub',
-    VITE_WHATSAPP_URL: 'https://wa.me/251986481821',
+    VITE_WHATSAPP_URL: 'https://wa.me/eventhub',
   };
   const markup = renderToStaticMarkup(React.createElement(ContactTopBar, { environment }));
 
   assert.deepEqual(getTopBarSocialLinks(environment), [
     { id: 'telegram', labelKey: 'telegram', url: 'https://t.me/eventhub' },
     { id: 'facebook', labelKey: 'facebook', url: 'https://facebook.com/eventhub' },
-    { id: 'youtube', labelKey: 'youtube', url: 'https://www.youtube.com' },
-    { id: 'linkedin', labelKey: 'linkedin', url: 'https://www.linkedin.com' },
-    { id: 'whatsapp', labelKey: 'whatsapp', url: 'https://wa.me/251986481821' },
+    { id: 'whatsapp', labelKey: 'whatsapp', url: 'https://wa.me/eventhub' },
   ]);
   assert.deepEqual(
     Array.from(markup.matchAll(/href="(https:\/\/[^"]+)"/g), ([, href]) => href),
-    ['https://t.me/eventhub', 'https://facebook.com/eventhub', 'https://www.youtube.com', 'https://www.linkedin.com', 'https://wa.me/251986481821'],
+    ['https://t.me/eventhub', 'https://facebook.com/eventhub', 'https://wa.me/eventhub'],
   );
-  assert.equal((markup.match(/target="_blank"/g) || []).length, 5);
-  assert.equal((markup.match(/rel="noopener noreferrer"/g) || []).length, 5);
+  assert.equal((markup.match(/target="_blank"/g) || []).length, 3);
+  assert.equal((markup.match(/rel="noopener noreferrer"/g) || []).length, 3);
   assert.match(markup, /aria-label="EventHub on Telegram"/);
   assert.match(markup, /title="EventHub on Telegram"/);
   assert.match(markup, /aria-label="EventHub on Facebook"/);
   assert.match(markup, /title="EventHub on Facebook"/);
   assert.doesNotMatch(markup, /http:\/\/youtube\.com|example\.com/);
-  assert.match(markup, /href="https:\/\/www\.youtube\.com"/);
+  assert.doesNotMatch(markup, /youtube\.com/);
 });
 
 test('top bar supports the supplied internationalized profile URLs', () => {
@@ -248,10 +263,9 @@ test('top bar supports the supplied internationalized profile URLs', () => {
   };
   const markup = renderToStaticMarkup(React.createElement(ContactTopBar, { environment }));
 
-  assert.equal(getTopBarSocialLinks(environment).length, 5);
-  assert.match(markup, /href="tel:\+251986481821"/);
-  assert.match(markup, /mailto:abebeke99@gmail\.com/);
-  assert.equal((markup.match(/target="_blank"/g) || []).length, 5);
+  assert.equal(getTopBarSocialLinks(environment).length, 4);
+  assert.doesNotMatch(markup, /href="tel:|mailto:/);
+  assert.equal((markup.match(/target="_blank"/g) || []).length, 4);
 });
 
 test('top bar contact and social labels are translated in Amharic', () => {
@@ -267,7 +281,7 @@ test('top bar contact and social labels are translated in Amharic', () => {
   assert.equal(translate('instagram', 'am'), 'ኢንስታግራም');
 });
 
-test('top bar social icon order follows the utility-bar configuration', () => {
+test('top bar social icon order follows the requested utility-bar order', () => {
   const links = getTopBarSocialLinks({
     VITE_TELEGRAM_URL: 'https://t.me/eventhub',
     VITE_YOUTUBE_URL: 'https://youtube.com/@eventhub',
@@ -277,7 +291,7 @@ test('top bar social icon order follows the utility-bar configuration', () => {
     VITE_INSTAGRAM_URL: 'https://instagram.com/eventhub',
   });
 
-  assert.deepEqual(links.map(({ id }) => id), ['telegram', 'facebook', 'youtube', 'linkedin', 'whatsapp']);
+  assert.deepEqual(links.map(({ id }) => id), ['telegram', 'facebook', 'linkedin', 'youtube']);
 });
 
 test('top bar ignores invalid profile URLs without changing footer output', () => {
@@ -288,7 +302,7 @@ test('top bar ignores invalid profile URLs without changing footer output', () =
     VITE_LINKEDIN_URL: 'javascript:alert(1)',
     VITE_X_URL: 'https://x.com/',
     VITE_INSTAGRAM_URL: 'https://instagram.com/',
-  }).map(({ id }) => id), ['telegram', 'facebook', 'youtube', 'linkedin', 'whatsapp']);
+  }).map(({ id }) => id), []);
 
   const footerWithProfiles = renderToStaticMarkup(React.createElement(AppFooter, {
     socialEnvironment: {
@@ -298,20 +312,17 @@ test('top bar ignores invalid profile URLs without changing footer output', () =
       VITE_LINKEDIN_URL: 'https://linkedin.com/company/eventhub',
     },
   }));
-  const footerWithoutProfiles = renderToStaticMarkup(React.createElement(AppFooter, {
-    socialEnvironment: {},
-  }));
-
-  assert.equal(footerWithProfiles, footerWithoutProfiles);
+  assert.match(footerWithProfiles, /t\.me\/eventhub/);
+  assert.doesNotMatch(footerWithProfiles, /wa\.me\/251986481821/);
 });
 
 test('the checked-in env example exposes configured public social profile URLs', async () => {
   const expectedValues = {
-    VITE_TELEGRAM_URL: 'https://t.me/የአንተ_ቻናል',
-    VITE_YOUTUBE_URL: 'https://youtube.com/@የአንተ_ቻናል',
-    VITE_FACEBOOK_URL: 'https://facebook.com/የአንተ_ገጽ',
-    VITE_LINKEDIN_URL: 'https://linkedin.com/company/የአንተ_ገጽ',
-    VITE_WHATSAPP_URL: 'https://wa.me/251986481821',
+    VITE_TELEGRAM_URL: '',
+    VITE_YOUTUBE_URL: '',
+    VITE_FACEBOOK_URL: '',
+    VITE_LINKEDIN_URL: '',
+    VITE_WHATSAPP_URL: '',
   };
 
   const contents = await readFile(new URL('../.env.example', import.meta.url), 'utf8');

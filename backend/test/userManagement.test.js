@@ -31,10 +31,11 @@ function createDatabase() {
   let duplicateEmail = false;
   let duplicatePhone = false;
   let failUserList = false;
+  let userIsAdmin = false;
   let insertedPasswordHash = '';
   let insertedUserValues = [];
   const deletedSessions = [];
-  const user = { ...account };
+  const user = { ...account, deleted_at: null };
 
   async function execute(sql, values = []) {
     statements.push({ sql, values });
@@ -52,13 +53,27 @@ function createDatabase() {
     if (sql.includes('GROUP_CONCAT(DISTINCT r.name')) {
       return [[{ ...user }], []];
     }
-    if (sql.includes('FROM users WHERE id = ? LIMIT 1')) {
+    if (sql.includes('FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE')) {
+      return [
+        user.deleted_at == null && Number(values[0]) === user.id
+          ? [{ id: user.id, status: user.status }]
+          : [],
+        [],
+      ];
+    }
+    if (sql.includes('FROM user_roles ur') && sql.includes("LOWER(r.name) IN ('admin', 'administrator')")) {
+      return [[{ total: userIsAdmin ? 1 : 0 }], []];
+    }
+    if (sql.includes('FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1')
+      || sql.includes('FROM users WHERE id = ? LIMIT 1')) {
       return [Number(values[0]) === user.id ? [{ id: user.id, full_name: user.full_name, email: user.email }] : [], []];
     }
-    if (sql.includes('FROM users WHERE id = ? FOR UPDATE')) {
+    if (sql.includes('FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE')
+      || sql.includes('FROM users WHERE id = ? FOR UPDATE')) {
       return [Number(values[0]) === user.id ? [{ id: user.id, status: user.status }] : [], []];
     }
-    if (sql.includes('FROM users u WHERE u.id = ? FOR UPDATE')) {
+    if (sql.includes('FROM users u WHERE u.id = ? AND u.deleted_at IS NULL FOR UPDATE')
+      || sql.includes('FROM users u WHERE u.id = ? FOR UPDATE')) {
       return [Number(values[0]) === user.id ? [{ id: user.id, is_admin: 0 }] : [], []];
     }
     if (sql.includes('FROM users WHERE id = ?')) {
@@ -91,6 +106,11 @@ function createDatabase() {
     if (sql.startsWith('INSERT INTO user_roles')) return [{ affectedRows: 1 }, []];
     if (sql.startsWith('INSERT INTO audit_logs')) return [{ insertId: 1, affectedRows: 1 }, []];
     if (sql.startsWith('UPDATE users SET')) {
+      if (sql.includes('deleted_at = NOW()')) {
+        user.status = 'suspended';
+        user.deleted_at = new Date().toISOString();
+        return [{ affectedRows: 1 }, []];
+      }
       if (sql.includes('status')) user.status = values[0];
       else if (sql.includes('full_name')) user.full_name = values[0];
       else if (sql.includes('email')) user.email = values[0];
@@ -101,7 +121,9 @@ function createDatabase() {
       deletedSessions.push(sql);
       return [{ affectedRows: 1 }, []];
     }
-    if (sql.startsWith('SELECT COUNT(*) AS total FROM user_roles')) return [[{ total: 0 }], []];
+    if (/^SELECT COUNT\(\*\) AS total\s+FROM user_roles/.test(sql)) {
+      return [[{ total: userIsAdmin && sql.includes('WHERE ur.user_id = ?') ? 1 : 0 }], []];
+    }
     if (sql.startsWith('SELECT (last_sent_at')) return [[], []];
     if (sql.startsWith('INSERT INTO password_reset_otp_challenges')) return [{ affectedRows: 1 }, []];
     if (sql.startsWith('DELETE FROM password_reset_tokens')) return [{ affectedRows: 1 }, []];
@@ -127,7 +149,33 @@ function createDatabase() {
       created_at: '2026-02-02T10:00:00.000Z',
     }], []];
     if (sql.includes('FROM password_reset_otp_challenges')) return [[], []];
-    if (sql.startsWith('SELECT')) return [[], []];
+    if (sql.startsWith('SELECT id, name FROM roles WHERE id = ?')) {
+      const roles = {
+        3: { id: 3, name: 'Customer' },
+        4: { id: 4, name: 'Organizer' },
+        5: { id: 5, name: 'Vendor' },
+      };
+      return [roles[Number(values[0])] ? [roles[Number(values[0])]] : [], []];
+    }
+    if (sql.startsWith('SELECT id FROM roles WHERE LOWER(name) = ?')) {
+      const roleIds = { customer: 3, organizer: 4, vendor: 5 };
+      const id = roleIds[String(values[0]).toLowerCase()];
+      return [id ? [{ id }] : [], []];
+    }
+    if (sql.includes('FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1')
+      || sql.includes('FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1')) {
+      const emailExists = duplicateEmail || String(values[0]).toLowerCase() === 'jordan@example.test';
+      return [emailExists ? [{ id: 2, full_name: 'Jordan Customer', email: 'jordan@example.test' }] : [], []];
+    }
+    if (sql.startsWith('SELECT COUNT(*) AS total FROM users u')) {
+      if (failUserList) throw new Error('test database failure');
+      return [[{ total: 1 }], []];
+    }
+    if (sql.includes('FROM users u WHERE u.id = ? AND u.deleted_at IS NULL LIMIT 1')
+      || sql.includes('FROM users WHERE id = ? LIMIT 1')) {
+      return [Number(values[0]) === 2 ? [{ id: 2, full_name: 'Jordan Customer', email: 'jordan@example.test' }] : [{}], []];
+    }
+    if (sql.startsWith('SELECT') && !sql.startsWith('SELECT COUNT')) return [[], []];
     return [{ affectedRows: 1 }, []];
   }
 
@@ -137,6 +185,7 @@ function createDatabase() {
     setDuplicateEmail(value) { duplicateEmail = value; },
     setDuplicatePhone(value) { duplicatePhone = value; },
     setFailUserList(value) { failUserList = value; },
+    setUserIsAdmin(value) { userIsAdmin = value; },
     getInsertedPasswordHash() { return insertedPasswordHash; },
     getInsertedUserValues() { return insertedUserValues; },
     async execute(...args) { return execute(...args); },
@@ -188,6 +237,7 @@ test('user management endpoints require an authenticated administrator', async (
   for (const [path, options] of [
     ['/api/admin/users', {}],
     ['/api/admin/users/2/activity', {}],
+    ['/api/admin/users/2', { method: 'DELETE' }],
     ['/api/admin/users/2/status', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'suspended', reason: 'Policy breach' }) }],
   ]) {
     const response = await fetch(`${baseUrl}${path}`, options);
@@ -212,26 +262,28 @@ test('user management endpoints require an authenticated administrator', async (
   assert.equal(platformUser.status, 401);
 });
 
-test('public registration allows supported non-admin roles and rejects administrator', async () => {
-  for (const [index, role] of ['organizer', 'vendor'].entries()) {
-    const response = await fetch(`${baseUrl}/api/platform/register`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Forwarded-For': `198.51.100.${index + 30}`,
-      },
-      body: JSON.stringify({
-        fullName: 'New Account',
-        email: `${role}@example.test`,
-        phone: index === 0 ? '+12025550130' : '+12025550131',
-        password: 'StrongPass123!',
-        accountType: role === 'organizer' ? 'Organizer' : 'Vendor',
-        acceptedTerms: true,
-      }),
-    });
-    assert.equal(response.status, 201);
-    assert.equal((await response.json()).data.user.role, role);
-  }
+test('public registration permits organizers but rejects Vendor and Admin roles', async () => {
+  const organizerResponse = await fetch(`${baseUrl}/api/platform/register`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': '198.51.100.30',
+    },
+    body: JSON.stringify({
+      fullName: 'New Organizer',
+      email: 'organizer@example.test',
+      phone: '0986481834',
+      password: 'StrongPass123!',
+      accountType: 'Organizer',
+      acceptedTerms: true,
+    }),
+  });
+  const organizerBody = await organizerResponse.json();
+  assert.equal(organizerResponse.status, 201, JSON.stringify(organizerBody));
+  assert.equal(organizerBody.data.user.role, 'organizer');
+  assert.equal(database.statements.some(({ sql, values }) => (
+    sql.startsWith('INSERT INTO user_roles') && values[1] === 4
+  )), true);
 
   const administrator = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
@@ -242,16 +294,27 @@ test('public registration allows supported non-admin roles and rejects administr
     body: JSON.stringify({
       fullName: 'Self Registered Admin',
       email: 'self-admin@example.test',
-      phone: '+12025550132',
+      phone: '0986481835',
       password: 'StrongPass123!',
       accountType: 'Admin',
       acceptedTerms: true,
     }),
   });
-  assert.equal(administrator.status, 403);
-  assert.deepEqual(await administrator.json(), {
-    error: 'Admin accounts can only be created by an authorized administrator.',
+  assert.equal(administrator.status, 400);
+
+  const vendor = await fetch(`${baseUrl}/api/platform/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.32' },
+    body: JSON.stringify({
+      fullName: 'Self Registered Vendor',
+      email: 'vendor@example.test',
+      phone: '0986481836',
+      password: 'StrongPass123!',
+      accountType: 'Vendor',
+      acceptedTerms: true,
+    }),
   });
+  assert.equal(vendor.status, 400);
 });
 
 test('public registration creates an authenticated customer account by default', async () => {
@@ -264,7 +327,7 @@ test('public registration creates an authenticated customer account by default',
     body: JSON.stringify({
       fullName: 'Public Customer',
       email: 'public-customer@example.test',
-      phone: '+12025550133',
+      phone: '0986481837',
       password: 'StrongPass123!',
       accountType: 'Customer',
       acceptedTerms: true,
@@ -304,7 +367,7 @@ test('user listing rejects invalid registration dates and invalid pagination', a
   assert.equal(invalidPage.status, 400);
 });
 
-test('administrator can create organizer and vendor accounts with a bcrypt-hashed password', async () => {
+test('administrator can create organizer accounts and rejects vendor accounts', async () => {
   const weakPassword = await adminRequest('/api/admin/users', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -348,7 +411,7 @@ test('administrator can create organizer and vendor accounts with a bcrypt-hashe
       role_id: 5,
     }),
   });
-  assert.equal(vendor.status, 201);
+  assert.equal(vendor.status, 400);
 
   database.setDuplicateEmail(true);
   const duplicateResponse = await adminRequest('/api/admin/users', {
@@ -405,11 +468,11 @@ test('administrator can create organizer and vendor accounts with a bcrypt-hashe
       role_id: 3,
     }),
   });
-  assert.equal(customerRole.status, 400);
+  assert.equal(customerRole.status, 201);
 });
 
-test('administrator can create organizer and vendor accounts, and vendor profiles are provisioned', async () => {
-  for (const [roleId, status] of [[4, 'active'], [5, 'suspended']]) {
+test('administrator can create organizer and customer accounts without vendor profiles', async () => {
+  for (const [roleId, status] of [[4, 'active'], [3, 'suspended']]) {
     const response = await adminRequest('/api/admin/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -424,7 +487,7 @@ test('administrator can create organizer and vendor accounts, and vendor profile
     });
     assert.equal(response.status, 201);
   }
-  assert.equal(database.statements.some(({ sql }) => sql.startsWith('INSERT INTO vendor_profiles')), true);
+  assert.equal(database.statements.some(({ sql }) => sql.startsWith('INSERT INTO vendor_profiles')), false);
 });
 
 test('user updates validate editable fields and reject role escalation through profile updates', async () => {
@@ -508,10 +571,26 @@ test('user detail endpoint returns booking and administrative activity records',
   assert.equal(body.data.activity[0].action, 'user.status_changed');
 });
 
-test('accounts cannot be deleted through the admin resource API', async () => {
+test('admin deletion soft-deletes the selected user, blocks self-deletion and revokes sessions', async () => {
+  const self = await adminRequest('/api/admin/users/1', { method: 'DELETE' });
+  assert.equal(self.status, 409);
+
+  database.setUserIsAdmin(true);
+  const protectedAdmin = await adminRequest('/api/admin/users/2', { method: 'DELETE' });
+  assert.equal(protectedAdmin.status, 409);
+  database.setUserIsAdmin(false);
+
   const response = await adminRequest('/api/admin/users/2', { method: 'DELETE' });
-  assert.equal(response.status, 405);
-  assert.equal(database.statements.some(({ sql }) => sql.startsWith('DELETE FROM users')), false);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { data: { id: 2, deleted: true } });
+  assert.equal(database.statements.some(({ sql, values }) => (
+    sql.includes("UPDATE users SET status = 'suspended', deleted_at = NOW()") && values[0] === 2
+  )), true);
+  assert.ok(database.deletedSessions.includes('DELETE FROM user_sessions WHERE user_id = ?'));
+  assert.ok(database.deletedSessions.includes('DELETE FROM admin_sessions WHERE user_id = ?'));
+
+  const alreadyDeleted = await adminRequest('/api/admin/users/2', { method: 'DELETE' });
+  assert.equal(alreadyDeleted.status, 404);
 });
 
 test('password reset initiation emails a code without returning it or exposing credentials', async () => {

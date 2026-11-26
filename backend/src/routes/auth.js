@@ -55,6 +55,7 @@ export function createAuthRouter({
     windowMs: 15 * 60 * 1000,
     limit: 60,
     skipSuccessfulRequests: true,
+    skipFailedRequests: true,
     message: 'Too many session checks. Please try again later.',
   });
   const requestOtpLimiter = createAuthRateLimiter({
@@ -282,7 +283,10 @@ export function createAuthRouter({
     } catch (error) { next(error); }
   });
 
-  router.get('/me', sessionCheckLimiter, optionalAdmin, (req, res) => res.json({ user: req.admin }));
+  router.get('/me', sessionCheckLimiter, optionalAdmin, (req, res) => {
+    if (!req.admin) return res.status(401).json({ error: 'Authentication required.' });
+    return res.json({ user: req.admin });
+  });
   return router;
 }
 

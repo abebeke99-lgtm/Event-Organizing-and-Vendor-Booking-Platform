@@ -12,49 +12,63 @@ const registrationHandlerStart = appSource.indexOf('async function registerPubli
 const registrationHandlerEnd = appSource.indexOf('async function setPassword', registrationHandlerStart);
 const registrationHandlerSource = appSource.slice(registrationHandlerStart, registrationHandlerEnd);
 
-test('public registration renders only the requested fields in order', () => {
-  const fields = [...registrationSource.matchAll(/name="(fullName|email|phone|accountType|password|acceptedTerms)"/g)]
+test('public registration defaults to customer and keeps password confirmation and required terms acceptance', () => {
+  const fields = [...registrationSource.matchAll(/name="(fullName|email|phone|password|acceptedTerms)"/g)]
     .map((match) => match[1]);
-  assert.deepEqual(fields, ['fullName', 'email', 'phone', 'accountType', 'password', 'acceptedTerms']);
-  assert.match(registrationSource, /name="fullName" type="text"[\s\S]*?required/);
+  assert.deepEqual(fields, ['fullName', 'email', 'phone', 'password', 'acceptedTerms']);
+  assert.match(registrationSource, /form\.accountType === 'customer'[\s\S]*registrationFullName/);
+  assert.match(registrationSource, /registrationFullNameOptional/);
+  assert.match(registrationSource, /name="fullName" type="text"[\s\S]*required=\{form\.accountType === 'customer'\}/);
+  assert.match(registrationSource, /form\.accountType === 'customer'[\s\S]*registrationEmailAddress/);
+  assert.doesNotMatch(registrationSource, /registrationEmailOptional/);
   assert.match(registrationSource, /name="email" type="email"[\s\S]*?required/);
+  assert.match(registrationSource, /registrationPhoneLabel/);
+  assert.match(registrationSource, /registrationPhonePlaceholder/);
   assert.match(registrationSource, /name="phone" type="tel"[\s\S]*?required/);
   assert.match(registrationSource, /name="acceptedTerms" type="checkbox"[\s\S]*?required/);
-  assert.doesNotMatch(registrationSource, /username|confirmPassword|confirm-password/);
-  assert.match(registrationSource, /accountType: 'Customer'/);
+  assert.match(registrationSource, /accountType:\s*'customer'/);
+  assert.doesNotMatch(registrationSource, /name="accountType"|t\('accountType'\)/);
+  assert.match(registrationSource, /name="confirmPassword"/);
+  assert.doesNotMatch(registrationSource, /value="vendor"/);
   assert.match(registrationSource, /acceptedTerms: false/);
   assert.match(registrationSource, /registerNow/);
   assert.match(registrationSource, /alreadyHaveAccount/);
-  assert.match(registrationSource, /passwordStrength/);
   assert.match(registrationSource, /<PasswordField[\s\S]*name="password"/);
-  assert.match(registrationSource, /required[\s\S]*registration-terms-error/);
+  assert.match(registrationSource, /form\.password && <div className="password-strength"/);
+  assert.match(registrationSource, /registration-terms-copy">\{t\('acceptTerms'\)\}<\/span>/);
+  assert.doesNotMatch(registrationSource, /href="\/terms"|t\('termsConditions'\)/);
+  assert.match(registrationSource, /registration-retry/);
+  assert.match(registrationSource, /registration-terms-error/);
   assert.doesNotMatch(registrationSource, /OAuthButtons|oauth-divider|oauthSignUp/);
 });
 
-test('public account dropdown lists all roles in order and defaults to Customer', () => {
-  const options = [...registrationSource.matchAll(/<option value="(Customer|Organizer|Vendor)">/g)]
-    .map((match) => match[1]);
-  assert.deepEqual(options, ['Customer', 'Organizer', 'Vendor']);
-  assert.match(registrationSource, /accountType: 'Customer'/);
+test('public registration submits its default customer role and requires the same server role', () => {
+  assert.match(registrationSource, /accountType:\s*'customer'/);
+  assert.match(registrationSource, /accountType: form\.accountType/);
+  assert.match(registrationHandlerSource, /accountType,acceptedTerms/);
+  assert.match(registrationHandlerSource, /verificationRequired/);
+  assert.match(registrationHandlerSource, /api\('\/platform\/register'/);
+  assert.match(registrationHandlerSource, /verifyRegistrationEmail/);
 });
 
-test('registration request contains exactly the public registration fields', () => {
-  assert.match(registrationHandlerSource, /JSON\.stringify\(\{fullName,email,phone,accountType,password,acceptedTerms\}\)/);
+test('registration request contains the selected role but never sends password confirmation', () => {
+  assert.match(registrationHandlerSource, /JSON\.stringify\(\{fullName,email,phone,password,accountType,acceptedTerms\}\)/);
   assert.doesNotMatch(registrationHandlerSource, /username|confirmPassword|termsAccepted/);
 });
 
-test('successful registration navigates to login with a success notice and encoded email', () => {
+test('successful email verification authenticates users and routes customers home and organizers to dashboard', () => {
   assert.match(registrationSource, /onRegistrationComplete\(result\)/);
-  assert.match(appSource, /navigatePublic\(`\/login\?registered=1&email=\$\{encodeURIComponent\(registeredUser\.email\)\}`\)/);
+  assert.match(appSource, /authSessionLoader\.setAuthenticated\(registeredUser, role\)/);
+  assert.match(appSource, /navigatePublic\(role === 'customer' \? '\/' : dashboardPathForRole\(role\)\)/);
   assert.match(appSource, /registrationSucceeded && <div className="alert success"/);
-  assert.match(appSource, /const \[email, setEmail\] = useState\(\(\) => queryParams\.get\('email'\) \|\| ''\)/);
 });
 
 test('signup and account-created labels are translated in English and Amharic', () => {
-  for (const key of ['createAccountHeading', 'fullName', 'emailAddress', 'phoneNumber', 'accountType', 'acceptTerms', 'password', 'registerNow', 'alreadyHaveAccount', 'registrationSuccess', 'registrationDuplicateAccount']) {
+  for (const key of ['createAccountHeading', 'fullName', 'emailAddress', 'registrationFullName', 'registrationEmailAddress', 'registrationFullNameRequired', 'registrationEmailRequired', 'registrationFullNameOptional', 'registrationEmailOptional', 'registrationPhoneLabel', 'registrationPhonePlaceholder', 'phoneNumber', 'accountType', 'customerRole', 'organizerRole', 'confirmPassword', 'acceptTerms', 'termsAcceptanceRequired', 'password', 'registerNow', 'tryAgain', 'registrationServerError', 'alreadyHaveAccount', 'registrationSuccess', 'registrationDuplicateAccount']) {
     assert.ok(translate(key, 'en'), `missing English ${key}`);
     assert.ok(translate(key, 'am'), `missing Amharic ${key}`);
   }
+  assert.equal(translate('acceptTerms', 'en'), 'I agree');
   assert.equal(translate('registrationSuccess', 'en'), 'Account created successfully. Please sign in.');
   assert.match(languageSource, /registrationSuccess: "መለያው/);
 });

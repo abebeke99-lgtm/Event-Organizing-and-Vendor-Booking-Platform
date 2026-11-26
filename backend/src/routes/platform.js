@@ -26,7 +26,7 @@ import { getPublicVendorById, listPublicVendors } from '../lib/vendorCatalog.js'
 import { createEventSchema, dateTimeSchema, toMysqlDateTime } from '../lib/eventInput.js';
 import { partialEventSchema } from '../lib/eventInput.js';
 import { isEventOpenForBookings } from '../lib/adminEvents.js';
-import { parseLoginIdentifier, publicRegistrationSchema } from '../lib/accountValidation.js';
+import { parseLoginIdentifier, parseLoginPhoneIdentifier, publicRegistrationSchema } from '../lib/accountValidation.js';
 import {
   checkBookingDateAvailability,
   lockBookingVendor,
@@ -2197,13 +2197,12 @@ router.patch('/quotations/:id/respond', requirePlatformUser, asyncHandler(async 
 }));
 
 router.post('/register', registrationLimiter, asyncHandler(async (req, res) => {
-  if (String(req.body?.accountType || '').toLowerCase() === 'admin') {
-    return res.status(403).json({ error: 'Admin accounts can only be created by an authorized administrator.' });
-  }
   const parsed = publicRegistrationSchema.safeParse(req.body || {});
   if (!parsed.success) {
+    const issue = parsed.error.issues[0];
     return res.status(400).json({
-      error: parsed.error.issues[0]?.message || 'Invalid registration.',
+      error: issue?.message || 'Invalid registration.',
+      ...(typeof issue?.path[0] === 'string' ? { field: issue.path[0] } : {}),
     });
   }
 
@@ -2219,16 +2218,30 @@ router.post('/register', registrationLimiter, asyncHandler(async (req, res) => {
   const normalizedEmail = parsed.data.email;
   const { phone } = parsed.data;
   const roleName = parsed.data.accountType;
-  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   const preferredLanguage = req.language === 'am' ? 'am' : 'en';
   let created;
   try {
-    created = await inDatabaseTransaction(database, async (connection) => {
-      const [[existingEmail]] = await connection.execute(
-        'SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1 FOR UPDATE',
+    if (normalizedEmail) {
+      const [[existingEmail]] = await database.execute(
+        'SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1',
         [normalizedEmail],
       );
-      if (existingEmail) throw Object.assign(new Error('That email address is already in use.'), { status: 409 });
+      if (existingEmail) return res.status(409).json({
+        error: 'That email address is already in use.',
+        field: 'email',
+      });
+    }
+    const [[existingPhone]] = await database.execute(
+      'SELECT id FROM users WHERE phone = ? LIMIT 1',
+      [phone],
+    );
+    if (existingPhone) return res.status(409).json({
+      error: 'That phone number is already in use.',
+      field: 'phone',
+    });
+
+    const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+    created = await inDatabaseTransaction(database, async (connection) => {
       const [[role]] = await connection.execute(
         'SELECT id FROM roles WHERE LOWER(name) = ? AND is_active = TRUE AND is_admin = FALSE LIMIT 1',
         [roleName],
@@ -2243,7 +2256,7 @@ router.post('/register', registrationLimiter, asyncHandler(async (req, res) => {
       );
       await connection.execute('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [result.insertId, role.id]);
       if (roleName === 'vendor') {
-        await ensureVendorProfileRecord(result.insertId, parsed.data.fullName, connection);
+        await ensureVendorProfileRecord(result.insertId, parsed.data.fullName || 'Vendor', connection);
       }
       const { token } = await createUserSession(connection, result.insertId);
       await writeAudit(connection, {
@@ -2256,7 +2269,7 @@ router.post('/register', registrationLimiter, asyncHandler(async (req, res) => {
       });
       await notifyAdministrators(connection, {
         title: 'New user registration',
-        message: `${parsed.data.fullName} registered with the ${roleName} role.`,
+        message: `${parsed.data.fullName || phone} registered with the ${roleName} role.`,
         type: 'user_registration',
         relatedType: 'user',
         relatedId: result.insertId,
@@ -2268,7 +2281,11 @@ router.post('/register', registrationLimiter, asyncHandler(async (req, res) => {
   } catch (error) {
     if (error.status) return res.status(error.status).json({ error: error.message });
     if (error.code === 'ER_DUP_ENTRY' || error.code === '23505') {
-      return res.status(409).json({ error: 'That email address is already in use.' });
+      const field = /phone/i.test(`${error.constraint || ''} ${error.message || ''}`) ? 'phone' : 'email';
+      return res.status(409).json({
+        error: field === 'phone' ? 'That phone number is already in use.' : 'That email address is already in use.',
+        field,
+      });
     }
     throw error;
   }
@@ -2296,8 +2313,9 @@ export const platformLoginHandler = asyncHandler(async (req, res) => {
   });
   const parsed = schema.safeParse(req.body || {});
   const identifier = parsed.success ? parseLoginIdentifier(parsed.data.email) : null;
+  const phoneIdentifier = parsed.success ? parseLoginPhoneIdentifier(parsed.data.email) : null;
   if (!parsed.success || !identifier) {
-    return res.status(400).json({ message: 'Enter a valid username or email and password.' });
+    return res.status(400).json({ message: 'Enter a valid username, email, or phone number and password.' });
   }
 
   const database = databaseFor(req);
@@ -2308,18 +2326,23 @@ export const platformLoginHandler = asyncHandler(async (req, res) => {
        FROM users u
        JOIN user_roles ur ON ur.user_id = u.id
        JOIN roles r ON r.id = ur.role_id
-       WHERE LOWER(u.email) = ? OR LOWER(u.username) = ?
+       WHERE LOWER(u.email) = ? OR LOWER(u.username) = ? OR u.phone = ?
        ORDER BY r.is_active DESC,
          CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
               WHEN LOWER(r.name) = 'organizer' THEN 2
               WHEN LOWER(r.name) = 'vendor' THEN 3
               WHEN LOWER(r.name) = 'customer' THEN 4 ELSE 5 END
-       LIMIT 1`,
-      [identifier, identifier]
+       `,
+      [identifier, identifier, phoneIdentifier]
     );
-    const user = rows[0];
-    if (!user || !user.password_hash
-      || !await bcrypt.compare(parsed.data.password, user.password_hash)) {
+    let user;
+    for (const candidate of rows) {
+      if (candidate.password_hash && await bcrypt.compare(parsed.data.password, candidate.password_hash)) {
+        user = candidate;
+        break;
+      }
+    }
+    if (!user) {
       return res.status(401).json({ message: 'Invalid username/email or password' });
     }
     if (user.status !== 'active') {

@@ -19,7 +19,7 @@ export function parsePublicLogin(value) {
 }
 
 export function isPublicRole(role) {
-  return ['customer', 'organizer', 'vendor'].includes(String(role || '').trim().toLowerCase());
+  return ['customer', 'organizer'].includes(String(role || '').trim().toLowerCase());
 }
 
 export async function hashPassword(password) {

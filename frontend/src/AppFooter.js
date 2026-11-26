@@ -3,17 +3,25 @@ import { translate, useLanguage } from './language.js';
 import { getFooterSocialLinks } from './socialLinks.js';
 import SocialMediaLink from './SocialMediaLink.js';
 import BrandLogo from './components/common/BrandLogo.js';
+import { getEventHubSocialEnvironment } from './siteConfig.js';
+import { Phone, Mail } from 'lucide-react';
 
-const SHOW_FOOTER_CONTACT = false;
+const SHOW_FOOTER_CONTACT = true;
 
 export default function AppFooter({ socialEnvironment }) {
   const language = useLanguage();
   const branding = typeof document === 'undefined' ? {} : document.documentElement.dataset;
   const platformName = branding.platformName || 'EventHub';
   const platformDescription = branding.platformDescription || '';
-  const supportPhone = branding.supportPhone || '';
-  const configuredSocialLinks = SHOW_FOOTER_CONTACT
-    ? getFooterSocialLinks(socialEnvironment).filter((social) => social.url)
+  const supportPhone = String(branding.supportPhone || '').trim();
+  const supportEmail = String(branding.supportEmail || '').trim();
+  const footerEnvironment = {
+    ...getEventHubSocialEnvironment(),
+    ...(socialEnvironment || {}),
+  };
+  const footerSocialLinks = SHOW_FOOTER_CONTACT
+    ? getFooterSocialLinks(footerEnvironment)
+      .filter((social) => ['telegram', 'facebook', 'whatsapp', 'linkedin', 'youtube'].includes(social.id))
     : [];
   const currentYear = new Date().getFullYear();
 
@@ -47,14 +55,14 @@ export default function AppFooter({ socialEnvironment }) {
   if (SHOW_FOOTER_CONTACT) {
     columns.push(h('div', { className: 'footer-column footer-contact-column', key: 'contact' },
       h('h4', null, translate('contactUsNav', language)),
-      branding.supportEmail && h('a', {
+      supportEmail && h('a', {
         className: 'footer-contact-email',
-        href: `mailto:${branding.supportEmail}`,
-        'aria-label': `${translate('emailAddress', language)}: ${branding.supportEmail}`,
-      }, h('span', null, branding.supportEmail)),
-      configuredSocialLinks.length > 0
+        href: `mailto:${supportEmail}`,
+        'aria-label': `${translate('emailAddress', language)}: ${supportEmail}`,
+      }, h(Mail, { size: 16, 'aria-hidden': 'true' }), h('span', null, supportEmail)),
+      footerSocialLinks.length > 0
         ? h('div', { className: 'footer-social-links footer-contact-social-links' },
-          configuredSocialLinks.map((social) => h(SocialMediaLink, {
+          footerSocialLinks.map((social) => h(SocialMediaLink, {
             key: social.id,
             platform: social.id,
             label: `${platformName} on ${translate(social.labelKey, language)}`,
@@ -65,6 +73,7 @@ export default function AppFooter({ socialEnvironment }) {
 
   return h('footer', { className: 'site-footer w-full bg-slate-900 text-slate-200' },
     h('div', { className: 'site-footer-inner mx-auto grid w-full max-w-[1520px] gap-8 px-4 py-10 sm:px-6 md:grid-cols-2 lg:grid-cols-4 lg:px-8' }, columns),
-    supportPhone && h('div', { className: 'site-footer-bottom mx-auto w-full max-w-[1520px] px-4 pb-8 sm:px-6 lg:px-8' },
-      h('a', { className: 'text-slate-300 hover:text-white', href: `tel:${supportPhone.replace(/[^\d+]/g, '')}` }, supportPhone)));
+    h('div', { className: 'site-footer-bottom mx-auto w-full max-w-[1520px] px-4 pb-8 sm:px-6 lg:px-8' },
+      supportPhone && h('a', { className: 'footer-contact-phone text-slate-300 hover:text-white', href: `tel:${supportPhone.replace(/[^\d+]/g, '')}`, 'aria-label': `Phone ${supportPhone}` },
+        h(Phone, { size: 16, 'aria-hidden': 'true' }), h('span', null, supportPhone))));
 }

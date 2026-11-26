@@ -255,10 +255,17 @@ export function createPostgresPublicEventsRouter({ database }) {
   router.get('/events/categories', async (_req, res, next) => {
     try {
       const rows = await database.query(
-        `SELECT category.display_order, category.name, category.slug, COUNT(e.id) AS total
+        `WITH public_event_type_counts AS (
+           SELECT LOWER(TRIM(e.event_type)) AS event_type, COUNT(*) AS total
+           FROM events e
+           WHERE (${publicStatuses})
+           GROUP BY LOWER(TRIM(e.event_type))
+         )
+         SELECT category.display_order, category.name, category.slug,
+           COALESCE(SUM(event_type_counts.total), 0)::int AS total
          FROM (VALUES ${eventCategoryValues}) AS category(display_order, name, slug, event_types)
-         LEFT JOIN events e ON LOWER(TRIM(e.event_type)) = ANY(category.event_types)
-           AND (${publicStatuses})
+         LEFT JOIN public_event_type_counts event_type_counts
+           ON event_type_counts.event_type = ANY(category.event_types)
          GROUP BY category.display_order, category.name, category.slug
          ORDER BY category.display_order ASC`,
       );

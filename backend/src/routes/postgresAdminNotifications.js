@@ -89,13 +89,13 @@ export function createPostgresAdminNotificationsRouter({ database }) {
   }
   const router = Router();
 
-  router.get('/notifications/options', requirePermission('notifications.manage'), asyncHandler(async (req, res) => {
+  router.get('/notifications/options', requirePermission('notifications.view'), asyncHandler(async (req, res) => {
     const services = notificationServices(req);
     const configured = services.emailConfigured || isNotificationEmailConfigured;
     return res.json({ data: { channels: ['in_app', ...(configured() ? ['email'] : [])] } });
   }));
 
-  router.get('/notifications', requirePermission('notifications.manage'), asyncHandler(async (req, res) => {
+  router.get('/notifications', requirePermission('notifications.view'), asyncHandler(async (req, res) => {
     const parsed = pageSchema.safeParse(req.query);
     if (!parsed.success) {
       return sendError(req, res, 400, 'Notification filters are invalid.', 'የማሳወቂያ ማጣሪያዎች ትክክል አይደሉም።');
@@ -208,7 +208,7 @@ export function createPostgresAdminNotificationsRouter({ database }) {
     return res.json({ data: { changed } });
   }));
 
-  router.get('/notifications/:id/history', requirePermission('notifications.manage'), asyncHandler(async (req, res) => {
+  router.get('/notifications/:id/history', requirePermission('notifications.view'), asyncHandler(async (req, res) => {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) {
       return sendError(req, res, 400, 'A valid notification ID is required.', 'ትክክለኛ የማሳወቂያ መለያ ያስፈልጋል።');

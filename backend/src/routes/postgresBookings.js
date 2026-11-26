@@ -1,3 +1,4 @@
+import express from 'express';
 import { Router } from 'express';
 import { z } from 'zod';
 import { normalizeDatabaseAdapter } from '../db.js';
@@ -29,6 +30,8 @@ import {
   sanitizeComplaintAttachmentName,
   validateComplaintAttachment,
 } from '../lib/complaintAttachments.js';
+import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
+import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
 
 const activeBookingStatuses = ['requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'in_progress'];
 const reservedBookingStatuses = ['accepted', 'confirmed', 'in_progress'];
@@ -121,12 +124,107 @@ function mapQuote(row) {
   };
 }
 
-function createPostgresPlatformRouter({ database }) {
+const eventImageUpload = express.raw({
+  type: ['image/jpeg', 'image/png', 'image/webp'],
+  limit: MAX_PROFILE_PHOTO_BYTES,
+});
+
+function createPostgresPlatformRouter({ database, storage = null }) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   const router = Router();
+
+  router.post('/events/:id/media', requirePlatformUser, eventImageUpload, asyncHandler(async (req, res) => {
+    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
+      return res.status(403).json({ error: 'Only event owners can upload event images.' });
+    }
+    if (!storage) return res.status(503).json({ error: 'Event image storage is unavailable.' });
+    const eventId = z.coerce.number().int().positive().safeParse(req.params.id);
+    if (!eventId.success) return res.status(400).json({ error: 'Event ID is invalid.' });
+    const contentType = req.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+    const validation = validateProfilePhoto(contentType, req.body);
+    if (!validation.valid) return res.status(400).json({ error: validation.error });
+
+    const event = rowsOf(await database.query(
+      'SELECT id, status FROM events WHERE id = $1 AND organizer_id = $2',
+      [eventId.data, req.platformUser.id],
+    ))[0];
+    if (!event) return res.status(404).json({ error: 'Event not found.' });
+    if (['completed', 'cancelled'].includes(event.status)) {
+      return res.status(409).json({ error: 'Completed or cancelled events cannot receive images.' });
+    }
+
+    const objectKey = createR2ObjectKey('event-media', eventId.data, contentType);
+    await storage.putObject({ key: objectKey, body: req.body, contentType });
+    let mediaId;
+    try {
+      mediaId = await database.inTransaction(async (tx) => {
+        const inserted = await tx.query(
+          `INSERT INTO event_media
+             (event_id, uploaded_by, original_name, content_type, file_size, object_key, sha256)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id`,
+          [
+            eventId.data,
+            req.platformUser.id,
+            `event-image.${contentType === 'image/jpeg' ? 'jpg' : contentType.slice(6)}`,
+            contentType,
+            req.body.length,
+            objectKey,
+            sha256Hex(req.body),
+          ],
+        );
+        mediaId = Number(inserted.rows[0].id);
+        await audit(tx, req, {
+          actorId: req.platformUser.id,
+          action: 'event.media_uploaded',
+          entityType: 'event',
+          entityId: eventId.data,
+          details: { mediaId, contentType, fileSize: req.body.length, storage: 'r2' },
+        });
+        return mediaId;
+      });
+    } catch (error) {
+      try {
+        await storage.deleteObject({ key: objectKey });
+      } catch {
+        console.error('Failed to remove an R2 event image after its database transaction failed.');
+      }
+      throw error;
+    }
+    return res.status(201).json({
+      success: true,
+      data: { id: mediaId, url: `/api/platform/events/${eventId.data}/media/${mediaId}` },
+    });
+  }));
+
+  router.get('/events/:eventId/media/:mediaId', asyncHandler(async (req, res) => {
+    if (!storage) return res.status(503).json({ error: 'Event image storage is unavailable.' });
+    const eventId = z.coerce.number().int().positive().safeParse(req.params.eventId);
+    const mediaId = z.coerce.number().int().positive().safeParse(req.params.mediaId);
+    if (!eventId.success || !mediaId.success) return res.status(400).json({ error: 'Image ID is invalid.' });
+    const result = await database.query(
+      `SELECT em.object_key, e.status, e.published_at
+       FROM event_media em JOIN events e ON e.id = em.event_id
+       WHERE em.id = $1 AND em.event_id = $2`,
+      [mediaId.data, eventId.data],
+    );
+    const media = result.rows[0];
+    const publiclyVisible = media && (
+      ['active', 'published', 'upcoming', 'open', 'booked', 'in_progress'].includes(media.status)
+      || (media.status === 'completed' && media.published_at)
+    );
+    if (!publiclyVisible) return res.status(404).json({ error: 'Event image not found.' });
+    const url = await storage.getReadUrl({
+      key: media.object_key,
+      expiresIn: 300,
+      contentDisposition: 'inline',
+    });
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+    return res.redirect(302, url);
+  }));
 
   router.get('/bookings', requirePlatformUser, asyncHandler(async (req, res) => {
     let rows;
@@ -709,6 +807,152 @@ function createPostgresPlatformRouter({ database }) {
       return { duplicate: false, data: { id: Number(quote.id), status: 'draft', serviceId: Number(service.id), serviceTitle: service.title } };
     });
     return res.status(result.duplicate ? 200 : 201).json({ data: result.data });
+  }));
+
+  router.post('/events/:eventId/bulk-rfq', requirePlatformUser, asyncHandler(async (req, res) => {
+    if (req.platformUser.role !== 'organizer') {
+      return res.status(403).json({ error: 'Organizer access is required.' });
+    }
+    const eventId = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).safeParse(req.params.eventId);
+    const parsed = z.object({
+      serviceIds: z.array(z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)).min(1).max(20),
+      requestKey: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
+      message: z.string().trim().max(2000).optional().default(''),
+    }).strict().superRefine((value, context) => {
+      if (new Set(value.serviceIds).size !== value.serviceIds.length) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: ['serviceIds'], message: 'Select each service only once.' });
+      }
+    }).safeParse(req.body || {});
+    if (!eventId.success || !parsed.success) {
+      return res.status(400).json({ error: parsed.error?.issues[0]?.message || 'Invalid bulk quotation request.' });
+    }
+
+    const result = await database.inTransaction(async (tx) => {
+      const event = rowsOf(await tx.query(
+        `SELECT id, organizer_id, title, event_type, city, venue, start_date, guest_count, budget, status
+         FROM events WHERE id = $1 FOR UPDATE`,
+        [eventId.data],
+      ))[0];
+      if (!event || Number(event.organizer_id) !== Number(req.platformUser.id)) {
+        throw httpError('Event not found.', 404);
+      }
+      if (['cancelled', 'completed'].includes(event.status)) {
+        throw httpError('This event is no longer accepting quotation requests.', 409);
+      }
+      if (!futureDate(event.start_date)) {
+        throw httpError('The event must have a future scheduled date.', 409);
+      }
+      const eventLocation = String(event.venue || event.city || '').trim();
+      if (!eventLocation) {
+        throw httpError('Add an event venue or city before requesting vendor quotations.', 409);
+      }
+      if (eventLocation.length > 120) {
+        throw httpError('Shorten the event venue to 120 characters or fewer before requesting quotations.', 409);
+      }
+
+      await tx.query(
+        'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
+        [`eventhub-bulk-rfq:${req.platformUser.id}:${parsed.data.requestKey}`],
+      );
+      const requestKeys = parsed.data.serviceIds.map((serviceId) => `${parsed.data.requestKey}:${serviceId}`);
+      const existing = rowsOf(await tx.query(
+        `SELECT id, request_key, customer_id, event_id, service_id, vendor_id, status
+         FROM quotations WHERE request_key LIKE $1`,
+        [`${parsed.data.requestKey}:%`],
+      ));
+      if (existing.length) {
+        const existingByKey = new Map(existing.map((quote) => [quote.request_key, quote]));
+        const isSameRequest = existing.length === requestKeys.length && requestKeys.every((key, index) => {
+          const quote = existingByKey.get(key);
+          return quote
+            && Number(quote.customer_id) === Number(req.platformUser.id)
+            && Number(quote.event_id) === Number(event.id)
+            && Number(quote.service_id) === parsed.data.serviceIds[index];
+        });
+        if (!isSameRequest) throw httpError('This request key has already been used.', 409);
+        return {
+          duplicate: true,
+          eventId: Number(event.id),
+          quotations: existing.map((quote) => ({
+            id: Number(quote.id),
+            serviceId: Number(quote.service_id),
+            vendorId: Number(quote.vendor_id),
+            status: quote.status,
+          })),
+        };
+      }
+
+      const serviceRows = rowsOf(await tx.query(
+        `SELECT s.id, s.title, s.currency, s.vendor_id, vp.user_id AS vendor_user_id
+         FROM services s
+         JOIN vendor_profiles vp ON vp.id = s.vendor_id
+         JOIN users vu ON vu.id = vp.user_id AND vu.status = 'active'
+         WHERE s.id = ANY($1::bigint[]) AND s.status = 'active'
+           AND vp.verification_status = 'verified'
+         ORDER BY s.id`,
+        [parsed.data.serviceIds],
+      ));
+      const servicesById = new Map(serviceRows.map((service) => [Number(service.id), service]));
+      if (servicesById.size !== parsed.data.serviceIds.length) {
+        throw httpError('One or more selected services are unavailable.', 404);
+      }
+
+      const quotations = [];
+      for (const serviceId of parsed.data.serviceIds) {
+        const service = servicesById.get(serviceId);
+        const key = `${parsed.data.requestKey}:${serviceId}`;
+        const quote = rowsOf(await tx.query(
+          `INSERT INTO quotations
+             (vendor_id, customer_id, event_id, service_id, request_key, requested_event_name,
+              requested_date, requested_location, guest_count, budget, requested_event_type,
+              requested_phone, request_message, service_description, amount, currency, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 0, $15, 'draft')
+           RETURNING id`,
+          [
+            service.vendor_id,
+            req.platformUser.id,
+            event.id,
+            service.id,
+            key,
+            event.title,
+            event.start_date,
+            eventLocation,
+            event.guest_count ?? null,
+            event.budget ?? null,
+            event.event_type,
+            req.platformUser.phone || null,
+            parsed.data.message || null,
+            service.title,
+            service.currency || 'ETB',
+          ],
+        ))[0];
+        quotations.push({
+          id: Number(quote.id),
+          serviceId: Number(service.id),
+          vendorId: Number(service.vendor_id),
+          status: 'draft',
+        });
+        await notify(tx, {
+          userId: service.vendor_user_id,
+          title: 'New service request',
+          message: `${req.platformUser.full_name || 'An organizer'} requested ${service.title} for ${event.title}.`,
+          type: 'quotation',
+          relatedType: 'quotation',
+          relatedId: quote.id,
+          actorId: req.platformUser.id,
+          idempotencyKey: `quotation-request:${quote.id}:${service.vendor_user_id}`,
+        });
+      }
+      await audit(tx, req, {
+        actorId: req.platformUser.id,
+        action: 'event.bulk_rfq_created',
+        entityType: 'event',
+        entityId: event.id,
+        details: { serviceIds: parsed.data.serviceIds, quotationIds: quotations.map(({ id }) => id) },
+      });
+      return { duplicate: false, eventId: Number(event.id), quotations };
+    });
+    return res.status(result.duplicate ? 200 : 201).json({ data: result });
   }));
 
   router.patch('/quotations/:id/respond', requirePlatformUser, asyncHandler(async (req, res) => {
@@ -1393,9 +1637,34 @@ function createPostgresCustomerRouter({ database }) {
     return res.status(result.duplicate ? 200 : 201).json({ success: true, data: result });
   }));
 
-  const bookingRowsForCustomer = async (userId, id = null) => {
-    const values = id === null ? [userId] : [userId, id];
-    const idFilter = id === null ? '' : 'AND b.id = $2';
+  const customerHistoryCriteria = (userId, filters) => {
+    const values = [userId];
+    const conditions = ['e.organizer_id = $1', "b.status IN ('completed', 'cancelled', 'rejected', 'accepted', 'quoted', 'under_review', 'requested')"];
+    const bind = (value) => {
+      values.push(value);
+      return `$${values.length}`;
+    };
+    if (filters.status) conditions.push(`b.status = ${bind(filters.status)}`);
+    if (filters.dateFrom) conditions.push(`e.start_date >= ${bind(filters.dateFrom)}::date`);
+    if (filters.dateTo) conditions.push(`e.start_date < (${bind(filters.dateTo)}::date + INTERVAL '1 day')`);
+    if (filters.search) {
+      conditions.push(`CONCAT('BK-', LPAD(b.id::text, 6, '0'), ' ', b.id, ' ', e.title, ' ',
+        vp.business_name, ' ', COALESCE(s.title, b.service_description)) ILIKE ${bind(`%${filters.search}%`)}`);
+    }
+    return { values, where: conditions.join(' AND ') };
+  };
+  const bookingRowsForCustomer = async (userId, id = null, historyFilters = null) => {
+    const criteria = historyFilters
+      ? customerHistoryCriteria(userId, historyFilters)
+      : { values: [userId], where: 'e.organizer_id = $1' };
+    if (id !== null) {
+      criteria.values.push(id);
+      criteria.where += ` AND b.id = $${criteria.values.length}`;
+    }
+    const pagination = historyFilters ? (() => {
+      criteria.values.push(historyFilters.limit, (historyFilters.page - 1) * historyFilters.limit);
+      return `LIMIT $${criteria.values.length - 1} OFFSET $${criteria.values.length}`;
+    })() : '';
     const result = await database.query(
       `SELECT b.id, b.event_id, b.vendor_id, b.service_description, b.quoted_amount,
               COALESCE(NULLIF(BTRIM(b.currency), ''), 'ETB') AS currency, b.service_id,
@@ -1405,15 +1674,28 @@ function createPostgresCustomerRouter({ database }) {
               e.budget AS event_budget, e.guest_count AS event_guest_count, e.notes AS event_notes,
               u.full_name AS customer_name, vp.business_name AS vendor_name, s.title AS service_title,
               (SELECT p.status FROM payments p WHERE p.booking_id = b.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS payment_status,
+              COALESCE((
+                SELECT SUM(p.amount - COALESCE((
+                  SELECT SUM(r.amount) FROM refund_requests r
+                  WHERE r.payment_id = p.id AND r.status = 'succeeded'
+                ), 0))
+                FROM payments p
+                WHERE p.booking_id = b.id AND p.status IN ('paid', 'partially_refunded')
+              ), 0) AS payment_total_paid,
+              COALESCE((
+                SELECT SUM(p.amount) FROM payments p
+                WHERE p.booking_id = b.id AND p.status IN ('pending', 'authorized')
+              ), 0) AS payment_total_pending,
               (b.status = 'completed' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.booking_id = b.id)) AS can_review,
               EXISTS (SELECT 1 FROM reviews r WHERE r.booking_id = b.id) AS has_review
        FROM bookings b JOIN events e ON e.id = b.event_id
        JOIN users u ON u.id = e.organizer_id
        JOIN vendor_profiles vp ON vp.id = b.vendor_id
        LEFT JOIN services s ON s.id = b.service_id
-       WHERE e.organizer_id = $1 ${idFilter}
-       ORDER BY b.created_at DESC`,
-      values,
+       WHERE ${criteria.where}
+       ORDER BY ${historyFilters ? 'COALESCE(b.scheduled_date, e.start_date) DESC' : 'b.created_at DESC'}
+       ${pagination}`,
+      criteria.values,
     );
     return result.rows;
   };
@@ -1445,6 +1727,11 @@ function createPostgresCustomerRouter({ database }) {
       eventNotes: row.event_notes || null,
       location: [row.event_venue, row.event_city].filter(Boolean).join(', ') || null,
       paymentStatus: row.payment_status || 'unpaid',
+      paidAmount: Number(row.payment_total_paid || 0),
+      pendingPaymentAmount: Number(row.payment_total_pending || 0),
+      balanceDue: Math.max(0, Number(row.quoted_amount || 0)
+        - Number(row.payment_total_paid || 0)
+        - Number(row.payment_total_pending || 0)),
       canReview: Boolean(row.can_review),
       hasReview: Boolean(row.has_review),
       canCancel: ['requested', 'under_review', 'quoted', 'accepted'].includes(row.status)
@@ -1460,6 +1747,42 @@ function createPostgresCustomerRouter({ database }) {
       loadSystemSettings(database, ['booking_cancellation_cutoff_hours', 'booking_reschedule_cutoff_hours', 'booking_rescheduling_enabled']),
     ]);
     return res.json({ success: true, data: rows.map((row) => mapCustomerBooking(row, settings)) });
+  }));
+
+  router.get('/history', requirePlatformUser, asyncHandler(async (req, res) => {
+    const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(validDateOnly);
+    const parsed = z.object({
+      page: z.coerce.number().int().min(1).max(100000).default(1),
+      limit: z.coerce.number().int().min(1).max(50).default(10),
+      status: z.enum(['completed', 'cancelled', 'rejected', 'accepted', 'quoted', 'under_review', 'requested']).optional(),
+      dateFrom: dateOnly.optional(),
+      dateTo: dateOnly.optional(),
+      search: z.string().trim().max(120).optional(),
+    }).strict().safeParse(req.query);
+    if (!parsed.success || (parsed.data.dateFrom && parsed.data.dateTo && parsed.data.dateFrom > parsed.data.dateTo)) {
+      return res.status(400).json({ error: 'Booking history filters are invalid.' });
+    }
+    const filters = parsed.data;
+    const criteria = customerHistoryCriteria(req.platformUser.id, filters);
+    const [count, rows, settings] = await Promise.all([
+      database.query(
+        `SELECT COUNT(*) AS total FROM bookings b
+         JOIN events e ON e.id = b.event_id
+         JOIN vendor_profiles vp ON vp.id = b.vendor_id
+         LEFT JOIN services s ON s.id = b.service_id
+         WHERE ${criteria.where}`,
+        criteria.values,
+      ),
+      bookingRowsForCustomer(req.platformUser.id, null, filters),
+      loadSystemSettings(database, ['booking_cancellation_cutoff_hours', 'booking_reschedule_cutoff_hours', 'booking_rescheduling_enabled']),
+    ]);
+    const total = Number(count.rows[0]?.total || 0);
+    const totalPages = Math.ceil(total / filters.limit);
+    return res.json({
+      success: true,
+      data: rows.map((row) => mapCustomerBooking(row, settings)),
+      pagination: { page: filters.page, limit: filters.limit, total, totalPages },
+    });
   }));
 
   router.get('/bookings/:id', requirePlatformUser, asyncHandler(async (req, res) => {
@@ -2100,13 +2423,13 @@ function createPostgresVendorRouter({ database }) {
   return router;
 }
 
-export function createPostgresBookingRouters({ database }) {
+export function createPostgresBookingRouters({ database, storage = null }) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   return {
-    platform: createPostgresPlatformRouter({ database: normalizedDatabase }),
+    platform: createPostgresPlatformRouter({ database: normalizedDatabase, storage }),
     customer: createPostgresCustomerRouter({ database: normalizedDatabase }),
     vendor: createPostgresVendorRouter({ database: normalizedDatabase }),
   };

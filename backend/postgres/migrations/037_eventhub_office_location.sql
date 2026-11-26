@@ -1,0 +1,21 @@
+CREATE TABLE eventhub_office_location (
+  id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  office_name VARCHAR(160) NOT NULL,
+  country VARCHAR(120) NOT NULL,
+  region VARCHAR(120) NOT NULL,
+  city VARCHAR(120) NOT NULL,
+  district VARCHAR(120) NOT NULL DEFAULT '',
+  street_address VARCHAR(255) NOT NULL,
+  building_name VARCHAR(160) NOT NULL DEFAULT '',
+  latitude DOUBLE PRECISION NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+  longitude DOUBLE PRECISION NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+  google_maps_url TEXT NOT NULL DEFAULT '',
+  is_published BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TRIGGER eventhub_office_location_set_updated_at
+  BEFORE UPDATE ON eventhub_office_location
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();

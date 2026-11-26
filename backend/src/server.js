@@ -1,5 +1,9 @@
+import { createServer } from 'node:http';
 import { getAiProviderConfiguration } from './services/aiProvider.js';
 import { getDatabaseDialect, getStartupConfigurationErrors } from './lib/startupConfig.js';
+import { inspectExistingEventHubServer } from './lib/devServerGuard.js';
+import { createSocketServer, listenForPostgresNotifications } from './lib/socketServer.js';
+import { createR2Storage } from './lib/r2Storage.js';
 
 const configuredDialect = process.env.DB_DIALECT?.trim();
 if (process.env.NODE_ENV !== 'production' && !configuredDialect) {
@@ -12,7 +16,7 @@ if (configuredDialect === 'mysql') {
 }
 
 const configuredPort = process.env.PORT?.trim();
-const PORT = configuredPort ? Number(configuredPort) : 5000;
+const PORT = configuredPort ? Number(configuredPort) : 4000;
 const HOST = '0.0.0.0';
 const configurationErrors = getStartupConfigurationErrors();
 
@@ -39,7 +43,7 @@ if (errors.length) {
   process.exitCode = 1;
 } else {
   const databaseDialect = getDatabaseDialect();
-  const [{ formatDatabaseError, getDatabaseFailureCode, pool, verifyDatabaseConnection }, { createApp }, { loadPaymentProvider }] = await Promise.all([
+  const [{ formatDatabaseError, getDatabaseFailureCode, pool, verifyDatabaseConnection }, { createApp }, { loadPaymentProviders }] = await Promise.all([
     import('./db.js'),
     import('./app.js'),
     import('./lib/paymentProvider.js'),
@@ -55,9 +59,13 @@ if (errors.length) {
 
   if (!process.exitCode) {
     if (databaseConnected) console.log('Database connected.');
-    const paymentProvider = await loadPaymentProvider();
-    const app = createApp({ paymentProvider, databaseDialect });
-    const server = app.listen(PORT, HOST, () => {
+    const paymentProviders = await loadPaymentProviders();
+    const storage = createR2Storage();
+    const app = createApp({ paymentProviders, databaseDialect, storage });
+    const server = createServer(app);
+    const io = createSocketServer(server, { database: pool });
+    const stopNotificationListener = await listenForPostgresNotifications(pool, io);
+    server.listen(PORT, HOST, () => {
       console.log(`Admin API listening on ${HOST}:${PORT}`);
     });
 
@@ -66,12 +74,12 @@ if (errors.length) {
       if (!resourceClosePromise) {
         resourceClosePromise = (async () => {
           try {
-            if (server.listening) {
-              await new Promise((resolve, reject) => {
-                server.close((error) => error ? reject(error) : resolve());
-              });
-            }
+            await new Promise((resolve, reject) => {
+              io.close((error) => error ? reject(error) : resolve());
+            });
+            await stopNotificationListener();
           } finally {
+            storage?.close();
             await pool.end();
           }
         })();
@@ -79,13 +87,26 @@ if (errors.length) {
       return resourceClosePromise;
     }
 
-    server.on('error', (error) => {
+    server.on('error', async (error) => {
       if (error.code === 'EADDRINUSE') {
-        console.error(`Port ${PORT} is already in use. Find its owner with: netstat -ano | findstr :${PORT}`);
+        const existingServer = await inspectExistingEventHubServer({ port: PORT });
+        if (existingServer.state === 'running') {
+          console.log(`EventHub API is already healthy on port ${PORT}; duplicate startup is exiting.`);
+          process.exitCode = 0;
+        } else {
+          const message = existingServer.state === 'unhealthy'
+            ? `An EventHub API already owns port ${PORT}, but its database health check failed.`
+            : existingServer.state === 'occupied'
+              ? `Port ${PORT} is occupied by a service that is not EventHub.`
+              : `Port ${PORT} is already in use, but its service could not be verified.`;
+          console.error(`${message} No process was stopped.`);
+          console.error(`Inspect its owner with: netstat -ano | findstr :${PORT}`);
+          process.exitCode = 1;
+        }
       } else {
         console.error('Backend server error:', error.message || error.code || error.name || 'Unknown server error');
+        process.exitCode = 1;
       }
-      process.exitCode = 1;
       void closeResources().catch((closeError) => {
         console.error('Failed to release backend resources:', formatDatabaseError(closeError));
       });

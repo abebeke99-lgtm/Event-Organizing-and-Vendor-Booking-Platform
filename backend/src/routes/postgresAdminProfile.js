@@ -22,6 +22,7 @@ const profilePatchSchema = z.object({
   full_name: z.string().trim().min(1).max(160).optional(),
   phone: z.string().max(40).nullable().optional(),
 }).strict();
+const languageSchema = z.object({ language: z.enum(['en', 'am']) }).strict();
 
 const passwordSchema = z.object({
   currentPassword: z.string().min(1).max(256),
@@ -89,6 +90,19 @@ export function createPostgresAdminProfileRouter({ database }) {
     return res.json({ data: profile });
   }));
 
+  router.get('/profile/activity', asyncHandler(async (req, res) => {
+    const activity = await database.query(
+      `SELECT id, action, entity_type, entity_id, details, ip_address, request_id,
+              outcome, severity, created_at
+       FROM audit_logs
+       WHERE actor_id = $1
+       ORDER BY created_at DESC, id DESC
+       LIMIT 50`,
+      [req.admin.id],
+    );
+    return res.json({ data: activity.rows });
+  }));
+
   router.patch('/profile', asyncHandler(async (req, res) => {
     const parsed = profilePatchSchema.safeParse(req.body);
     if (!parsed.success || !Object.keys(parsed.data || {}).length) {
@@ -126,6 +140,16 @@ export function createPostgresAdminProfileRouter({ database }) {
       if (error.status) return res.status(error.status).json({ error: error.message });
       throw error;
     }
+  }));
+
+  router.patch('/profile/language', asyncHandler(async (req, res) => {
+    const parsed = languageSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose a supported language.' });
+    await database.query(
+      'UPDATE users SET preferred_language = $1 WHERE id = $2',
+      [parsed.data.language, req.admin.id],
+    );
+    return res.json({ data: { language: parsed.data.language } });
   }));
 
   router.post('/profile/password', asyncHandler(async (req, res) => {

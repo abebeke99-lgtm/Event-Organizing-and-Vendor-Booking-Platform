@@ -178,8 +178,17 @@ test('report listing and CSV export share the same validated filters', async () 
   const queries = database.statements.filter(({ sql }) => sql.startsWith('SELECT u.id, u.full_name') && sql.includes('u.created_at'));
   assert.equal(queries.length, 2);
   assert.match(queries[0].sql, /u\.status = \?/);
-  assert.deepEqual(queries[0].values.slice(0, 2), ['2029-12-31 21:00:00', '2030-01-05 21:00:00']);
-  assert.deepEqual(queries[0].values.slice(0, -2), queries[1].values.slice(0, -2));
+  assert.deepEqual(queries[0].values, [
+    '2029-12-31 21:00:00',
+    '2030-01-05 21:00:00',
+    '%Report%',
+    '%Report%',
+    'active',
+    20,
+    0,
+  ]);
+  assert.deepEqual(queries[0].values.slice(0, 5), queries[1].values.slice(0, 5));
+  assert.deepEqual(queries[1].values.slice(-2), [10001, 0]);
   assert.ok(database.statements.some(({ sql }) => sql.startsWith('INSERT INTO audit_logs')));
 });
 

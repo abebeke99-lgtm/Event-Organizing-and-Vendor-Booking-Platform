@@ -5,13 +5,13 @@ import {
   parseUserManagementQuery,
   updateUserManagementQuery,
   validateCreateUserForm,
+  validateProfilePhotoFile,
 } from '../src/adminUserManagementUtils.js';
 import { translate } from '../src/language.js';
 
 const key = (value) => value;
 const validForm = {
   full_name: 'Taylor Example',
-  username: 'taylor_example',
   email: 'taylor@example.test',
   phone: '+1 (202) 555-0123',
   password: 'StrongPass123!',
@@ -66,7 +66,6 @@ test('create-user validation reports required, format, password, and phone error
   const errors = validateCreateUserForm({
     ...validForm,
     full_name: ' ',
-    username: '',
     email: 'not-an-email',
     phone: '12x',
     password: 'weak',
@@ -76,7 +75,6 @@ test('create-user validation reports required, format, password, and phone error
 
   assert.deepEqual(errors, {
     full_name: 'adminUserFullNameRequired',
-    username: 'adminUserUsernameRequired',
     email: 'adminUserEmailInvalid',
     phone: 'adminUserPhoneInvalid',
     password: 'adminUserPasswordRequirements',
@@ -86,36 +84,63 @@ test('create-user validation reports required, format, password, and phone error
 });
 
 test('create-user validation requires a phone and accepts an optional FID number', () => {
-  assert.deepEqual(validateCreateUserForm({ ...validForm, fid_number: '' }, key, '5', ['4', '5']), {});
-  assert.deepEqual(validateCreateUserForm({ ...validForm, phone: '' }, key, '5', ['4', '5']), {
+  assert.deepEqual(validateCreateUserForm({ ...validForm, fid_number: '' }, key, ['2', '3', '4']), {});
+  assert.deepEqual(validateCreateUserForm({ ...validForm, phone: '' }, key, ['2', '3', '4']), {
     phone: 'adminUserPhoneRequired',
   });
 });
 
-test('vendor account creation requires a business name and service category', () => {
-  const errors = validateCreateUserForm({ ...validForm, role_id: '5' }, key, '5', ['4', '5']);
-  assert.deepEqual(errors, {
-    business_name: 'adminUserBusinessNameRequired',
-    category_id: 'adminUserCategoryRequired',
-  });
+test('administrator creation excludes the administrator role while allowing customer accounts', () => {
+  const errors = validateCreateUserForm({ ...validForm, role_id: '5' }, key, ['2', '3', '4']);
+  assert.deepEqual(errors, { role_id: 'adminUserRoleNotAllowed' });
+  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '2' }, key, ['2', '3', '4']), {});
 });
 
-test('vendor fields validate with localized messages', () => {
+test('role fields validate with localized messages', () => {
   const errors = validateCreateUserForm({
     ...validForm,
     role_id: '5',
-    business_name: ' ',
-    category_id: '',
-  }, (messageKey) => translate(messageKey, 'am'), '5', ['4', '5']);
-
-  assert.match(errors.business_name, /ንግድ/);
-  assert.match(errors.category_id, /ምድብ/);
+  }, (messageKey) => translate(messageKey, 'am'), ['2', '3', '4']);
+  assert.match(errors.role_id, /ደንበኛ|የዝግጅት|ይምረጡ/);
 });
 
-test('authorized user management permits customer and administrator roles', () => {
-  for (const roleId of ['2', '1']) {
-    assert.equal(validateCreateUserForm({ ...validForm, role_id: roleId }, key, undefined, ['1', '2', '3', '4']).role_id, undefined);
+test('vendor account creation requires business details without requiring them for customers', () => {
+  const roles = [
+    { id: '2', name: 'Customer' },
+    { id: '4', name: 'Vendor' },
+  ];
+  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '4' }, key, ['2', '4'], roles), {
+    business_name: 'adminUserBusinessNameRequired',
+    category_id: 'adminUserCategoryRequired',
+  });
+  assert.deepEqual(validateCreateUserForm({
+    ...validForm,
+    role_id: '4',
+    business_name: 'Event Studio',
+    category_id: '8',
+  }, key, ['2', '4'], roles), {});
+  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '2' }, key, ['2', '4'], roles), {});
+});
+
+test('profile photo validation enforces supported image types and the 5 MB limit', () => {
+  assert.equal(validateProfilePhotoFile({ type: 'image/jpeg', size: 1024 }, key), '');
+  assert.equal(validateProfilePhotoFile({ type: 'image/png', size: 5 * 1024 * 1024 }, key), '');
+  assert.equal(validateProfilePhotoFile({ type: 'image/gif', size: 1024 }, key), 'adminUserInvalidFileType');
+  assert.equal(validateProfilePhotoFile({ type: 'image/jpeg', size: 0 }, key), 'adminUserPhotoEmpty');
+  assert.equal(validateProfilePhotoFile({ type: 'image/webp', size: 5 * 1024 * 1024 + 1 }, key), 'adminUserFileTooLarge');
+  assert.equal(validateProfilePhotoFile(null, key), '');
+});
+
+test('new accounts can authenticate by email without an administrator-entered username', () => {
+  assert.equal(Object.prototype.hasOwnProperty.call(validForm, 'username'), false);
+  assert.deepEqual(validateCreateUserForm(validForm, key, ['4']), {});
+});
+
+test('role validation rejects unauthorized administrator accounts', () => {
+  for (const roleId of ['2', '3', '4']) {
+    assert.equal(validateCreateUserForm({ ...validForm, role_id: roleId }, key, ['2', '3', '4']).role_id, undefined);
   }
+  assert.equal(validateCreateUserForm({ ...validForm, role_id: '1' }, key, ['2', '3', '4']).role_id, 'adminUserRoleNotAllowed');
 });
 
 test('password validation accepts multibyte values within the bcrypt UTF-8 byte limit', () => {
@@ -124,6 +149,6 @@ test('password validation accepts multibyte values within the bcrypt UTF-8 byte 
     ...validForm,
     password,
     confirm_password: password,
-  }, key, undefined, ['4']);
+  }, key, ['4']);
   assert.deepEqual(errors, {});
 });

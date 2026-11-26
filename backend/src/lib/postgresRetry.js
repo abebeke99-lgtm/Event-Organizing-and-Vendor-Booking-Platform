@@ -7,6 +7,7 @@ const TRANSIENT_CONNECTION_CODES = new Set([
   'EAI_AGAIN',
   'EPIPE',
   '57P03',
+  'ENOTFOUND',
 ]);
 const BROKEN_CONNECTION_CODES = new Set([
   ...TRANSIENT_CONNECTION_CODES,
@@ -40,7 +41,8 @@ export function getPostgresErrorCause(error) {
 export function isTransientPostgresError(error) {
   const cause = getPostgresErrorCause(error);
   if (!cause || typeof cause !== 'object') return false;
-  if (typeof cause.code === 'string' && (TRANSIENT_CONNECTION_CODES.has(cause.code) || cause.code.startsWith('08'))) {
+  if (typeof cause.code === 'string'
+    && (TRANSIENT_CONNECTION_CODES.has(cause.code) || (cause.code.startsWith('08') && cause.code !== '08P01'))) {
     return true;
   }
   if (typeof cause.message !== 'string') return false;
@@ -51,7 +53,7 @@ export function isPostgresConnectionError(error) {
   const cause = getPostgresErrorCause(error);
   if (!cause || typeof cause !== 'object') return false;
   if (typeof cause.code === 'string'
-    && (BROKEN_CONNECTION_CODES.has(cause.code) || cause.code.startsWith('08'))) {
+    && (BROKEN_CONNECTION_CODES.has(cause.code) || (cause.code.startsWith('08') && cause.code !== '08P01'))) {
     return true;
   }
   if (typeof cause.message !== 'string') return false;

@@ -9,6 +9,8 @@ import {
 } from '../lib/rbac.js';
 import { loadSystemSettings, updateSystemSettingsCache } from '../lib/systemSettings.js';
 
+const pendingPlatformSettingsLoads = new WeakMap();
+
 export async function getEffectiveUserPermissions(userId, database = pool) {
   if (!userId) return [];
   const [rows] = await database.execute(
@@ -63,10 +65,24 @@ export async function requirePlatformAvailable(req, res, next) {
     const now = Date.now();
     let settings = req.app.locals?.platformSettingsCache;
     if (!settings || settings.expiresAt <= now) {
-      const database = req.app.locals?.database || pool;
-      const values = await loadSystemSettings(database, ['platform_status', 'maintenance_mode', 'maintenance_message']);
-      updateSystemSettingsCache(req.app, values);
-      settings = req.app.locals.platformSettingsCache;
+      const app = req.app;
+      let pendingLoad = pendingPlatformSettingsLoads.get(app);
+      if (!pendingLoad) {
+        const database = app.locals?.database || pool;
+        pendingLoad = loadSystemSettings(database, ['platform_status', 'maintenance_mode', 'maintenance_message'])
+          .then((values) => {
+            updateSystemSettingsCache(app, values);
+            return app.locals.platformSettingsCache;
+          });
+        pendingPlatformSettingsLoads.set(app, pendingLoad);
+      }
+      try {
+        settings = await pendingLoad;
+      } finally {
+        if (pendingPlatformSettingsLoads.get(app) === pendingLoad) {
+          pendingPlatformSettingsLoads.delete(app);
+        }
+      }
     }
 
     const state = getSystemLockState(settings.values);

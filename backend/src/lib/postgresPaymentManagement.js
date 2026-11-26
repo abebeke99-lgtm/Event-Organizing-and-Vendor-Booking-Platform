@@ -8,6 +8,7 @@ const webhookEventSchema = z.object({
   transactionReference: z.string().trim().min(1).max(190),
   amount: z.union([z.string(), z.number()]),
   currency: z.string().trim().length(3).transform((value) => value.toUpperCase()),
+  providerTransactionId: z.string().trim().min(1).max(190).optional(),
   refundIdempotencyKey: z.string().trim().min(1).max(120).optional(),
   refundReference: z.string().trim().min(1).max(190).optional(),
 }).strict();
@@ -301,6 +302,7 @@ export async function decidePostgresRefundRequest(database, {
   actorId,
   ip,
   paymentProvider,
+  paymentProviders = {},
 }) {
   if (decision === 'rejected') {
     if (String(reason || '').trim().length < 5 || !isSafePostgresFinancialNote(reason)) {
@@ -341,11 +343,6 @@ export async function decidePostgresRefundRequest(database, {
     });
   }
 
-  if (typeof paymentProvider?.name !== 'string' || !paymentProvider.name.trim()
-    || typeof paymentProvider.refundPayment !== 'function') {
-    throw httpError(503, 'Refund processing is unavailable until a verified payment provider is configured. The request remains pending.');
-  }
-
   const refund = await database.inTransaction(async (transaction) => {
     const result = await transaction.query(
       `SELECT r.id, r.payment_id, r.amount, r.currency, r.status, r.idempotency_key,
@@ -362,9 +359,12 @@ export async function decidePostgresRefundRequest(database, {
     if (!['paid', 'partially_refunded', 'refund_pending'].includes(current.payment_status)) {
       throw httpError(409, 'The payment is not eligible for a refund.');
     }
-    if (!current.provider || !current.provider_reference
-      || current.provider.toLowerCase() !== paymentProvider.name.trim().toLowerCase()) {
-      throw httpError(409, 'The payment provider or verified transaction reference does not match.');
+    const providerName = String(current.provider || '').toLowerCase();
+    const selectedProvider = paymentProviders[providerName]
+      || (String(paymentProvider?.name || '').toLowerCase() === providerName ? paymentProvider : null);
+    if (!current.provider || !current.provider_reference || !selectedProvider
+      || typeof selectedProvider.refundPayment !== 'function') {
+      throw httpError(503, 'Refund processing is unavailable for the payment provider. The request remains pending.');
     }
     if (current.status === 'pending') {
       const { remainingCents } = await availableRefundCents(transaction, current.payment_id, refundId);
@@ -401,12 +401,12 @@ export async function decidePostgresRefundRequest(database, {
         ip,
       });
     }
-    return current;
+    return { ...current, providerAdapter: selectedProvider };
   });
 
   let providerResult;
   try {
-    providerResult = await paymentProvider.refundPayment({
+    providerResult = await refund.providerAdapter.refundPayment({
       amount: String(refund.amount),
       currency: refund.currency,
       transactionReference: refund.provider_reference,
@@ -435,12 +435,12 @@ export async function decidePostgresRefundRequest(database, {
 async function findPayment(transaction, providerName, transactionReference, paymentId) {
   const result = paymentId === undefined
     ? await transaction.query(
-      `SELECT id, amount, currency, status FROM payments
+      `SELECT id, booking_id, amount, currency, status FROM payments
        WHERE provider = $1 AND provider_reference = $2 FOR UPDATE`,
       [providerName, transactionReference],
     )
     : await transaction.query(
-      `SELECT id, amount, currency, status FROM payments
+      `SELECT id, booking_id, amount, currency, status FROM payments
        WHERE id = $1 AND provider = $2 AND provider_reference = $3 FOR UPDATE`,
       [paymentId, providerName, transactionReference],
     );
@@ -489,11 +489,55 @@ export async function processVerifiedPostgresProviderEvent(database, provider, u
       if (payment.status !== nextStatus) {
         if (nextStatus === 'paid') {
           await transaction.query(
-            'UPDATE payments SET status = $1, verified_at = CURRENT_TIMESTAMP WHERE id = $2',
-            [nextStatus, payment.id],
+            `UPDATE payments
+             SET status = $1, verified_at = CURRENT_TIMESTAMP,
+                 provider_transaction_id = COALESCE($2, provider_transaction_id)
+             WHERE id = $3`,
+            [nextStatus, normalized.providerTransactionId || null, payment.id],
           );
+          const booking = await transaction.query(
+            'SELECT id, quoted_amount FROM bookings WHERE id = $1 FOR UPDATE',
+            [payment.booking_id],
+          );
+          const bookingTotalCents = toCents(booking.rows[0]?.quoted_amount);
+          const settledTotals = await transaction.query(
+            `SELECT COALESCE(SUM(p.amount - COALESCE(r.refunded, 0)), 0) AS settled
+             FROM payments p
+             LEFT JOIN LATERAL (
+               SELECT SUM(amount) AS refunded FROM refund_requests
+               WHERE payment_id = p.id AND status = 'succeeded'
+             ) r ON TRUE
+             WHERE p.booking_id = $1 AND p.status IN ('paid', 'partially_refunded')`,
+            [payment.booking_id],
+          );
+          const settledCents = toCents(settledTotals.rows[0]?.settled);
+          const bookingResult = bookingTotalCents !== null && settledCents !== null
+            && settledCents >= bookingTotalCents
+            ? await transaction.query(
+              `UPDATE bookings SET status = 'confirmed'
+               WHERE id = $1 AND status = 'accepted'
+               RETURNING id`,
+              [payment.booking_id],
+            )
+            : { rowCount: 0 };
+          if (bookingResult.rowCount) {
+            await transaction.query(
+              `INSERT INTO booking_history (booking_id, actor_id, action, from_status, to_status, details)
+               VALUES ($1, NULL, 'payment_confirmed', 'accepted', 'confirmed', $2::jsonb)`,
+              [payment.booking_id, JSON.stringify({
+                paymentId: Number(payment.id),
+                provider: providerName,
+                eventId: normalized.eventId,
+              })],
+            );
+          }
         } else {
-          await transaction.query('UPDATE payments SET status = $1 WHERE id = $2', [nextStatus, payment.id]);
+          await transaction.query(
+            `UPDATE payments SET status = $1,
+               provider_transaction_id = COALESCE($2, provider_transaction_id)
+             WHERE id = $3`,
+            [nextStatus, normalized.providerTransactionId || null, payment.id],
+          );
         }
         await appendHistory(transaction, {
           paymentId: payment.id,

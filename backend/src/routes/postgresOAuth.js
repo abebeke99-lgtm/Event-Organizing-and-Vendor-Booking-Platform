@@ -231,6 +231,7 @@ async function completeLogin(database, req, identity, state, oauthService) {
         [user.id, user.full_name],
       );
     }
+    await tx.query('UPDATE users SET email_verified = TRUE WHERE id = $1', [user.id]);
     await tx.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
     const sessionToken = await createSession(tx, user.id, rememberMe);
     await tx.query(

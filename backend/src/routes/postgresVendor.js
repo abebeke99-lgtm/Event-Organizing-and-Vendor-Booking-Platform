@@ -8,6 +8,7 @@ import { requirePermission } from '../middleware/rbac.js';
 import { hashToken } from '../lib/security.js';
 import { isStrongPassword } from '../lib/authFlow.js';
 import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
+import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
 import {
   MAX_VENDOR_VERIFICATION_DOCUMENT_BYTES,
   sanitizeVendorDocumentName,
@@ -164,7 +165,7 @@ async function notify(database, { userId, title, message, type, relatedType, rel
   }
 }
 
-export function createPostgresVendorRouter({ database }) {
+export function createPostgresVendorRouter({ database, storage = null }) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
     throw new TypeError('A PostgreSQL database adapter is required.');
@@ -372,31 +373,56 @@ export function createPostgresVendorRouter({ database }) {
       return res.status(409).json({ error: 'Documents cannot be added for this vendor status.' });
     }
     const name = sanitizeVendorDocumentName(req.query.filename);
-    const documentId = await database.inTransaction(async (tx) => {
-      await tx.query('SELECT id FROM vendor_profiles WHERE id = $1 FOR UPDATE', [req.vendor.id]);
-      const count = await tx.query(
-        'SELECT COUNT(*)::integer AS total FROM vendor_verification_documents WHERE vendor_id = $1',
-        [req.vendor.id],
-      );
-      if (count.rows[0].total >= 10) {
-        throw httpError('A vendor application may contain at most 10 documents.', 400);
-      }
-      const saved = await tx.query(
-        `INSERT INTO vendor_verification_documents
-           (vendor_id, uploaded_by, original_name, content_type, file_size, content)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [req.vendor.id, req.platformUser.id, name, contentType, req.body.length, req.body],
-      );
-      const id = saved.rows[0].id;
-      await writeAudit(tx, req, {
-        actorId: req.platformUser.id,
-        action: 'vendor.document_submitted',
-        entityType: 'vendor',
-        entityId: req.vendor.id,
-        details: { documentId: id, name, contentType, fileSize: req.body.length },
+    const objectKey = storage
+      ? createR2ObjectKey('vendor-documents', req.vendor.id, contentType)
+      : null;
+    if (storage) await storage.putObject({ key: objectKey, body: req.body, contentType });
+    let documentId;
+    try {
+      documentId = await database.inTransaction(async (tx) => {
+        await tx.query('SELECT id FROM vendor_profiles WHERE id = $1 FOR UPDATE', [req.vendor.id]);
+        const count = await tx.query(
+          'SELECT COUNT(*)::integer AS total FROM vendor_verification_documents WHERE vendor_id = $1',
+          [req.vendor.id],
+        );
+        if (count.rows[0].total >= 10) {
+          throw httpError('A vendor application may contain at most 10 documents.', 400);
+        }
+        const saved = await tx.query(
+          `INSERT INTO vendor_verification_documents
+             (vendor_id, uploaded_by, original_name, content_type, file_size, content, object_key, sha256)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+          [
+            req.vendor.id,
+            req.platformUser.id,
+            name,
+            contentType,
+            req.body.length,
+            storage ? null : req.body,
+            objectKey,
+            sha256Hex(req.body),
+          ],
+        );
+        const id = saved.rows[0].id;
+        await writeAudit(tx, req, {
+          actorId: req.platformUser.id,
+          action: 'vendor.document_submitted',
+          entityType: 'vendor',
+          entityId: req.vendor.id,
+          details: { documentId: id, name, contentType, fileSize: req.body.length, storage: storage ? 'r2' : 'postgres' },
+        });
+        return id;
       });
-      return id;
-    });
+    } catch (error) {
+      if (objectKey) {
+        try {
+          await storage.deleteObject({ key: objectKey });
+        } catch {
+          console.error('Failed to remove an R2 verification document after its database transaction failed.');
+        }
+      }
+      throw error;
+    }
     return res.status(201).json({
       data: { id: Number(documentId), original_name: name, content_type: contentType, file_size: req.body.length },
     });
@@ -406,12 +432,24 @@ export function createPostgresVendorRouter({ database }) {
     const id = parseId(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Document ID is invalid.' });
     const result = await database.query(
-      `SELECT content, content_type, file_size
+      `SELECT content, content_type, file_size, object_key
        FROM vendor_verification_documents WHERE id = $1 AND vendor_id = $2`,
       [id.data, req.vendor.id],
     );
     const document = result.rows[0];
     if (!document) return res.status(404).json({ error: 'Verification document not found.' });
+    if (document.object_key) {
+      if (!storage) return res.status(503).json({ error: 'Private file storage is unavailable.' });
+      const object = await storage.getObject({ key: document.object_key });
+      res.set({
+        'Content-Type': document.content_type || object.contentType || 'application/octet-stream',
+        'Content-Length': document.file_size,
+        'Content-Disposition': 'attachment; filename="verification-document"',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return res.send(object.body);
+    }
     res.set({
       'Content-Type': document.content_type,
       'Content-Length': document.file_size,
@@ -647,23 +685,52 @@ export function createPostgresVendorRouter({ database }) {
       if (!service.rows.length) return res.status(404).json({ error: 'Service not found.' });
     }
     const name = (parsed.data.filename || `${parsed.data.type}-image`).replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 180);
-    const mediaId = await database.inTransaction(async (tx) => {
-      const result = await tx.query(
-        `INSERT INTO vendor_media
-           (vendor_id, service_id, media_type, original_name, content_type, file_size, content)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-        [req.vendor.id, parsed.data.serviceId || null, parsed.data.type, name, mimeType, req.body.length, req.body],
-      );
-      const id = result.rows[0].id;
-      await writeAudit(tx, req, {
-        actorId: req.platformUser.id,
-        action: 'vendor.media_uploaded',
-        entityType: parsed.data.serviceId ? 'service' : 'vendor',
-        entityId: parsed.data.serviceId || req.vendor.id,
-        details: { mediaId: id, type: parsed.data.type, fileSize: req.body.length },
+    const objectKey = storage ? createR2ObjectKey('vendor-media', req.vendor.id, mimeType) : null;
+    if (storage) await storage.putObject({ key: objectKey, body: req.body, contentType: mimeType });
+    let mediaId;
+    try {
+      mediaId = await database.inTransaction(async (tx) => {
+        const result = await tx.query(
+          `INSERT INTO vendor_media
+             (vendor_id, service_id, media_type, original_name, content_type, file_size, content, object_key, sha256)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+          [
+            req.vendor.id,
+            parsed.data.serviceId || null,
+            parsed.data.type,
+            name,
+            mimeType,
+            req.body.length,
+            storage ? null : req.body,
+            objectKey,
+            sha256Hex(req.body),
+          ],
+        );
+        const id = result.rows[0].id;
+        await writeAudit(tx, req, {
+          actorId: req.platformUser.id,
+          action: 'vendor.media_uploaded',
+          entityType: parsed.data.serviceId ? 'service' : 'vendor',
+          entityId: parsed.data.serviceId || req.vendor.id,
+          details: {
+            mediaId: id,
+            type: parsed.data.type,
+            fileSize: req.body.length,
+            storage: storage ? 'r2' : 'postgres',
+          },
+        });
+        return Number(id);
       });
-      return Number(id);
-    });
+    } catch (error) {
+      if (objectKey) {
+        try {
+          await storage.deleteObject({ key: objectKey });
+        } catch {
+          console.error('Failed to remove an R2 vendor image after its database transaction failed.');
+        }
+      }
+      throw error;
+    }
     return res.status(201).json({ data: {
       id: mediaId, serviceId: parsed.data.serviceId || null,
       type: parsed.data.type, name, contentType: mimeType, fileSize: req.body.length,
@@ -674,11 +741,33 @@ export function createPostgresVendorRouter({ database }) {
     const id = parseId(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Media ID is invalid.' });
     const result = await database.query(
-      'SELECT content, content_type, file_size FROM vendor_media WHERE id = $1 AND vendor_id = $2',
+      'SELECT content, content_type, file_size, object_key FROM vendor_media WHERE id = $1 AND vendor_id = $2',
       [id.data, req.vendor.id],
     );
     const media = result.rows[0];
     if (!media) return res.status(404).json({ error: 'Image not found.' });
+    if (req.query.format === 'url') {
+      if (media.object_key) {
+        if (!storage) return res.status(503).json({ error: 'Private file storage is unavailable.' });
+        const url = await storage.getReadUrl({
+          key: media.object_key,
+          expiresIn: 300,
+          contentDisposition: 'inline',
+        });
+        return res.json({ url });
+      }
+      return res.json({ url: `/api/vendor/media/${id.data}` });
+    }
+    if (media.object_key) {
+      if (!storage) return res.status(503).json({ error: 'Private file storage is unavailable.' });
+      const url = await storage.getReadUrl({
+        key: media.object_key,
+        expiresIn: 300,
+        contentDisposition: 'inline',
+      });
+      res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+      return res.redirect(302, url);
+    }
     res.set({
       'Content-Type': media.content_type, 'Content-Length': media.file_size,
       'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
@@ -689,11 +778,35 @@ export function createPostgresVendorRouter({ database }) {
   router.delete('/media/:id', async (req, res) => {
     const id = parseId(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Media ID is invalid.' });
-    const result = await database.query(
-      'DELETE FROM vendor_media WHERE id = $1 AND vendor_id = $2 RETURNING id',
-      [id.data, req.vendor.id],
-    );
-    if (!result.rows.length) return res.status(404).json({ error: 'Image not found.' });
+    const deleted = await database.inTransaction(async (tx) => {
+      const current = await tx.query(
+        'SELECT id, object_key FROM vendor_media WHERE id = $1 AND vendor_id = $2 FOR UPDATE',
+        [id.data, req.vendor.id],
+      );
+      const media = current.rows[0];
+      if (!media) return null;
+      if (media.object_key && !storage) {
+        throw httpError('Private file storage is unavailable.', 503);
+      }
+      await tx.query('DELETE FROM vendor_media WHERE id = $1 AND vendor_id = $2', [id.data, req.vendor.id]);
+      await writeAudit(tx, req, {
+        actorId: req.platformUser.id,
+        action: 'vendor.media_deleted',
+        entityType: 'vendor',
+        entityId: req.vendor.id,
+        details: { mediaId: id.data },
+      });
+      return media;
+    });
+    if (!deleted) return res.status(404).json({ error: 'Image not found.' });
+    if (deleted.object_key && storage) {
+      try {
+        await storage.deleteObject({ key: deleted.object_key });
+      } catch {
+        console.error('Failed to delete a removed vendor image from Cloudflare R2.');
+        return res.status(503).json({ error: 'The image record was removed, but storage cleanup failed.' });
+      }
+    }
     return res.status(204).end();
   });
 

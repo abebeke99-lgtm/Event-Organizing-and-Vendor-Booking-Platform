@@ -23,9 +23,14 @@ const auditRecord = {
   module: 'booking',
 };
 
+function normalizePlaceholder(sql) {
+  return sql.replace(/\$(\d+)/g, '?');
+}
+
 async function execute(sql, values = []) {
   statements.push({ sql, values });
-  if (sql.includes('FROM admin_sessions s')) {
+  const normalizedSql = normalizePlaceholder(sql);
+  if (normalizedSql.includes('FROM admin_sessions s')) {
     return [values[0] === hashToken(adminToken) ? [{
       id: 1,
       full_name: 'Audit Administrator',
@@ -35,10 +40,10 @@ async function execute(sql, values = []) {
       roles: 'Admin',
     }] : []];
   }
-  if (sql.startsWith('SELECT DISTINCT action')) return [[{ action: 'booking.status_changed' }]];
-  if (sql.startsWith('SELECT DISTINCT SUBSTRING_INDEX')) return [[{ module: 'booking' }]];
+  if (normalizedSql.startsWith('SELECT DISTINCT action')) return [[{ action: 'booking.status_changed' }]];
+  if (normalizedSql.startsWith('SELECT DISTINCT split_part')) return [[{ module: 'booking' }]];
   if (sql.startsWith('SELECT COUNT(*) AS total FROM audit_logs')) return [[{ total: totalRecords }]];
-  if (sql.startsWith('SELECT a.id, a.actor_id, u.full_name AS actor_name')) return [[{ ...auditRecord }]];
+  if (normalizedSql.startsWith('SELECT a.id, a.actor_id, u.full_name AS actor_name')) return [[{ ...auditRecord }]];
   return [{ affectedRows: 0 }];
 }
 
@@ -95,8 +100,8 @@ test('audit log search, date and module filters are parameterized and paginated'
   assert.equal(result.data[0].details.nested.session_token, undefined);
   assert.equal(result.data[0].details.contact_email, undefined);
   const listQuery = statements.find(({ sql }) => sql.startsWith('SELECT a.id, a.actor_id'));
-  assert.match(listQuery.sql, /a\.request_id = \?/);
-  assert.match(listQuery.sql, /SUBSTRING_INDEX\(a\.action, '\.', 1\) = \?/);
+  assert.match(listQuery.sql, /a\.request_id = \$\d+/);
+  assert.match(listQuery.sql, /split_part\(a\.action, '\.', 1\) = \$\d+/);
   assert.deepEqual(listQuery.values.slice(-2), [10, 10]);
   assert.ok(listQuery.values.includes('8be1fd6a-fcd9-4dd4-a992-892b2b4a2d04'));
 });

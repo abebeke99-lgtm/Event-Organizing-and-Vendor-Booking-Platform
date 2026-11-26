@@ -178,6 +178,14 @@ export function CustomerBookingDetailsPage({ bookingId, api, onNavigate }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [paymentProviders, setPaymentProviders] = useState([]);
+  const [paymentProvidersLoading, setPaymentProvidersLoading] = useState(false);
+  const [paymentProvider, setPaymentProvider] = useState('');
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentId, setPaymentId] = useState(null);
+  const [paymentMessage, setPaymentMessage] = useState('');
+  const [paymentError, setPaymentError] = useState('');
+  const [paymentBusy, setPaymentBusy] = useState(false);
 
   const loadBooking = useCallback(async (signal) => {
     setLoading(true);
@@ -199,6 +207,32 @@ export function CustomerBookingDetailsPage({ bookingId, api, onNavigate }) {
     return () => controller.abort();
   }, [loadBooking]);
 
+  useEffect(() => {
+    if (!booking || !['accepted', 'confirmed'].includes(booking.status)
+      || Number(booking.balanceDue) <= 0) {
+      setPaymentProviders([]);
+      setPaymentProvidersLoading(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setPaymentProvidersLoading(true);
+    setPaymentError('');
+    api('/customer/payment-providers', { signal: controller.signal }).then((response) => {
+      if (controller.signal.aborted) return;
+      const providers = Array.isArray(response?.data) ? response.data : [];
+      setPaymentProviders(providers);
+      setPaymentProvider((current) => providers.some((provider) => provider.id === current)
+        ? current : providers[0]?.id || '');
+    }).catch((issue) => {
+      if (issue.name !== 'AbortError' && !controller.signal.aborted) {
+        setPaymentError(issue.message || 'Payment providers could not be loaded.');
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setPaymentProvidersLoading(false);
+    });
+    return () => controller.abort();
+  }, [api, booking?.balanceDue, booking?.status]);
+
   async function cancelBooking() {
     if (!booking || !window.confirm(`Cancel booking ${booking.reference}? This action cannot be undone.`)) return;
     setBusy(true);
@@ -210,6 +244,56 @@ export function CustomerBookingDetailsPage({ bookingId, api, onNavigate }) {
       setError(issue.message || 'The booking could not be cancelled.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function beginPayment(event) {
+    event.preventDefault();
+    setPaymentBusy(true);
+    setPaymentError('');
+    setPaymentMessage('');
+    try {
+      const response = await api(`/customer/bookings/${booking.id}/payments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: paymentAmount || Number(booking.balanceDue).toFixed(2),
+          provider: paymentProvider,
+          idempotencyKey: globalThis.crypto.randomUUID(),
+        }),
+      });
+      if (!response?.data?.id) throw new Error('The server did not create a payment record.');
+      setPaymentId(Number(response.data.id));
+      if (response.data.checkoutUrl) {
+        window.location.assign(response.data.checkoutUrl);
+        return;
+      }
+      setPaymentMessage('Checkout was not confirmed. The payment remains pending; verify its status before trying again.');
+    } catch (issue) {
+      const pendingId = Number(issue.response?.data?.data?.id);
+      if (Number.isSafeInteger(pendingId) && pendingId > 0) setPaymentId(pendingId);
+      setPaymentError(issue.response?.data?.error || issue.message || 'Payment checkout could not be started.');
+    } finally {
+      setPaymentBusy(false);
+    }
+  }
+
+  async function verifyPayment() {
+    if (!paymentId) return;
+    setPaymentBusy(true);
+    setPaymentError('');
+    setPaymentMessage('');
+    try {
+      const response = await api(`/customer/payments/${paymentId}/verify`, { method: 'POST' });
+      if (response?.data?.status === 'paid') {
+        setPaymentMessage('The provider verified this payment.');
+        await loadBooking();
+      } else {
+        setPaymentMessage('The provider has not confirmed this payment yet. No booking status was changed.');
+      }
+    } catch (issue) {
+      setPaymentError(issue.message || 'Payment status could not be verified.');
+    } finally {
+      setPaymentBusy(false);
     }
   }
 
@@ -239,6 +323,19 @@ export function CustomerBookingDetailsPage({ bookingId, api, onNavigate }) {
       {booking.eventNotes && <div className="customer-service-booking-details-wide"><small>Event notes</small><p>{booking.eventNotes}</p></div>}
       {booking.serviceDescription && booking.serviceDescription !== booking.serviceTitle && <div className="customer-service-booking-details-wide"><small>Service details</small><p>{booking.serviceDescription}</p></div>}
     </section>
+    {['accepted', 'confirmed'].includes(booking.status) && Number(booking.balanceDue) > 0 && <section className="panel customer-service-booking-payment-checkout">
+      <h2>Pay booking balance</h2>
+      <p>Verified payments only change the booking status. Remaining balance: <strong>{money(booking.balanceDue, booking.currency)}</strong>.</p>
+      {paymentError && <p className="alert error" role="alert">{paymentError}</p>}
+      {paymentMessage && <p className="alert" role="status">{paymentMessage}</p>}
+      {paymentProvidersLoading ? <p className="muted" role="status">Loading secure payment options…</p>
+        : paymentProviders.length > 0 ? <form onSubmit={beginPayment}>
+        <label className="field"><span>Payment provider</span><select required value={paymentProvider} onChange={(event) => setPaymentProvider(event.target.value)}>{paymentProviders.map((provider) => <option value={provider.id} key={provider.id}>{provider.name}</option>)}</select></label>
+        <label className="field"><span>Amount (ETB)</span><input type="number" min="0.01" max={Number(booking.balanceDue).toFixed(2)} step="0.01" required value={paymentAmount || Number(booking.balanceDue).toFixed(2)} onChange={(event) => setPaymentAmount(event.target.value)} /></label>
+        <button className="button" type="submit" disabled={paymentBusy || !paymentProvider}>{paymentBusy ? 'Starting secure checkout…' : 'Continue to secure checkout'}</button>
+      </form> : !paymentError && <p className="muted">Online payment is unavailable because no payment provider is configured.</p>}
+      {paymentId && <button className="button secondary" type="button" disabled={paymentBusy} onClick={verifyPayment}>{paymentBusy ? 'Verifying…' : 'Verify payment status'}</button>}
+    </section>}
     <div className="customer-service-booking-actions">
       <button className="button secondary" type="button" onClick={() => window.print()}>Print summary</button>
       {booking.canReview && <button className="button" type="button" onClick={() => onNavigate(`/customer/dashboard?view=reviews&bookingId=${booking.id}`)}>Leave a review</button>}

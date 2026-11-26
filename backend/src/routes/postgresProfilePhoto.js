@@ -7,8 +7,9 @@ import {
   profilePhotoUploadParser,
   validateProfilePhoto,
 } from '../lib/profilePhoto.js';
+import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
 
-export function createPostgresProfilePhotoRouter({ database, administrator = false }) {
+export function createPostgresProfilePhotoRouter({ database, administrator = false, storage = null }) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
     throw new TypeError('A PostgreSQL database adapter is required.');
@@ -23,11 +24,21 @@ export function createPostgresProfilePhotoRouter({ database, administrator = fal
       'X-Content-Type-Options': 'nosniff',
     });
     const result = await database.query(
-      'SELECT profile_photo, profile_photo_mime FROM users WHERE id = $1',
+      `SELECT profile_photo, profile_photo_mime, profile_photo_object_key
+       FROM users WHERE id = $1`,
       [userIdFor(req)],
     );
     const photo = result.rows[0];
-    if (!photo?.profile_photo) return res.status(204).end();
+    if (!photo?.profile_photo && !photo?.profile_photo_object_key) return res.status(204).end();
+    if (photo.profile_photo_object_key) {
+      if (!storage) return res.status(503).json({ error: 'Private file storage is unavailable.' });
+      const object = await storage.getObject({ key: photo.profile_photo_object_key });
+      res.set({
+        'Content-Disposition': 'inline',
+        'Content-Type': photo.profile_photo_mime || object.contentType || 'application/octet-stream',
+      });
+      return res.send(object.body);
+    }
     res.set({
       'Content-Disposition': 'inline',
       'Content-Type': photo.profile_photo_mime,
@@ -40,10 +51,23 @@ export function createPostgresProfilePhotoRouter({ database, administrator = fal
     const validation = validateProfilePhoto(contentType, req.body);
     if (!validation.valid) return res.status(400).json({ error: validation.error });
     const userId = userIdFor(req);
+    const previous = await database.query(
+      'SELECT profile_photo_object_key FROM users WHERE id = $1',
+      [userId],
+    );
+    const previousObjectKey = previous.rows[0]?.profile_photo_object_key || null;
+    if (previousObjectKey && !storage) {
+      return res.status(503).json({ error: 'Private file storage is unavailable.' });
+    }
+    const objectKey = storage ? createR2ObjectKey('profile-photos', userId, contentType) : null;
+    if (storage) await storage.putObject({ key: objectKey, body: req.body, contentType });
     const updatePhoto = async (executor) => {
       await executor.query(
-        'UPDATE users SET profile_photo = $1, profile_photo_mime = $2 WHERE id = $3',
-        [req.body, contentType, userId],
+        `UPDATE users
+         SET profile_photo = $1, profile_photo_mime = $2,
+             profile_photo_object_key = $3, profile_photo_sha256 = $4
+         WHERE id = $5`,
+        [storage ? null : req.body, contentType, objectKey, sha256Hex(req.body), userId],
       );
       if (administrator) {
         await executor.query(
@@ -53,16 +77,45 @@ export function createPostgresProfilePhotoRouter({ database, administrator = fal
         );
       }
     };
-    if (administrator) await database.inTransaction(updatePhoto);
-    else await updatePhoto(database);
+    try {
+      if (administrator) await database.inTransaction(updatePhoto);
+      else await updatePhoto(database);
+    } catch (error) {
+      if (objectKey) {
+        try {
+          await storage.deleteObject({ key: objectKey });
+        } catch {
+          console.error('Failed to remove a new R2 profile photo after its database update failed.');
+        }
+      }
+      throw error;
+    }
+    if (previousObjectKey) {
+      try {
+        await storage.deleteObject({ key: previousObjectKey });
+      } catch {
+        console.error('Failed to remove a replaced profile photo from Cloudflare R2.');
+      }
+    }
     return res.json({ message: 'Profile photo saved.' });
   }));
 
   router.delete('/', authenticate, asyncHandler(async (req, res) => {
     const userId = userIdFor(req);
+    const previous = await database.query(
+      'SELECT profile_photo_object_key FROM users WHERE id = $1',
+      [userId],
+    );
+    const previousObjectKey = previous.rows[0]?.profile_photo_object_key || null;
+    if (previousObjectKey && !storage) {
+      return res.status(503).json({ error: 'Private file storage is unavailable.' });
+    }
     const removePhoto = async (executor) => {
       await executor.query(
-        'UPDATE users SET profile_photo = NULL, profile_photo_mime = NULL WHERE id = $1',
+        `UPDATE users
+         SET profile_photo = NULL, profile_photo_mime = NULL,
+             profile_photo_object_key = NULL, profile_photo_sha256 = NULL
+         WHERE id = $1`,
         [userId],
       );
       if (administrator) {
@@ -75,6 +128,14 @@ export function createPostgresProfilePhotoRouter({ database, administrator = fal
     };
     if (administrator) await database.inTransaction(removePhoto);
     else await removePhoto(database);
+    if (previousObjectKey) {
+      try {
+        await storage.deleteObject({ key: previousObjectKey });
+      } catch {
+        console.error('Failed to remove a deleted profile photo from Cloudflare R2.');
+        return res.status(503).json({ error: 'The photo was removed, but storage cleanup failed.' });
+      }
+    }
     return res.status(204).end();
   }));
 

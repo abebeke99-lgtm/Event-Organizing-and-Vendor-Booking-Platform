@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeDatabaseAdapter } from '../src/db.js';
+import { normalizeDatabaseAdapter, pool } from '../src/db.js';
 import { createPostgresAdapter } from '../src/lib/postgresAdapter.js';
 
 function createPool() {
@@ -70,21 +70,81 @@ test('database normalization wraps frozen PostgreSQL adapters without mutating t
   assert.equal(result.rowCount, 1);
 });
 
-test('PostgreSQL adapter destroys clients after connection failures but reuses clients after SQL errors', async () => {
+test('database normalization leaves the shared PostgreSQL pool proxy intact', () => {
+  assert.strictEqual(normalizeDatabaseAdapter(pool), pool);
+});
+
+test('PostgreSQL adapter retries transient read failures but not writes or SQL errors', async () => {
   const connectionFailure = Object.assign(new Error('Connection terminated unexpectedly'), { code: 'ECONNRESET' });
   const brokenPool = createPool();
   const brokenReleases = [];
-  brokenPool.client.release = (error) => brokenReleases.push(error);
-  brokenPool.client.query = async () => { throw connectionFailure; };
-  await assert.rejects(createPostgresAdapter(brokenPool).query('SELECT 1'), (error) => error === connectionFailure);
-  assert.deepEqual(brokenReleases, [connectionFailure]);
+  let connectionCount = 0;
+  const retryDelays = [];
+  brokenPool.connect = async () => {
+    connectionCount += 1;
+    return {
+      async query() {
+        if (connectionCount < 3) throw connectionFailure;
+        return { command: 'SELECT', rowCount: 1, rows: [{ id: '1' }] };
+      },
+      release(error) {
+        brokenReleases.push(error);
+      },
+    };
+  };
+  const result = await createPostgresAdapter(brokenPool, {
+    sleep: async (milliseconds) => retryDelays.push(milliseconds),
+  }).query('SELECT 1');
+  assert.deepEqual(result.rows, [{ id: '1' }]);
+  assert.equal(connectionCount, 3);
+  assert.deepEqual(retryDelays, [250, 500]);
+  assert.deepEqual(brokenReleases, [connectionFailure, connectionFailure, undefined]);
+
+  const writePool = createPool();
+  const writeReleases = [];
+  let writeAttempts = 0;
+  writePool.connect = async () => ({
+    async query() {
+      writeAttempts += 1;
+      throw connectionFailure;
+    },
+    release(error) {
+      writeReleases.push(error);
+    },
+  });
+  await assert.rejects(
+    createPostgresAdapter(writePool).query('INSERT INTO documents (id) VALUES ($1)', [1]),
+    (error) => error === connectionFailure,
+  );
+  assert.equal(writeAttempts, 1);
+  assert.deepEqual(writeReleases, [connectionFailure]);
+
+  const lockedReadPool = createPool();
+  let lockedReadAttempts = 0;
+  lockedReadPool.connect = async () => ({
+    async query() {
+      lockedReadAttempts += 1;
+      throw connectionFailure;
+    },
+    release() {},
+  });
+  await assert.rejects(
+    createPostgresAdapter(lockedReadPool).query('SELECT id FROM documents FOR UPDATE'),
+    (error) => error === connectionFailure,
+  );
+  assert.equal(lockedReadAttempts, 1);
 
   const sqlFailure = Object.assign(new Error('syntax error'), { code: '42601' });
   const healthyPool = createPool();
   const healthyReleases = [];
+  let sqlAttempts = 0;
   healthyPool.client.release = (error) => healthyReleases.push(error);
-  healthyPool.client.query = async () => { throw sqlFailure; };
+  healthyPool.client.query = async () => {
+    sqlAttempts += 1;
+    throw sqlFailure;
+  };
   await assert.rejects(createPostgresAdapter(healthyPool).query('SELECT FROM'), (error) => error === sqlFailure);
+  assert.equal(sqlAttempts, 1);
   assert.deepEqual(healthyReleases, [undefined]);
 });
 

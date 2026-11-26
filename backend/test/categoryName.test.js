@@ -9,6 +9,12 @@ test('public category names exclude generated integration fixtures but preserve 
     'Marketplace 131bc968-d76f-42d9-af09-da0fbd35e325 Category',
     'Marketplace 131bc968-d76f-42d9-af09-da0fbd35e325 Services',
     'Neon booking category 2c8c480d-e14a-4258-ac44-5c147804cccd',
+    'Booking 385d0cda-aa42-41cc-9324-777c8c9a4920',
+    'Booking Category 325f9b2b-2840-48cf-8e40-c7bbc141c667',
+    'Vendor category 2ab677a2-e885-4ccc-9782-16489c647361',
+    'Booking 42',
+    'Booking Category 42',
+    'Vendor category 42',
   ]) {
     assert.equal(isPublicCategoryName(name), false, name);
   }

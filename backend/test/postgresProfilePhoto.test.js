@@ -42,7 +42,8 @@ test('PostgreSQL admin photo endpoint returns no content when no photo is stored
   assert.equal(response.status, 204);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.deepEqual(statements, [{
-    sql: 'SELECT profile_photo, profile_photo_mime FROM users WHERE id = $1',
+    sql: `SELECT profile_photo, profile_photo_mime, profile_photo_object_key
+       FROM users WHERE id = $1`,
     values: [17],
   }]);
 });

@@ -37,7 +37,7 @@ test('PostgreSQL config uses separate Neon pooled and direct endpoints', () => {
 
   assert.equal(runtime.connectionString, neonTestEnvironment.DATABASE_URL);
   assert.equal(runtime.max, 4);
-  assert.equal(runtime.connectionTimeoutMillis, 15000);
+  assert.equal(runtime.connectionTimeoutMillis, 5000);
   assert.equal(runtime.idleTimeoutMillis, 10000);
   assert.equal(runtime.keepAlive, true);
   assert.equal(runtime.keepAliveInitialDelayMillis, 10000);

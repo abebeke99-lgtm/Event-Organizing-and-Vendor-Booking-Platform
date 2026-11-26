@@ -308,7 +308,7 @@ test('missing login fields return a clear 400 response in both database modes', 
       '/api/platform/login', apiBaseUrl);
     assert.equal(response.status, 400);
     assert.deepEqual(await response.json(), {
-      message: 'Enter a valid username or email and password.',
+      message: 'Enter a valid username, email, or phone number and password.',
     });
   }
 });

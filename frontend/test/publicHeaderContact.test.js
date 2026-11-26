@@ -5,27 +5,34 @@ import { readFile } from 'node:fs/promises';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ContactTopBar from '../src/ContactTopBar.js';
 import { getMissingTranslationKeys, translate } from '../src/language.js';
-import { PUBLIC_SITE_SETTINGS } from '../src/siteSettings.js';
 
 const navigationSource = await readFile(new URL('../src/PublicNavigation.jsx', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 
-test('public header contact links use the central settings and correct display values', () => {
+test('public header contact links use configured backend contact details', () => {
   const markup = renderToStaticMarkup(React.createElement(ContactTopBar, {
-    contactInfo: { phone: '+251 11 123 4567', email: 'old@example.com' },
+    contactInfo: { phone: '+251 11 123 4567', email: 'support@example.com' },
   }));
 
-  assert.deepEqual(PUBLIC_SITE_SETTINGS.contact, {
-    email: 'abebeke99@gmail.com',
-    emailHref: 'mailto:abebeke99@gmail.com',
-    phone: '0986481821',
-    phoneHref: 'tel:+251986481821',
-  });
-  assert.match(markup, /href="tel:\+251986481821"/);
-  assert.match(markup, /href="mailto:abebeke99@gmail\.com"/);
-  assert.match(markup, />0986481821<\/span>/);
-  assert.match(markup, />abebeke99@gmail\.com<\/span>/);
-  assert.doesNotMatch(markup, /old@example\.com|\+251 11 123 4567/);
+  assert.match(markup, /href="tel:\+251111234567"/);
+  assert.match(markup, /href="mailto:support@example\.com"/);
+  assert.match(markup, />\+251 11 123 4567<\/span>/);
+  assert.match(markup, />support@example\.com<\/span>/);
+  assert.doesNotMatch(markup, /0986481821|abebeke99@gmail\.com/);
+});
+
+test('public header exposes contact loading, empty, and retry states', () => {
+  const loadingMarkup = renderToStaticMarkup(React.createElement(ContactTopBar, {
+    contactLoading: true,
+  }));
+  const retryMarkup = renderToStaticMarkup(React.createElement(ContactTopBar, {
+    contactError: true,
+    onRetryContact() {},
+  }));
+
+  assert.match(loadingMarkup, new RegExp(translate('loadingContactInfo', 'en')));
+  assert.match(retryMarkup, /role="status"/);
+  assert.match(retryMarkup, new RegExp(translate('retry', 'en')));
 });
 
 test('contact details lead the left-side group and social icons follow the email', () => {
@@ -43,7 +50,9 @@ test('contact details lead the left-side group and social icons follow the email
 });
 
 test('mobile drawer shows full central contact details with tappable links', () => {
-  assert.match(navigationSource, /import \{ PUBLIC_SITE_SETTINGS \} from '\.\/siteSettings\.js'/);
+  assert.doesNotMatch(navigationSource, /PUBLIC_SITE_SETTINGS/);
+  assert.match(navigationSource, /String\(contactInfo\.phone \|\| ''\)\.trim\(\)/);
+  assert.match(navigationSource, /String\(contactInfo\.email \|\| ''\)\.trim\(\)/);
   assert.match(navigationSource, /href=\{phoneHref\}[\s\S]*?<span>\{phone\}<\/span>/);
   assert.match(navigationSource, /href=\{emailHref\}[\s\S]*?<span>\{email\}<\/span>/);
   assert.match(styleSource, /@media\(max-width:767px\)\{[\s\S]*?\.contact-top-bar-item\{width:44px;min-height:44px;flex:0 0 44px;justify-content:center\}[\s\S]*?\.contact-top-bar-item span\{display:none\}/);

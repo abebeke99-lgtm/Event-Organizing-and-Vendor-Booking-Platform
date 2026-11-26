@@ -1,5 +1,15 @@
 const userStatuses = new Set(['active', 'suspended', 'pending']);
 const userSortFields = new Set(['id', 'full_name', 'email', 'status', 'created_at', 'roles']);
+export const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
+const allowedProfilePhotoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+export function validateProfilePhotoFile(file, translate) {
+  if (!file) return '';
+  if (!allowedProfilePhotoTypes.has(file.type)) return translate('adminUserInvalidFileType');
+  if (file.size === 0) return translate('adminUserPhotoEmpty');
+  if (file.size > MAX_PROFILE_PHOTO_BYTES) return translate('adminUserFileTooLarge');
+  return '';
+}
 
 function isValidDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -41,19 +51,13 @@ export function updateUserManagementQuery(search, filters) {
   return params.toString();
 }
 
-export function validateCreateUserForm(form, translate, vendorRoleId, allowedRoleIds = null) {
+export function validateCreateUserForm(form, translate, allowedRoleIds = null, roles = []) {
   const errors = {};
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const phoneDigits = String(form.phone || '').replace(/\D/g, '');
   const password = String(form.password || '');
 
   if (!form.full_name.trim()) errors.full_name = translate('adminUserFullNameRequired');
-  const username = String(form.username || '').trim();
-  if (!username) {
-    errors.username = translate('adminUserUsernameRequired');
-  } else if (!/^[A-Za-z0-9_]{3,32}$/.test(username)) {
-    errors.username = translate('usernameRequirements');
-  }
   if (!form.email.trim()) {
     errors.email = translate('adminUserEmailRequired');
   } else if (!emailPattern.test(form.email.trim())) {
@@ -77,16 +81,24 @@ export function validateCreateUserForm(form, translate, vendorRoleId, allowedRol
   }
   if (!form.role_id) {
     errors.role_id = translate('adminUserAccountTypeRequired');
-  } else if (allowedRoleIds && !allowedRoleIds.map(String).includes(String(form.role_id))) {
+  } else if (allowedRoleIds
+    && !allowedRoleIds.map(String).includes(String(form.role_id))) {
     errors.role_id = translate('adminUserRoleNotAllowed');
   }
-  if (String(form.fid_number || '').trim().length > 120) {
+  const selectedRoleName = String(
+    roles.find((role) => String(role.id) === String(form.role_id))?.name || '',
+  ).toLowerCase();
+  if (selectedRoleName === 'vendor') {
+    if (!String(form.business_name || '').trim()) {
+      errors.business_name = translate('adminUserBusinessNameRequired');
+    }
+    if (!String(form.category_id || '').trim()) {
+      errors.category_id = translate('adminUserCategoryRequired');
+    }
+  }
+  const fidNumber = String(form.fid_number || '').trim();
+  if (fidNumber.length > 120) {
     errors.fid_number = translate('adminUserFidNumberTooLong');
   }
-  if (vendorRoleId != null && String(form.role_id) === String(vendorRoleId)) {
-    if (!String(form.business_name || '').trim()) errors.business_name = translate('adminUserBusinessNameRequired');
-    if (!form.category_id) errors.category_id = translate('adminUserCategoryRequired');
-  }
-
   return errors;
 }

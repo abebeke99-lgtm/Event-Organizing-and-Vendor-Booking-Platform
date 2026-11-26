@@ -5,6 +5,7 @@ import { parse } from '@babel/parser';
 
 const backendDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceDirectory = resolve(backendDirectory, 'src');
+const scriptsDirectory = resolve(backendDirectory, 'scripts');
 const outputPath = resolve(backendDirectory, '..', 'docs', 'POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv');
 const mysqlPatterns = [
   ['ON DUPLICATE KEY UPDATE', /ON\s+DUPLICATE\s+KEY\s+UPDATE/i],
@@ -200,7 +201,7 @@ const neonVerifiedCallsites = new Map([
   }],
 ]);
 const currentNeonVerifiedCallsites = new Map([
-  ['backend/src/routes/postgresBookings.js:573:26', {
+  ['backend/src/routes/postgresBookings.js:1085:26', {
     description: 'Aggregate customer dashboard overview for the authenticated account',
     test: 'backend/test/postgresBookingsIntegration.test.js',
   }],
@@ -208,11 +209,11 @@ const currentNeonVerifiedCallsites = new Map([
     description: 'Aggregate organizer dashboard overview for the authenticated account',
     test: 'backend/test/postgresBookingsIntegration.test.js',
   }],
-  ['backend/src/routes/postgresAdmin.js:497:27', {
+  ['backend/src/routes/postgresAdmin.js:500:27', {
     description: 'Count administrator user results with combined search, status, role, and date filters',
     test: 'backend/test/postgresAdminIntegration.test.js',
   }],
-  ['backend/src/routes/postgresAdmin.js:499:26', {
+  ['backend/src/routes/postgresAdmin.js:518:26', {
     description: 'Fetch the filtered and paginated administrator user roster',
     test: 'backend/test/postgresAdminIntegration.test.js',
   }],
@@ -224,35 +225,35 @@ const currentNeonVerifiedCallsites = new Map([
     description: 'Persist public contact submissions in PostgreSQL',
     test: 'backend/test/postgresContactIntegration.test.js',
   }],
-  ['backend/src/routes/contact.js:448:11', {
+  ['backend/src/routes/contact.js:452:11', {
     description: 'Write contact archive and deletion audit records transactionally',
     test: 'backend/test/postgresContactAdminIntegration.test.js',
   }],
-  ['backend/src/routes/contact.js:487:31', {
+  ['backend/src/routes/contact.js:491:31', {
     description: 'Count filtered administrator contact messages',
     test: 'backend/test/postgresContactAdminIntegration.test.js',
   }],
-  ['backend/src/routes/contact.js:491:30', {
+  ['backend/src/routes/contact.js:495:30', {
     description: 'List and paginate administrator contact messages',
     test: 'backend/test/postgresContactAdminIntegration.test.js',
   }],
-  ['backend/src/routes/contact.js:524:33', {
+  ['backend/src/routes/contact.js:528:33', {
     description: 'Read a contact message before applying an administrator reply',
     test: 'backend/test/postgresContactAdminIntegration.test.js',
   }],
-  ['backend/src/routes/contact.js:534:27', {
+  ['backend/src/routes/contact.js:538:27', {
     description: 'Update contact status and administrator reply',
     test: 'backend/test/postgresContactAdminIntegration.test.js',
   }],
-  ['backend/src/routes/contact.js:572:26', {
+  ['backend/src/routes/contact.js:576:26', {
     description: 'Update contact-message read state',
     test: 'backend/test/postgresContactAdminIntegration.test.js',
   }],
-  ['backend/src/routes/contact.js:593:28', {
+  ['backend/src/routes/contact.js:597:28', {
     description: 'Archive contact messages with an audit record in one transaction',
     test: 'backend/test/postgresContactAdminIntegration.test.js',
   }],
-  ['backend/src/routes/contact.js:622:28', {
+  ['backend/src/routes/contact.js:626:28', {
     description: 'Delete contact messages with an audit record in one transaction',
     test: 'backend/test/postgresContactAdminIntegration.test.js',
   }],
@@ -447,7 +448,10 @@ function inspectCallsites(ast, filePath, testFiles, source) {
   return rows;
 }
 
-const sourceFiles = await listJavaScriptFiles(sourceDirectory);
+const sourceFiles = (await Promise.all([
+  listJavaScriptFiles(sourceDirectory),
+  listJavaScriptFiles(scriptsDirectory),
+])).flat();
 const testFiles = await listJavaScriptFiles(resolve(backendDirectory, 'test')).catch(() => []);
 const rows = [];
 for (const filePath of sourceFiles.sort()) {
@@ -512,8 +516,8 @@ const output = [
 ].join('\n');
 await writeFile(outputPath, `${output}\n`, 'utf8');
 console.log(`Query inventory written: ${relative(resolve(backendDirectory, '..'), outputPath).replaceAll('\\', '/')}`);
-console.log(`Source JavaScript files scanned: ${sourceFiles.length}`);
-console.log(`Database query/execute call sites inventoried: ${rows.length}`);
+console.log(`Backend JavaScript files scanned: ${sourceFiles.length}`);
+console.log(`Backend database query/execute call sites inventoried: ${rows.length}`);
 for (const status of ['CERTIFIED', 'NEEDS_FIX', 'UNVERIFIED', 'EXEMPT']) {
-  console.log(`${status} application call sites: ${rows.filter((row) => row.status === status).length}`);
+  console.log(`${status} database call sites: ${rows.filter((row) => row.status === status).length}`);
 }

@@ -5,16 +5,18 @@ import { readFile } from 'node:fs/promises';
 const navigationSource = await readFile(new URL('../src/PublicNavigation.jsx', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const languageSource = await readFile(new URL('../src/language.js', import.meta.url), 'utf8');
+const serviceCategoriesSource = await readFile(new URL('../src/ServiceCategoriesPage.jsx', import.meta.url), 'utf8');
+const homepageFeedSource = await readFile(new URL('../src/HomepageContentFeed.jsx', import.meta.url), 'utf8');
 const aboutPageSource = appSource.slice(appSource.indexOf('function AboutPage'), appSource.indexOf('function ContactPage'));
+const vendorApplicationPageSource = appSource.slice(appSource.indexOf('function VendorApplicationPage'), appSource.indexOf('function PublicOverview'));
 const eventsPageSource = appSource.slice(appSource.indexOf('function EventsPage'), appSource.indexOf('function QuoteRequestModal'));
+const servicesPageSource = appSource.slice(appSource.indexOf('function ServicesPage'), appSource.indexOf('function CategoriesPage'));
 
-test('public navigation exposes the owning dropdown and clears pointer focus', () => {
-  assert.match(navigationSource, /aria-expanded={isOpen}/);
+test('public navigation keeps core links without loading removed dropdown categories', () => {
+  assert.match(navigationSource, /buildPublicNavigationMenu\(\)/);
   assert.match(navigationSource, /aria-label={translate\('mainNavigation', language\)}/);
-  assert.match(navigationSource, /aria-controls={`public-menu-\$\{itemKey/);
-  assert.match(navigationSource, /if \(event\.detail > 0\) clearPointerNavigationFocus\(\)/);
-  assert.match(navigationSource, /navigateAndCloseMenu\(child\.path, close, onNavigate\)/);
-  assert.doesNotMatch(navigationSource, /focusAfterNavigation/);
+  assert.doesNotMatch(navigationSource, /loadCached|menuCache|platform\/categories\?scope=services|platform\/events\/categories/);
 });
 
 test('navigation focus outline is focus-visible only, and open menus have a hover bridge', () => {
@@ -30,33 +32,73 @@ test('navigation focus outline is focus-visible only, and open menus have a hove
   assert.doesNotMatch(styleSource, /\.site-header\{[^}]*backdrop-filter/);
 });
 
-test('About group headings, category visuals, and category empty states are accessible', () => {
-  assert.match(navigationSource, /translate\(group\.heading, language\)/);
-  assert.match(navigationSource, /public-nav-group-heading/);
-  assert.match(navigationSource, /public-nav-category-icon/);
-  assert.match(navigationSource, /public-nav-category-count/);
-  assert.match(navigationSource, /typeof child\.icon === 'function' \|\| typeof child\.icon === 'object'/);
-  assert.match(navigationSource, /eventCategoryIcons/);
-  assert.match(navigationSource, /typeof child\.icon === 'string' && <img/);
-  assert.match(navigationSource, /item\.emptyMessage && !item\.children\.some\(\(child\) => child\.database\)/);
-  assert.match(navigationSource, /navigationRecentlyViewedSaveFailed/);
+test('one global header renders navigation and the new shortcuts reach working controls', () => {
+  const appHeader = appSource.slice(appSource.indexOf('function AppHeader'), appSource.indexOf('function PublicOverview'));
+  assert.equal((appHeader.match(/<PublicNavigation\b/g) || []).length, 1);
+  assert.match(appSource, /params\.get\('focus'\) !== 'search'/);
+  assert.match(appSource, /id="vendor-directory-search"/);
+  assert.match(appSource, /params\.get\('section'\) !== 'updates'/);
+  assert.match(homepageFeedSource, /id="homepage-featured-updates"/);
 });
 
-test('About routes render one dedicated view and retain a translated closing action', () => {
-  assert.match(aboutPageSource, /pageKey === '' && <section className="about-content-section">/);
-  assert.match(aboutPageSource, /configuredContent\?\.introduction \|\| t\('aboutStoryCopy'\)/);
+test('About routes render one dedicated view without the removed closing banner', () => {
+  assert.match(aboutPageSource, /pageKey === '' && <>/);
+  assert.match(aboutPageSource, /t\('aboutPageTitle'\)/);
+  assert.match(aboutPageSource, /t\('aboutPageIntro'\)/);
+  assert.doesNotMatch(aboutPageSource, /className="about-story"/);
+  assert.doesNotMatch(aboutPageSource, /about-hero-actions|t\('aboutStoryCopy'\)|t\('aboutServicesIntro'\)|t\('aboutAudienceIntro'\)|t\('aboutProcessIntro'\)|t\('aboutWhyIntro'\)/);
   assert.match(aboutPageSource, /loading && <div className="content-stack" role="status"/);
   assert.doesNotMatch(aboutPageSource, /if \(loading\) \{\s*return/);
   for (const page of ['mission-vision', 'how-it-works', 'why-choose', 'team', 'partners', 'success-stories', 'faqs']) {
     assert.ok(aboutPageSource.includes(`pageKey === '${page}'`), `missing dedicated About view: ${page}`);
     assert.ok(appSource.includes(`/about/${page}`), `missing About route: ${page}`);
   }
-  assert.match(aboutPageSource, /className="about-cta"/);
-  assert.match(aboutPageSource, /t\('aboutCtaTitle'\)/);
+  assert.doesNotMatch(aboutPageSource, /about-cta|closingCallToAction|aboutCtaTitle/);
+  assert.doesNotMatch(aboutPageSource, /onNavigate\('\/vendors'\)|onNavigate\('\/events'\)/);
+  for (const destination of ['/vendor-application', '/register']) {
+    assert.ok(aboutPageSource.includes(`destination: '${destination}'`), `missing About audience route: ${destination}`);
+  }
+  for (const contentKey of ['aboutServicePaymentsCopy', 'aboutServiceEventRegistrationCopy', 'aboutJourneyTrackCopy', 'aboutValueReliabilityCopy']) {
+    assert.ok(aboutPageSource.includes(contentKey), `missing About content: ${contentKey}`);
+  }
+  assert.match(appSource, /import aboutHeroImage from '\.\/assets\/auth-bg\.jpg'/);
+  assert.match(aboutPageSource, /alt={t\('aboutHeroImageAlt'\)}/);
+  assert.match(styleSource, /\.about-hero\{display:grid/);
+  assert.match(styleSource, /@media\(max-width:480px\)\{[\s\S]*?\.about-page \.about-step-grid/);
   assert.match(aboutPageSource, /window\.scrollTo\(0, 0\)/);
-  assert.doesNotMatch(aboutPageSource, /about-hero|about-stats|about-section-nav|sections\.map/);
+  assert.doesNotMatch(aboutPageSource, /about-stats|about-section-nav|sections\.map/);
   assert.match(appSource, /if \(routePath === '\/about'\) return <PublicPageLayout[\s\S]*?<AboutPage/);
   assert.doesNotMatch(appSource, /destination = '\/about\/mission-vision'/);
+});
+
+test('new About page copy is translated in English and Amharic', () => {
+  const keys = [
+    'aboutPageTitle', 'aboutPageIntro', 'aboutHeroImageAlt', 'aboutHeroImageCaption',
+    'aboutBecomeVendor', 'aboutCreateAccount',
+    'aboutValueTrustTitle', 'aboutValueTrustCopy', 'aboutValueTransparencyTitle', 'aboutValueTransparencyCopy',
+    'aboutValueInnovationTitle', 'aboutValueInnovationCopy', 'aboutValueSatisfactionTitle', 'aboutValueSatisfactionCopy',
+    'aboutValueConvenienceTitle', 'aboutValueConvenienceCopy', 'aboutValueProfessionalismTitle', 'aboutValueProfessionalismCopy',
+    'aboutValueReliabilityTitle', 'aboutValueReliabilityCopy',
+    'aboutServicesEyebrow', 'aboutServicesTitle', 'aboutServicesIntro',
+    'aboutServiceEventManagementTitle', 'aboutServiceEventManagementCopy', 'aboutServiceVendorDiscoveryTitle',
+    'aboutServiceVendorDiscoveryCopy', 'aboutServiceVendorBookingTitle', 'aboutServiceVendorBookingCopy',
+    'aboutServiceEventRegistrationTitle', 'aboutServiceEventRegistrationCopy', 'aboutServicePaymentsTitle',
+    'aboutServicePaymentsCopy', 'aboutServiceNotificationsTitle', 'aboutServiceNotificationsCopy',
+    'aboutServiceDashboardTitle', 'aboutServiceDashboardCopy',
+    'aboutJourneyAccountTitle', 'aboutJourneyAccountCopy', 'aboutJourneyExploreTitle', 'aboutJourneyExploreCopy',
+    'aboutJourneyFindTitle', 'aboutJourneyFindCopy', 'aboutJourneyReviewTitle', 'aboutJourneyReviewCopy',
+    'aboutJourneyRequestTitle', 'aboutJourneyRequestCopy', 'aboutJourneyCommunicateTitle', 'aboutJourneyCommunicateCopy',
+    'aboutJourneyPaymentTitle', 'aboutJourneyPaymentCopy', 'aboutJourneyTrackTitle', 'aboutJourneyTrackCopy',
+  ];
+
+  for (const key of keys) {
+    assert.equal((languageSource.match(new RegExp(`\\b${key}:`, 'g')) || []).length, 2, `${key} should exist in both languages`);
+  }
+});
+
+test('vendor application call to action renders its signed-out route', () => {
+  assert.match(vendorApplicationPageSource, /const language = useLanguage\(\)/);
+  assert.match(vendorApplicationPageSource, /if \(!user\)[\s\S]*?translate\('publicCreateVendorAccount', language\)/);
 });
 
 test('event listing exposes search, filters, sorting, and pagination through the public API', () => {
@@ -73,4 +115,14 @@ test('event listing exposes search, filters, sorting, and pagination through the
   assert.match(eventsPageSource, /getListingFiltersFromPath\(currentPath\)/);
   assert.match(eventsPageSource, /api\(`\/platform\/events\?\$\{eventListingQuery\}`\)/);
   assert.match(eventsPageSource, /pagination\.total > 0/);
+});
+
+test('service category listing uses service-scoped categories and preserves sorting', () => {
+  assert.match(serviceCategoriesSource, /scope: 'services'/);
+  assert.match(serviceCategoriesSource, /page: String\(page\), limit: String\(PAGE_SIZE\)/);
+  assert.match(servicesPageSource, /readServiceSort\(currentPath\)/);
+  assert.match(servicesPageSource, /sort: nextSort/);
+  assert.match(servicesPageSource, /serviceListingPath\(nextPage, search, category, sort\)/);
+  assert.match(servicesPageSource, /value={sort} onChange=/);
+  assert.match(servicesPageSource, /option value="highest-rated"/);
 });

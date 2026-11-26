@@ -40,7 +40,6 @@ const booking = {
 function createDatabase() {
   const statements = [];
   let currentBooking = { ...booking };
-  let insideCutoff = false;
   async function execute(sql, values = []) {
     statements.push({ sql, values });
     if (sql.includes('FROM admin_sessions s')) {
@@ -53,18 +52,13 @@ function createDatabase() {
         roles: 'Admin',
       }] : []];
     }
-    if (sql.startsWith('SELECT ? <= DATE_ADD(NOW(), INTERVAL ? HOUR)')) {
-      return [[{ inside_cutoff: insideCutoff }]];
-    }
-    if (sql.includes('SELECT COUNT(*) AS total FROM bookings b')) return [[{ total: 1 }]];
+    if (sql.includes('SELECT COUNT(*) AS total')) return [[{ total: 1 }]];
     if (sql.startsWith('SELECT b.id FROM bookings b')) return [[]];
     if (sql.startsWith('SELECT id FROM vendor_profiles')) return [[{ id: 8 }]];
     if (sql.startsWith('SELECT status, note FROM vendor_availability')) return [[]];
-    if (sql.startsWith('SELECT b.id, b.event_id, b.vendor_id, b.service_id')) return [[currentBooking]];
-    if (sql.startsWith("UPDATE bookings SET status = 'accepted'")) {
-      currentBooking = { ...currentBooking, status: 'accepted', scheduled_date: values[0] };
-    } else if (sql.startsWith('UPDATE bookings SET status = ?')) {
-      currentBooking = { ...currentBooking, status: values[0] };
+    if (sql.trimStart().startsWith('SELECT b.id, b.event_id, b.vendor_id, b.service_id')) return [[currentBooking]];
+    if (sql.startsWith('UPDATE bookings SET status = $1')) {
+      currentBooking = { ...currentBooking, status: values[0], scheduled_date: values[1] || currentBooking.scheduled_date };
     }
     return [[]];
   }
@@ -72,7 +66,6 @@ function createDatabase() {
     statements,
     resetBooking() { currentBooking = { ...booking }; },
     setBooking(values) { currentBooking = { ...booking, ...values }; },
-    setInsideCutoff(value) { insideCutoff = value; },
     async execute(...args) { return execute(...args); },
     async query() { return [[], []]; },
     async getConnection() {
@@ -123,11 +116,12 @@ test('administrator booking list supports category, status, date, and search fil
   assert.equal(result.data[0].payment_status, 'unpaid');
   assert.equal(result.data[0].can_complete, false);
   assert.equal(result.pagination.total, 1);
-  const listQuery = database.statements.find(({ sql }) => sql.startsWith('SELECT b.id, b.event_id, b.vendor_id, b.service_id'));
-  assert.match(listQuery.sql, /b\.status = \?/);
-  assert.match(listQuery.sql, /COALESCE\(s\.category_id, vp\.category_id\) = \?/);
-  assert.match(listQuery.sql, /DATE\(COALESCE\(b\.scheduled_date, e\.start_date\)\) >= \?/);
-  assert.ok(listQuery.values.some((value) => String(value) === '000021'));
+  const listQuery = database.statements.find(({ sql }) => sql.trimStart().startsWith('SELECT b.id, b.event_id, b.vendor_id, b.service_id'));
+  assert.match(listQuery.sql, /b\.status = \$\d+/);
+  assert.match(listQuery.sql, /b\.id::text = \$\d+/);
+  assert.match(listQuery.sql, /COALESCE\(s\.category_id, vp\.category_id\) = \$\d+/);
+  assert.match(listQuery.sql, /COALESCE\(b\.scheduled_date, e\.start_date\)::date >= \$\d+::date/);
+  assert.ok(listQuery.values.some((value) => String(value) === '21'));
   assert.ok(listQuery.values.includes(3));
 });
 
@@ -183,8 +177,10 @@ test('administrator confirms only after availability validation and requires can
 });
 
 test('administrator cancellations respect the configured cutoff', async () => {
-  database.setInsideCutoff(true);
-  const updatesBefore = database.statements.filter(({ sql }) => sql.startsWith('UPDATE bookings SET status = ?')).length;
+  database.setBooking({
+    scheduled_date: new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' '),
+  });
+  const updatesBefore = database.statements.filter(({ sql }) => sql.startsWith('UPDATE bookings SET status = $1')).length;
   try {
     const response = await adminRequest('/api/admin/bookings/21/status', {
       method: 'PATCH',
@@ -193,10 +189,10 @@ test('administrator cancellations respect the configured cutoff', async () => {
     });
     assert.equal(response.status, 409);
     assert.match((await response.json()).error, /cancellation cutoff/i);
-    const updatesAfter = database.statements.filter(({ sql }) => sql.startsWith('UPDATE bookings SET status = ?')).length;
+    const updatesAfter = database.statements.filter(({ sql }) => sql.startsWith('UPDATE bookings SET status = $1')).length;
     assert.equal(updatesAfter, updatesBefore);
   } finally {
-    database.setInsideCutoff(false);
+    database.resetBooking();
   }
 });
 

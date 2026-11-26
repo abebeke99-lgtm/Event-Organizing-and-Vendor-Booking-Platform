@@ -393,7 +393,7 @@ export function createPostgresAdminEventsRouter({ database }) {
     }
   });
 
-  router.patch('/events/:id/status', requirePermission('events.edit'), async (req, res, next) => {
+  router.patch('/events/:id/status', requirePermission('events.approve'), async (req, res, next) => {
     const id = eventIdSchema.safeParse(req.params.id);
     const parsed = statusActionSchema.safeParse(req.body);
     if (!id.success || !parsed.success) {

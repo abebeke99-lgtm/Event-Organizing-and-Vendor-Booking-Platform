@@ -148,7 +148,7 @@
 
 .service-listing-filters {
   display: grid;
-  grid-template-columns: minmax(180px, 2fr) minmax(180px, 1fr) auto;
+  grid-template-columns: minmax(180px, 2fr) minmax(150px, 1fr) minmax(150px, 1fr) auto;
   align-items: end;
   gap: 12px;
   padding: 14px;
@@ -163,6 +163,12 @@
 .service-listing-filters select {
   width: 100%;
   min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .service-listing-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 560px) {

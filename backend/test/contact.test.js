@@ -50,7 +50,8 @@ function createContactDatabase({ admins = [], messages = [], settings = [] } = {
     async execute(statement, values = []) {
       statements.push(statement);
       if (statement.startsWith('SELECT setting_key, setting_value')) {
-        return [settings.filter(({ setting_key }) => values.includes(setting_key)), []];
+        const keys = values.length === 1 && Array.isArray(values[0]) ? values[0] : values;
+        return [settings.filter(({ setting_key }) => keys.includes(setting_key)), []];
       }
       if (statement.startsWith('INSERT INTO contact_messages')) {
         const [referenceId, fullName, email, phone, subject, inquiryType, message, status] = values;
@@ -131,11 +132,15 @@ function createContactApp(database, { emailConfigured = false, emailSender = asy
 test('native PostgreSQL contact routes read settings and accept parameterized submissions', async () => {
   const messages = [];
   const statements = [];
+  let settingsQueryValues;
   const database = {
     dialect: 'postgres',
     async query(statement, values = []) {
       statements.push(statement);
-      if (statement.includes('FROM system_settings')) return { rows: [], rowCount: 0 };
+      if (statement.includes('FROM system_settings')) {
+        settingsQueryValues = values;
+        return { rows: [], rowCount: 0 };
+      }
       if (statement.startsWith('INSERT INTO contact_messages')) {
         messages.push(values);
         return { rows: [{ id: messages.length }], rowCount: 1 };
@@ -182,6 +187,13 @@ test('native PostgreSQL contact routes read settings and accept parameterized su
   });
 
   assert.ok(statements.some((statement) => statement.includes('ANY($1::varchar[])')));
+  assert.deepEqual(settingsQueryValues, [[
+    'support_email',
+    'support_phone',
+    'support_address',
+    'support_hours',
+    'social_links',
+  ]]);
   assert.ok(statements.some((statement) => statement.includes('VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8)')));
 });
 
@@ -278,6 +290,30 @@ test('contact API validates inputs and returns a generic database error without 
     } finally {
       console.error = previousError;
     }
+  });
+});
+
+test('contact API rejects missing required fields and messages over the database limit', async () => {
+  const database = createContactDatabase();
+  await withContactServer(createContactApp(database), async (baseUrl) => {
+    const invalidSubmissions = [
+      { ...validContactMessage, full_name: '', email: '', subject: '', message: '' },
+      { ...validContactMessage, message: 'x'.repeat(2501) },
+    ];
+
+    for (const submission of invalidSubmissions) {
+      const response = await fetch(`${baseUrl}/api/contact`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(submission),
+      });
+      assert.equal(response.status, 400);
+      const result = await response.json();
+      assert.equal(result.success, false);
+      assert.ok(Array.isArray(result.details));
+    }
+
+    assert.equal(database.messages.length, 0);
   });
 });
 

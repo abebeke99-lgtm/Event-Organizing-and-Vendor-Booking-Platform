@@ -61,7 +61,7 @@ export function createPostgresAdminSettingsRouter({ database }) {
   }
   const router = Router();
 
-  router.get('/settings', requirePermission('system.settings.manage'), async (req, res, next) => {
+  router.get('/settings', requirePermission('settings.view'), async (req, res, next) => {
     try {
       const supportedKeys = Object.keys(SYSTEM_SETTING_SCHEMAS);
       const placeholders = supportedKeys.map((_, index) => `$${index + 1}`).join(', ');

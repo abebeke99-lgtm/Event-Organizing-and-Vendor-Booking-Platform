@@ -1,17 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Eye, EyeOff, KeyRound, Mail, Pencil, Plus, Search, Shield, UserRound, X } from 'lucide-react';
+import { CalendarDays, Camera, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, KeyRound, Mail, Pencil, Plus, Search, Shield, Upload, UserRound, X } from 'lucide-react';
 import apiClient from './api/axios.js';
 import { translate, translateText } from './language.js';
 import {
   parseUserManagementQuery,
   updateUserManagementQuery,
   validateCreateUserForm,
+  validateProfilePhotoFile,
 } from './adminUserManagementUtils.js';
 import './adminUserManagement.css';
 
 const emptyForm = {
   full_name: '',
-  username: '',
   email: '',
   phone: '',
   password: '',
@@ -103,7 +103,10 @@ function UserRowActions({ user, busy, currentAdminId, onView, onEdit, onChangeRo
     user.status === 'active' && !isAdmin && React.createElement('button', {
       type: 'button', title: 'Remove user',
       'aria-label': `Delete account for ${user.full_name}`, disabled: busy,
-      onClick: () => onDelete(user)
+      onClick: () => {
+        if (typeof onDelete === 'function') onDelete(user);
+        else console.error('onDelete callback is missing or invalid');
+      }
     }, React.createElement(X, { size: 15 }))
   );
 }
@@ -121,7 +124,7 @@ function SummaryCard({ title, count, subtitle, icon }) {
 
 function SkeletonRow() {
   return React.createElement('tr', { className: 'um-skeleton-row' },
-    React.createElement('td', { colSpan: 10, className: 'um-skeleton-cell' },
+    React.createElement('td', { colSpan: 11, className: 'um-skeleton-cell' },
       React.createElement('div', { className: 'um-skeleton-cell-inner', colSpan: 10, style: { width: '50%' } }),
       React.createElement('div', { className: 'um-skeleton-cell-inner', style: { width: '30%' } }),
       React.createElement('div', { className: 'um-skeleton-cell-inner', style: { width: '20%' } })
@@ -145,18 +148,133 @@ function UserModal({
   roles,
   categories,
   rolesLoading,
+  rolesError,
+  loadRoles,
   categoriesLoading,
   busy,
+  uploadProgress,
   showPassword,
   setShowPassword,
+  setFormErrors,
   updateForm,
   onSubmit,
   onClose,
 }) {
   const isCreate = modal.type === 'create';
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef(null);
+  const photoInputRef = useRef(null);
+  const cameraVideoRef = useRef(null);
+  const mountedRef = useRef(true);
+  const [cameraStream, setCameraStream] = useState(null);
+  const photoPreview = form._profilePhotoPreview || '';
   const selectedRoleName = String(
     roles.find((role) => String(role.id) === String(form.role_id))?.name || '',
   ).toLowerCase();
+  useEffect(() => () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+  }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (photoPreview.startsWith('blob:')) return () => URL.revokeObjectURL(photoPreview);
+    return undefined;
+  }, [photoPreview]);
+  useEffect(() => {
+    if (!cameraStream || !cameraVideoRef.current) return undefined;
+    const video = cameraVideoRef.current;
+    video.srcObject = cameraStream;
+    video.play().catch(() => {
+      setFormErrors((current) => ({ ...current, _upload: translate('adminUserCameraUnavailable') }));
+    });
+    return () => {
+      cameraStream.getTracks().forEach((track) => track.stop());
+      if (video.srcObject === cameraStream) video.srcObject = null;
+    };
+  }, [cameraStream, setFormErrors]);
+
+  function setProfilePhoto(file) {
+    if (!file) return;
+    const validationMessage = validateProfilePhotoFile(file, translate);
+    if (validationMessage) {
+      setFormErrors((current) => ({ ...current, _upload: validationMessage }));
+      return;
+    }
+    const preview = URL.createObjectURL(file);
+    updateForm('_profilePhotoFile', file);
+    updateForm('_profilePhotoPreview', preview);
+    setFormErrors((current) => ({ ...current, _upload: '' }));
+    setCameraStream(null);
+  }
+
+  async function openCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setFormErrors((current) => ({ ...current, _upload: translate('adminUserCameraUnavailable') }));
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user' },
+      });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      setFormErrors((current) => ({ ...current, _upload: '' }));
+      setCameraStream(stream);
+    } catch {
+      if (!mountedRef.current) return;
+      setFormErrors((current) => ({ ...current, _upload: translate('adminUserCameraPermissionDenied') }));
+    }
+  }
+
+  function captureCameraPhoto() {
+    const video = cameraVideoRef.current;
+    if (!video?.videoWidth || !video?.videoHeight) {
+      setFormErrors((current) => ({ ...current, _upload: translate('adminUserCameraUnavailable') }));
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      setFormErrors((current) => ({ ...current, _upload: translate('adminUserCameraUnavailable') }));
+      return;
+    }
+    context.drawImage(video, 0, 0);
+    canvas.toBlob((blob) => {
+      if (!mountedRef.current) return;
+      if (!blob) {
+        setFormErrors((current) => ({ ...current, _upload: translate('adminUserCameraUnavailable') }));
+        return;
+      }
+      setProfilePhoto(new File([blob], 'eventhub-profile-photo.jpg', { type: 'image/jpeg' }));
+    }, 'image/jpeg', 0.9);
+  }
+
+  function removeProfilePhoto() {
+    updateForm('_profilePhotoFile', null);
+    updateForm('_profilePhotoPreview', '');
+    setFormErrors((current) => ({ ...current, _upload: '' }));
+    setCameraStream(null);
+  }
+
+  function closeModal() {
+    if (busy || closing || closeTimer.current) return;
+    if (!isCreate) {
+      onClose();
+      return;
+    }
+    setClosing(true);
+    closeTimer.current = window.setTimeout(onClose, 160);
+  }
+
   const formField = (name, label, options = {}) => React.createElement('label', { className: 'um-form-field' },
     React.createElement('span', null, label),
     React.createElement('input', {
@@ -170,19 +288,140 @@ function UserModal({
     formErrors[name] && React.createElement('small', { id: `um-error-${name}`, className: 'um-field-error' }, formErrors[name]),
   );
 
-  return React.createElement('div', { className: 'um-modal-backdrop', role: 'presentation' },
-    React.createElement('section', { className: 'um-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': isCreate ? translate('adminUserCreateAccount') : translate('adminUserEditInformation') },
+  return React.createElement('div', {
+    className: isCreate
+      ? `um-backdrop um-create-backdrop${closing ? ' is-closing' : ''}`
+      : 'um-backdrop',
+    role: 'presentation',
+  },
+    React.createElement('section', {
+      className: isCreate
+        ? `um-modal um-create-modal${closing ? ' is-closing' : ''}`
+        : 'um-modal',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'um-user-modal-title',
+      'aria-busy': busy,
+    },
       React.createElement('div', { className: 'um-modal-header' },
-        React.createElement('h3', null, isCreate ? translate('adminUserCreateAccount') : translate('adminUserEditInformation')),
-        React.createElement('button', { type: 'button', className: 'um-modal-close', onClick: onClose, 'aria-label': translate('adminUserCancel') },
-          React.createElement(X, { size: 18 })),
+        React.createElement('h3', { id: 'um-user-modal-title' }, isCreate ? translate('adminUserCreateAccount') : translate('adminUserEditInformation')),
+        React.createElement('button', {
+          type: 'button',
+          className: 'um-modal-close',
+          onClick: closeModal,
+          disabled: busy,
+          'aria-label': translate('adminUserCloseDialog'),
+        }, React.createElement(X, { size: 18, 'aria-hidden': true })),
       ),
-      React.createElement('form', { className: 'um-modal-form', onSubmit },
-        formField('full_name', translate('adminUserFullName')),
-        isCreate && formField('username', translate('adminUserUsername')),
-        formField('email', translate('adminUserEmailAddress'), { type: 'email', disabled: !isCreate }),
-        formField('phone', translate('adminUserPhoneNumber'), { type: 'tel' }),
+      React.createElement('form', {
+        className: `um-modal-form${isCreate ? ' um-create-form' : ''}`,
+        onSubmit,
+        noValidate: isCreate,
+      },
         isCreate && React.createElement(React.Fragment, null,
+          React.createElement('div', { className: 'um-form-section-title' }, translate('adminUserProfilePhoto')),
+          React.createElement('div', { className: 'um-profile-photo-uploader' },
+            React.createElement('div', { className: 'um-profile-photo-avatar' },
+              photoPreview
+                ? React.createElement('img', { src: photoPreview, alt: translate('adminUserPhotoPreview') })
+                : React.createElement(UserRound, { size: 30, 'aria-hidden': true }),
+            ),
+            React.createElement('div', { className: 'um-profile-photo-controls' },
+              React.createElement('strong', null, photoPreview ? translate('adminUserPhotoSelected') : translate('adminUserPhotoDefault')),
+              React.createElement('span', null, translate('adminUserPhotoRequirements')),
+              React.createElement('input', {
+                ref: photoInputRef,
+                type: 'file',
+                accept: 'image/jpeg,image/png,image/webp',
+                className: 'um-profile-photo-input',
+                'aria-label': translate('adminUserChoosePhoto'),
+                onChange: (event) => {
+                  setProfilePhoto(event.target.files?.[0]);
+                  event.target.value = '';
+                },
+              }),
+              React.createElement('div', { className: 'um-profile-photo-actions' },
+                React.createElement('button', {
+                  type: 'button',
+                  className: 'um-profile-photo-button',
+                  onClick: () => photoInputRef.current?.click(),
+                  disabled: busy,
+                }, React.createElement(Upload, { size: 15 }), translate(photoPreview ? 'adminUserChangePhoto' : 'adminUserChoosePhoto')),
+                React.createElement('button', {
+                  type: 'button',
+                  className: 'um-profile-photo-button',
+                  onClick: () => void openCamera(),
+                  disabled: busy || Boolean(cameraStream),
+                }, React.createElement(Camera, { size: 15 }), translate('adminUserCamera')),
+                photoPreview && React.createElement('button', {
+                  type: 'button',
+                  className: 'um-profile-photo-button um-profile-photo-button-remove',
+                  onClick: removeProfilePhoto,
+                  disabled: busy,
+                }, translate('adminUserRemovePhoto')),
+              ),
+            ),
+          ),
+          cameraStream && React.createElement('div', { className: 'um-camera-capture' },
+            React.createElement('video', {
+              ref: cameraVideoRef,
+              autoPlay: true,
+              playsInline: true,
+              muted: true,
+              'aria-label': translate('adminUserCameraPreview'),
+            }),
+            React.createElement('div', { className: 'um-profile-photo-actions' },
+              React.createElement('button', {
+                type: 'button',
+                className: 'um-profile-photo-button um-profile-photo-button-primary',
+                onClick: captureCameraPhoto,
+                disabled: busy,
+              }, React.createElement(Camera, { size: 15 }), translate('adminUserCapturePhoto')),
+              React.createElement('button', {
+                type: 'button',
+                className: 'um-profile-photo-button',
+                onClick: () => setCameraStream(null),
+                disabled: busy,
+              }, translate('adminUserCancelCamera')),
+            ),
+          ),
+          formErrors._upload && React.createElement('small', {
+            className: 'um-field-error um-photo-error',
+            role: 'alert',
+          }, formErrors._upload),
+          busy && form._profilePhotoFile && React.createElement('div', {
+            className: 'um-photo-progress',
+            role: 'progressbar',
+            'aria-label': translate('adminUserPhotoUploading'),
+            'aria-valuemin': 0,
+            'aria-valuemax': 100,
+            'aria-valuenow': uploadProgress || 0,
+          },
+            React.createElement('span', { style: { width: `${uploadProgress || 0}%` } }),
+            React.createElement('small', null, `${uploadProgress || 0}%`),
+          ),
+        ),
+        React.createElement('div', { className: 'um-form-section-title' }, translate('adminUserPersonalInformation')),
+        formField('full_name', translate('adminUserFullName'), {
+          required: true,
+          autoComplete: 'name',
+          placeholder: translate('adminUserFullNamePlaceholder'),
+        }),
+        formField('email', translate('adminUserEmailAddress'), {
+          required: true,
+          type: 'email',
+          autoComplete: 'email',
+          disabled: !isCreate,
+          placeholder: translate('adminUserEmailPlaceholder'),
+        }),
+        formField('phone', translate('adminUserPhoneNumber'), {
+          required: true,
+          type: 'tel',
+          autoComplete: 'tel',
+          placeholder: translate('adminUserPhonePlaceholder'),
+        }),
+        isCreate && React.createElement(React.Fragment, null,
+          React.createElement('div', { className: 'um-form-section-title' }, translate('adminUserAccountInformation')),
           React.createElement('label', { className: 'um-form-field' },
             React.createElement('span', null, translate('adminUserPassword')),
             React.createElement('span', { className: 'um-password-input' },
@@ -191,10 +430,14 @@ function UserModal({
                 type: showPassword ? 'text' : 'password',
                 value: form.password,
                 onChange: (event) => updateForm('password', event.target.value),
+                required: true,
+                autoComplete: 'new-password',
+                placeholder: translate('adminUserPassword'),
                 'aria-invalid': Boolean(formErrors.password),
               }),
               React.createElement('button', {
                 type: 'button',
+                className: 'um-password-toggle',
                 onClick: () => setShowPassword((current) => !current),
                 'aria-label': showPassword ? translate('adminUserHidePassword') : translate('adminUserShowPassword'),
               }, showPassword ? React.createElement(EyeOff, { size: 16 }) : React.createElement(Eye, { size: 16 })),
@@ -208,53 +451,78 @@ function UserModal({
               type: showPassword ? 'text' : 'password',
               value: form.confirm_password,
               onChange: (event) => updateForm('confirm_password', event.target.value),
+              required: true,
+              autoComplete: 'new-password',
+              placeholder: translate('adminUserConfirmPassword'),
               'aria-invalid': Boolean(formErrors.confirm_password),
             }),
             formErrors.confirm_password && React.createElement('small', { className: 'um-field-error' }, formErrors.confirm_password),
           ),
           React.createElement('label', { className: 'um-form-field' },
-            React.createElement('span', null, translate('adminUserRole')),
-            React.createElement('select', {
-              name: 'role_id',
-              value: form.role_id,
-              disabled: rolesLoading,
-              onChange: (event) => updateForm('role_id', event.target.value),
-              'aria-invalid': Boolean(formErrors.role_id),
-            },
-              React.createElement('option', { value: '' }, translate('adminUserChooseRole')),
-              roles.map((role) => React.createElement('option', {
-                key: role.id,
-                value: role.id,
-              }, displayRoles(role.name))),
+           React.createElement('span', null, translate('adminUserRole')),
+           rolesError && React.createElement('small', { className: 'um-field-error', role: 'alert' }, rolesError),
+           rolesError && React.createElement('button', { type: 'button', className: 'um-retry-button', onClick: loadRoles, disabled: rolesLoading }, translate('adminUserRetry')),
+           React.createElement('span', { className: 'um-select-wrap' },
+              React.createElement('select', {
+                name: 'role_id',
+                value: form.role_id,
+                disabled: rolesLoading,
+                required: true,
+                onChange: (event) => updateForm('role_id', event.target.value),
+                'aria-invalid': Boolean(formErrors.role_id),
+              },
+                React.createElement('option', { value: '' }, translate(rolesLoading ? 'adminUserLoadingRoles' : 'adminUserChooseRole')),
+                roles.map((role) => React.createElement('option', {
+                  key: role.id,
+                  value: role.id,
+                }, displayRoles(role.name))),
+              ),
+              React.createElement(ChevronDown, { size: 16, 'aria-hidden': true }),
             ),
             formErrors.role_id && React.createElement('small', { className: 'um-field-error' }, formErrors.role_id),
           ),
-          React.createElement('div', { className: 'um-form-field' },
-            React.createElement('span', null, translate('adminUserDigitalId')),
-            React.createElement('output', null, translate('adminUserDigitalIdGenerated')),
-            React.createElement('small', null, translate('adminUserDigitalIdHelp')),
-          ),
-          formField('fid_number', translate('adminUserFidNumber')),
+          React.createElement('div', { className: 'um-form-section-title' }, translate('adminUserAdditionalInformation')),
+          formField('fid_number', `${translate('adminUserFidNumber')} (${translate('adminUserOptional')})`, {
+            maxLength: 120,
+          }),
           selectedRoleName === 'vendor' && React.createElement(React.Fragment, null,
-            formField('business_name', translate('adminUserBusinessName')),
+              formField('business_name', translate('adminUserBusinessName'), { required: true }),
             React.createElement('label', { className: 'um-form-field' },
-              React.createElement('span', null, translate('adminUserServiceCategory')),
-              React.createElement('select', {
-                name: 'category_id',
-                value: form.category_id,
-                disabled: categoriesLoading,
-                onChange: (event) => updateForm('category_id', event.target.value),
-              },
-                React.createElement('option', { value: '' }, categoriesLoading ? translate('adminUserLoadingCategories') : translate('adminUserChooseCategory')),
-                categories.map((category) => React.createElement('option', { key: category.id, value: category.id }, category.name)),
+                React.createElement('span', null, translate('adminUserServiceCategory')),
+              React.createElement('span', { className: 'um-select-wrap' },
+                React.createElement('select', {
+                  name: 'category_id',
+                  value: form.category_id,
+                  disabled: categoriesLoading,
+                    required: true,
+                  onChange: (event) => updateForm('category_id', event.target.value),
+                },
+                  React.createElement('option', { value: '' }, categoriesLoading ? translate('adminUserLoadingCategories') : translate('adminUserChooseCategory')),
+                  categories.map((category) => React.createElement('option', { key: category.id, value: category.id }, category.name)),
+                ),
+                React.createElement(ChevronDown, { size: 16, 'aria-hidden': true }),
               ),
               formErrors.category_id && React.createElement('small', { className: 'um-field-error' }, formErrors.category_id),
             ),
           ),
         ),
         React.createElement('div', { className: 'um-modal-actions' },
-          React.createElement('button', { type: 'button', className: 'button secondary', onClick: onClose, disabled: busy }, translate('adminUserCancel')),
-          React.createElement('button', { type: 'submit', className: 'button', disabled: busy }, isCreate ? translate('adminUserCreateAccount') : translate('adminUserSave')),
+          React.createElement('button', {
+            type: 'button',
+            className: 'um-modal-action-button um-modal-action-secondary',
+            onClick: closeModal,
+            disabled: busy,
+          }, translate('adminUserCancel')),
+          React.createElement('button', {
+            type: 'submit',
+            className: 'um-modal-action-button um-modal-action-primary',
+            disabled: busy,
+          },
+            busy && React.createElement('span', { className: 'um-button-spinner', 'aria-hidden': true }),
+            busy
+              ? translate(isCreate ? 'adminUserCreating' : 'adminUserSaving')
+              : isCreate ? translate('adminUserCreateAccount') : translate('adminUserSaveChanges'),
+          ),
         ),
       ),
     ),
@@ -264,7 +532,7 @@ function UserModal({
 function ActionModal({ actionModal, actionForm, busy, filterRoles, updateActionForm, onSubmit, onClose }) {
   if (!actionModal) return null;
   const isRole = actionModal.type === 'role';
-  return React.createElement('div', { className: 'um-modal-backdrop', role: 'presentation' },
+  return React.createElement('div', { className: 'um-backdrop', role: 'presentation' },
     React.createElement('section', { className: 'um-modal um-action-modal', role: 'dialog', 'aria-modal': 'true' },
       React.createElement('h3', null, isRole ? translate('adminUserChangeRole') : translate('adminUserChangeStatus')),
       React.createElement('form', { onSubmit },
@@ -274,7 +542,7 @@ function ActionModal({ actionModal, actionForm, busy, filterRoles, updateActionF
             React.createElement('select', { value: actionForm.role_id, onChange: (event) => updateActionForm('role_id', event.target.value) },
               React.createElement('option', { value: '' }, translate('adminUserChooseRole')),
               filterRoles.filter((role) => !role.is_admin
-                && ['organizer', 'vendor'].includes(String(role.name).toLowerCase())).map((role) => React.createElement('option', { key: role.id, value: role.id }, displayRoles(role.name))),
+              && ['customer', 'organizer', 'vendor'].includes(String(role.name).toLowerCase())).map((role) => React.createElement('option', { key: role.id, value: role.id }, displayRoles(role.name))),
             ),
           )
           : React.createElement(React.Fragment, null,
@@ -294,6 +562,42 @@ function ActionModal({ actionModal, actionForm, busy, filterRoles, updateActionF
           React.createElement('button', { type: 'button', className: 'button secondary', onClick: onClose, disabled: busy }, translate('adminUserCancel')),
           React.createElement('button', { type: 'submit', className: 'button', disabled: busy }, translate('adminUserSave')),
         ),
+      ),
+    ),
+  );
+}
+
+function DeleteConfirmationModal({ user, busy, onCancel, onConfirmed }) {
+  const message = translate('adminUserDeleteConfirmMessage').replace('{name}', user.full_name);
+  return React.createElement('div', { className: 'um-backdrop', role: 'presentation' },
+    React.createElement('section', {
+      className: 'um-modal um-delete-confirmation',
+      role: 'alertdialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'um-delete-title',
+      'aria-describedby': 'um-delete-message',
+      'aria-busy': busy,
+    },
+      React.createElement('div', { className: 'um-modal-heading' },
+        React.createElement('h3', { id: 'um-delete-title' }, translate('adminUserDeleteTitle')),
+      ),
+      React.createElement('p', { id: 'um-delete-message' }, message),
+      React.createElement('div', { className: 'um-modal-actions' },
+        React.createElement('button', {
+          type: 'button',
+          className: 'button secondary',
+          onClick: onCancel,
+          disabled: busy,
+        }, translate('adminUserCancel')),
+        React.createElement('button', {
+          type: 'button',
+          className: 'button um-delete-confirm-button',
+          onClick: () => {
+            if (typeof onConfirmed === 'function') onConfirmed(user.id);
+            else console.error('onConfirmed callback is missing or invalid');
+          },
+          disabled: busy,
+        }, busy ? translate('adminUserDeleting') : translate('adminUserDelete')),
       ),
     ),
   );
@@ -319,10 +623,12 @@ function AdminUserManagement(props) {
   const [users, setUsers] = useState(initialUsers ?? []);
   const [roles, setRoles] = useState([]);
   const [rolesLoading, setRolesLoading] = useState(true);
+  const [rolesError, setRolesError] = useState('');
   const [categories, setCategories] = useState([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [filterRoles, setFilterRoles] = useState([]);
   const [pagination, setPagination] = useState({ ...initialPagination, total: initialUsers?.length ?? 0 });
+  const [summary, setSummary] = useState({ totalUsers: 0, activeUsers: 0, suspendedUsers: 0, newThisMonth: 0 });
   const [loading, setLoading] = useState(initialUsers === null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -335,14 +641,18 @@ function AdminUserManagement(props) {
   const [formErrors, setFormErrors] = useState({});
   const [actionModal, setActionModal] = useState(null);
   const [actionForm, setActionForm] = useState({});
+  const [deleteUserTarget, setDeleteUserTarget] = useState(null);
   const [selectedUser, setSelectedUser] = useState(null);
   const [userDetails, setUserDetails] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [skeletonUsers, setSkeletonUsers] = useState(true);
   const [hasError, setHasError] = useState(false);
   const requestId = useRef(0);
+  const deletionInFlight = useRef(false);
+  const rolesRequestRef = useRef(null);
 
   const loadUsers = useCallback(async (page, nextFilters, pageSize) => {
     const request = ++requestId.current;
@@ -356,6 +666,7 @@ function AdminUserManagement(props) {
       if (request !== requestId.current) return;
       setUsers(response.data.data);
       setPagination(response.data.pagination);
+      if (response.data.summary) setSummary(response.data.summary);
       setSkeletonUsers(false);
     } catch (issue) {
       if (request === requestId.current) {
@@ -368,6 +679,33 @@ function AdminUserManagement(props) {
     }
   }, []);
 
+  const loadRoles = useCallback(async () => {
+    if (rolesRequestRef.current) return rolesRequestRef.current;
+    setRolesLoading(true);
+    setRolesError('');
+    const request = apiClient.get('/admin/roles', { params: { pageSize: 100 } })
+      .then((response) => {
+        const payload = response && response.data ? response.data : null;
+        const allRoles = Array.isArray(payload && payload.data)
+          ? payload.data
+          : (Array.isArray(payload) ? payload : []);
+        setFilterRoles(allRoles);
+        setRoles(allRoles.filter((role) => role && role.is_active
+          && ['customer', 'organizer', 'vendor'].includes(String(role.name || '').toLowerCase())));
+      })
+      .catch((issue) => {
+        const message = (issue && issue.message) || translate('adminUserRolesLoadFailed');
+        setRolesError(message);
+        setError((current) => current || message);
+      })
+      .finally(() => {
+        setRolesLoading(false);
+        rolesRequestRef.current = null;
+      });
+    rolesRequestRef.current = request;
+    return request;
+  }, []);
+
   useEffect(() => {
     if (!focusId || loading || openedFocus.current === focusId) return;
     const user = users.find((row) => Number(row.id) === Number(focusId));
@@ -378,20 +716,18 @@ function AdminUserManagement(props) {
   }, [focusId, loading, users]);
 
   useEffect(() => {
-    apiClient.get('/admin/roles', { params: { pageSize: 100 } })
-      .then((response) => {
-        const allRoles = response.data.data;
-        setFilterRoles(allRoles);
-        setRoles(allRoles.filter((role) => role.is_active
-          && ['organizer', 'vendor'].includes(String(role.name).toLowerCase())));
-      })
-      .catch((issue) => setError((current) => current || issue.message || translate('adminUserRolesLoadFailed')))
-      .finally(() => setRolesLoading(false));
+    loadRoles();
     apiClient.get('/admin/categories', { params: { pageSize: 100, status: 'active' } })
-      .then((response) => setCategories(response.data.data))
+      .then((response) => {
+        const payload = response && response.data ? response.data : null;
+        const allCategories = Array.isArray(payload && payload.data)
+          ? payload.data
+          : (Array.isArray(payload) ? payload : []);
+        setCategories(allCategories);
+      })
       .catch((issue) => setError((current) => current || issue.message || translate('adminUserCategoriesLoadFailed')))
       .finally(() => setCategoriesLoading(false));
-  }, []);
+  }, [loadRoles]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -451,7 +787,10 @@ function AdminUserManagement(props) {
     setForm(emptyForm);
     setFormErrors({});
     setCreatedDigitalId('');
+    setUploadProgress(0);
+    setShowPassword(false);
     setModal({ type: 'create' });
+    if (filterRoles.length === 0 || rolesError) loadRoles();
   }
 
   function startEdit(user) {
@@ -479,40 +818,56 @@ function AdminUserManagement(props) {
     setNotice('');
     setCreatedDigitalId('');
     if (modal.type === 'create') {
-      const vendorRoleId = roles.find((role) => String(role.name).toLowerCase() === 'vendor')?.id;
       const allowedRoleIds = roles.map((role) => role.id);
-      const validationErrors = validateCreateUserForm(form, translate, vendorRoleId, allowedRoleIds);
+      const validationErrors = validateCreateUserForm(form, translate, allowedRoleIds, roles);
       setFormErrors(validationErrors);
       if (Object.keys(validationErrors).length) return;
     }
     setBusy(true);
+    setUploadProgress(0);
     try {
       if (modal.type === 'edit' && !window.confirm(translateText(`Save profile changes for ${modal.user.full_name}?`))) return;
-      const payload = { ...form, phone: form.phone.trim() || null };
+      const photoFile = form._profilePhotoFile;
+      const formPayload = Object.fromEntries(
+        Object.entries(form).filter(([key]) => !key.startsWith('_profilePhoto')),
+      );
+      const basePayload = { ...formPayload, phone: form.phone.trim() || null };
       if (modal.type === 'create') {
-        payload.role_id = Number(payload.role_id);
-        const selectedRoleName = String(roles.find((role) => String(role.id) === String(payload.role_id))?.name || '').toLowerCase();
+        const selectedRoleName = String(roles.find((role) => String(role.id) === String(basePayload.role_id))?.name || '').toLowerCase();
         if (selectedRoleName === 'vendor') {
-          if (!payload.business_name) delete payload.business_name;
-          if (payload.category_id) payload.category_id = Number(payload.category_id);
-          else delete payload.category_id;
+          if (!basePayload.business_name) delete basePayload.business_name;
+          if (basePayload.category_id) basePayload.category_id = Number(basePayload.category_id);
+          else delete basePayload.category_id;
         } else {
-          delete payload.business_name;
-          delete payload.category_id;
+          delete basePayload.business_name;
+          delete basePayload.category_id;
         }
-        const response = await apiClient.post('/admin/users', payload);
+        let payload = basePayload;
+        const requestOptions = {};
+        if (photoFile) {
+          const formData = new FormData();
+          Object.entries(basePayload).forEach(([key, value]) => {
+            if (value !== undefined && value !== null) formData.append(key, String(value));
+          });
+          formData.append('profile_photo', photoFile);
+          payload = formData;
+          requestOptions.onUploadProgress = (event) => {
+            if (event.total) setUploadProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+          };
+        }
+        const response = await apiClient.post('/admin/users', payload, requestOptions);
         setCreatedDigitalId(response.data.data.digital_id);
         setNotice(translate('adminUserCreated'));
       } else {
-        delete payload.username;
-        delete payload.email;
-        delete payload.role_id;
-        delete payload.business_name;
-        delete payload.category_id;
-        delete payload.password;
-        delete payload.confirm_password;
-        delete payload.fid_number;
-        await apiClient.patch(`/admin/users/${modal.user.id}`, payload);
+        delete basePayload.username;
+        delete basePayload.email;
+        delete basePayload.role_id;
+        delete basePayload.business_name;
+        delete basePayload.category_id;
+        delete basePayload.password;
+        delete basePayload.confirm_password;
+        delete basePayload.fid_number;
+        await apiClient.patch(`/admin/users/${modal.user.id}`, basePayload);
         setNotice(translate('adminUserUpdated'));
       }
       setModal(null);
@@ -522,6 +877,16 @@ function AdminUserManagement(props) {
         setFormErrors((current) => ({ ...current, email: translate('adminUserEmailExists') }));
       } else if (modal?.type === 'create' && issue.status === 409 && /phone|ስልክ/i.test(issue.message || '')) {
         setFormErrors((current) => ({ ...current, phone: translate('adminUserPhoneExists') }));
+      } else if (modal?.type === 'create' && Array.isArray(issue.details)) {
+        setFormErrors((current) => ({
+          ...current,
+          ...Object.fromEntries(issue.details
+            .filter((detail) => typeof detail.field === 'string')
+            .map((detail) => [detail.field, detail.message])),
+        }));
+        setError(issue.message || 'Please correct the highlighted fields.');
+      } else if (modal?.type === 'create' && issue.status === 400 && /profile photo|image|photo/i.test(issue.message || '')) {
+        setFormErrors((current) => ({ ...current, _upload: issue.message }));
       } else {
         setError(issue.message || 'The user could not be saved.');
       }
@@ -596,6 +961,30 @@ function AdminUserManagement(props) {
     }
   }
 
+  const exportUsers = useCallback(async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await apiClient.get('/admin/users/export', { responseType: 'blob' });
+      const blob = response.data instanceof Blob
+        ? response.data
+        : new Blob([response.data], { type: 'text/csv;charset=utf-8' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'eventhub-users.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      setNotice(translate('adminUserExportComplete'));
+    } catch (issue) {
+      setError(issue.message || translate('adminUserExportFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
   async function openUserDetails(user) {
     setSelectedUser(user);
     setUserDetails(null);
@@ -615,16 +1004,48 @@ function AdminUserManagement(props) {
     }
   }
 
-  function deleteUser(user, onConfirmed) {
-    if (!window.confirm(translateText(`Are you sure you want to delete ${user.full_name}? This will soft-delete the account and preserve all booking, audit, and financial records.`))) return;
-    onConfirmed();
+  function openDeleteConfirmation(user) {
+    if (!user || user.id == null) {
+      setError(translate('adminUserDeleteFailed'));
+      return;
+    }
+    setError('');
+    setNotice('');
+    setDeleteUserTarget(user);
+  }
+
+  async function deleteUser(userId) {
+    if (busy || deletionInFlight.current) return;
+    const id = Number(userId);
+    if (!Number.isSafeInteger(id) || id < 1) {
+      setError(translate('adminUserDeleteFailed'));
+      return;
+    }
+    deletionInFlight.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiClient.delete(`/admin/users/${id}`);
+      setDeleteUserTarget(null);
+      setNotice(translate('adminUserDeleted'));
+      const nextPage = users.length === 1 && pagination.page > 1
+        ? pagination.page - 1
+        : pagination.page;
+      await loadUsers(nextPage, filters, pagination.pageSize);
+    } catch (issue) {
+      setError(issue.message || translate('adminUserDeleteFailed'));
+    } finally {
+      deletionInFlight.current = false;
+      setBusy(false);
+    }
   }
 
   const totalPages = Math.max(1, Math.ceil(pagination.total / pagination.pageSize));
   const firstItem = pagination.total ? (pagination.page - 1) * pagination.pageSize + 1 : 0;
   const lastItem = Math.min(pagination.page * pagination.pageSize, pagination.total);
 
-  function renderTableRow(user, busy, currentAdminId, onView, onEdit, onChangeRole, onSuspend, onActivate, onResetPassword, onDelete) {
+  function renderTableRow(user, busy, currentAdminId, actions) {
     return React.createElement('tr', { key: user.id },
       React.createElement('td', { style: { display: 'block' } }, React.createElement('strong', { className: 'um-user-name' }, user.full_name)),
       React.createElement('td', null, React.createElement('span', { className: 'um-user-email' }, user.email)),
@@ -637,17 +1058,19 @@ function AdminUserManagement(props) {
       React.createElement('td', null, displayDate(user.created_at)),
       React.createElement('td', null, Number(user.bookings_count || 0)),
       React.createElement('td', null,
-        UserRowActions({ user, busy, currentAdminId, onView, onEdit, onChangeRole, onSuspend, onActivate, onResetPassword, onDelete })
+        UserRowActions({ user, busy, currentAdminId, ...actions })
       )
     );
   }
 
-  function getTableRows(users, busy, currentAdminId, onView, onEdit, onChangeRole, onSuspend, onActivate, onResetPassword, onDelete) {
-    const rows = users.map(user => renderTableRow(user, busy, currentAdminId, onView, onEdit, onChangeRole, onSuspend, onActivate, onResetPassword, onDelete));
-    return rows;
-  }
-
-  const tableRows = getTableRows(users, busy, currentAdminId, openUserDetails, startEdit, startRoleChange, startStatusChange, initiatePasswordReset, deleteUser);
+  const tableRows = users.map((user) => renderTableRow(user, busy, currentAdminId, {
+    onView: openUserDetails,
+    onEdit: startEdit,
+    onChangeRole: startRoleChange,
+    onSuspend: startStatusChange,
+    onResetPassword: initiatePasswordReset,
+    onDelete: openDeleteConfirmation,
+  }));
 
   function renderNoContent() {
     if (loading) {
@@ -657,6 +1080,8 @@ function AdminUserManagement(props) {
             React.createElement('tr', null,
               React.createElement('th', null, translate('adminUserFullName')),
               React.createElement('th', null, translate('adminUserEmailAddress')),
+              React.createElement('th', null, 'Digital ID'),
+              React.createElement('th', null, 'FID Number (D/F)'),
               React.createElement('th', null, translate('adminUserPhoneNumber')),
               React.createElement('th', null, translate('adminUserLastLogin')),
               React.createElement('th', null, translate('adminUserRole')),
@@ -675,7 +1100,7 @@ function AdminUserManagement(props) {
     if (users.length === 0) {
       return React.createElement('div', { className: 'um-empty-state' },
         React.createElement(UserRound, { size: 28 }),
-        React.createElement('strong', null, translate('no users found')),
+        React.createElement('strong', null, translate('adminUserEmpty')),
         React.createElement('span', null, 'Try changing your search or filters.')
       );
     }
@@ -691,10 +1116,16 @@ function AdminUserManagement(props) {
         React.createElement('h2', null, translate('userManagement')),
         React.createElement('p', { className: 'muted' }, translate('adminUserDescription'))
       ),
-      React.createElement('button', {
-        type: 'button', className: 'button um-create-button',
-        onClick: startCreate
-      }, React.createElement(Plus, { size: 16 }), ' ', translate('adminUserCreate'))
+      React.createElement('div', { className: 'um-heading-actions' },
+        React.createElement('button', {
+          type: 'button', className: 'button secondary',
+          onClick: exportUsers, disabled: busy
+        }, translate('adminUserExportCSV')),
+        React.createElement('button', {
+          type: 'button', className: 'button um-create-button',
+          onClick: startCreate
+        }, React.createElement(Plus, { size: 16 }), ' ', translate('adminUserCreate'))
+      )
     ),
     hasError && React.createElement(ErrorCard, { message: error, onRetry: () => setHasError(false) }),
     error && React.createElement('div', { className: 'alert error', role: 'alert' },
@@ -718,21 +1149,21 @@ function AdminUserManagement(props) {
       display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16, marginBottom: 24
     } },
       React.createElement(SummaryCard, {
-        title: 'adminUserTotalUsers', count: pagination.total,
+        title: 'adminUserTotalUsers', count: summary.totalUsers,
         subtitle: 'adminUserTotalUsersDescription', icon: React.createElement(UserRound, { size: 24 })
       }),
       React.createElement(SummaryCard, {
         title: 'adminUserActiveUsers',
-        count: pagination.total > 0 ? Math.max(0, pagination.total - (users.filter(u => u.status === 'suspended').length || 0) || 0) : 0,
+        count: summary.activeUsers,
         subtitle: 'adminUserActiveUsersDescription', icon: React.createElement(UserRound, { size: 24 })
       }),
       React.createElement(SummaryCard, {
         title: 'adminUserSuspendedUsers',
-        count: users.filter(u => u.status === 'suspended').length,
+        count: summary.suspendedUsers,
         subtitle: 'adminUserSuspendedUsersDescription', icon: React.createElement(EyeOff, { size: 24 })
       }),
       React.createElement(SummaryCard, {
-        title: 'adminUserNewThisMonth', count: 0,
+        title: 'adminUserNewThisMonth', count: summary.newThisMonth,
         subtitle: 'adminUserNewThisMonthDescription', icon: React.createElement(CalendarDays, { size: 24 })
       })
     ),
@@ -741,21 +1172,21 @@ function AdminUserManagement(props) {
       React.createElement('label', { className: 'um-search' },
         React.createElement(Search, { size: 16 }),
         React.createElement('input', {
-          'aria-label': 'Search users',
-          placeholder: 'Search name, email, phone, or ID',
+          'aria-label': translate('adminUserSearch'),
+          placeholder: translate('adminUserSearchPlaceholder'),
           maxLength: 120,
           value: searchInput,
           onChange: (e) => setSearchInput(e.target.value)
         }),
-        React.createElement('button', { type: 'submit' }, 'Search')
+        React.createElement('button', { type: 'submit' }, translate('adminUserSearch'))
       ),
       React.createElement('label', { className: 'um-filter' },
-        React.createElement('span', null, 'Role'),
+        React.createElement('span', null, translate('adminUserRole')),
         React.createElement('select', {
           value: filters.role,
           onChange: (e) => changeFilter('role', e.target.value)
         },
-          React.createElement('option', { value: '' }, 'All roles'),
+          React.createElement('option', { value: '' }, translate('adminUserAllRoles')),
           filterRoles.map((role) => React.createElement('option', { key: role.name, value: role.name }, displayRoles(role.name)))
         )
       ),
@@ -765,12 +1196,12 @@ function AdminUserManagement(props) {
           value: filters.status,
           onChange: (e) => changeFilter('status', e.target.value)
         },
-          React.createElement('option', { value: '' }, 'All statuses'),
+          React.createElement('option', { value: '' }, translate('adminUserAllStatuses')),
           userFilterStatusOptions.map((status) => React.createElement('option', { key: status, value: status }, statusLabel(status)))
         )
       ),
       React.createElement('label', { className: 'um-filter' },
-        React.createElement('span', null, 'Registered from'),
+        React.createElement('span', null, translate('adminUserRegisteredFrom')),
         React.createElement('input', {
           type: 'date', value: filters.dateFrom,
           max: filters.dateTo || undefined,
@@ -779,7 +1210,7 @@ function AdminUserManagement(props) {
         )
       ),
       React.createElement('label', { className: 'um-filter' },
-        React.createElement('span', null, 'Registered to'),
+        React.createElement('span', null, translate('adminUserRegisteredTo')),
         React.createElement('input', {
           type: 'date', value: filters.dateTo, min: filters.dateFrom || undefined,
           onChange: (e) => changeFilter('dateTo', e.target.value)
@@ -787,7 +1218,7 @@ function AdminUserManagement(props) {
         )
       ),
       React.createElement('label', { className: 'um-filter' },
-        React.createElement('span', null, 'Sort by'),
+        React.createElement('span', null, translate('adminUserSortBy')),
         React.createElement('select', {
           value: `${filters.sortBy}:${filters.sortDirection}`,
           onChange: (e) => {
@@ -803,12 +1234,12 @@ function AdminUserManagement(props) {
             }
           }
         },
-          React.createElement('option', { value: 'created_at:desc' }, 'Newest first'),
-          React.createElement('option', { value: 'created_at:asc' }, 'Oldest first'),
-          React.createElement('option', { value: 'full_name:asc' }, 'Name A–Z'),
-          React.createElement('option', { value: 'full_name:desc' }, 'Name Z–A'),
-          React.createElement('option', { value: 'email:asc' }, 'Email A–Z'),
-          React.createElement('option', { value: 'id:desc' }, 'ID newest')
+          React.createElement('option', { value: 'created_at:desc' }, translate('adminUserNewestFirst')),
+          React.createElement('option', { value: 'created_at:asc' }, translate('adminUserOldestFirst')),
+          React.createElement('option', { value: 'full_name:asc' }, translate('adminUserSortNameAZ')),
+          React.createElement('option', { value: 'full_name:desc' }, translate('adminUserSortNameZA')),
+          React.createElement('option', { value: 'email:asc' }, translate('adminUserSortEmailAZ')),
+          React.createElement('option', { value: 'id:desc' }, translate('adminUserSortIdNewest'))
         )
       )
     ),
@@ -877,12 +1308,16 @@ function AdminUserManagement(props) {
       form,
       formErrors,
       roles,
+      rolesError,
+      loadRoles,
       categories,
       rolesLoading,
       categoriesLoading,
       busy,
+      uploadProgress,
       showPassword,
       setShowPassword,
+      setFormErrors,
       updateForm,
       onSubmit: saveUser,
       onClose: () => setModal(null),
@@ -895,6 +1330,14 @@ function AdminUserManagement(props) {
       updateActionForm,
       onSubmit: saveSensitiveChange,
       onClose: () => setActionModal(null),
+    }),
+    deleteUserTarget && React.createElement(DeleteConfirmationModal, {
+      user: deleteUserTarget,
+      busy,
+      onCancel: () => {
+        if (!busy) setDeleteUserTarget(null);
+      },
+      onConfirmed: deleteUser,
     }),
   );
 }

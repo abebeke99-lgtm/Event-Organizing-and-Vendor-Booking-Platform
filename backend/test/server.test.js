@@ -30,7 +30,7 @@ test('database pool uses the Neon URL with verified TLS and bounded connections'
   assert.equal(connectionUrl.searchParams.get('sslmode'), 'verify-full');
   assert.deepEqual(config.ssl, { rejectUnauthorized: true });
   assert.equal(config.max, 4);
-  assert.equal(config.connectionTimeoutMillis, 15000);
+  assert.equal(config.connectionTimeoutMillis, 5000);
 });
 
 test('database configuration rejects obsolete host and credential variables', () => {
@@ -92,7 +92,7 @@ test('database configuration rejects local PostgreSQL endpoints when Neon is req
 test('database pool has a bounded connection timeout', () => {
   const config = createDatabaseConfig(databaseCredentials);
 
-  assert.equal(config.connectionTimeoutMillis, 15000);
+  assert.equal(config.connectionTimeoutMillis, 5000);
 });
 
 test('database verifier executes the PostgreSQL database identity query', async () => {
@@ -502,6 +502,33 @@ test('local CORS preflight permits credentialed API methods and required headers
   }
 });
 
+test('production CORS allows the verified Netlify frontend origin', async () => {
+  const previousOrigin = process.env.WEB_ORIGIN;
+  const previousEnvironment = process.env.NODE_ENV;
+  delete process.env.WEB_ORIGIN;
+  process.env.NODE_ENV = 'production';
+  const corsApp = createApp({ database: { async query() {} } });
+  if (previousOrigin === undefined) delete process.env.WEB_ORIGIN;
+  else process.env.WEB_ORIGIN = previousOrigin;
+  if (previousEnvironment === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousEnvironment;
+  const corsServer = corsApp.listen(0, '127.0.0.1');
+  await once(corsServer, 'listening');
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${corsServer.address().port}/api/platform/categories`, {
+      headers: { Origin: 'https://infobekele.netlify.app' },
+    });
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://infobekele.netlify.app');
+    assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
+  } finally {
+    await new Promise((resolve, reject) => {
+      corsServer.close((error) => error ? reject(error) : resolve());
+      corsServer.closeAllConnections();
+    });
+  }
+});
+
 test('production CORS does not allow local development origins', async () => {
   const previousOrigin = process.env.WEB_ORIGIN;
   const previousEnvironment = process.env.NODE_ENV;
@@ -548,7 +575,7 @@ test('database health route returns ready only after a successful database query
   const response = await fetch(`${baseUrl}/api/health`);
 
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: 'ok', db: true });
+  assert.deepEqual(await response.json(), { status: 'ok', database: 'connected' });
   assert.equal(healthQueryCount, 1);
 });
 
@@ -556,7 +583,7 @@ test('database readiness route succeeds only after a successful database query',
   const response = await fetch(`${baseUrl}/api/ready`);
 
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: 'ok', db: true });
+  assert.deepEqual(await response.json(), { status: 'ok', database: 'connected' });
   assert.equal(healthQueryCount, 2);
 });
 
@@ -588,7 +615,7 @@ test('database readiness route returns unavailable and a safe failure code when 
     }
 
     assert.equal(response.status, 503);
-    assert.deepEqual(body, { status: 'ok', db: false });
+    assert.deepEqual(body, { status: 'error', database: 'unavailable' });
     assert.equal(Object.hasOwn(body, 'error'), false);
     assert.doesNotMatch(JSON.stringify(body), /health-test-secret/);
     assert.doesNotMatch(loggedErrors.join(' '), /health-test-secret/);
@@ -611,7 +638,7 @@ test('PostgreSQL health route reports the PostgreSQL response shape', async () =
   try {
     const response = await fetch(`http://127.0.0.1:${postgresServer.address().port}/api/health`);
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { status: 'ok', db: true });
+    assert.deepEqual(await response.json(), { status: 'ok', database: 'connected' });
   } finally {
     await new Promise((resolve, reject) => {
       postgresServer.close((error) => error ? reject(error) : resolve());
@@ -658,8 +685,8 @@ test('mounted protected API routes reach authorization instead of the 404 handle
 test('anonymous administrator session checks do not consume sign-in rate limits', async () => {
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const response = await fetch(`${baseUrl}/api/auth/me`);
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { user: null });
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: 'Authentication required.' });
   }
 });
 
@@ -671,15 +698,11 @@ test('anonymous platform session checks do not consume sign-in rate limits', asy
   }
 });
 
-test('successful session checks do not exhaust session probe rate limits', async () => {
-  for (const [path, expected] of [
-    ['/api/auth/me', { user: null }],
-  ]) {
-    for (let attempt = 0; attempt < 65; attempt += 1) {
-      const response = await fetch(`${baseUrl}${path}`);
-      assert.equal(response.status, 200);
-      assert.deepEqual(await response.json(), expected);
-    }
+test('anonymous auth probes remain unauthorized without exhausting sign-in rate limits', async () => {
+  for (let attempt = 0; attempt < 65; attempt += 1) {
+    const response = await fetch(`${baseUrl}/api/auth/me`);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: 'Authentication required.' });
   }
 });
 

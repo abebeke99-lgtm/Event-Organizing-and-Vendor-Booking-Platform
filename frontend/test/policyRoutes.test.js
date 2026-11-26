@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const searchSource = await readFile(new URL('../src/HomepageSearch.jsx', import.meta.url), 'utf8');
 const footerSource = await readFile(new URL('../src/AppFooter.js', import.meta.url), 'utf8');
 
 test('footer policy links have their own direct public routes', () => {
@@ -14,5 +15,5 @@ test('footer policy links have their own direct public routes', () => {
 
 test('service category detail links use the service taxonomy route', () => {
   assert.match(appSource, /routePath\.startsWith\('\/service-categories\/'\)/);
-  assert.match(appSource, /path: `\/service-categories\/\$\{encodeURIComponent\(category\.slug \|\| category\.name\)\}`/);
+  assert.match(searchSource, /`\/service-categories\/\$\{encodeURIComponent\(item\.slug \|\| item\.name\)\}`/);
 });

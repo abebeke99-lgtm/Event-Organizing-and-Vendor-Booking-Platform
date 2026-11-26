@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { buildRoleRedirect, hashToken } from '../lib/authFlow.js';
 import {
   emailSchema,
   parseLoginIdentifier,
+  parseLoginPhoneIdentifier,
   publicRegistrationSchema,
   strongPasswordSchema,
 } from '../lib/accountValidation.js';
@@ -20,9 +22,11 @@ import { getSystemLockState } from '../lib/rbac.js';
 import { newSessionToken } from '../lib/security.js';
 import { isTransientPostgresError } from '../lib/postgresRetry.js';
 import { normalizeDatabaseAdapter } from '../db.js';
+import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import {
   getPasswordResetEmailConfig,
   getSmtpDiagnostic,
+  sendAccountVerificationOtpEmail,
   sendPasswordChangedEmail,
   sendPasswordResetOtpEmail,
 } from '../lib/passwordResetEmail.js';
@@ -33,11 +37,15 @@ import {
   verifyPasswordResetCode,
 } from '../lib/passwordResetSecurity.js';
 
-const publicRegistrationRoles = new Set(['customer', 'organizer', 'vendor']);
 const registrationLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 5,
   message: 'Too many registration attempts. Please try again later.',
+});
+const passwordRecoveryLimiter = createAuthRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  message: 'Too many password recovery attempts. Please try again later.',
 });
 const resetIpLimits = {
   forgot: createAuthRateLimiter({ windowMs: 15 * 60 * 1000, limit: 20, message: 'Too many requests. Please try again later.' }),
@@ -64,6 +72,24 @@ const resetEmailLimits = {
     keyGenerator: (req) => hashPasswordResetEmailKey(req.body?.email),
   }),
 };
+const verificationIpLimits = {
+  request: createAuthRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10, message: 'Too many verification requests. Please try again later.' }),
+  verify: createAuthRateLimiter({ windowMs: 15 * 60 * 1000, limit: 20, message: 'Too many verification attempts. Please try again later.' }),
+};
+const verificationEmailLimits = {
+  request: createAuthRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    message: 'Too many verification requests. Please try again later.',
+    keyGenerator: (req) => hashPasswordResetEmailKey(req.body?.email),
+  }),
+  verify: createAuthRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    message: 'Too many verification attempts. Please try again later.',
+    keyGenerator: (req) => hashPasswordResetEmailKey(req.body?.email),
+  }),
+};
 const setPasswordLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 8,
@@ -77,6 +103,36 @@ const loginLimiter = createAuthRateLimiter({
 });
 function clearSessionCookie(res) {
   res.clearCookie('platform_session', getCookieOptions());
+}
+
+function setAdminSessionCookie(res, token, rememberMe = false) {
+  res.cookie('admin_session', token, getCookieOptions({
+    maxAge: rememberMe ? REMEMBERED_SESSION_LIFETIME_MS : SESSION_LIFETIME_MS,
+  }));
+}
+
+function logRegistrationStep(req, step, startedAt, outcome = 'ok') {
+  console.info('[auth.register]', {
+    requestId: req.requestId || null,
+    step,
+    outcome,
+    durationMs: Math.round(performance.now() - startedAt),
+  });
+}
+
+function scheduleRegistrationNotifications(database, req, details) {
+  setImmediate(() => {
+    const startedAt = performance.now();
+    void inTransaction(database, (tx) => createRegistrationNotifications(tx, details))
+      .then(() => logRegistrationStep(req, 'admin-notifications', startedAt))
+      .catch((error) => {
+        console.error('[auth.register] admin notifications failed', {
+          requestId: req.requestId || null,
+          durationMs: Math.round(performance.now() - startedAt),
+          errorCode: typeof error?.code === 'string' ? error.code : 'UNCLASSIFIED',
+        });
+      });
+  });
 }
 
 function query(database, sql, values = []) {
@@ -171,6 +227,8 @@ export function createPostgresAuthRouter({
   adminNamespace = false,
   otpHmacSecret = process.env.OTP_HMAC_SECRET,
   otpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES || '10',
+  verificationOtpGenerator = createPasswordResetCode,
+  accountVerificationEmailSender = sendAccountVerificationOtpEmail,
   resetOtpEmailSender = sendPasswordResetOtpEmail,
   passwordChangedEmailSender = sendPasswordChangedEmail,
   emailConfiguration = getPasswordResetEmailConfig(),
@@ -180,6 +238,48 @@ export function createPostgresAuthRouter({
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   const router = Router();
+
+  if (!adminNamespace) {
+    router.patch('/preferences/language', requirePlatformUser, async (req, res, next) => {
+      const parsed = z.object({ language: z.enum(['en', 'am']) }).strict().safeParse(req.body || {});
+      if (!parsed.success) return res.status(400).json({ error: 'Choose a supported language.' });
+      try {
+        await query(database, 'UPDATE users SET preferred_language = $1 WHERE id = $2', [
+          parsed.data.language,
+          req.platformUser.id,
+        ]);
+        return res.json({ data: { language: parsed.data.language } });
+      } catch (error) {
+        return next(error);
+      }
+    });
+    router.post('/password-recovery', passwordRecoveryLimiter, async (req, res, next) => {
+      const parsed = z.object({
+        email: z.string().trim().min(1).max(254),
+      }).strict().safeParse(req.body || {});
+      if (!parsed.success) return res.status(400).json({ message: 'Enter a valid username or email and password.' });
+      try {
+        const identifier = parseLoginIdentifier(parsed.data.email);
+        if (!identifier) return res.status(400).json({ message: 'Enter a valid username or email and password.' });
+        const result = await query(
+          database,
+          `SELECT u.id, u.email, u.status FROM users u WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1 LIMIT 1`,
+          [identifier],
+        );
+        const user = result.rows[0];
+        if (!user || !user.password_hash) return res.status(401).json({ message: 'Invalid username/email or password' });
+        if (user.status !== 'active') {
+          const message = user.status === 'pending'
+            ? 'This account is pending verification. Complete account verification before signing in.'
+            : 'This account is inactive. Contact support for assistance.';
+          return res.status(403).json({ message });
+        }
+        return res.json({ data: { userId: user.id } });
+      } catch (error) {
+        return next(error);
+      }
+    });
+  }
 
   router.get('/availability', async (req, res, next) => {
     try {
@@ -209,47 +309,75 @@ export function createPostgresAuthRouter({
   });
 
   router.post('/register', registrationLimiter, async (req, res, next) => {
-    if (String(req.body?.accountType || '').toLowerCase() === 'admin') {
-      return res.status(403).json({ error: 'Admin accounts can only be created by an authorized administrator.' });
-    }
+    const requestStartedAt = performance.now();
+    let activeStep = 'validation';
     const parsed = publicRegistrationSchema.safeParse(req.body || {});
+    logRegistrationStep(req, 'validation', requestStartedAt, parsed.success ? 'ok' : 'invalid');
     if (!parsed.success) {
+      const issue = parsed.error.issues[0];
       return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid registration.',
+        error: issue?.message || 'Invalid registration.',
+        ...(typeof issue?.path[0] === 'string' ? { field: issue.path[0] } : {}),
       });
     }
 
     try {
+      activeStep = 'registration-settings';
+      let stepStartedAt = performance.now();
       const registrationSetting = await query(
         database,
         `SELECT setting_key, setting_value FROM system_settings
          WHERE setting_key = ANY($1::varchar[])`,
-        [['public_registration_enabled', 'default_registration_role']],
+        [['public_registration_enabled']],
       );
       const registrationSettings = mergeSystemSettings(registrationSetting.rows);
+      logRegistrationStep(req, activeStep, stepStartedAt);
       if (!registrationSettings.public_registration_enabled) {
         return res.status(403).json({ error: 'Public registration is currently disabled.' });
       }
-      const requestedRole = parsed.data.accountType;
-      if (!publicRegistrationRoles.has(requestedRole)) {
-        return res.status(403).json({ error: 'The selected account type is unavailable.' });
+      const verificationExpiryMinutes = Number(otpExpiryMinutes);
+      if (typeof otpHmacSecret !== 'string' || Buffer.byteLength(otpHmacSecret, 'utf8') < 32
+        || !Number.isInteger(verificationExpiryMinutes) || verificationExpiryMinutes < 1
+        || verificationExpiryMinutes > 30 || !emailConfiguration) {
+        return res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again later.' });
       }
-
-      const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-      const preferredLanguage = req.language === 'am' ? 'am' : 'en';
       const normalizedEmail = parsed.data.email;
       const { phone } = parsed.data;
-      const roleName = requestedRole || registrationSettings.default_registration_role;
+      const roleName = parsed.data.accountType;
+      const verificationCode = verificationOtpGenerator();
+      if (!/^\d{6}$/.test(String(verificationCode))) {
+        throw new Error('The account verification code generator returned an invalid code.');
+      }
+
+      activeStep = 'duplicate-check';
+      stepStartedAt = performance.now();
+      const duplicates = await query(
+        database,
+        `SELECT
+           EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER($1)) AS email_exists,
+           EXISTS (SELECT 1 FROM users WHERE phone = $2) AS phone_exists`,
+        [normalizedEmail, phone],
+      );
+      const emailExists = Boolean(duplicates.rows[0]?.email_exists);
+      const phoneExists = Boolean(duplicates.rows[0]?.phone_exists);
+      logRegistrationStep(req, activeStep, stepStartedAt, emailExists ? 'email-duplicate' : phoneExists ? 'phone-duplicate' : 'clear');
+      if (emailExists) {
+        return res.status(409).json({ error: 'That email address is already in use.', field: 'email' });
+      }
+      if (phoneExists) {
+        return res.status(409).json({ error: 'That phone number is already in use.', field: 'phone' });
+      }
+
+      activeStep = 'password-hash';
+      stepStartedAt = performance.now();
+      const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+      logRegistrationStep(req, activeStep, stepStartedAt);
+      const preferredLanguage = req.language === 'am' ? 'am' : 'en';
+
+      const transactionStartedAt = performance.now();
       const created = await inTransaction(database, async (tx) => {
-        const existingEmail = await tx.query(
-          'SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
-          [normalizedEmail],
-        );
-        if (existingEmail.rows[0]) {
-          const error = new Error('An account with this email already exists.');
-          error.status = 409;
-          throw error;
-        }
+        activeStep = 'role-lookup';
+        let transactionStepStartedAt = performance.now();
         const role = await tx.query(
           `SELECT id FROM roles
            WHERE LOWER(name) = $1 AND is_active = TRUE AND is_admin = FALSE
@@ -261,6 +389,10 @@ export function createPostgresAuthRouter({
           error.status = 503;
           throw error;
         }
+        logRegistrationStep(req, activeStep, transactionStepStartedAt);
+
+        activeStep = 'user-insert';
+        transactionStepStartedAt = performance.now();
         const inserted = await tx.query(
           `INSERT INTO users
              (full_name, email, phone, password_hash, status, preferred_language, terms_accepted_at)
@@ -269,6 +401,23 @@ export function createPostgresAuthRouter({
           [parsed.data.fullName, normalizedEmail, phone, passwordHash, preferredLanguage],
         );
         const userId = inserted.rows[0].id;
+        logRegistrationStep(req, activeStep, transactionStepStartedAt);
+
+        await tx.query(
+          `INSERT INTO account_verification_otps
+             (user_id, otp_hash, expires_at, ip, user_agent)
+           VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 minute'), $4, $5)`,
+          [
+            userId,
+            hashPasswordResetCode(verificationCode, userId, otpHmacSecret),
+            verificationExpiryMinutes,
+            req.ip || null,
+            String(req.get('user-agent') || '').slice(0, 512) || null,
+          ],
+        );
+
+        activeStep = 'role-and-audit';
+        transactionStepStartedAt = performance.now();
         await tx.query(
           'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
           [userId, role.rows[0].id],
@@ -277,34 +426,239 @@ export function createPostgresAuthRouter({
           actorId: userId,
           action: 'auth.register',
           entityId: userId,
-          details: { role: roleName },
+          details: { role: roleName, emailVerificationRequired: true },
           ip: req.ip,
         });
-        await createRegistrationNotifications(tx, { name: parsed.data.fullName, userId, role: roleName });
+        logRegistrationStep(req, activeStep, transactionStepStartedAt);
         return { id: userId };
       });
 
-      return res.status(201).json({
+      activeStep = 'transaction-commit';
+      logRegistrationStep(req, activeStep, transactionStartedAt);
+      try {
+        await accountVerificationEmailSender({
+          email: normalizedEmail,
+          name: parsed.data.fullName,
+          otp: verificationCode,
+          language: preferredLanguage,
+          expiryMinutes: verificationExpiryMinutes,
+        });
+      } catch (error) {
+        console.error('Account verification OTP delivery failed.', getSmtpDiagnostic(error));
+        try {
+          await query(
+            database,
+            `UPDATE account_verification_otps SET used_at = NOW()
+             WHERE user_id = $1 AND used_at IS NULL`,
+            [created.id],
+          );
+        } catch (cleanupError) {
+          console.error('Failed to invalidate an undelivered account verification challenge.');
+        }
+        return res.status(503).json({
+          error: 'We could not deliver the verification email. Please request a new code.',
+        });
+      }
+      scheduleRegistrationNotifications(database, req, {
+        name: parsed.data.fullName || phone,
+        userId: created.id,
+        role: roleName,
+      });
+      logRegistrationStep(req, 'complete', requestStartedAt);
+      return res.status(202).json({
         data: {
-          user: {
-            id: created.id,
-            name: parsed.data.fullName,
-            full_name: parsed.data.fullName,
-            email: normalizedEmail,
-            phone,
-            role: roleName,
-            preferred_language: preferredLanguage,
-          },
+          verificationRequired: true,
+          email: normalizedEmail,
         },
       });
     } catch (error) {
-      if (error.status) return res.status(error.status).json({ error: error.message });
-      if (error.code === '23505') {
-        return res.status(409).json({ error: 'That email address is already in use.' });
+      console.error('[auth.register] failed', {
+        requestId: req.requestId || null,
+        step: activeStep,
+        durationMs: Math.round(performance.now() - requestStartedAt),
+        errorCode: typeof error?.code === 'string' ? error.code : 'UNCLASSIFIED',
+      });
+      if (error.code === '23505' && /email/i.test(error.constraint || '')) {
+        return res.status(409).json({ error: 'That email address is already in use.', field: 'email' });
       }
-      return next(error);
+      if (error.code === '23505' && /phone/i.test(error.constraint || '')) {
+        return res.status(409).json({ error: 'That phone number is already in use.', field: 'phone' });
+      }
+      return res.status(500).json({ error: 'Registration is temporarily unavailable. Please try again.' });
     }
   });
+
+  {
+    const verificationCryptographyReady = () => {
+      const expiry = Number(otpExpiryMinutes);
+      return typeof otpHmacSecret === 'string' && Buffer.byteLength(otpHmacSecret, 'utf8') >= 32
+        && Number.isInteger(expiry) && expiry >= 1 && expiry <= 30;
+    };
+    const verificationRequestSchema = z.object({ email: emailSchema }).strict();
+    const verificationSchema = verificationRequestSchema.extend({
+      code: z.string().regex(/^\d{6}$/),
+    }).strict();
+    const genericVerificationResponse = {
+      message: 'If this account requires verification, a code has been sent.',
+    };
+
+    router.post('/account/verification/resend',
+      verificationIpLimits.request,
+      verificationEmailLimits.request,
+      async (req, res, next) => {
+        const parsed = verificationRequestSchema.safeParse(req.body || {});
+        if (!parsed.success) return res.status(400).json({ error: 'Enter a valid email address.' });
+        if (!verificationCryptographyReady() || !emailConfiguration) {
+          return res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again later.' });
+        }
+        try {
+          const expiryMinutes = Number(otpExpiryMinutes);
+          const challenge = await inTransaction(database, async (tx) => {
+            const found = await tx.query(
+              `SELECT id, full_name, email, status, email_verified, preferred_language
+               FROM users WHERE LOWER(email) = $1 LIMIT 1 FOR UPDATE`,
+              [parsed.data.email],
+            );
+            const user = found.rows[0];
+            if (!user || user.status !== 'active' || user.email_verified) return null;
+            const recent = await tx.query(
+              `SELECT id FROM account_verification_otps
+               WHERE user_id = $1 AND created_at > NOW() - INTERVAL '60 seconds'
+               ORDER BY created_at DESC LIMIT 1`,
+              [user.id],
+            );
+            if (recent.rows[0]) return null;
+            await tx.query(
+              `UPDATE account_verification_otps SET used_at = NOW()
+               WHERE user_id = $1 AND used_at IS NULL`,
+              [user.id],
+            );
+            const code = verificationOtpGenerator();
+            if (!/^\d{6}$/.test(String(code))) {
+              throw new Error('The account verification code generator returned an invalid code.');
+            }
+            const inserted = await tx.query(
+              `INSERT INTO account_verification_otps
+                 (user_id, otp_hash, expires_at, ip, user_agent)
+               VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 minute'), $4, $5)
+               RETURNING id`,
+              [
+                user.id,
+                hashPasswordResetCode(code, user.id, otpHmacSecret),
+                expiryMinutes,
+                req.ip || null,
+                String(req.get('user-agent') || '').slice(0, 512) || null,
+              ],
+            );
+            return { id: inserted.rows[0].id, user, code };
+          });
+          if (challenge) {
+            try {
+              await accountVerificationEmailSender({
+                email: challenge.user.email,
+                name: challenge.user.full_name,
+                otp: challenge.code,
+                language: challenge.user.preferred_language === 'am' ? 'am' : 'en',
+                expiryMinutes,
+              });
+            } catch (error) {
+              console.error('Account verification OTP delivery failed.', getSmtpDiagnostic(error));
+              await query(
+                database,
+                'UPDATE account_verification_otps SET used_at = NOW() WHERE id = $1 AND used_at IS NULL',
+                [challenge.id],
+              );
+              return res.status(503).json({
+                error: 'We could not deliver the verification email. Please try again later.',
+              });
+            }
+          }
+          return res.status(202).json(genericVerificationResponse);
+        } catch (error) {
+          return next(error);
+        }
+      });
+
+    router.post('/account/verification/verify',
+      verificationIpLimits.verify,
+      verificationEmailLimits.verify,
+      async (req, res, next) => {
+        const parsed = verificationSchema.safeParse(req.body || {});
+        if (!parsed.success) return res.status(400).json({ error: 'Invalid or expired verification code.' });
+        if (!verificationCryptographyReady()) {
+          return res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again later.' });
+        }
+        try {
+          const result = await inTransaction(database, async (tx) => {
+            const found = await tx.query(
+              `SELECT otp.id, otp.user_id, otp.otp_hash, otp.expires_at, otp.attempts,
+                      u.status, u.email_verified, u.full_name, u.email, u.phone,
+                      u.preferred_language, LOWER(r.name) AS role
+               FROM account_verification_otps otp
+               JOIN users u ON u.id = otp.user_id
+               JOIN user_roles ur ON ur.user_id = u.id
+               JOIN roles r ON r.id = ur.role_id AND r.is_admin = FALSE AND r.is_active = TRUE
+               WHERE LOWER(u.email) = $1 AND otp.used_at IS NULL
+               ORDER BY otp.created_at DESC LIMIT 1
+               FOR UPDATE OF otp, u`,
+              [parsed.data.email],
+            );
+            const challenge = found.rows[0];
+            if (!challenge || challenge.status !== 'active' || challenge.email_verified
+              || new Date(challenge.expires_at).getTime() <= Date.now()
+              || Number(challenge.attempts) >= 5) return null;
+            if (!verifyPasswordResetCode(
+              parsed.data.code,
+              challenge.user_id,
+              String(challenge.otp_hash).trim(),
+              otpHmacSecret,
+            )) {
+              const attempts = Number(challenge.attempts) + 1;
+              await tx.query(
+                `UPDATE account_verification_otps
+                 SET attempts = $1, used_at = CASE WHEN $1 >= 5 THEN NOW() ELSE used_at END
+                 WHERE id = $2`,
+                [attempts, challenge.id],
+              );
+              return null;
+            }
+            await tx.query(
+              'UPDATE account_verification_otps SET used_at = NOW() WHERE id = $1',
+              [challenge.id],
+            );
+            await tx.query(
+              'UPDATE users SET email_verified = TRUE WHERE id = $1 AND email_verified = FALSE',
+              [challenge.user_id],
+            );
+            const token = await createSession(tx, challenge.user_id);
+            await writeAudit(tx, {
+              actorId: challenge.user_id,
+              action: 'auth.email_verified',
+              entityId: challenge.user_id,
+              details: { channel: 'email' },
+              ip: req.ip,
+            });
+            return {
+              token,
+              user: {
+                id: challenge.user_id,
+                name: challenge.full_name,
+                full_name: challenge.full_name,
+                email: challenge.email,
+                phone: challenge.phone,
+                role: challenge.role,
+                preferred_language: challenge.preferred_language,
+              },
+            };
+          });
+          if (!result) return res.status(400).json({ error: 'Invalid or expired verification code.' });
+          setSessionCookie(res, result.token);
+          return res.json({ data: { user: result.user } });
+        } catch (error) {
+          return next(error);
+        }
+      });
+  }
 
   router.post('/set-password', setPasswordLimiter, async (req, res, next) => {
     const parsed = z.object({
@@ -626,30 +980,37 @@ export function createPostgresAuthRouter({
     }).strict();
     const parsed = schema.safeParse(req.body || {});
     const identifier = parsed.success ? parseLoginIdentifier(parsed.data.email) : null;
+    const phoneIdentifier = parsed.success ? parseLoginPhoneIdentifier(parsed.data.email) : null;
     if (!parsed.success || !identifier) {
-      return res.status(400).json({ message: 'Enter a valid username or email and password.' });
+      return res.status(400).json({ message: 'Enter a valid username, email, or phone number and password.' });
     }
 
     try {
       const result = await query(
         database,
-        `SELECT u.id, u.full_name, u.email, u.password_hash, u.digital_id, u.fid_number, u.status,
+        `SELECT u.id, u.full_name, u.email, u.phone, u.password_hash, u.digital_id, u.fid_number, u.status,
+                u.email_verified,
                 LOWER(r.name) AS role, r.is_admin, r.is_active AS role_is_active
          FROM users u
          JOIN user_roles ur ON ur.user_id = u.id
          JOIN roles r ON r.id = ur.role_id
-         WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1
+         WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1 OR u.phone = $2
          ORDER BY r.is_active DESC,
            CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
                 WHEN LOWER(r.name) = 'organizer' THEN 2
                 WHEN LOWER(r.name) = 'vendor' THEN 3
                 WHEN LOWER(r.name) = 'customer' THEN 4 ELSE 5 END
-         LIMIT 1`,
-        [identifier],
+         `,
+        [identifier, phoneIdentifier],
       );
-      const user = result.rows[0];
-      if (!user || !user.password_hash
-        || !await bcrypt.compare(parsed.data.password, user.password_hash)) {
+      let user;
+      for (const candidate of result.rows) {
+        if (candidate.password_hash && await bcrypt.compare(parsed.data.password, candidate.password_hash)) {
+          user = candidate;
+          break;
+        }
+      }
+      if (!user) {
         return res.status(401).json({ message: 'Invalid username/email or password' });
       }
       if (user.status !== 'active') {
@@ -657,6 +1018,10 @@ export function createPostgresAuthRouter({
           ? 'This account is pending verification. Complete account verification before signing in.'
           : 'This account is inactive. Contact support for assistance.';
         return res.status(403).json({ message });
+      }
+      if (!user.email_verified && !user.is_admin
+        && !['admin', 'administrator'].includes(String(user.role || '').toLowerCase())) {
+        return res.status(403).json({ message: 'Verify your email address before signing in.' });
       }
       if (!user.role_is_active) {
         return res.status(403).json({ message: 'This account role is inactive. Contact support for assistance.' });
@@ -667,12 +1032,15 @@ export function createPostgresAuthRouter({
       if (!['admin', 'organizer', 'vendor', 'customer'].includes(role)) {
         return res.status(403).json({ message: 'This account role is not permitted to sign in.' });
       }
+      if (adminNamespace && role !== 'admin') {
+        return res.status(403).json({ message: 'Administrator access is required.' });
+      }
       const token = await inTransaction(database, async (tx) => {
         await tx.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
         const lifetimeMs = parsed.data.rememberMe
           ? REMEMBERED_SESSION_LIFETIME_MS
           : SESSION_LIFETIME_MS;
-        const sessionToken = adminNamespace && role === 'admin'
+        const sessionToken = adminNamespace
           ? await createAdminSession(tx, user.id, lifetimeMs)
           : await createSession(tx, user.id, lifetimeMs);
         if (role === 'vendor') {
@@ -692,25 +1060,24 @@ export function createPostgresAuthRouter({
         });
         return sessionToken;
       });
-      if (adminNamespace && role === 'admin') {
-        res.cookie('admin_session', token, getCookieOptions({
-          maxAge: parsed.data.rememberMe ? REMEMBERED_SESSION_LIFETIME_MS : SESSION_LIFETIME_MS,
-        }));
-      } else {
-        setSessionCookie(res, token, parsed.data.rememberMe);
-      }
+      if (adminNamespace) setAdminSessionCookie(res, token, parsed.data.rememberMe);
+      else setSessionCookie(res, token, parsed.data.rememberMe);
       return res.json({
         user: {
           id: user.id,
           name: user.full_name,
           email: user.email,
+          phone: user.phone,
           role,
           digital_id: user.digital_id,
           fid_number: user.fid_number,
         },
       });
     } catch (error) {
-      console.error('PostgreSQL platform login failed:', error);
+      console.error('PostgreSQL platform login failed.', {
+        requestId: req.requestId,
+        errorCode: typeof error?.code === 'string' ? error.code : 'UNCLASSIFIED',
+      });
       return res.status(500).json({ message: 'Sign-in is temporarily unavailable. Please try again.' });
     }
   });
@@ -719,11 +1086,33 @@ export function createPostgresAuthRouter({
     try {
       const token = req.cookies?.platform_session;
       if (token) {
+        const session = await query(database,
+          'SELECT user_id FROM user_sessions WHERE token_hash = $1', [hashToken(token)]);
         await query(database, 'DELETE FROM user_sessions WHERE token_hash = $1', [hashToken(token)]);
+        if (session.rows[0]) {
+          await writeAudit(database, {
+            actorId: session.rows[0].user_id,
+            action: 'auth.logout',
+            entityId: session.rows[0].user_id,
+            details: { namespace: 'platform' },
+            ip: req.ip,
+          });
+        }
       }
       const adminToken = adminNamespace ? req.cookies?.admin_session : null;
       if (adminToken) {
+        const session = await query(database,
+          'SELECT user_id FROM admin_sessions WHERE token_hash = $1', [hashToken(adminToken)]);
         await query(database, 'DELETE FROM admin_sessions WHERE token_hash = $1', [hashToken(adminToken)]);
+        if (session.rows[0]) {
+          await writeAudit(database, {
+            actorId: session.rows[0].user_id,
+            action: 'auth.logout',
+            entityId: session.rows[0].user_id,
+            details: { namespace: 'admin' },
+            ip: req.ip,
+          });
+        }
       }
       clearSessionCookie(res);
       if (adminNamespace) res.clearCookie('admin_session', getCookieOptions());
@@ -737,7 +1126,11 @@ export function createPostgresAuthRouter({
     try {
       const adminSession = adminNamespace && Boolean(req.cookies?.admin_session);
       const token = adminSession ? req.cookies.admin_session : req.cookies?.platform_session;
-      if (!token) return res.json({ user: null });
+      if (!token) {
+        return adminNamespace
+          ? res.status(401).json({ error: 'Authentication required.' })
+          : res.json({ user: null });
+      }
       const result = await query(
         database,
         `SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number,
@@ -745,6 +1138,22 @@ export function createPostgresAuthRouter({
                 CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator')
                   THEN 'admin' ELSE LOWER(r.name) END AS role,
                 r.is_admin, vp.id AS vendor_profile_id, vp.business_name, sc.name AS category_name,
+                EXISTS (
+                  SELECT 1 FROM user_roles protected_ur
+                  JOIN roles protected_r ON protected_r.id = protected_ur.role_id
+                  WHERE protected_ur.user_id = u.id AND protected_r.is_super_admin = TRUE
+                    AND protected_r.is_active = TRUE
+                ) AS is_super_admin,
+                ARRAY(
+                  SELECT DISTINCT p.permission_key
+                  FROM user_roles permission_ur
+                  JOIN roles permission_r ON permission_r.id = permission_ur.role_id
+                  JOIN role_permissions permission_rp ON permission_rp.role_id = permission_r.id
+                  JOIN permissions p ON p.id = permission_rp.permission_id
+                  WHERE permission_ur.user_id = u.id AND permission_r.is_admin = TRUE
+                    AND permission_r.is_active = TRUE AND p.permission_key <> 'admin:*'
+                  ORDER BY p.permission_key
+                ) AS permission_keys,
                 (SELECT STRING_AGG(role_names.name, ', ' ORDER BY role_names.name)
                  FROM (
                    SELECT DISTINCT CASE
@@ -763,6 +1172,7 @@ export function createPostgresAuthRouter({
          LEFT JOIN service_categories sc ON sc.id = vp.category_id
          WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.status = 'active'
            AND r.is_active = TRUE
+           AND (${adminSession ? 'TRUE' : 'u.email_verified = TRUE'})
          ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
            WHEN LOWER(r.name) = 'organizer' THEN 2 WHEN LOWER(r.name) = 'vendor' THEN 3
            WHEN LOWER(r.name) = 'customer' THEN 4 ELSE 5 END
@@ -791,6 +1201,8 @@ export function createPostgresAuthRouter({
                 fid_number: user.fid_number,
                 role: 'admin',
                 status: user.status,
+                is_super_admin: Boolean(user.is_super_admin),
+                permissions: user.is_super_admin ? ['*'] : (user.permission_keys || []),
                 roles: (user.roles || '').split(',').map((role) => role.trim()).filter(Boolean),
               }
             : null,

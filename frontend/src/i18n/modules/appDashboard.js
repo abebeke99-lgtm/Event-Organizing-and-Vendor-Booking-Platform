@@ -210,6 +210,7 @@ export const appDashboardMessages = {
     appReceivedLabel: 'Received:',
     appAdminReply: 'Admin reply',
     appUpdateStatus: 'Update status',
+    'Homepage Content Management': 'Homepage Content Management',
   },
   am: {
     appSessionUnavailable: 'የክፍለ ጊዜ ማረጋገጫ አይገኝም',
@@ -422,5 +423,6 @@ export const appDashboardMessages = {
     appReceivedLabel: 'የተቀበለበት፦',
     appAdminReply: 'የአስተዳዳሪ ምላሽ',
     appUpdateStatus: 'ሁኔታን አዘምን',
+    'Homepage Content Management': 'የመነሻ ገጽ ይዘት አስተዳደር',
   },
 };

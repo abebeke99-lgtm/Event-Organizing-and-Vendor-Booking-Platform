@@ -74,6 +74,8 @@ apiClient.interceptors.response.use((response) => {
 
   throw Object.assign(new Error(message || `Request failed (${status}).`), {
     status,
+    field: body && typeof body === 'object' && typeof body.field === 'string' ? body.field : undefined,
+    details: body && typeof body === 'object' && Array.isArray(body.details) ? body.details : undefined,
     retryAfterMs: getRetryAfterMilliseconds(retryAfter),
   });
 });

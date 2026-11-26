@@ -1,4 +1,4 @@
-const LOCAL_API_URL = 'http://127.0.0.1:5000/api';
+const LOCAL_API_URL = 'http://127.0.0.1:4000/api';
 const RESERVED_HOST_SUFFIXES = ['.example', '.invalid', '.test'];
 const RESERVED_EXAMPLE_HOSTS = new Set(['example.com', 'example.net', 'example.org']);
 

@@ -67,7 +67,7 @@ function filterHistoricalRows(sql, values) {
     const dateFrom = String(values[valueIndex++]);
     rows = rows.filter((row) => row.event_start_date.slice(0, 10) >= dateFrom);
   }
-  if (sql.includes('e.start_date < DATE_ADD(?, INTERVAL 1 DAY)')) {
+  if (sql.includes('e.start_date < (?::date + INTERVAL')) {
     const dateTo = String(values[valueIndex++]);
     rows = rows.filter((row) => row.event_start_date.slice(0, 10) <= dateTo);
   }
@@ -114,7 +114,7 @@ function createDatabase() {
         .filter((row) => row.id), []];
     }
     if (sql.startsWith('SELECT b.id, b.status, b.vendor_id, b.scheduled_date')
-      && sql.includes('WHERE b.id = ? LIMIT 1 FOR UPDATE')) {
+      && !/e\.organizer_id = (?:\?|\$\d+)/.test(sql)) {
       return [[{
         ...bookingRow,
         status: bookingStatus,
@@ -128,7 +128,14 @@ function createDatabase() {
       const requestedId = Number(values[0]);
       const requestedOwner = Number(values[1]);
       return [[requestedId === bookingRow.id && requestedOwner === ownerId
-        ? { ...bookingRow, status: bookingStatus, start_date: bookingRow.event_start_date, organizer_id: ownerId, vendor_user_id: 88 }
+        ? {
+          ...bookingRow,
+          scheduled_date: insideCutoff ? new Date(Date.now() + 60 * 60 * 1000).toISOString() : bookingRow.scheduled_date,
+          status: bookingStatus,
+          start_date: bookingRow.event_start_date,
+          organizer_id: ownerId,
+          vendor_user_id: 88,
+        }
         : {}].filter((row) => row.id), []];
     }
     if (sql.startsWith('SELECT id FROM vendor_profiles WHERE id = ? FOR UPDATE')) return [[{ id: 8 }], []];
@@ -155,6 +162,7 @@ function createDatabase() {
   }
 
   return {
+    dialect: 'postgres',
     statements,
     setBookingStatus(status) { bookingStatus = status; },
     setInsideCutoff(value) { insideCutoff = value; },
@@ -164,10 +172,15 @@ function createDatabase() {
     get committed() { return committed; },
     get rolledBack() { return rolledBack; },
     async execute(...args) { return execute(...args); },
-    async query() { return [[], []]; },
+    async query(sql, values = []) {
+      return execute(sql.replace(/\$\d+/g, '?'), values);
+    },
     async getConnection() {
       return {
         execute,
+        async query(sql, values = []) {
+          return execute(sql.replace(/\$\d+/g, '?'), values);
+        },
         async beginTransaction() {},
         async commit() { committed = true; },
         async rollback() { rolledBack = true; },
@@ -276,7 +289,8 @@ test('customer rescheduling enforces ownership, status, policy, and cutoff rules
 
   database.setInsideCutoff(false);
   database.setOwnerId(99);
-  assert.equal((await request('/api/customer/bookings/21/reschedule', { method: 'PATCH', body })).status, 404);
+  const otherOwnerResponse = await request('/api/customer/bookings/21/reschedule', { method: 'PATCH', body });
+  assert.equal(otherOwnerResponse.status, 404);
   database.setOwnerId(21);
 });
 

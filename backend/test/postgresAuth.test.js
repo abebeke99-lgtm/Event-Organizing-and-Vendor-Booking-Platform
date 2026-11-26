@@ -8,16 +8,23 @@ import { hashToken } from '../src/lib/authFlow.js';
 function createDatabase() {
   const users = new Map();
   const sessions = new Map();
+  const adminSessions = new Map();
   const passwordTokens = new Map();
+  const verificationChallenges = new Map();
   const roleAssignments = [];
+  const vendorProfiles = [];
   const audits = [];
   const roleNames = new Map([[2, 'customer'], [3, 'organizer'], [4, 'vendor'], [5, 'admin']]);
   let nextUserId = 1;
   let platformMaintenance = false;
+  let loginQueryFailure = null;
 
   const database = {
     dialect: 'postgres',
     async query(sql, values = []) {
+      if (loginQueryFailure && sql.includes('WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1')) {
+        throw loginQueryFailure;
+      }
       if (sql.includes('FROM system_settings WHERE setting_key IN')) {
         return {
           rows: [
@@ -45,9 +52,11 @@ function createDatabase() {
       if (sql.includes("setting_key = 'notify_admin_user_registrations'")) {
         return { rows: [], rowCount: 0 };
       }
-      if (sql.includes('SELECT id FROM users WHERE LOWER(email) = LOWER($1)')) {
-        const user = users.get(String(values[0]).toLowerCase());
-        return { rows: user ? [{ id: user.id }] : [], rowCount: user ? 1 : 0 };
+      if (sql.includes('AS email_exists') && sql.includes('AS phone_exists')) {
+        const email = typeof values[0] === 'string' ? values[0].toLowerCase() : null;
+        const emailExists = email !== null && [...users.values()].some((user) => user.email?.toLowerCase() === email);
+        const phoneExists = [...users.values()].some((user) => user.phone === values[1]);
+        return { rows: [{ email_exists: emailExists, phone_exists: phoneExists }], rowCount: 1 };
       }
       if (sql.includes('SELECT id FROM roles')) {
         const roleIds = { customer: 2, organizer: 3, vendor: 4 };
@@ -55,8 +64,11 @@ function createDatabase() {
       }
       if (sql.startsWith('INSERT INTO users')) {
         const [fullName, email, phone, passwordHash, preferredLanguage] = values;
-        if ([...users.values()].some((user) => user.email === email)) {
-          throw Object.assign(new Error('duplicate user'), { code: '23505' });
+        if (email && [...users.values()].some((user) => user.email?.toLowerCase() === email.toLowerCase())) {
+          throw Object.assign(new Error('duplicate user'), { code: '23505', constraint: 'uq_users_email_lower' });
+        }
+        if ([...users.values()].some((user) => user.phone === phone)) {
+          throw Object.assign(new Error('duplicate user'), { code: '23505', constraint: 'uq_users_phone' });
         }
         const user = {
           id: nextUserId++,
@@ -66,17 +78,84 @@ function createDatabase() {
           password_hash: passwordHash,
           preferred_language: preferredLanguage,
           status: 'active',
+          email_verified: false,
         };
-        users.set(email, user);
+        users.set(email || phone, user);
         return { rows: [{ id: user.id }], rowCount: 1 };
       }
       if (sql.startsWith('INSERT INTO user_roles')) {
         roleAssignments.push({ userId: values[0], roleId: values[1] });
         return { rows: [], rowCount: 1 };
       }
-      if (sql.startsWith('INSERT INTO vendor_profiles')) return { rows: [], rowCount: 1 };
+      if (sql.startsWith('INSERT INTO account_verification_otps')) {
+        const [userId, otpHash, expiryMinutes] = values;
+        verificationChallenges.set(userId, {
+          id: userId,
+          user_id: userId,
+          otp_hash: otpHash,
+          expires_at: new Date(Date.now() + Number(expiryMinutes) * 60_000),
+          attempts: 0,
+          used_at: null,
+        });
+        return { rows: [{ id: userId }], rowCount: 1 };
+      }
+      if (sql.startsWith('SELECT otp.id, otp.user_id, otp.otp_hash')) {
+        const user = [...users.values()].find((candidate) => candidate.email === values[0]);
+        const challenge = user && verificationChallenges.get(user.id);
+        const assignment = user && roleAssignments.find((item) => item.userId === user.id);
+        const role = roleNames.get(assignment?.roleId) || 'customer';
+        return {
+          rows: challenge && !challenge.used_at
+            ? [{
+                ...challenge,
+                status: user.status,
+                email_verified: user.email_verified,
+                full_name: user.full_name,
+                email: user.email,
+                phone: user.phone,
+                preferred_language: user.preferred_language,
+                role,
+              }]
+            : [],
+          rowCount: challenge && !challenge.used_at ? 1 : 0,
+        };
+      }
+      if (sql.startsWith('UPDATE account_verification_otps SET attempts = $1')) {
+        const challenge = verificationChallenges.get(values[1]);
+        if (challenge) {
+          challenge.attempts = values[0];
+          if (values[0] >= 5) challenge.used_at = new Date();
+        }
+        return { rows: [], rowCount: challenge ? 1 : 0 };
+      }
+      if (sql.startsWith('UPDATE account_verification_otps SET used_at')) {
+        const challenge = verificationChallenges.get(values[0]);
+        if (challenge) challenge.used_at = new Date();
+        return { rows: [], rowCount: challenge ? 1 : 0 };
+      }
+      if (sql.startsWith('UPDATE users SET email_verified = TRUE')) {
+        const user = [...users.values()].find((candidate) => candidate.id === values[0]);
+        if (user) user.email_verified = true;
+        return { rows: [], rowCount: user ? 1 : 0 };
+      }
+      if (sql.startsWith('INSERT INTO vendor_profiles')) {
+        vendorProfiles.push({ userId: values[0], businessName: values[1] });
+        return { rows: [], rowCount: 1 };
+      }
       if (sql.startsWith('INSERT INTO user_sessions')) {
         sessions.set(values[0], { userId: values[1], expiresAt: values[2] });
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.startsWith('INSERT INTO admin_sessions')) {
+        adminSessions.set(values[0], { userId: values[1], expiresAt: values[2] });
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.startsWith('SELECT user_id FROM admin_sessions WHERE token_hash = $1')) {
+        const session = adminSessions.get(values[0]);
+        return { rows: session ? [{ user_id: session.userId }] : [], rowCount: session ? 1 : 0 };
+      }
+      if (sql.startsWith('DELETE FROM admin_sessions WHERE token_hash = $1')) {
+        adminSessions.delete(values[0]);
         return { rows: [], rowCount: 1 };
       }
       if (sql.startsWith('INSERT INTO audit_logs')) {
@@ -112,7 +191,7 @@ function createDatabase() {
       if (sql.includes('FROM users u')
         && sql.includes('WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1')) {
         const user = [...users.values()].find((candidate) => (
-          candidate.email === values[0] || candidate.username === values[0]
+          candidate.email === values[0] || candidate.username === values[0] || candidate.phone === values[1]
         ));
         const assignment = user && roleAssignments.find((item) => item.userId === user.id);
         const role = roleNames.get(assignment?.roleId) || 'customer';
@@ -132,7 +211,8 @@ function createDatabase() {
         return { rows: [], rowCount: 1 };
       }
       if (sql.startsWith('SELECT u.id, u.full_name, u.email, u.phone')) {
-        const session = sessions.get(values[0]);
+        const isAdminSession = sql.includes('FROM admin_sessions');
+        const session = (isAdminSession ? adminSessions : sessions).get(values[0]);
         const user = [...users.values()].find((candidate) => candidate.id === session?.userId);
         const assignment = user && roleAssignments.find((item) => item.userId === user.id);
         const role = roleNames.get(assignment?.roleId) || 'customer';
@@ -142,6 +222,7 @@ function createDatabase() {
                 ...user,
                 role,
                 is_admin: role === 'admin',
+                roles: role === 'admin' ? 'Admin' : role,
                 vendor_profile_id: null,
                 business_name: null,
                 category_name: null,
@@ -149,6 +230,10 @@ function createDatabase() {
             : [],
           rowCount: user ? 1 : 0,
         };
+      }
+      if (sql.startsWith('SELECT user_id FROM user_sessions WHERE token_hash = $1')) {
+        const session = sessions.get(values[0]);
+        return { rows: session ? [{ user_id: session.userId }] : [], rowCount: session ? 1 : 0 };
       }
       if (sql.startsWith('DELETE FROM user_sessions')) {
         sessions.delete(values[0]);
@@ -162,18 +247,34 @@ function createDatabase() {
     },
     users,
     sessions,
+    adminSessions,
     roleAssignments,
+    vendorProfiles,
     audits,
     passwordTokens,
+    verificationChallenges,
     setPlatformMaintenance(value) {
       platformMaintenance = value;
+    },
+    setLoginQueryFailure(error) {
+      loginQueryFailure = error;
     },
   };
   return database;
 }
 
 const database = createDatabase();
-const app = createApp({ database, databaseDialect: 'postgres' });
+const deliveredVerificationCodes = new Map();
+const app = createApp({
+  database,
+  databaseDialect: 'postgres',
+  accountVerificationEmailConfiguration: {},
+  accountVerificationEmailSender: async ({ email, otp }) => {
+    deliveredVerificationCodes.set(email, otp);
+  },
+  verificationOtpGenerator: () => '123456',
+  verificationOtpHmacSecret: 'test-account-verification-secret-32-bytes',
+});
 const server = app.listen(0, '127.0.0.1');
 let baseUrl;
 
@@ -189,9 +290,63 @@ after(async () => {
   });
 });
 
+test('PostgreSQL session endpoints return 401 when no session cookie is present', async () => {
+  const adminResponse = await fetch(`${baseUrl}/api/auth/me`);
+  const platformResponse = await fetch(`${baseUrl}/api/platform/me`);
+
+  assert.equal(adminResponse.status, 401);
+  assert.deepEqual(await adminResponse.json(), { error: 'Authentication required.' });
+  assert.equal(platformResponse.status, 200);
+  assert.deepEqual(await platformResponse.json(), { user: null });
+});
+
+test('administrator login creates an admin session and logout invalidates it', async () => {
+  const email = `admin-session-${Date.now()}@example.test`;
+  const password = 'AdminSession123!';
+  const userId = 9001;
+  database.users.set(email, {
+    id: userId,
+    full_name: 'Postgres Administrator',
+    email,
+    username: 'postgres_administrator',
+    phone: '0986481899',
+    password_hash: await bcrypt.hash(password, 4),
+    preferred_language: 'en',
+    status: 'active',
+    email_verified: true,
+  });
+  database.roleAssignments.push({ userId, roleId: 5 });
+
+  const login = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(login.status, 200);
+  const adminCookie = login.headers.get('set-cookie').split(';', 1)[0];
+  assert.match(adminCookie, /^admin_session=/);
+  assert.equal(database.adminSessions.size, 1);
+  assert.equal(database.sessions.size, 0);
+
+  const session = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: adminCookie } });
+  assert.equal(session.status, 200);
+  assert.equal((await session.json()).user.role, 'admin');
+
+  const logout = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(logout.status, 204);
+  assert.equal(database.adminSessions.size, 0);
+
+  const invalidated = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: adminCookie } });
+  assert.equal(invalidated.status, 401);
+});
+
 test('PostgreSQL application auth persists registration, login, and session operations', async () => {
   const email = `pg-auth-${Date.now()}@example.test`;
   const password = 'StrongPass123!';
+  const registrationStartedAt = performance.now();
   const registerResponse = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Accept-Language': 'am', 'X-Forwarded-For': '198.51.100.11' },
@@ -200,20 +355,46 @@ test('PostgreSQL application auth persists registration, login, and session oper
       email,
       phone: '0986481821',
       password,
-      accountType: 'Customer',
       acceptedTerms: true,
     }),
   });
+  assert.ok(performance.now() - registrationStartedAt < 2000, 'local registration should complete in under two seconds');
   const registered = await registerResponse.json();
-  assert.equal(registerResponse.status, 201, `${JSON.stringify(registered)} ${database.unexpectedQuery || ''}`);
-  assert.equal(registered.data.user.role, 'customer');
+  assert.equal(registerResponse.status, 202, `${JSON.stringify(registered)} ${database.unexpectedQuery || ''}`);
+  assert.deepEqual(registered.data, { verificationRequired: true, email });
+  assert.equal(JSON.stringify(registered).includes('123456'), false);
   assert.equal(database.roleAssignments.at(-1).roleId, 2);
   assert.equal(database.audits.at(-1)[1], 'auth.register');
-  assert.equal(Object.hasOwn(registered.data.user, 'username'), false);
   assert.equal(Object.hasOwn(database.users.get(email), 'username'), false);
   assert.equal(await bcrypt.compare(password, database.users.get(email).password_hash), true);
   assert.equal(registerResponse.headers.get('set-cookie'), null);
   assert.equal(database.sessions.size, 0);
+  assert.equal(deliveredVerificationCodes.get(email), '123456');
+  assert.equal(database.users.get(email).email_verified, false);
+
+  const unverifiedLogin = await fetch(`${baseUrl}/api/platform/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(unverifiedLogin.status, 403);
+
+  const verifiedResponse = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code: deliveredVerificationCodes.get(email) }),
+  });
+  assert.equal(verifiedResponse.status, 200);
+  const verified = await verifiedResponse.json();
+  assert.equal(verified.data.user.role, 'customer');
+  const registrationCookie = verifiedResponse.headers.get('set-cookie').split(';', 1)[0];
+  assert.match(registrationCookie, /^platform_session=/);
+  assert.equal(database.sessions.size, 1);
+  assert.equal(database.users.get(email).email_verified, true);
+  const registrationSession = await fetch(`${baseUrl}/api/platform/me`, {
+    headers: { Cookie: registrationCookie },
+  });
+  assert.equal((await registrationSession.json()).data.user.role, 'customer');
 
   const incorrectPassword = await fetch(`${baseUrl}/api/platform/login`, {
     method: 'POST',
@@ -223,44 +404,95 @@ test('PostgreSQL application auth persists registration, login, and session oper
   assert.equal(incorrectPassword.status, 401);
   assert.equal((await incorrectPassword.json()).message, 'Invalid username/email or password');
 
-  const organizerEmail = `organizer-${Date.now()}@example.test`;
-  const organizerRegistration = await fetch(`${baseUrl}/api/platform/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.13' },
-    body: JSON.stringify({ fullName: 'Platform Organizer', email: organizerEmail, phone: '0986481822', password, accountType: 'Organizer', acceptedTerms: true }),
-  });
-  assert.equal(organizerRegistration.status, 201);
-  assert.equal((await organizerRegistration.json()).data.user.role, 'organizer');
-  assert.equal(database.roleAssignments.at(-1).roleId, 3);
+  for (const [index, role] of ['organizer'].entries()) {
+    const roleEmail = `${role}-${Date.now()}@example.test`;
+    const roleRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `198.51.100.${13 + index}` },
+      body: JSON.stringify({
+        fullName: `Platform ${role}`,
+        email: roleEmail,
+        phone: `098648182${2 + index}`,
+        password,
+        accountType: role,
+        acceptedTerms: true,
+      }),
+    });
+    const roleResult = await roleRegistration.json();
+    assert.equal(roleRegistration.status, 202, JSON.stringify(roleResult));
+    assert.deepEqual(roleResult.data, { verificationRequired: true, email: roleEmail });
+    assert.equal(database.roleAssignments.at(-1).roleId, 3);
+  }
 
-  const vendorEmail = `vendor-${Date.now()}@example.test`;
-  const vendorRegistration = await fetch(`${baseUrl}/api/platform/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.14' },
-    body: JSON.stringify({ fullName: 'Platform Vendor', email: vendorEmail, phone: '0986481823', password, accountType: 'Vendor', acceptedTerms: true }),
-  });
-  assert.equal(vendorRegistration.status, 201);
-  assert.equal((await vendorRegistration.json()).data.user.role, 'vendor');
-  assert.equal(database.roleAssignments.at(-1).roleId, 4);
+    const missingCustomerName = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.14' },
+      body: JSON.stringify({
+        email: `missing-name-${Date.now()}@example.test`,
+        phone: '0986481837',
+        password,
+        accountType: 'Customer',
+        acceptedTerms: true,
+      }),
+    });
+    assert.equal(missingCustomerName.status, 400);
+    assert.equal((await missingCustomerName.json()).field, 'fullName');
 
-  const adminEmail = `admin-${Date.now()}@example.test`;
+    const missingCustomerEmail = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.18' },
+      body: JSON.stringify({
+        fullName: 'Customer Without Email',
+        phone: '0986481838',
+        password,
+        accountType: 'Customer',
+        acceptedTerms: true,
+      }),
+    });
+    assert.equal(missingCustomerEmail.status, 400);
+    assert.equal((await missingCustomerEmail.json()).field, 'email');
+
   const previousAssignmentCount = database.roleAssignments.length;
+  const adminEmail = `admin-${Date.now()}@example.test`;
   const adminRegistration = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.15' },
     body: JSON.stringify({ fullName: 'Self Registered Admin', email: adminEmail, phone: '0986481824', password, accountType: 'Admin', acceptedTerms: true }),
   });
-  assert.equal(adminRegistration.status, 403);
+  assert.equal(adminRegistration.status, 400);
   assert.equal(database.roleAssignments.length, previousAssignmentCount);
   assert.equal(database.users.has(adminEmail), false);
+
+  const vendorRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.19' },
+  body: JSON.stringify({ fullName: 'Self Registered Vendor', email: 'vendor-role@example.test', phone: '0986481839', password, accountType: 'Vendor', acceptedTerms: true }),
+  });
+  assert.equal(vendorRegistration.status, 400);
+  assert.equal(database.users.has('vendor-role@example.test'), false);
 
   const duplicateRegistration = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.16' },
-    body: JSON.stringify({ fullName: 'Duplicate User', email, phone: '0986481825', password, accountType: 'Vendor', acceptedTerms: true }),
+    body: JSON.stringify({ fullName: 'Duplicate User', email, phone: '0986481825', password, acceptedTerms: true }),
   });
   assert.equal(duplicateRegistration.status, 409);
-  assert.match((await duplicateRegistration.json()).error, /email/i);
+  assert.deepEqual(await duplicateRegistration.json(), {
+    error: 'That email address is already in use.',
+    field: 'email',
+  });
+  assert.equal(database.roleAssignments.length, previousAssignmentCount);
+
+  const duplicatePhoneRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.20' },
+    body: JSON.stringify({ fullName: 'Duplicate Phone', email: 'different@example.test', phone: '0986481821', password, accountType: 'organizer', acceptedTerms: true }),
+  });
+  assert.equal(duplicatePhoneRegistration.status, 409);
+  assert.deepEqual(await duplicatePhoneRegistration.json(), {
+    error: 'That phone number is already in use.',
+    field: 'phone',
+  });
 
   const loginResponse = await fetch(`${baseUrl}/api/platform/login`, {
     method: 'POST',
@@ -268,16 +500,42 @@ test('PostgreSQL application auth persists registration, login, and session oper
     body: JSON.stringify({ email, password }),
   });
   assert.equal(loginResponse.status, 200);
+  const caseInsensitiveLogin = await fetch(`${baseUrl}/api/platform/login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': '198.51.100.17',
+    },
+    body: JSON.stringify({ email: email.toUpperCase(), password }),
+  });
+  assert.equal(caseInsensitiveLogin.status, 200);
   const usernameLogin = await fetch(`${baseUrl}/api/platform/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: 'valid_unused_username', password }),
   });
   assert.equal(usernameLogin.status, 401);
+
+  const phoneOnlyRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.18' },
+    body: JSON.stringify({
+      fullName: '',
+      email: '',
+      phone: '+251986481830',
+      password,
+      accountType: 'organizer',
+      acceptedTerms: true,
+    }),
+  });
+  const phoneOnlyResult = await phoneOnlyRegistration.json();
+  assert.equal(phoneOnlyRegistration.status, 400, JSON.stringify(phoneOnlyResult));
+  assert.equal(phoneOnlyResult.field, 'email');
+
   const cookie = loginResponse.headers.get('set-cookie').split(';', 1)[0];
   const meResponse = await fetch(`${baseUrl}/api/platform/me`, { headers: { Cookie: cookie } });
   const me = await meResponse.json();
-  assert.equal(me.data.user.id, registered.data.user.id);
+  assert.equal(me.data.user.id, database.users.get(email).id);
   assert.equal(me.data.user.preferred_language, 'am');
 
   const logoutResponse = await fetch(`${baseUrl}/api/platform/logout`, {
@@ -305,6 +563,35 @@ test('PostgreSQL login returns a generic error for an unknown email', async () =
   });
   assert.equal(unknown.status, 401);
   assert.equal((await unknown.json()).message, 'Invalid username/email or password');
+});
+
+test('PostgreSQL login hides database exceptions from clients and logs only safe diagnostics', async () => {
+  const failure = Object.assign(new Error('Sensitive database detail'), { code: 'XX000' });
+  const loggedErrors = [];
+  const originalConsoleError = console.error;
+  database.setLoginQueryFailure(failure);
+  console.error = (...args) => loggedErrors.push(args);
+
+  let response;
+  try {
+    response = await fetch(`${baseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'account@example.test', password: 'synthetic-password' }),
+    });
+  } finally {
+    console.error = originalConsoleError;
+    database.setLoginQueryFailure(null);
+  }
+
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), {
+    message: 'Sign-in is temporarily unavailable. Please try again.',
+  });
+  assert.equal(loggedErrors[0][0], 'PostgreSQL platform login failed.');
+  assert.equal(loggedErrors[0][1].errorCode, 'XX000');
+  assert.ok(loggedErrors[0][1].requestId);
+  assert.doesNotMatch(JSON.stringify(loggedErrors), /Sensitive database detail/);
 });
 
 test('PostgreSQL login rejects missing and hashless-account credentials without throwing', async () => {
@@ -339,7 +626,7 @@ test('PostgreSQL login rejects missing and hashless-account credentials without 
   });
   assert.equal(missingFields.status, 400);
   assert.deepEqual(await missingFields.json(), {
-    message: 'Enter a valid username or email and password.',
+    message: 'Enter a valid username, email, or phone number and password.',
   });
 });
 

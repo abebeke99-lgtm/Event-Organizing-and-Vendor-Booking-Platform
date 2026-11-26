@@ -12,6 +12,10 @@ const normalizedAdapters = new WeakMap();
 export function normalizeDatabaseAdapter(database) {
   if (!database || typeof database !== 'object') return database;
   if (normalizedAdapters.has(database)) return normalizedAdapters.get(database);
+  if (database === pool) {
+    normalizedAdapters.set(database, database);
+    return database;
+  }
   const adapter = Object.isExtensible(database)
     ? database
     : new Proxy(Object.create(database), {
@@ -86,16 +90,35 @@ export function normalizeDatabaseAdapter(database) {
     return [result ?? [], []];
   }
 
-  const originalQuery = typeof database.query === 'function' ? database.query.bind(database) : null;
-  const originalExecute = typeof database.execute === 'function' ? database.execute.bind(database) : null;
+  const originalQuery = typeof database.query === 'function' ? database.query : null;
+  const originalExecute = typeof database.execute === 'function' ? database.execute : null;
+  const boundOriginalQuery = originalQuery ? originalQuery.bind(database) : null;
+  const boundOriginalExecute = originalExecute ? originalExecute.bind(database) : null;
+  let queryWrapper = null;
+  let executeWrapper = null;
   const rewriteLegacyPlaceholders = (sql) => (typeof sql === 'string' ? sql.replace(/\$\d+/g, '?') : sql);
+  const resolveQuery = () => {
+    const current = database.query;
+    if (typeof current !== 'function') return null;
+    if (queryWrapper && current === queryWrapper) return boundOriginalQuery;
+    if (!queryWrapper && originalQuery && current === originalQuery) return boundOriginalQuery;
+    return current.bind(database);
+  };
+  const resolveExecute = () => {
+    const current = database.execute;
+    if (typeof current !== 'function') return null;
+    if (executeWrapper && current === executeWrapper) return boundOriginalExecute;
+    if (!executeWrapper && originalExecute && current === originalExecute) return boundOriginalExecute;
+    return current.bind(database);
+  };
   const callLegacyExecute = async (args) => {
-    if (!originalExecute) return null;
+    const execute = resolveExecute();
+    if (!execute) return null;
     const [sql, ...rest] = args;
     const candidates = [args, [rewriteLegacyPlaceholders(sql), ...rest]];
     for (const candidate of candidates) {
       try {
-        return await originalExecute(...candidate);
+        return await execute(...candidate);
       } catch (error) {
         if (candidate === candidates[candidates.length - 1]) throw error;
       }
@@ -103,12 +126,14 @@ export function normalizeDatabaseAdapter(database) {
     return null;
   };
   if (typeof database.query !== 'function' && typeof database.execute === 'function') {
-    adapter.query = async (...args) => normalizeQueryResult(await callLegacyExecute(args));
+    queryWrapper = async (...args) => normalizeQueryResult(await callLegacyExecute(args));
+    adapter.query = queryWrapper;
   } else if (originalQuery) {
-    const currentQuery = originalQuery;
-    adapter.query = async (...args) => {
+    queryWrapper = async (...args) => {
       try {
-        const result = await currentQuery(...args);
+        const query = resolveQuery();
+        if (!query) throw new Error('Database query is unavailable.');
+        const result = await query(...args);
         const normalizedResult = normalizeQueryResult(result);
         const isReadQuery = /^\s*(SELECT|WITH)\b/i.test(args[0]);
         if (originalExecute && isReadQuery && Array.isArray(result) && normalizedResult.rows.length === 0) {
@@ -120,22 +145,25 @@ export function normalizeDatabaseAdapter(database) {
         }
         return normalizedResult;
       } catch (error) {
-        if (typeof originalExecute === 'function') {
-          const executeResult = await callLegacyExecute(args);
-          return normalizeQueryResult(executeResult);
+        if (resolveExecute()) {
+          return normalizeQueryResult(await callLegacyExecute(args));
         }
         throw error;
       }
     };
+    adapter.query = queryWrapper;
   }
 
   if (typeof database.execute !== 'function' && typeof adapter.query === 'function') {
-    adapter.execute = async (...args) => normalizeExecuteResult(await adapter.query(...args));
+    executeWrapper = async (...args) => normalizeExecuteResult(await adapter.query(...args));
+    adapter.execute = executeWrapper;
   } else if (originalExecute) {
-    const currentExecute = originalExecute;
-    adapter.execute = async (...args) => {
-      return normalizeExecuteResult(await currentExecute(...args));
+    executeWrapper = async (...args) => {
+      const execute = resolveExecute();
+      if (!execute) return normalizeExecuteResult(undefined);
+      return normalizeExecuteResult(await execute(...args));
     };
+    adapter.execute = executeWrapper;
   }
 
   if (typeof database.connect !== 'function' && typeof database.getConnection === 'function') {
