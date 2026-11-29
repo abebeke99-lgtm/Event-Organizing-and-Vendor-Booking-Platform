@@ -30,7 +30,7 @@ test('system settings accept typed, supported settings and preserve false values
     support_email: 'events@example.com',
     maintenance_mode: false,
     public_registration_enabled: false,
-    default_registration_role: 'vendor',
+    default_registration_role: 'provider',
   });
 
   assert.equal(parsed.success, true);
@@ -38,7 +38,7 @@ test('system settings accept typed, supported settings and preserve false values
     support_email: 'events@example.com',
     maintenance_mode: false,
     public_registration_enabled: false,
-    default_registration_role: 'vendor',
+    default_registration_role: 'provider',
   });
   assert.equal(serializeSystemSettingValue(false), 'false');
 });
@@ -66,6 +66,73 @@ test('social link settings require a bounded array of HTTP(S) links', () => {
   assert.equal(systemSettingsPatchSchema.safeParse({ social_links: '{}' }).success, false);
 });
 
+test('office location settings require a numeric coordinate pair within geographic bounds', () => {
+  assert.equal(DEFAULT_SYSTEM_SETTINGS.office_name, '');
+  assert.equal(DEFAULT_SYSTEM_SETTINGS.office_latitude, '');
+  assert.equal(DEFAULT_SYSTEM_SETTINGS.office_longitude, '');
+  assert.equal(DEFAULT_SYSTEM_SETTINGS.office_directions_url, '');
+
+  for (const coordinates of [
+    { office_latitude: -90, office_longitude: -180 },
+    { office_latitude: 90, office_longitude: 180 },
+    { office_latitude: 9.03, office_longitude: 38.74 },
+    { office_latitude: '', office_longitude: '' },
+  ]) {
+    assert.equal(systemSettingsPatchSchema.safeParse(coordinates).success, true);
+  }
+  for (const coordinates of [
+    { office_latitude: 90.01, office_longitude: 0 },
+    { office_latitude: 0, office_longitude: -180.01 },
+    { office_latitude: '9.03', office_longitude: 38.74 },
+    { office_latitude: 'north', office_longitude: 38.74 },
+    { office_latitude: 9.03 },
+    { office_longitude: 38.74 },
+    { office_latitude: '', office_longitude: 38.74 },
+  ]) {
+    assert.equal(systemSettingsPatchSchema.safeParse(coordinates).success, false);
+  }
+});
+
+test('support contact defaults are present in Admin System Settings', () => {
+  assert.equal(DEFAULT_SYSTEM_SETTINGS.support_phone, '+251986481821');
+  assert.equal(DEFAULT_SYSTEM_SETTINGS.support_email, 'bekelea906@gmail.com');
+  assert.equal(systemSettingsPatchSchema.safeParse({
+    support_phone: DEFAULT_SYSTEM_SETTINGS.support_phone,
+    support_email: DEFAULT_SYSTEM_SETTINGS.support_email,
+  }).success, true);
+});
+
+test('public contact setting strings are sanitized before persistence', () => {
+  const parsed = systemSettingsPatchSchema.parse({
+    office_name: '  EventHub\u0000 Office  ',
+    support_address: ' Main\u0000 Street ',
+    office_directions_url: '  https://maps.example.test/eventhub\u0000 ',
+    social_links: JSON.stringify([{ label: '  Profile\u0000 ', url: 'https://example.com/\u0000profile' }]),
+  });
+
+  assert.equal(parsed.office_name, 'EventHub Office');
+  assert.equal(parsed.support_address, 'Main Street');
+  assert.equal(parsed.office_directions_url, 'https://maps.example.test/eventhub');
+  assert.deepEqual(JSON.parse(parsed.social_links), [
+    { label: 'Profile', url: 'https://example.com/profile' },
+  ]);
+});
+
+test('office directions URL accepts HTTPS only and enforces a length limit', () => {
+  for (const url of [
+    'javascript:alert(1)',
+    'data:text/html,unsafe',
+    'http://maps.example.test/office',
+    'https://user:password@maps.example.test/office',
+    `https://maps.example.test/${'x'.repeat(500)}`,
+  ]) {
+    assert.equal(systemSettingsPatchSchema.safeParse({ office_directions_url: url }).success, false);
+  }
+  assert.equal(systemSettingsPatchSchema.safeParse({
+    office_directions_url: 'https://maps.example.test/office',
+  }).success, true);
+});
+
 test('stored settings merge with safe defaults and parse boolean values strictly', () => {
   const settings = mergeSystemSettings([
     { setting_key: 'maintenance_mode', setting_value: 'true' },
@@ -76,8 +143,13 @@ test('stored settings merge with safe defaults and parse boolean values strictly
   assert.equal(settings.maintenance_mode, true);
   assert.equal(settings.public_registration_enabled, false);
   assert.equal(settings.platform_name, DEFAULT_SYSTEM_SETTINGS.platform_name);
+  assert.equal(settings.office_latitude, '');
   assert.equal('unrecognized_secret' in settings, false);
   assert.throws(() => parseStoredSystemSetting('maintenance_mode', 'enabled'), /is invalid/);
+  assert.equal(parseStoredSystemSetting('office_latitude', '9.03'), 9.03);
+  assert.throws(() => mergeSystemSettings([
+    { setting_key: 'office_latitude', setting_value: '9.03' },
+  ]), /both be configured/);
 });
 
 test('system settings loader only queries recognized keys using SQL parameters', async () => {

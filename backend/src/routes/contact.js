@@ -8,6 +8,9 @@ import { writeAudit } from '../lib/security.js';
 import { isNotificationEmailConfigured, sendNotificationEmail } from '../lib/notificationService.js';
 import { getRequestId } from '../lib/requestContext.js';
 import { normalizeDatabaseAdapter } from '../db.js';
+import { DEFAULT_SYSTEM_SETTINGS, parseStoredSystemSetting } from '../lib/systemSettings.js';
+import { createNominatimSearch } from '../lib/nominatimSearch.js';
+import { createOsrmRouting } from '../lib/osrmRouting.js';
 
 const publicRouter = Router();
 const adminRouter = Router();
@@ -32,6 +35,30 @@ const contactLimiter = rateLimit({
   legacyHeaders: false,
   message: { success: false, error: 'Too many contact submissions. Please try again in a few minutes.' },
 });
+const locationSearchLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many location searches. Please try again later.' },
+});
+const locationRouteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many route requests. Please try again later.' },
+});
+const nominatimSearch = createNominatimSearch();
+const osrmRouting = createOsrmRouting();
+const routeCoordinateSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+}).strict();
+const routeRequestSchema = z.object({
+  origin: routeCoordinateSchema,
+  mode: z.enum(['driving', 'walking', 'cycling']),
+}).strict();
 
 function sanitizeContactText(value) {
   return value
@@ -50,15 +77,30 @@ export const publicContactSchema = z.object({
   phone: z.string().transform(sanitizeContactLine)
     .pipe(z.string().max(40).regex(/^[+\d().\-\s]*$/))
     .optional().or(z.literal('')),
-  subject: z.string().transform(sanitizeContactLine).pipe(z.string().min(4).max(200)),
   message: z.string().transform((value) => sanitizeContactText(value).trim()).pipe(z.string().min(20).max(2500)),
   inquiry_type: z.enum(inquiryTypes).optional().default('general_inquiry'),
-}).strict();
+}).strip();
 
 function buildContactSettings(rows = []) {
-  const values = Object.fromEntries(rows.map((row) => [row.setting_key, row.setting_value]));
+  const values = {
+    support_email: DEFAULT_SYSTEM_SETTINGS.support_email,
+    support_phone: DEFAULT_SYSTEM_SETTINGS.support_phone,
+    support_address: DEFAULT_SYSTEM_SETTINGS.support_address,
+    support_hours: DEFAULT_SYSTEM_SETTINGS.support_hours,
+    social_links: DEFAULT_SYSTEM_SETTINGS.social_links,
+    office_name: DEFAULT_SYSTEM_SETTINGS.office_name,
+    office_latitude: DEFAULT_SYSTEM_SETTINGS.office_latitude,
+    office_longitude: DEFAULT_SYSTEM_SETTINGS.office_longitude,
+    office_directions_url: DEFAULT_SYSTEM_SETTINGS.office_directions_url,
+    ...Object.fromEntries(rows.map((row) => [row.setting_key, row.setting_value])),
+  };
   const parsedSocials = values.social_links ? JSON.parse(values.social_links) : [];
   if (!Array.isArray(parsedSocials)) throw new TypeError('The social links setting must be a JSON array.');
+  const officeLatitude = parseStoredSystemSetting('office_latitude', values.office_latitude);
+  const officeLongitude = parseStoredSystemSetting('office_longitude', values.office_longitude);
+  if ((officeLatitude === '') !== (officeLongitude === '')) {
+    throw new TypeError('Office latitude and longitude must both be configured or both be empty.');
+  }
 
   return {
     email: sanitizeContactLine(values.support_email || ''),
@@ -68,19 +110,33 @@ function buildContactSettings(rows = []) {
     socials: parsedSocials.filter((social) => (
       social && typeof social.label === 'string' && typeof social.url === 'string'
       && /^https?:\/\//i.test(social.url)
-    )).map(({ label, url }) => ({ label: sanitizeContactLine(label), url: url.trim() })),
+    )).map(({ label, url }) => ({ label: sanitizeContactLine(label), url: sanitizeContactLine(url) })),
+    officeName: parseStoredSystemSetting('office_name', values.office_name),
+    officeLatitude: officeLatitude === '' ? null : officeLatitude,
+    officeLongitude: officeLongitude === '' ? null : officeLongitude,
+    officeDirectionsUrl: parseStoredSystemSetting('office_directions_url', values.office_directions_url),
   };
 }
 
 async function getContactSettings(database, isPostgres) {
-  const keys = ['support_email', 'support_phone', 'support_address', 'support_hours', 'social_links'];
+  const keys = [
+    'support_email',
+    'support_phone',
+    'support_address',
+    'support_hours',
+    'social_links',
+    'office_name',
+    'office_latitude',
+    'office_longitude',
+    'office_directions_url',
+  ];
   const rows = isPostgres
     ? (await database.query(
       'SELECT setting_key, setting_value FROM system_settings WHERE setting_key = ANY($1::varchar[])',
       [keys],
     )).rows
     : (await database.execute(
-      'SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN (?, ?, ?, ?, ?)',
+      `SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN (${keys.map(() => '?').join(', ')})`,
       keys,
     ))[0];
   return buildContactSettings(rows);
@@ -110,6 +166,55 @@ async function getEmailConfiguration(services) {
   }
 }
 
+publicRouter.get('/locations/search', locationSearchLimiter, asyncHandler(async (req, res) => {
+  const query = typeof req.query.q === 'string' ? sanitizeContactLine(req.query.q) : '';
+  if (query.length < 2 || query.length > 120) {
+    return res.status(400).json({ success: false, error: 'Enter a location between 2 and 120 characters.' });
+  }
+
+  const language = req.acceptsLanguages('en', 'am') || 'en';
+  const search = req.app.locals.locationSearch || nominatimSearch;
+  const results = await search(query, language);
+  return res.json({ success: true, data: { results } });
+}));
+
+publicRouter.post('/directions/route', locationRouteLimiter, asyncHandler(async (req, res) => {
+  const parsed = routeRequestSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({ success: false, error: 'Enter valid route coordinates and a travel mode.' });
+  }
+
+  const database = req.app.locals.database || pool;
+  const settings = await getContactSettings(database, database.dialect === 'postgres');
+  const destination = routeCoordinateSchema.safeParse({
+    latitude: settings.officeLatitude,
+    longitude: settings.officeLongitude,
+  });
+  if (!destination.success) {
+    return res.status(409).json({
+      success: false,
+      code: 'OFFICE_LOCATION_UNCONFIGURED',
+      error: 'Directions are unavailable until an office location is configured.',
+    });
+  }
+
+  try {
+    const calculateRoute = req.app.locals.locationRouting || osrmRouting;
+    const route = await calculateRoute({ ...parsed.data, destination: destination.data });
+    return res.json({ success: true, data: { route } });
+  } catch (error) {
+    const code = error?.code === 'NO_ROUTE' ? 'NO_ROUTE' : 'ROUTING_UNAVAILABLE';
+    console.error(`Contact directions failed: ${code}`);
+    return res.status(code === 'NO_ROUTE' ? 422 : 502).json({
+      success: false,
+      code,
+      error: code === 'NO_ROUTE'
+        ? 'No route was found for these locations.'
+        : 'Route calculation is temporarily unavailable. Please try again later.',
+    });
+  }
+}));
+
 publicRouter.get('/', asyncHandler(async (req, res) => {
   const database = req.app.locals.database || pool;
   const settings = await getContactSettings(database, database.dialect === 'postgres');
@@ -120,7 +225,7 @@ publicRouter.get('/', asyncHandler(async (req, res) => {
       faq: [
         {
           question: 'How do I create an EventHub account?',
-          answer: 'Choose Register in the site header and create a customer, organizer, or vendor account.',
+          answer: 'Choose Register in the site header and create a Customer or Provider account.',
         },
         {
           question: 'How can I find and book an event?',
@@ -181,7 +286,7 @@ publicRouter.post('/', contactLimiter, asyncHandler(async (req, res) => {
     parsed.data.full_name,
     parsed.data.email.toLowerCase(),
     parsed.data.phone?.trim() || null,
-    parsed.data.subject,
+    'Contact message',
     parsed.data.inquiry_type,
     parsed.data.message,
     'new',
@@ -225,7 +330,6 @@ publicRouter.post('/', contactLimiter, asyncHandler(async (req, res) => {
             `Reference: ${reference}`,
             `From: ${parsed.data.full_name} (${parsed.data.email})`,
             parsed.data.phone ? `Phone: ${parsed.data.phone}` : null,
-            `Subject: ${parsed.data.subject}`,
             '',
             parsed.data.message,
           ].filter((line) => line !== null).join('\n'),

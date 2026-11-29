@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { hashToken, writeAudit } from '../src/lib/security.js';
 import { requestContextMiddleware } from '../src/lib/requestContext.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'admin-audit-test-session';
 const statements = [];
@@ -38,6 +39,7 @@ async function execute(sql, values = []) {
       phone: null,
       status: 'active',
       roles: 'Admin',
+      permission_keys: ADMIN_TEST_PERMISSION_KEYS,
     }] : []];
   }
   if (normalizedSql.startsWith('SELECT DISTINCT action')) return [[{ action: 'booking.status_changed' }]];

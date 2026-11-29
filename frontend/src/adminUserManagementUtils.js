@@ -1,7 +1,30 @@
 const userStatuses = new Set(['active', 'suspended', 'pending']);
 const userSortFields = new Set(['id', 'full_name', 'email', 'status', 'created_at', 'roles']);
+const userListFilterKeys = ['q', 'status', 'role', 'dateFrom', 'dateTo', 'sortBy', 'sortDirection'];
 export const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
 const allowedProfilePhotoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+function isValidPhoneNumber(value) {
+  const phone = String(value ?? '').trim();
+  const compact = phone.replace(/[\s().-]/g, '');
+  const normalized = /^0[79]\d{8}$/.test(compact)
+    ? `+251${compact.slice(1)}`
+    : /^251[79]\d{8}$/.test(compact)
+      ? `+${compact}`
+      : compact;
+  return phone.length <= 40
+    && /^\+(?:251[79]\d{8}|(?!251)[1-9]\d{7,14})$/.test(normalized);
+}
+
+export function buildUserManagementRequestParams(page, pageSize, filters) {
+  return {
+    page,
+    pageSize,
+    ...Object.fromEntries(userListFilterKeys
+      .map((key) => [key, filters[key]])
+      .filter(([, value]) => value !== '' && value !== undefined && value !== null)),
+  };
+}
 
 export function validateProfilePhotoFile(file, translate) {
   if (!file) return '';
@@ -54,18 +77,26 @@ export function updateUserManagementQuery(search, filters) {
 export function validateCreateUserForm(form, translate, allowedRoleIds = null, roles = []) {
   const errors = {};
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  const phoneDigits = String(form.phone || '').replace(/\D/g, '');
+  const fullName = String(form.full_name ?? '').trim();
+  const email = String(form.email ?? '').trim();
+  const phone = String(form.phone ?? '').trim();
   const password = String(form.password || '');
 
-  if (!form.full_name.trim()) errors.full_name = translate('adminUserFullNameRequired');
-  if (!form.email.trim()) {
+  if (!fullName) {
+    errors.full_name = translate('adminUserFullNameRequired');
+  } else if (fullName.length > 160) {
+    errors.full_name = translate('adminUserFullNameTooLong');
+  }
+  if (!email) {
     errors.email = translate('adminUserEmailRequired');
-  } else if (!emailPattern.test(form.email.trim())) {
+  } else if (email.length > 254) {
+    errors.email = translate('adminUserEmailTooLong');
+  } else if (!emailPattern.test(email)) {
     errors.email = translate('adminUserEmailInvalid');
   }
-  if (!form.phone.trim()) {
+  if (!phone) {
     errors.phone = translate('adminUserPhoneRequired');
-  } else if (!/^\+?[\d().\s-]+$/.test(form.phone) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+  } else if (!isValidPhoneNumber(phone)) {
     errors.phone = translate('adminUserPhoneInvalid');
   }
   if (!password) {
@@ -88,9 +119,12 @@ export function validateCreateUserForm(form, translate, allowedRoleIds = null, r
   const selectedRoleName = String(
     roles.find((role) => String(role.id) === String(form.role_id))?.name || '',
   ).toLowerCase();
-  if (selectedRoleName === 'vendor') {
-    if (!String(form.business_name || '').trim()) {
+  if (selectedRoleName === 'provider') {
+    const businessName = String(form.business_name ?? '').trim();
+    if (!businessName) {
       errors.business_name = translate('adminUserBusinessNameRequired');
+    } else if (businessName.length > 160) {
+      errors.business_name = translate('adminUserBusinessNameTooLong');
     }
     if (!String(form.category_id || '').trim()) {
       errors.category_id = translate('adminUserCategoryRequired');

@@ -47,9 +47,11 @@ async function authenticateSocket(database, socket) {
   for (const credential of credentials) {
     const result = await database.query(
       `SELECT u.id,
-              CASE WHEN BOOL_OR(r.is_admin OR LOWER(r.name) IN ('admin', 'administrator')) THEN 'admin'
-                   WHEN BOOL_OR(LOWER(r.name) = 'organizer') THEN 'organizer'
-                   WHEN BOOL_OR(LOWER(r.name) = 'vendor') THEN 'vendor'
+              CASE WHEN BOOL_OR(r.is_admin OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')) THEN 'admin'
+                   WHEN BOOL_OR(LOWER(r.name) IN (
+                     'provider', 'organizer', 'event organizer', 'event_organizer',
+                     'event-organizer', 'vendor'
+                   )) THEN 'provider'
                    ELSE 'customer' END AS role
        FROM ${credential.table} s
        JOIN users u ON u.id = s.user_id
@@ -57,9 +59,11 @@ async function authenticateSocket(database, socket) {
        JOIN roles r ON r.id = ur.role_id
        WHERE s.token_hash = $1 AND s.expires_at > NOW()
          AND u.status = 'active'
-         AND (u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
+         AND (u.email_verified = TRUE OR r.is_admin = TRUE
+           OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin'))
          AND r.is_active = TRUE
-         AND ($2::boolean = FALSE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
+         AND ($2::boolean = FALSE OR r.is_admin = TRUE
+           OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin'))
        GROUP BY u.id
        LIMIT 1`,
       [hashToken(credential.token), credential.adminOnly],

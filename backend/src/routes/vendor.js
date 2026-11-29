@@ -158,8 +158,8 @@ function mapVendorProfile(vendor) {
 
 router.use(requirePlatformUser);
 router.use(asyncHandler(async (req, res, next) => {
-  if (req.platformUser.role !== 'vendor') {
-    return res.status(403).json({ error: 'Vendor access is required.' });
+  if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) {
+    return res.status(403).json({ error: 'Provider vendor access is required.' });
   }
   const vendor = await ensureVendorProfile(
     req.platformUser.id,

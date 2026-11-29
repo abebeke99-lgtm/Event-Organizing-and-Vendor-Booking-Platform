@@ -28,8 +28,8 @@ test('registration requires matching password confirmation', () => {
   assert.equal(validateRegistrationForm(validForm).confirmPassword, '');
 });
 
-test('registration permits only customer and event-organizer roles', () => {
-  for (const accountType of ['customer', 'organizer']) {
+test('registration permits only customer and provider roles', () => {
+  for (const accountType of ['customer', 'provider']) {
     assert.equal(validateRegistrationForm({ ...validForm, accountType }).accountType, '');
   }
   const errors = validateRegistrationForm({
@@ -45,6 +45,7 @@ test('registration permits only customer and event-organizer roles', () => {
   assert.equal(errors.phone, 'validPhoneRequired');
   assert.equal(errors.accountType, '');
   assert.equal(errors.acceptedTerms, 'termsAcceptanceRequired');
+  assert.equal(validateRegistrationForm({ ...validForm, accountType: 'organizer' }).accountType, 'accountTypeRequired');
   assert.equal(validateRegistrationForm({ ...validForm, accountType: 'vendor' }).accountType, 'accountTypeRequired');
   assert.equal(validateRegistrationForm({ ...validForm, accountType: 'admin' }).accountType, 'accountTypeRequired');
 });
@@ -89,8 +90,10 @@ test('phone validation accepts only local or international Ethiopian mobile form
   }
 });
 
-test('password strength scores drive weak, medium, and strong indicator states', () => {
-  assert.equal(getRegistrationPasswordValidation('a').strength, 3);
-  assert.equal(getRegistrationPasswordValidation('StrongPass').strength, 5);
-  assert.equal(getRegistrationPasswordValidation('StrongPass123').strength, 6);
+test('password strength scores distinguish weak, fair, good, and strong values', () => {
+  assert.equal(getRegistrationPasswordValidation('a').strength, 0);
+  assert.equal(getRegistrationPasswordValidation('abcdefgh1').strength, 2);
+  assert.equal(getRegistrationPasswordValidation('Abcd1234').strength, 3);
+  assert.equal(getRegistrationPasswordValidation('Abcdefgh1234').strength, 4);
+  assert.equal(getRegistrationPasswordValidation('Abcdefgh1234!').strength, 5);
 });

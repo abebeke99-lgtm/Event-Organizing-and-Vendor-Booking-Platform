@@ -65,7 +65,10 @@ export function createPostgresAdminEventsRouter({ database }) {
            JOIN user_roles ur ON ur.user_id = u.id
            JOIN roles r ON r.id = ur.role_id
            WHERE u.status = 'active' AND r.is_active = TRUE
-             AND LOWER(r.name) IN ('organizer', 'customer')
+             AND LOWER(r.name) IN (
+               'organizer', 'event organizer', 'event_organizer', 'event-organizer',
+               'vendor', 'provider', 'customer'
+             )
            ORDER BY u.full_name, u.id`,
         ),
         database.query(
@@ -173,7 +176,10 @@ export function createPostgresAdminEventsRouter({ database }) {
            JOIN user_roles ur ON ur.user_id = u.id
            JOIN roles r ON r.id = ur.role_id
            WHERE u.id = $1 AND u.status = 'active' AND r.is_active = TRUE
-             AND LOWER(r.name) IN ('organizer', 'customer')
+             AND LOWER(r.name) IN (
+               'organizer', 'event organizer', 'event_organizer', 'event-organizer',
+               'vendor', 'provider', 'customer'
+             )
            LIMIT 1 FOR UPDATE OF u`,
           [event.organizer_id],
         );

@@ -1,4 +1,4 @@
-const PUBLIC_REGISTRATION_ROLES = new Set(['customer', 'organizer']);
+const PUBLIC_REGISTRATION_ROLES = new Set(['customer', 'provider']);
 const REGISTRATION_PHONE_PATTERN = /^(?:09\d{8}|\+2519\d{8})$/;
 
 export function isValidRegistrationPhone(value) {
@@ -8,25 +8,29 @@ export function isValidRegistrationPhone(value) {
 
 export function getRegistrationPasswordValidation(password) {
   const value = typeof password === 'string' ? password : '';
-  const requirements = [
-    value.length >= 8,
-    value.length <= 128,
-    new TextEncoder().encode(value).length <= 72,
-    /[A-Z]/.test(value),
-    /[a-z]/.test(value),
-    /\d/.test(value),
-  ];
+  const hasUppercase = /[A-Z]/.test(value);
+  const hasLowercase = /[a-z]/.test(value);
+  const hasNumber = /\d/.test(value);
+  const meetsMinimumLength = value.length >= 8;
+  const exceedsMaximumLength = value.length > 128 || new TextEncoder().encode(value).length > 72;
+  const strength = Math.min(5, [
+    meetsMinimumLength,
+    value.length >= 12,
+    hasUppercase && hasLowercase,
+    hasNumber,
+    /[^A-Za-z0-9]/.test(value),
+  ].filter(Boolean).length);
   let errorKey = '';
 
   if (!value) errorKey = 'registrationPasswordRequired';
-  else if (value.length < 8) errorKey = 'registrationPasswordMinimum';
-  else if (value.length > 128 || new TextEncoder().encode(value).length > 72) {
+  else if (!meetsMinimumLength) errorKey = 'registrationPasswordMinimum';
+  else if (exceedsMaximumLength) {
     errorKey = 'registrationPasswordTooLong';
-  } else if (!requirements.every(Boolean)) errorKey = 'registrationPasswordRequirements';
+  } else if (!hasUppercase || !hasLowercase || !hasNumber) errorKey = 'registrationPasswordRequirements';
 
   return {
     errorKey,
-    strength: requirements.filter(Boolean).length,
+    strength,
   };
 }
 

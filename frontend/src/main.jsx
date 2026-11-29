@@ -6,6 +6,7 @@ import SplashScreen from './components/SplashScreen.jsx';
 import './tailwind.css';
 import './styles.css';
 import './homepage.css';
+import './AppFooter.css';
 
 const nativeConfirm = window.confirm.bind(window);
 window.confirm = (message) => nativeConfirm(translateText(String(message)));

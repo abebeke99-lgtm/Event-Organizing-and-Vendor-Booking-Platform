@@ -18,8 +18,6 @@ export function normalizeContactForm(values = {}) {
     full_name: String(values.full_name ?? '').trim(),
     email: String(values.email ?? '').trim().toLowerCase(),
     phone: String(values.phone ?? '').trim(),
-    subject: String(values.subject ?? '').trim(),
-    inquiry_type: 'general_inquiry',
     message: String(values.message ?? '').trim(),
   };
 }
@@ -36,14 +34,13 @@ export function validateContactForm(values = {}, language = 'en') {
   if (normalized.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized.email)) {
     errors.email = translate('validEmailRequired', language);
   }
-  if (!normalized.subject || normalized.subject.length < 4 || normalized.subject.length > 200) {
-    errors.subject = translate('subjectLengthError', language);
+  if (normalized.phone && !/^[+\d().\-\s]*$/.test(normalized.phone)) {
+    errors.phone = translate('invalidPhoneNumber', language);
+  } else if (normalized.phone && normalized.phone.length > 40) {
+    errors.phone = translate('phoneLengthError', language);
   }
   if (!normalized.message || normalized.message.length < 20 || normalized.message.length > 2500) {
     errors.message = translate('messageLengthError', language);
-  }
-  if (normalized.phone && normalized.phone.length > 40) {
-    errors.phone = translate('phoneLengthError', language);
   }
 
   return { normalized, errors };
@@ -59,8 +56,17 @@ export function getContactSubmissionReference(response) {
     : '';
 }
 
+export function getContactSubmissionEmailStatus(response) {
+  const email = response?.data?.data?.email;
+  if (!email || typeof email !== 'object') return 'unknown';
+  if (email.administrator === 'sent' && email.customer === 'sent') return 'sent';
+  if (email.administrator === 'not_configured' && email.customer === 'not_configured') return 'not_configured';
+  if (email.administrator === 'no_recipients') return 'no_recipients';
+  return 'failed';
+}
+
 export function getContactSubmissionFieldErrors(details = []) {
-  const fields = new Set(['full_name', 'email', 'subject', 'message']);
+  const fields = new Set(['full_name', 'email', 'phone', 'message']);
   if (!Array.isArray(details)) return {};
 
   return details.reduce((errors, detail) => {
@@ -83,14 +89,24 @@ export function buildContactInfo(settings = {}) {
       }
     })
     : [];
-  const socialsByPlatform = new Map(
-    configuredSocials.map((entry) => [String(entry.label).trim().toLowerCase(), entry]),
-  );
-  const order = ['WhatsApp', 'Telegram', 'Facebook', 'LinkedIn', 'YouTube', 'X', 'Instagram'];
-  const socials = order.flatMap((label) => {
-    const entry = socialsByPlatform.get(label.toLowerCase());
-    return entry ? [entry] : [];
+  const knownOrder = ['WhatsApp', 'Telegram', 'Facebook', 'LinkedIn', 'YouTube', 'X', 'Instagram'];
+  const socialsByPlatform = new Map();
+  const extras = [];
+  configuredSocials.forEach((entry) => {
+    const key = String(entry.label).trim().toLowerCase();
+    if (knownOrder.some((label) => label.toLowerCase() === key)) {
+      if (!socialsByPlatform.has(key)) socialsByPlatform.set(key, entry);
+    } else {
+      extras.push(entry);
+    }
   });
+  const socials = [
+    ...knownOrder.flatMap((label) => {
+      const entry = socialsByPlatform.get(label.toLowerCase());
+      return entry ? [entry] : [];
+    }),
+    ...extras,
+  ];
 
   return {
     email: String(settings.email ?? '').trim(),

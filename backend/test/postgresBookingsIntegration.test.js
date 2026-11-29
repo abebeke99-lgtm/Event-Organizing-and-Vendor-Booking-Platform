@@ -64,24 +64,7 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
         );
       }
     }
-    if (organizerId || vendorUserId) {
-      await database.runtimeAdapter.query(
-        `DELETE FROM audit_logs WHERE actor_id = ANY($1::bigint[])
-           OR (entity_type IN ('booking', 'quotation', 'complaint') AND entity_id = ANY($2::varchar[]))`,
-        [[organizerId, customerId, vendorUserId].filter(Boolean), relatedIds],
-      );
-    }
-    if (complaintIds.length) {
-      await database.runtimeAdapter.query(
-        'DELETE FROM complaint_attachments WHERE complaint_id = ANY($1::bigint[])',
-        [complaintIds],
-      );
-      await database.runtimeAdapter.query(
-        'DELETE FROM complaint_history WHERE complaint_id = ANY($1::bigint[])',
-        [complaintIds],
-      );
-      await database.runtimeAdapter.query('DELETE FROM complaints WHERE id = ANY($1::bigint[])', [complaintIds]);
-    }
+    const userIds = [organizerId, customerId, vendorUserId].filter(Boolean);
     if (customerPaymentId) {
       await database.runtimeAdapter.query('DELETE FROM refund_requests WHERE payment_id = $1', [customerPaymentId]);
       await database.runtimeAdapter.query('DELETE FROM payment_history WHERE payment_id = $1', [customerPaymentId]);
@@ -107,18 +90,94 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
     if (budgetCategoryIds.length) {
       await database.runtimeAdapter.query('DELETE FROM event_budget_categories WHERE id = ANY($1::bigint[])', [budgetCategoryIds]);
     }
-    if (allBookingIds.length) await database.runtimeAdapter.query('DELETE FROM bookings WHERE id = ANY($1::bigint[])', [allBookingIds]);
+    if (allBookingIds.length) {
+      await database.runtimeAdapter.inTransaction(async (transaction) => {
+        await transaction.query(
+          'SELECT id FROM bookings WHERE id = ANY($1::bigint[]) FOR UPDATE',
+          [allBookingIds],
+        );
+        const complaints = await transaction.query(
+          `SELECT id FROM complaints
+           WHERE id = ANY($1::bigint[])
+             OR booking_id = ANY($2::bigint[])
+             OR user_id = ANY($3::bigint[])
+           FOR UPDATE`,
+          [complaintIds, allBookingIds, userIds],
+        );
+        const testComplaintIds = complaints.rows.map((row) => row.id);
+        if (testComplaintIds.length) {
+          await transaction.query(
+            'DELETE FROM complaint_attachments WHERE complaint_id = ANY($1::bigint[])',
+            [testComplaintIds],
+          );
+          await transaction.query(
+            'DELETE FROM complaint_history WHERE complaint_id = ANY($1::bigint[])',
+            [testComplaintIds],
+          );
+          const deletedComplaints = await transaction.query(
+            'DELETE FROM complaints WHERE id = ANY($1::bigint[]) RETURNING id',
+            [testComplaintIds],
+          );
+          assert.equal(deletedComplaints.rowCount, testComplaintIds.length);
+        }
+        const remainingComplaints = await transaction.query(
+          'SELECT id FROM complaints WHERE booking_id = ANY($1::bigint[])',
+          [allBookingIds],
+        );
+        assert.equal(remainingComplaints.rowCount, 0, 'Fixture bookings must have no remaining complaints.');
+        await transaction.query('DELETE FROM bookings WHERE id = ANY($1::bigint[])', [allBookingIds]);
+      });
+    } else if (complaintIds.length) {
+      await database.runtimeAdapter.inTransaction(async (transaction) => {
+        const complaints = await transaction.query(
+          'SELECT id FROM complaints WHERE id = ANY($1::bigint[]) FOR UPDATE',
+          [complaintIds],
+        );
+        const testComplaintIds = complaints.rows.map((row) => row.id);
+        if (testComplaintIds.length) {
+          await transaction.query(
+            'DELETE FROM complaint_attachments WHERE complaint_id = ANY($1::bigint[])',
+            [testComplaintIds],
+          );
+          await transaction.query(
+            'DELETE FROM complaint_history WHERE complaint_id = ANY($1::bigint[])',
+            [testComplaintIds],
+          );
+          const deletedComplaints = await transaction.query(
+            'DELETE FROM complaints WHERE id = ANY($1::bigint[]) RETURNING id',
+            [testComplaintIds],
+          );
+          assert.equal(deletedComplaints.rowCount, testComplaintIds.length);
+        }
+      });
+    }
     if (quoteIds.length) await database.runtimeAdapter.query('DELETE FROM quotations WHERE id = ANY($1::bigint[])', [quoteIds]);
     if (vendorId) await database.runtimeAdapter.query('DELETE FROM vendor_availability WHERE vendor_id = $1', [vendorId]);
-    if (eventIds.length) await database.runtimeAdapter.query('DELETE FROM events WHERE id = ANY($1::bigint[])', [eventIds]);
-    if (customerEventId) await database.runtimeAdapter.query('DELETE FROM events WHERE id = $1', [customerEventId]);
+    if (eventIds.length) {
+      const deletedEvents = await database.runtimeAdapter.query(
+        'DELETE FROM events WHERE id = ANY($1::bigint[]) RETURNING id',
+        [eventIds],
+      );
+      assert.equal(deletedEvents.rowCount, eventIds.length, 'All booking integration events must be removed.');
+    }
+    if (customerEventId) {
+      const deletedCustomerEvent = await database.runtimeAdapter.query(
+        'DELETE FROM events WHERE id = $1 RETURNING id',
+        [customerEventId],
+      );
+      assert.equal(deletedCustomerEvent.rowCount, 1, 'The customer integration event must be removed.');
+    }
     if (serviceId) await database.runtimeAdapter.query('DELETE FROM services WHERE id = $1', [serviceId]);
     if (vendorId) await database.runtimeAdapter.query('DELETE FROM vendor_profiles WHERE id = $1', [vendorId]);
-    const userIds = [organizerId, customerId, vendorUserId].filter(Boolean);
     if (userIds.length) {
-      await database.runtimeAdapter.query('DELETE FROM user_sessions WHERE user_id = ANY($1::bigint[])', [userIds]);
-      await database.runtimeAdapter.query('DELETE FROM user_roles WHERE user_id = ANY($1::bigint[])', [userIds]);
-      await database.runtimeAdapter.query('DELETE FROM users WHERE id = ANY($1::bigint[])', [userIds]);
+      const cleanedUsers = await database.runtimeAdapter.query(
+        `UPDATE users
+         SET status = 'suspended', deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP)
+         WHERE id = ANY($1::bigint[])
+         RETURNING id`,
+        [userIds],
+      );
+      assert.equal(cleanedUsers.rowCount, userIds.length, 'All booking integration users must be soft-deleted.');
     }
     if (categoryId) await database.runtimeAdapter.query('DELETE FROM service_categories WHERE id = $1', [categoryId]);
     console.info(`NEON_BOOKING_CLEANUP_MS duration=${Math.round(performance.now() - cleanupStartedAt)}`);
@@ -130,17 +189,17 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
     const roles = (await database.runtimeAdapter.query(
       `SELECT LOWER(name) AS name, id FROM roles
        WHERE LOWER(name) = ANY($1::text[]) AND is_active = TRUE`,
-      [['organizer', 'customer', 'vendor']],
+      [['provider', 'customer']],
     )).rows;
     const rolesByName = new Map(roles.map((role) => [role.name, role]));
-    const organizerRole = rolesByName.get('organizer');
+    const organizerRole = rolesByName.get('provider');
     const customerRole = rolesByName.get('customer');
-    const vendorRole = rolesByName.get('vendor');
-    assert.ok(organizerRole && customerRole && vendorRole, 'seeded organizer, customer, and vendor roles must exist');
+    const vendorRole = rolesByName.get('provider');
+    assert.ok(organizerRole && customerRole && vendorRole, 'seeded Provider and Customer roles must exist');
 
     const users = (await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash)
-       VALUES ($1, $2, $3), ($4, $5, $6), ($7, $8, $9) RETURNING id, email`,
+      `INSERT INTO users (full_name, email, password_hash, email_verified)
+       VALUES ($1, $2, $3, TRUE), ($4, $5, $6, TRUE), ($7, $8, $9, TRUE) RETURNING id, email`,
       [
         'Neon booking organizer', organizerEmail, 'integration-only-not-a-password',
         'Neon booking vendor', vendorEmail, 'integration-only-not-a-password',
@@ -165,7 +224,7 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
     const fixtures = await database.inTransaction(async (client) => {
       const createdCategoryId = (await client.query(
         'INSERT INTO service_categories (name) VALUES ($1) RETURNING id',
-        [`Booking ${suffix}`],
+        [`Booking ${suffix.replaceAll('-', '')}`],
       )).rows[0].id;
       const createdVendorId = (await client.query(
         `INSERT INTO vendor_profiles (user_id, business_name, category_id, verification_status)
@@ -202,15 +261,24 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
     const cookie = (value) => `platform_session=${value}`;
     const request = async (path, sessionToken, options = {}, traceSlowRequest = true) => {
       const startedAt = performance.now();
-      const response = await fetch(`${baseUrl}${path}`, {
-        ...options,
-        headers: {
-          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-          Cookie: cookie(sessionToken),
-          ...options.headers,
-        },
-        signal: AbortSignal.timeout(20000),
-      });
+      let response;
+      try {
+        response = await fetch(`${baseUrl}${path}`, {
+          ...options,
+          headers: {
+            ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+            Cookie: cookie(sessionToken),
+            ...options.headers,
+          },
+          signal: AbortSignal.timeout(60000),
+        });
+      } catch (error) {
+        console.error(
+          `NEON_BOOKING_REQUEST_FAILED method=${options.method || 'GET'} path=${new URL(path, baseUrl).pathname}`
+            + ` duration=${Math.round(performance.now() - startedAt)} error=${error.message}`,
+        );
+        throw error;
+      }
       const durationMs = Math.round(performance.now() - startedAt);
       requestTimings.push({ path: new URL(path, baseUrl).pathname, durationMs, status: response.status });
       if (traceSlowRequest && durationMs >= 1500) {

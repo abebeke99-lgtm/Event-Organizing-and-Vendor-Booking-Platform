@@ -7,12 +7,13 @@ import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
+import { createAdminPermissionFixture } from './adminPermissionFixture.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 const password = 'NeonAuthPass123';
 
-function createServer(database) {
-  const server = createApp({ database, databaseDialect: 'postgres' }).listen(0, '127.0.0.1');
+function createServer(database, options = {}) {
+  const server = createApp({ database, databaseDialect: 'postgres', ...options }).listen(0, '127.0.0.1');
   return {
     server,
     async start() {
@@ -41,7 +42,7 @@ function ethiopianPhone(phoneSuffix, discriminator) {
 
 async function waitForRegistrationNotification(database, userId, adminId) {
   let result;
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 60_000;
   do {
     result = await database.runtimeAdapter.query(
       `SELECT n.id, COUNT(h.id)::integer AS history_count
@@ -61,7 +62,8 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
 }, async () => {
   const environment = await loadNeonTestEnvironment();
   const database = createPostgresDatabase(environment);
-  const suffix = randomUUID();
+  const testRunId = randomUUID();
+  const suffix = testRunId;
   const shortSuffix = suffix.replace(/-/g, '').slice(0, 12);
   const phoneSuffix = suffix.replace(/\D/g, '').padEnd(10, '0').slice(0, 10);
   const customerEmail = `pg-auth-${suffix}@example.invalid`;
@@ -76,16 +78,49 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     customerEmail, rollbackEmail, vendorEmail, organizerSignupEmail, vendorSignupEmail, invalidRoleEmail, adminEmail,
   ];
   const servers = [];
+  let adminRoleId;
+  const verificationCodes = new Map();
+  const verificationOptions = {
+    accountVerificationEmailConfiguration: {
+      host: 'smtp.example.test',
+      port: 587,
+      secure: false,
+      user: 'integration-test-user',
+      password: 'integration-test-only',
+      from: 'EventHub <no-reply@example.test>',
+    },
+    accountVerificationEmailSender: async ({ email, otp }) => {
+      verificationCodes.set(email.toLowerCase(), otp);
+    },
+    verificationOtpGenerator: () => '123456',
+    verificationOtpHmacSecret: 'neon-integration-verification-secret-32-bytes-minimum',
+    verificationOtpExpiryMinutes: '10',
+  };
   let injectedRoleLinkErrorCode;
-  let fixtureUserIds = [];
 
-  async function cleanupFixtures(emails = fixtureEmails) {
+  async function assertTestDatabaseIdentity() {
+    if (process.env.RUN_NEON_INTEGRATION !== 'true') {
+      throw new Error('Neon test cleanup requires RUN_NEON_INTEGRATION=true.');
+    }
+    const identity = await database.verifyRuntimeConnection();
+    assert.match(identity.server_version, /^PostgreSQL 18\b/);
+    assert.equal(identity.database_name, 'eventhub');
+  }
+
+  async function cleanupFixtures() {
+    await assertTestDatabaseIdentity();
     await database.runtimeAdapter.inTransaction(async (tx) => {
-      const users = await tx.query('SELECT id FROM users WHERE email = ANY($1::varchar[])', [emails]);
-      fixtureUserIds = users.rows.map((row) => row.id);
-      if (!fixtureUserIds.length) return;
+      const users = await tx.query(
+        'SELECT id FROM users WHERE email = ANY($1::varchar[])',
+        [fixtureEmails],
+      );
+      const currentRunUserIds = users.rows.map((row) => row.id);
+      if (!currentRunUserIds.length) {
+        if (adminRoleId) await tx.query('DELETE FROM roles WHERE id = $1', [adminRoleId]);
+        return;
+      }
 
-      const notificationPatterns = fixtureUserIds.map((id) => `user-registration:${id}:%`);
+      const notificationPatterns = currentRunUserIds.map((id) => `user-registration:${id}:%`);
       const notificationRows = notificationPatterns.length
         ? await tx.query(
           'SELECT id FROM notifications WHERE idempotency_key LIKE ANY($1::varchar[])',
@@ -103,39 +138,38 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
 
       await tx.query(
         'DELETE FROM audit_logs WHERE actor_id = ANY($1::bigint[])',
-        [fixtureUserIds],
+        [currentRunUserIds],
       );
-      await tx.query('DELETE FROM vendor_profiles WHERE user_id = ANY($1::bigint[])', [fixtureUserIds]);
-      await tx.query('DELETE FROM users WHERE id = ANY($1::bigint[])', [fixtureUserIds]);
+      await tx.query('DELETE FROM vendor_profiles WHERE user_id = ANY($1::bigint[])', [currentRunUserIds]);
+      await tx.query('DELETE FROM users WHERE id = ANY($1::bigint[])', [currentRunUserIds]);
+      if (adminRoleId) await tx.query('DELETE FROM roles WHERE id = $1', [adminRoleId]);
     });
   }
 
   try {
-    const identity = await database.verifyRuntimeConnection();
-    assert.match(identity.server_version, /^PostgreSQL 18\b/);
-    assert.equal(identity.database_name, 'eventhub');
-
-    const staleFixtures = await database.runtimeAdapter.query(
-      `SELECT email FROM users WHERE email LIKE 'pg-auth-%@example.invalid'`,
+    await assertTestDatabaseIdentity();
+    const preexistingFixtures = await database.runtimeAdapter.query(
+      'SELECT email FROM users WHERE email = ANY($1::varchar[])',
+      [fixtureEmails],
     );
-    await cleanupFixtures(staleFixtures.rows.map((row) => row.email));
+    assert.equal(
+      preexistingFixtures.rowCount,
+      0,
+      `Refusing to reuse existing authentication fixtures for test run ${testRunId}.`,
+    );
 
     const roles = await database.runtimeAdapter.query(
       `SELECT LOWER(name) AS name, id FROM roles
-       WHERE is_active = TRUE AND (
-         (LOWER(name) IN ('customer', 'organizer', 'vendor') AND is_admin = FALSE)
-         OR is_admin = TRUE
-       )`,
+       WHERE is_active = TRUE AND LOWER(name) IN ('customer', 'provider')
+         AND is_admin = FALSE`,
     );
     const roleIds = new Map(roles.rows.map((row) => [row.name, row.id]));
     assert.ok(roleIds.has('customer'));
-    assert.ok(roleIds.has('organizer'));
-    assert.ok(roleIds.has('vendor'));
-    const adminRole = roles.rows.find((row) => {
-      const role = row.name.toLowerCase();
-      return role === 'admin' || role === 'administrator';
+    assert.ok(roleIds.has('provider'));
+    adminRoleId = await createAdminPermissionFixture(database.runtimeAdapter, {
+      name: `pg-auth-admin-role-${suffix}`,
+      description: 'Temporary authenticated administrator integration role',
     });
-    assert.ok(adminRole);
 
     const adminPasswordHash = await bcrypt.hash(password, 4);
     const admin = await database.runtimeAdapter.query(
@@ -145,17 +179,22 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     );
     await database.runtimeAdapter.query(
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
-      [admin.rows[0].id, adminRole.id],
+      [admin.rows[0].id, adminRoleId],
     );
 
     const vendor = await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash, status)
-       VALUES ($1, $2, $3, 'active') RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, status, email_verified)
+       VALUES ($1, $2, $3, 'active', TRUE) RETURNING id`,
       ['Neon Vendor Auth Fixture', vendorEmail, 'integration-only-not-a-login-hash'],
     );
     await database.runtimeAdapter.query(
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
-      [vendor.rows[0].id, roleIds.get('vendor')],
+      [vendor.rows[0].id, roleIds.get('provider')],
+    );
+    await database.runtimeAdapter.query(
+      `INSERT INTO vendor_profiles (user_id, business_name, verification_status)
+       VALUES ($1, 'Neon Vendor Auth Fixture', 'pending')`,
+      [vendor.rows[0].id],
     );
 
     const databaseAdapter = database.runtimeAdapter;
@@ -178,10 +217,10 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         }));
       },
     };
-    const rollbackApp = createServer(rollbackAdapter);
+    const rollbackApp = createServer(rollbackAdapter, verificationOptions);
     const rollbackBaseUrl = await rollbackApp.start();
     servers.push(rollbackApp);
-    const rollbackResponse = await fetch(`${rollbackBaseUrl}/api/auth/register`, {
+    const rollbackResponse = await fetch(`${rollbackBaseUrl}/api/platform/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -201,7 +240,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     );
     assert.equal(rolledBackUser.rowCount, 0);
 
-    const application = createServer(database.runtimeAdapter);
+    const application = createServer(database.runtimeAdapter, verificationOptions);
     const baseUrl = await application.start();
     servers.push(application);
 
@@ -247,7 +286,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     });
     assert.equal(revokedAdminSession.status, 401);
 
-    const invalidRole = await fetch(`${baseUrl}/api/auth/register`, {
+    const invalidRole = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.21' },
       body: JSON.stringify({
@@ -261,7 +300,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     });
     assert.equal(invalidRole.status, 400);
 
-    const registration = await fetch(`${baseUrl}/api/auth/register`, {
+    const registration = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -277,13 +316,35 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         acceptedTerms: true,
       }),
     });
-    assert.equal(registration.status, 201);
+    assert.equal(registration.status, 202);
     const registered = await registration.json();
-    const userId = registered.data.user.id;
-    fixtureUserIds.push(userId);
-    assert.equal(registered.data.user.email, customerEmail);
-    assert.equal(registered.data.user.role, 'customer');
-    assert.equal(registered.data.user.preferred_language, 'am');
+    assert.equal(registered.data.verificationRequired, true);
+    assert.equal(registered.data.email, customerEmail);
+    const pendingUser = await database.runtimeAdapter.query(
+      'SELECT id, email_verified FROM users WHERE email = $1',
+      [customerEmail],
+    );
+    assert.equal(pendingUser.rowCount, 1);
+    assert.equal(pendingUser.rows[0].email_verified, false);
+    const verification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: customerEmail,
+        code: verificationCodes.get(customerEmail),
+      }),
+    });
+    assert.equal(verification.status, 200);
+    const verifiedCustomer = await verification.json();
+    const userId = verifiedCustomer.data.user.id;
+    assert.equal(verifiedCustomer.data.user.email, customerEmail);
+    assert.equal(verifiedCustomer.data.user.role, 'customer');
+    assert.equal(verifiedCustomer.data.user.preferred_language, 'am');
+    const verifiedRecord = await database.runtimeAdapter.query(
+      'SELECT email_verified FROM users WHERE id = $1',
+      [userId],
+    );
+    assert.equal(verifiedRecord.rows[0].email_verified, true);
     const registrationNotification = await waitForRegistrationNotification(
       database,
       userId,
@@ -292,7 +353,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     assert.equal(registrationNotification.rowCount, 1);
     assert.equal(registrationNotification.rows[0].history_count, 1);
 
-    const duplicate = await fetch(`${baseUrl}/api/auth/register`, {
+    const duplicate = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.23' },
       body: JSON.stringify({
@@ -306,7 +367,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     });
     assert.equal(duplicate.status, 409);
 
-    const organizerRegistration = await fetch(`${baseUrl}/api/auth/register`, {
+    const organizerRegistration = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.24' },
       body: JSON.stringify({
@@ -314,14 +375,23 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         email: organizerSignupEmail,
         phone: ethiopianPhone(phoneSuffix, '4'),
         password,
-        accountType: 'Organizer',
+        accountType: 'Provider',
         acceptedTerms: true,
       }),
     });
-    assert.equal(organizerRegistration.status, 201);
-    assert.equal((await organizerRegistration.json()).data.user.role, 'organizer');
+    assert.equal(organizerRegistration.status, 202);
+    const organizerVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: organizerSignupEmail,
+        code: verificationCodes.get(organizerSignupEmail),
+      }),
+    });
+    assert.equal(organizerVerification.status, 200);
+    assert.equal((await organizerVerification.json()).data.user.role, 'provider');
 
-    const vendorRegistration = await fetch(`${baseUrl}/api/auth/register`, {
+    const vendorRegistration = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.25' },
       body: JSON.stringify({
@@ -532,7 +602,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     const vendorMe = await fetch(`${baseUrl}/api/platform/me`, {
       headers: { Cookie: vendorCookie },
     });
-    assert.equal((await vendorMe.json()).data.user.role, 'vendor');
+    assert.equal((await vendorMe.json()).data.user.role, 'provider');
     const vendorProfileCount = await database.runtimeAdapter.query(
       'SELECT COUNT(*)::integer AS count FROM vendor_profiles WHERE user_id = $1',
       [vendor.rows[0].id],

@@ -121,7 +121,7 @@ export function createPostgresOrganizerPlanningRouter({ database }) {
   const router = Router();
 
   router.get('/overview', asyncHandler(async (req, res) => {
-    if (req.platformUser?.role !== 'organizer') {
+    if (req.platformUser?.role !== 'provider' || !req.platformUser?.is_organizer) {
       return res.status(403).json({ error: 'Organizer access is required.' });
     }
     const result = await database.query(
@@ -501,6 +501,88 @@ export function createPostgresOrganizerPlanningRouter({ database }) {
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Vendor task not found.' });
     return res.status(204).end();
+  }));
+
+  router.get('/notifications', asyncHandler(async (req, res) => {
+    const [items, unread] = await Promise.all([
+      database.query(
+        `SELECT id, title, message, notification_type, related_entity_type, related_entity_id, status, created_at
+         FROM notifications
+         WHERE user_id = $1
+         ORDER BY created_at DESC, id DESC
+         LIMIT 50`,
+        [req.platformUser.id],
+      ),
+      database.query(
+        'SELECT COUNT(*)::integer AS total FROM notifications WHERE user_id = $1 AND status <> $2',
+        [req.platformUser.id, 'read'],
+      ),
+    ]);
+    return res.json({
+      success: true,
+      unreadCount: Number(unread.rows[0]?.total || 0),
+      data: items.rows.map((row) => ({
+        id: Number(row.id),
+        title: row.title,
+        message: row.message,
+        type: row.notification_type,
+        relatedType: row.related_entity_type,
+        relatedId: row.related_entity_id,
+        read: row.status === 'read',
+        status: row.status,
+        createdAt: row.created_at,
+      })),
+    });
+  }));
+
+  router.post('/notifications/:id/read', asyncHandler(async (req, res) => {
+    const notificationId = idSchema.safeParse(req.params.id);
+    if (!notificationId.success) {
+      return res.status(400).json({ error: 'A valid notification ID is required.' });
+    }
+    const exists = await database.inTransaction(async (tx) => {
+      const changed = await tx.query(
+        `UPDATE notifications
+         SET status = 'read', read_at = COALESCE(read_at, NOW())
+         WHERE id = $1 AND user_id = $2 AND status <> 'read'
+         RETURNING id`,
+        [notificationId.data, req.platformUser.id],
+      );
+      if (changed.rows[0]) {
+        await tx.query(
+          `INSERT INTO notification_history (notification_id, actor_id, action)
+           VALUES ($1, $2, 'read')`,
+          [notificationId.data, req.platformUser.id],
+        );
+        return true;
+      }
+      const existing = await tx.query(
+        'SELECT id FROM notifications WHERE id = $1 AND user_id = $2',
+        [notificationId.data, req.platformUser.id],
+      );
+      return Boolean(existing.rows[0]);
+    });
+    if (!exists) return res.status(404).json({ error: 'Notification not found.' });
+    return res.json({ data: { id: notificationId.data, read: true } });
+  }));
+
+  router.post('/notifications/read-all', asyncHandler(async (req, res) => {
+    const result = await database.inTransaction(async (tx) => tx.query(
+      `WITH changed AS (
+         UPDATE notifications
+         SET status = 'read', read_at = COALESCE(read_at, NOW())
+         WHERE user_id = $1 AND status <> 'read'
+         RETURNING id
+       ),
+       history AS (
+         INSERT INTO notification_history (notification_id, actor_id, action)
+         SELECT id, $1, 'read' FROM changed
+         RETURNING notification_id
+       )
+       SELECT COUNT(*)::integer AS changed FROM changed`,
+      [req.platformUser.id],
+    ));
+    return res.json({ data: { changed: Number(result.rows[0]?.changed || 0) } });
   }));
 
   return router;

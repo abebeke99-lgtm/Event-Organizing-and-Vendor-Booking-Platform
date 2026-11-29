@@ -52,6 +52,25 @@ async function main() {
 
   try {
     await waitForApi(healthUrl);
+    try {
+      const existingResponse = await fetch('http://127.0.0.1:5173/', {
+        signal: AbortSignal.timeout(2_000),
+      });
+      const existingHtml = existingResponse.ok ? await existingResponse.text() : '';
+      if (existingHtml.includes('<title>EventHub')) {
+        console.log('EventHub frontend is already healthy on port 5173; reusing the existing instance.');
+        const keepAlive = setInterval(() => {}, 60_000);
+        for (const signal of ['SIGINT', 'SIGTERM']) {
+          process.once(signal, () => {
+            clearInterval(keepAlive);
+            process.exit(0);
+          });
+        }
+        return;
+      }
+    } catch {
+      // Port 5173 is available; continue to Vite startup.
+    }
     console.log('Backend API is ready; starting Vite.');
   } catch (error) {
     console.error(`Frontend startup stopped: ${error.message}`);

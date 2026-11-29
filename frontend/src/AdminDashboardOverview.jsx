@@ -12,6 +12,9 @@ import {
   YAxis,
 } from 'recharts';
 import apiClient from './api/axios.js';
+import { hasAdminPermission } from './adminNavigation.js';
+import { formatUpcomingEventDate, parseDashboardDate } from './dashboardUtils.js';
+import { translate, useLanguage } from './language.js';
 
 const presets = [
   ['today', 'Today'],
@@ -78,7 +81,9 @@ function MetricCard({ title, total, values, onClick }) {
   </button>;
 }
 
-export default function AdminDashboardOverview({ onNavigate }) {
+export default function AdminDashboardOverview({ onNavigate, authSessionState }) {
+  const language = useLanguage();
+  const t = (key) => translate(key, language);
   const [selectedPreset, setSelectedPreset] = useState('30days');
   const [customRange, setCustomRange] = useState(() => {
     const to = new Date();
@@ -89,7 +94,7 @@ export default function AdminDashboardOverview({ onNavigate }) {
   const [customError, setCustomError] = useState('');
   const [appliedRange, setAppliedRange] = useState({ range: '30days' });
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(authSessionState?.status === 'authenticated');
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const requestId = useRef(0);
@@ -107,8 +112,16 @@ export default function AdminDashboardOverview({ onNavigate }) {
     }
     return [...rowsByPeriod.values()];
   }, [data]);
+  const isAuthenticated = authSessionState?.status === 'authenticated';
+  const canViewFinancials = hasAdminPermission(authSessionState?.user, 'payments.view');
+  const canManageSystemSettings = hasAdminPermission(authSessionState?.user, 'system.settings.manage');
+  const [emailVerificationStatus, setEmailVerificationStatus] = useState('pending');
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setLoading(false);
+      return undefined;
+    }
     const controller = new AbortController();
     const id = requestId.current + 1;
     requestId.current = id;
@@ -147,12 +160,50 @@ export default function AdminDashboardOverview({ onNavigate }) {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [query, refreshKey]);
+  }, [isAuthenticated, query, refreshKey]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !canManageSystemSettings) {
+      setEmailVerificationStatus('pending');
+      return undefined;
+    }
+    const controller = new AbortController();
+    apiClient.get('/admin/settings/email-verification-status', { signal: controller.signal })
+      .then((response) => {
+        if (typeof response.data?.emailVerificationConfigured !== 'boolean') {
+          throw new Error('Invalid email verification status response.');
+        }
+        setEmailVerificationStatus(response.data.emailVerificationConfigured ? 'configured' : 'unavailable');
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setEmailVerificationStatus('error');
+      });
+    return () => controller.abort();
+  }, [isAuthenticated, canManageSystemSettings, refreshKey]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setRefreshKey((current) => current + 1), 60_000);
     return () => window.clearInterval(interval);
   }, []);
+
+  const emailVerificationBanner = canManageSystemSettings
+    && ['unavailable', 'error'].includes(emailVerificationStatus)
+    ? <div className={`alert ${emailVerificationStatus === 'unavailable' ? 'warning' : 'error'}`} role="alert">
+      <span>{t(emailVerificationStatus === 'unavailable'
+        ? 'emailVerificationAdminWarning'
+        : 'emailVerificationStatusError')}</span>
+      {emailVerificationStatus === 'unavailable' && <button
+        type="button"
+        className="text-link"
+        onClick={() => onNavigate('settings')}
+      >{t('configureEmailVerification')}</button>}
+      {emailVerificationStatus === 'error' && <button
+        type="button"
+        className="text-link"
+        onClick={() => setRefreshKey((current) => current + 1)}
+      >{t('tryAgain')}</button>}
+    </div>
+    : null;
 
   function choosePreset(value) {
     setSelectedPreset(value);
@@ -179,21 +230,21 @@ export default function AdminDashboardOverview({ onNavigate }) {
     setAppliedRange({ range: 'custom', ...customRange });
   }
 
-  if (!data && loading) return <LoadingDashboard/>;
-  if (!data && error) return <section className="dashboard-error-card" role="alert">
+  if (!data && loading) return <>{emailVerificationBanner}<LoadingDashboard/></>;
+  if (!data && error) return <>{emailVerificationBanner}<section className="dashboard-error-card" role="alert">
     <strong>Dashboard data is unavailable</strong>
     <p>{error}</p>
     <button className="button" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry</button>
-  </section>;
+  </section></>;
   if (!data) return null;
 
   const numberOfRecords = (rows, key = 'total') => rows.some((row) => Number(row[key]) > 0);
+  const systemCheckedAt = parseDashboardDate(data.systemStatus?.checkedAt);
   const metrics = [
     { title: 'Registered users', total: data.users.total, values: [
       ['Administrators', data.users.administrators],
       ['Customers', data.users.customers],
-      ['Organizers', data.users.organizers],
-      ['Vendors', data.users.vendors],
+      ['Providers', data.users.providers],
     ], target: 'users' },
     { title: 'Vendors', total: data.vendors.total, values: [
       ['Verified', data.vendors.verified], ['Pending applications', data.vendors.pending],
@@ -205,11 +256,11 @@ export default function AdminDashboardOverview({ onNavigate }) {
       ['Pending', data.bookings.pending], ['Confirmed', data.bookings.confirmed],
       ['Completed', data.bookings.completed], ['Cancelled', data.bookings.cancelled],
     ], target: 'bookings' },
-    { title: 'Payments', total: data.payments.total, values: [
-      ['Successful', data.payments.successful],
-      ['Pending / authorized', data.payments.pendingAuthorized],
-      ['Refund requests', data.payments.refundRequests],
-    ], target: 'payments' },
+    ...(canViewFinancials ? [{ title: 'Payments', total: data.payments?.total, values: [
+      ['Successful', data.payments?.successful],
+      ['Pending / authorized', data.payments?.pendingAuthorized],
+      ['Refund requests', data.payments?.refundRequests],
+    ], target: 'payments' }] : []),
     { title: 'Open complaints', total: data.complaints.open, values: [
       ['All complaints', data.complaints.total],
     ], target: 'messages' },
@@ -217,6 +268,7 @@ export default function AdminDashboardOverview({ onNavigate }) {
   ];
 
   return <div className="admin-live-dashboard">
+    {emailVerificationBanner}
     <header className="welcome dashboard-live-heading">
       <div>
         <p className="eyebrow">ADMIN CONSOLE</p>
@@ -272,14 +324,14 @@ export default function AdminDashboardOverview({ onNavigate }) {
         onClick={() => onNavigate(metric.target)}
       />)}
     </section>
-    <section className="panel dashboard-sales">
+    {canViewFinancials && <section className="panel dashboard-sales">
       <div className="dashboard-section-heading"><div><h3>Revenue</h3><p className="muted">Successful paid payments grouped by currency</p></div></div>
-      {data.revenue.length === 0
+      {(data.revenue || []).length === 0
         ? <div className="empty"><strong>No revenue in this period</strong></div>
         : <div className="currency-totals">{data.revenue.map((row) => <div className="report-row" key={row.currency}>
           <span>{row.currency}</span><strong>{formatMoney(row.total, row.currency)}</strong>
         </div>)}</div>}
-    </section>
+    </section>}
     <div className="dashboard-chart-grid dashboard-live-charts">
       <section className="panel dashboard-chart-card">
         <div className="dashboard-section-heading"><div><h3>Registrations over time</h3><p className="muted">New user registrations</p></div></div>
@@ -307,7 +359,7 @@ export default function AdminDashboardOverview({ onNavigate }) {
             </BarChart>
           </ResponsiveContainer></div>}
       </section>
-      <section className="panel dashboard-chart-card dashboard-revenue-chart">
+      {canViewFinancials && <section className="panel dashboard-chart-card dashboard-revenue-chart">
         <div className="dashboard-section-heading"><div><h3>Revenue over time</h3><p className="muted">Paid payment totals remain separate by currency</p></div></div>
         {revenueCurrencies.length === 0 || !numberOfRecords(data.charts.revenue) ? <div className="empty"><strong>No revenue in this period</strong></div>
           : <div className="dashboard-chart"><ResponsiveContainer width="100%" height="100%">
@@ -334,15 +386,54 @@ export default function AdminDashboardOverview({ onNavigate }) {
               />)}
             </LineChart>
           </ResponsiveContainer></div>}
-      </section>
+      </section>}
     </div>
     <section className="panel dashboard-recent dashboard-live-activity">
-      <div className="dashboard-section-heading"><div><h3>Recent activity</h3><p className="muted">Latest users, bookings, payments, and vendor applications</p></div></div>
+      <div className="dashboard-section-heading"><div><h3>Recent activity</h3><p className="muted">Latest users, bookings, and vendor applications</p></div></div>
       {data.recentActivity.length === 0 ? <div className="empty"><strong>No recent activity in this period</strong></div>
-        : <div className="dashboard-list">{data.recentActivity.map((item) => <article className="dashboard-list-row" key={`${item.type}-${item.id}`}>
-          <div><strong>{item.title}</strong><span>{item.type.replaceAll('_', ' ')}</span><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time></div>
-          <span className={`pill ${item.status}`}>{item.status}</span>
-        </article>)}</div>}
+        : <div className="dashboard-list">{data.recentActivity.map((item) => {
+          const createdAt = parseDashboardDate(item.created_at);
+          return <article className="dashboard-list-row" key={`${item.type}-${item.id}`}>
+            <div><strong>{item.title}</strong><span>{item.type.replaceAll('_', ' ')}</span><time dateTime={createdAt ? item.created_at : undefined}>
+              {createdAt?.toLocaleString() ?? translate('adminEventDateUnavailable', language)}
+            </time></div>
+            <span className={`pill ${item.status}`}>{item.status}</span>
+          </article>;
+        })}</div>}
+    </section>
+    <section className="dashboard-chart-grid dashboard-live-secondary">
+      <article className="panel dashboard-recent">
+        <div className="dashboard-section-heading"><div><h3>Recent bookings</h3><p className="muted">Latest database bookings</p></div></div>
+        {(data.recentBookings || []).length === 0
+          ? <div className="empty"><strong>No bookings found</strong></div>
+          : <div className="dashboard-list">{data.recentBookings.map((booking) => {
+            const createdAt = parseDashboardDate(booking.created_at);
+            return <div className="dashboard-list-row" key={booking.id}>
+              <div><strong>{booking.title}</strong><time dateTime={createdAt ? booking.created_at : undefined}>
+                {createdAt?.toLocaleString() ?? translate('adminEventDateUnavailable', language)}
+              </time></div>
+              <span className={`pill ${booking.status}`}>{booking.status}</span>
+            </div>;
+          })}</div>}
+      </article>
+      <article className="panel dashboard-recent">
+        <div className="dashboard-section-heading"><div><h3>Upcoming events</h3><p className="muted">Next published and active events</p></div></div>
+        {(data.upcomingEvents || []).length === 0
+          ? <div className="empty"><strong>No upcoming events</strong></div>
+          : <div className="dashboard-list">{data.upcomingEvents.map((event) => <div className="dashboard-list-row" key={event.id}>
+            <div><strong>{event.title}</strong><time dateTime={event.start_date || undefined}>{formatUpcomingEventDate(event.start_date) || translate('adminEventDateUnavailable', language)}</time></div>
+            <span className={`pill ${event.status}`}>{event.status}</span>
+          </div>)}</div>}
+      </article>
+      <article className="panel dashboard-system-status">
+        <div className="dashboard-section-heading"><div><h3>System status</h3><p className="muted">Live backend availability</p></div></div>
+        <div className="dashboard-status-row"><span className={`dashboard-status-dot ${data.systemStatus?.database === 'operational' ? '' : 'unavailable'}`} aria-hidden="true"/><div><strong>{data.systemStatus?.database === 'operational' ? 'Database operational' : 'Database status unavailable'}</strong><small>{data.systemStatus
+          ? systemCheckedAt
+            ? `Checked ${systemCheckedAt.toLocaleTimeString()}`
+            : translate('adminEventDateUnavailable', language)
+          : 'Status was not included in the dashboard response'}</small></div></div>
+        {hasAdminPermission(authSessionState?.user, 'notifications.view') && <button type="button" className="button secondary" onClick={() => onNavigate('notifications')}>View notifications</button>}
+      </article>
     </section>
   </div>;
 }

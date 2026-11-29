@@ -6,19 +6,13 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import { hashToken } from '../lib/security.js';
 import { isStrongPassword } from '../lib/authFlow.js';
-import { normalizePhoneNumber } from '../lib/accountValidation.js';
+import { phoneSchema } from '../lib/accountValidation.js';
 
 function httpError(message, status) {
-  return Object.assign(new Error(message), { status });
+  return Object.assign(new Error(message), { status, expose: true });
 }
 
-const customerPhoneSchema = z.string()
-  .trim()
-  .max(40)
-  .transform(normalizePhoneNumber)
-  .refine((phone) => !phone || /^\+[1-9]\d{7,14}$/.test(phone), 'Enter a valid phone number.')
-  .optional()
-  .default('');
+const customerPhoneSchema = phoneSchema.default('');
 
 export function createPostgresCustomerAccountRouter({ database }) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
@@ -28,7 +22,7 @@ export function createPostgresCustomerAccountRouter({ database }) {
   const router = Router();
   router.use(requirePlatformUser);
   router.use((req, res, next) => {
-    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
+    if (!['customer', 'provider'].includes(req.platformUser.role)) {
       return res.status(403).json({ error: 'Customer access is required.' });
     }
     return next();
@@ -63,29 +57,44 @@ export function createPostgresCustomerAccountRouter({ database }) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Profile details are invalid.' });
     }
 
-    await database.inTransaction(async (tx) => {
-      const updated = await tx.query(
-        'UPDATE users SET full_name = $1, phone = $2 WHERE id = $3 RETURNING id',
-        [parsed.data.fullName, parsed.data.phone || null, req.platformUser.id],
-      );
-      if (!updated.rows[0]) throw httpError('User not found.', 404);
-      await tx.query(
-        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details, ip_address)
-         VALUES ($1, 'customer.profile_updated', 'user', $2, $3::jsonb, $4)`,
-        [
-          req.platformUser.id,
-          String(req.platformUser.id),
-          JSON.stringify({ fields: ['full_name', 'phone'] }),
-          req.ip || null,
-        ],
-      );
-    });
+    const phone = parsed.data.phone || null;
+    try {
+      await database.inTransaction(async (tx) => {
+        if (phone) {
+          const duplicate = await tx.query(
+            'SELECT id FROM users WHERE phone = $1 AND id <> $2 LIMIT 1',
+            [phone, req.platformUser.id],
+          );
+          if (duplicate.rows.length) throw httpError('That phone number is already in use.', 409);
+        }
+        const updated = await tx.query(
+          'UPDATE users SET full_name = $1, phone = $2 WHERE id = $3 RETURNING id',
+          [parsed.data.fullName, phone, req.platformUser.id],
+        );
+        if (!updated.rows[0]) throw httpError('User not found.', 404);
+        await tx.query(
+          `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details, ip_address)
+           VALUES ($1, 'customer.profile_updated', 'user', $2, $3::jsonb, $4)`,
+          [
+            req.platformUser.id,
+            String(req.platformUser.id),
+            JSON.stringify({ fields: ['full_name', 'phone'] }),
+            req.ip || null,
+          ],
+        );
+      });
+    } catch (error) {
+      if (error.code === '23505' && error.constraint === 'uq_users_phone') {
+        throw httpError('That phone number is already in use.', 409);
+      }
+      throw error;
+    }
 
     return res.json({
       data: {
         fullName: parsed.data.fullName,
         email: req.platformUser.email,
-        phone: parsed.data.phone || null,
+        phone,
         role: req.platformUser.role,
       },
     });

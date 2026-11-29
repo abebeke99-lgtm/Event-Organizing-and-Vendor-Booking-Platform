@@ -18,7 +18,7 @@ test('dev server guard identifies an already healthy EventHub backend', async ()
     async fetchImpl(url) {
       calls.push(url);
       return url.endsWith('/api/health')
-        ? response({ status: 'ok', db: true })
+        ? response({ status: 'ok', database: 'connected' })
         : response({ service: 'event-organizing-and-vendor-booking-api' });
     },
   });

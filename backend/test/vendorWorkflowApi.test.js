@@ -15,10 +15,13 @@ const currentPasswordHash = bcrypt.hashSync('CurrentPassword123', 4);
 
 async function execute(sql, values = []) {
   if (sql.includes('FROM system_settings')) return [[{ setting_key: 'platform_currency', setting_value: 'ETB' }], []];
+  if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
+    return [[{ history_table_exists: false }], []];
+  }
   if (sql.includes('FROM user_sessions s')) {
     return [values[0] === hashToken(vendorToken) ? [{
       id: userId, full_name: 'Workflow Vendor', email: 'workflow@example.test', phone: null,
-      status: 'active', role: 'vendor', permission_keys: 'services.manage_own',
+      status: 'active', role: 'vendor', is_vendor: true, permission_keys: 'services.manage_own',
     }] : [], []];
   }
   if (sql.startsWith('SELECT q.id, q.customer_id, q.status, vp.id AS vendor_id')) {

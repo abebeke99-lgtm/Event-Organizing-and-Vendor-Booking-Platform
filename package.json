@@ -10,6 +10,7 @@
     "dev": "concurrently -k \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "npm --workspace backend run dev",
     "dev:web": "npm --workspace frontend run dev",
+    "test:e2e:provider": "playwright test --config frontend/playwright.config.js",
     "start": "npm --workspace backend start",
     "build": "npm --workspace frontend run build",
     "test": "npm --workspace backend test && npm --workspace frontend test",
@@ -24,6 +25,7 @@
     "node": "20.x"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "concurrently": "^9.1.0"
   },
   "description": "This project delivers a full-stack event marketplace and booking platform for organizers, vendors, customers, and administrators. It follows the documented business requirements for event planning, vendor discovery, booking workflows, payments, reviews, and administrative oversight.",

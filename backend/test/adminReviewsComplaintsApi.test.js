@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'admin-reviews-complaints-test-session';
 let currentReview = {
@@ -47,7 +48,8 @@ function createDatabase() {
     if (sql.includes('FROM admin_sessions s')) {
       return [values[0] === hashToken(adminToken) ? [{
         id: 1, full_name: 'Platform Admin', email: 'admin@example.test',
-        phone: null, status: 'active', roles: 'Admin',
+       phone: null, status: 'active', roles: 'Admin',
+       permission_keys: ADMIN_TEST_PERMISSION_KEYS,
       }] : []];
     }
     if (sql.includes('COUNT(*) AS total') && sql.includes('reviews r')) return [[{ total: 1 }]];

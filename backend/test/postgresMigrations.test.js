@@ -210,6 +210,50 @@ test('customer permissions are granted idempotently only to active customer role
   assert.doesNotMatch(sql, /DELETE\s+FROM|DROP\s+TABLE|TRUNCATE/i);
 });
 
+test('provider consolidation preserves legacy records and never rewrites administrator assignments', async () => {
+  const sql = await readFile(new URL('../postgres/migrations/044_main_role_mapping.sql', import.meta.url), 'utf8');
+  const providerRoleSql = await readFile(new URL('../postgres/migrations/043_merge_organizer_vendor_to_provider.sql', import.meta.url), 'utf8');
+  const oauthRoleSql = await readFile(new URL('../postgres/migrations/046_provider_oauth_role.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS main_role VARCHAR\(16\)/i);
+  assert.match(sql, /THEN 'admin'/i);
+  assert.match(sql, /THEN 'provider'/i);
+  assert.match(sql, /THEN 'customer'/i);
+  assert.match(sql, /CREATE INDEX IF NOT EXISTS idx_roles_main_role/i);
+  assert.doesNotMatch(sql, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b|\bDROP\s+COLUMN\b/i);
+  assert.match(providerRoleSql, /CREATE TABLE IF NOT EXISTS provider_role_migration_history/i);
+  assert.match(providerRoleSql, /provider_assignment_preexisting BOOLEAN NOT NULL/i);
+  assert.match(providerRoleSql, /INSERT INTO user_roles \(user_id, role_id\)/i);
+  assert.match(providerRoleSql, /'bookings\.accept_own'/i);
+  assert.match(providerRoleSql, /'quotes\.manage_own'/i);
+  assert.match(providerRoleSql, /UPDATE roles\s+SET is_active = FALSE,\s+main_role = 'provider'/i);
+  assert.match(providerRoleSql, /provider_assignment_preexisting/i);
+  assert.match(providerRoleSql, /Multiple Provider role rows exist/i);
+  assert.match(providerRoleSql, /administrative permissions; review before migration 043/i);
+  assert.match(providerRoleSql, /Inactive legacy provider roles still have assignments/i);
+  assert.doesNotMatch(providerRoleSql, /DELETE\s+FROM\s+(?:roles|role_permissions|permissions|users|events|vendor_profiles|bookings|payments)/i);
+  assert.doesNotMatch(providerRoleSql, /UPDATE\s+roles[\s\S]*?SET[^;]*(?:is_admin|is_super_admin)[^;]*WHERE[\s\S]*?(?:admin|administrator)/i);
+  assert.doesNotMatch(providerRoleSql, /LOWER\(TRIM\(name\)\)\s+IN\s*\([\s\S]*?'admin'[\s\S]*?\)\s*;/i);
+  assert.match(oauthRoleSql, /CREATE TABLE IF NOT EXISTS oauth_registration_role_migration_history/i);
+  assert.match(oauthRoleSql, /previous_registration_role/i);
+  assert.match(oauthRoleSql, /SET registration_role = 'provider'/i);
+  assert.match(oauthRoleSql, /registration_role IN \('customer', 'provider'\)/i);
+  assert.doesNotMatch(oauthRoleSql, /DROP\s+TABLE|TRUNCATE|DELETE\s+FROM/i);
+  assert.match(migrationScript, /'042_assign_admin_dashboard_view\.sql'/);
+  assert.match(migrationScript, /'043_merge_organizer_vendor_to_provider\.sql'/);
+  assert.match(migrationScript, /'044_main_role_mapping\.sql'/);
+  assert.match(migrationScript, /'046_provider_oauth_role\.sql'/);
+  assert.match(migrationScript, /'014_social_auth\.sql'/);
+  assert.match(migrationScript, /'016_public_oauth_registration_roles\.sql'/);
+  assert.match(databaseChecker, /'043_merge_organizer_vendor_to_provider\.sql'/);
+  assert.match(databaseChecker, /'044_main_role_mapping\.sql'/);
+  assert.match(databaseChecker, /'046_provider_oauth_role\.sql'/);
+  assert.match(databaseChecker, /legacy_assignments/);
+  assert.match(databaseChecker, /provider_permissions/);
+});
+
 test('username authentication migration is additive and enforces case-insensitive uniqueness', async () => {
   const sql = await readFile(new URL('../postgres/migrations/019_usernames_and_terms_acceptance.sql', import.meta.url), 'utf8');
   const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
@@ -239,7 +283,9 @@ test('phone uniqueness migration canonicalizes Ethiopian mobile numbers and enfo
   const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
   const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
 
-  assert.match(migration, /normalized\.phone ~ '\^09\[0-9\]\{8\}\$'/);
+  assert.match(migration, /normalized\.phone ~ '\^0\[79\]\[0-9\]\{8\}\$'/);
+  assert.match(migration, /normalized\.phone ~ '\^251\[79\]\[0-9\]\{8\}\$'/);
+  assert.match(migration, /regexp_replace\(phone, '\[\[:space:\]\.\(\)-\]'/);
   assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS uq_users_phone/);
   assert.match(migrationScript, /'032_unique_user_phone\.sql'/);
   assert.match(databaseChecker, /indexname = 'uq_users_phone'/);
@@ -322,6 +368,77 @@ test('office location migration is additive and included in PostgreSQL schema va
   assert.match(migrationScript, /'037_eventhub_office_location\.sql'/);
   assert.match(databaseChecker, /'037_eventhub_office_location\.sql'/);
   assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
+test('dynamic RBAC migration defines permissions without promoting ordinary Admin roles', async () => {
+  const migration = await readFile(new URL('../postgres/migrations/038_dynamic_admin_rbac.sql', import.meta.url), 'utf8');
+  const safeBootstrap = await readFile(new URL('../postgres/migrations/039_safe_super_admin_bootstrap.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT FALSE/i);
+  assert.match(migration, /uq_roles_single_super_admin/);
+  assert.doesNotMatch(migration, /UPDATE\s+roles[\s\S]*is_super_admin/i);
+  assert.match(migration, /\('users\.activate'\)/);
+  assert.match(migration, /\('events\.manage_all'\)/);
+  assert.match(migration, /\('services\.manage_own'\)/);
+  assert.match(migration, /\('complaints\.manage'\)/);
+  assert.match(migration, /ON CONFLICT \(permission_key\) DO NOTHING/i);
+  assert.match(migration, /CROSS JOIN \(VALUES[\s\S]*'view'[\s\S]*'create'[\s\S]*'edit'[\s\S]*'delete'[\s\S]*'approve'[\s\S]*'export'[\s\S]*'manage'/i);
+  assert.match(safeBootstrap, /SET is_super_admin = FALSE[\s\S]*LOWER\(name\) IN \('admin', 'administrator'\)/i);
+  assert.match(safeBootstrap, /already has members; manual review is required/);
+  assert.match(safeBootstrap, /VALUES \('Super Administrator'[\s\S]*TRUE, TRUE\)/);
+  assert.doesNotMatch(safeBootstrap, /INSERT INTO user_roles/i);
+  assert.match(migrationScript, /'038_dynamic_admin_rbac\.sql'/);
+  assert.match(migrationScript, /'039_safe_super_admin_bootstrap\.sql'/);
+  assert.match(databaseChecker, /'038_dynamic_admin_rbac\.sql'/);
+  assert.match(databaseChecker, /'039_safe_super_admin_bootstrap\.sql'/);
+  assert.match(databaseChecker, /has_super_admin_index/);
+  assert.match(databaseChecker, /unsafe_admin_roles/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.doesNotMatch(safeBootstrap, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\s+users\b/i);
+});
+
+test('admin permission migration removes only legacy wildcard grants and keeps granular assignment explicit', async () => {
+  const migration = await readFile(new URL('../postgres/migrations/041_remove_legacy_admin_wildcard_grants.sql', import.meta.url), 'utf8');
+  const permissionSeed = await readFile(new URL('../postgres/migrations/038_dynamic_admin_rbac.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const adminRoute = await readFile(new URL('../src/routes/postgresAdmin.js', import.meta.url), 'utf8');
+
+  assert.match(permissionSeed, /'dashboard',\s*'Dashboard'/);
+  assert.match(permissionSeed, /\('view',\s*'View'\)/);
+  assert.match(migration, /DELETE FROM role_permissions rp[\s\S]*USING permissions p, roles r/i);
+  assert.match(migration, /p\.permission_key IN \('admin:\*', 'admin\.\*', '\*'\)/);
+  assert.match(migration, /r\.is_super_admin = FALSE/);
+  assert.doesNotMatch(migration, /INSERT INTO role_permissions|INSERT INTO permissions|UPDATE roles/i);
+  assert.match(adminRoute, /currentKeys = permissionResult\.rows[\s\S]*filter\(\(key\) => role\.is_super_admin \|\| !\['admin:\*', 'admin\.\*', '\*'\]\.includes\(key\)\)/);
+  assert.match(migrationScript, /'041_remove_legacy_admin_wildcard_grants\.sql'/);
+  assert.match(databaseChecker, /'041_remove_legacy_admin_wildcard_grants\.sql'/);
+  assert.match(databaseChecker, /non_super_admin_wildcard_grants/);
+});
+
+test('support contact defaults migrate only missing or blank settings', async () => {
+  const migration = await readFile(new URL('../postgres/migrations/048_eventhub_support_contact_defaults.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /'support_phone', '\+251986481821'/);
+  assert.match(migration, /'support_email', 'bekelea906@gmail\.com'/);
+  assert.match(migration, /ON CONFLICT \(setting_key\) DO UPDATE/i);
+  assert.match(migration, /WHERE BTRIM\(system_settings\.setting_value\) = ''/i);
+  assert.doesNotMatch(migration, /\bDELETE\b|\bDROP\b|\bTRUNCATE\b/i);
+  assert.match(migrationScript, /'048_eventhub_support_contact_defaults\.sql'/);
+  assert.match(databaseChecker, /'048_eventhub_support_contact_defaults\.sql'/);
+});
+
+test('user index migration targets normalized user-role relationships instead of a nonexistent users.role column', async () => {
+  const migration = await readFile(new URL('../postgres/migrations/022_add_user_indexes.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE INDEX IF NOT EXISTS idx_user_roles_role_user\s+ON user_roles \(role_id, user_id\)/i);
+  assert.doesNotMatch(migration, /users\s*\(\s*role\s*\)|idx_users_email_lower|idx_users_created_at/i);
+  assert.match(migrationScript, /'022_add_user_indexes\.sql'/);
 });
 
 test('guest RSVP migration is additive, retains token privacy, and is enabled for isolated Neon testing', async () => {
@@ -408,6 +525,25 @@ test('posts migration seeds public updates and is included in isolated Neon veri
   assert.match(migrationScript, /'028_posts\.sql'/);
   assert.match(migrationScript, /!recordedNames\.includes\('028_posts\.sql'\)/);
   assert.match(migrationScript, /!publicTableNames\.includes\('posts'\)/);
+});
+
+test('posts archive and view-count migration is allowed and verified on isolated Neon only', async () => {
+  const migration = await readFile(new URL('../postgres/migrations/040_posts_archive_view_count.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /ADD COLUMN view_count BIGINT NOT NULL DEFAULT 0/i);
+  assert.match(migration, /CHECK \(view_count >= 0\)/i);
+  assert.match(migration, /status IN \('draft', 'published', 'archived'\)/i);
+  assert.match(migration, /CREATE INDEX idx_posts_recommended/i);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(migrationScript, /'040_posts_archive_view_count\.sql'/);
+  assert.match(migrationScript, /!recordedNames\.includes\('040_posts_archive_view_count\.sql'\)/);
+  assert.match(migrationScript, /posts_view_count_nonnegative/);
+  assert.match(migrationScript, /idx_posts_recommended/);
+  assert.match(databaseChecker, /'040_posts_archive_view_count\.sql'/);
+  assert.match(databaseChecker, /posts_view_count_nonnegative/);
+  assert.match(databaseChecker, /idx_posts_recommended/);
 });
 
 test('PostgreSQL migration runner sorts files and records successful migrations transactionally', async () => {

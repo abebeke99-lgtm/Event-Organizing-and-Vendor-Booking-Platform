@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 import { validateHeroSlideImage } from '../src/lib/heroSlides.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'hero-slides-admin-session';
 const customerToken = 'hero-slides-customer-session';
@@ -18,6 +19,7 @@ async function execute(sql, values = []) {
     return [values[0] === hashToken(adminToken) ? [{
       id: 1, full_name: 'Hero Admin', email: 'hero-admin@example.test',
       phone: null, status: 'active', roles: 'Admin',
+      permission_keys: ADMIN_TEST_PERMISSION_KEYS,
     }] : []];
   }
   if (sql.includes('FROM user_sessions s')) {

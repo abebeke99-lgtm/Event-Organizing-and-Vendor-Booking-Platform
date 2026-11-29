@@ -8,6 +8,7 @@ import {
 } from '../src/lib/reportAnalytics.js';
 import { SYSTEM_SETTING_SCHEMAS } from '../src/lib/systemSettings.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'admin-reports-test-session';
 const generatedUser = {
@@ -31,6 +32,7 @@ function createDatabase({ total = 1 } = {}) {
         phone: null,
         status: 'active',
         roles: 'Admin',
+        permission_keys: ADMIN_TEST_PERMISSION_KEYS,
       }] : []];
     }
     if (sql.includes("setting_key IN ('platform_currency','report_timezone')")) {

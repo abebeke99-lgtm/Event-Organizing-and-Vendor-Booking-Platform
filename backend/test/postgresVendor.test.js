@@ -10,10 +10,10 @@ import { createPostgresDatabase } from '../src/postgresDb.js';
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 const vendorToken = 'postgres-vendor-route-parity-session';
 const roleTokens = new Map([
-  [hashToken(vendorToken), 'vendor'],
-  [hashToken('postgres-customer-session'), 'customer'],
-  [hashToken('postgres-organizer-session'), 'organizer'],
-  [hashToken('postgres-admin-session'), 'admin'],
+  [hashToken(vendorToken), { role: 'provider', is_vendor: true }],
+  [hashToken('postgres-customer-session'), { role: 'customer' }],
+  [hashToken('postgres-organizer-session'), { role: 'provider', is_organizer: true }],
+  [hashToken('postgres-admin-session'), { role: 'admin' }],
 ]);
 
 function createDatabase() {
@@ -23,15 +23,17 @@ function createDatabase() {
     async query(sql, values = []) {
       statements.push({ sql, values });
       if (sql.includes('FROM user_sessions s')) {
-        const role = roleTokens.get(values[0]);
-        if (!role || role === 'admin') return { rows: [] };
+        const identity = roleTokens.get(values[0]);
+        if (!identity || identity.role === 'admin') return { rows: [] };
         return { rows: [{
           id: 44,
           full_name: 'Postgres Vendor',
           email: 'pg-vendor@example.test',
           phone: null,
           status: 'active',
-          role,
+          role: identity.role,
+          is_vendor: identity.is_vendor || false,
+          is_organizer: identity.is_organizer || false,
           permission_keys: ['services.manage_own', 'bookings.view_own'],
         }] };
       }
@@ -160,6 +162,17 @@ test('PostgreSQL vendor dashboard exposes every frontend data endpoint and profi
     assert.equal(overviewData.unreadNotifications, 4);
     assert.equal(overviewSessionLookups, 1, 'vendor overview should authenticate the session only once');
 
+    const accountUpdate = await fetch(`${baseUrl}/api/vendor/account`, {
+      method: 'PATCH',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fullName: 'Updated Vendor', phone: ' (098) 648-1821 ' }),
+    });
+    assert.equal(accountUpdate.status, 200);
+    assert.equal((await accountUpdate.json()).data.phone, '+251986481821');
+    const phoneUpdate = database.statements.find(({ sql }) =>
+      sql.startsWith('UPDATE users SET full_name = $1, phone = $2'));
+    assert.deepEqual(phoneUpdate.values, ['Updated Vendor', '+251986481821', 44]);
+
     const photo = await fetch(`${baseUrl}/api/platform/profile/photo`, { headers: { Cookie: cookie } });
     assert.equal(photo.status, 204);
     assert.ok(database.statements.some(({ sql }) => sql.includes('FROM users WHERE id = $1')));
@@ -204,22 +217,22 @@ test('Neon PostgreSQL vendor dashboard queries, ownership, and mutations', {
 
     fixture = await database.inTransaction(async (tx) => {
       const vendorRole = (await tx.query(
-        "SELECT id FROM roles WHERE LOWER(name) = 'vendor' AND is_active = TRUE LIMIT 1",
+        "SELECT id FROM roles WHERE LOWER(name) = 'provider' AND is_active = TRUE LIMIT 1",
       )).rows[0];
-      assert.ok(vendorRole, 'vendor role is seeded');
+      assert.ok(vendorRole, 'Provider role is seeded');
       const servicePermission = (await tx.query(
         "SELECT id FROM permissions WHERE permission_key = 'services.manage_own'",
       )).rows[0];
       assert.ok(servicePermission, 'vendor dashboard permissions migration is applied');
 
       const vendorUser = (await tx.query(
-        `INSERT INTO users (full_name, email, password_hash)
-         VALUES ('Postgres Dashboard Vendor', $1, 'integration-only-not-a-login-hash') RETURNING id`,
+        `INSERT INTO users (full_name, email, password_hash, email_verified)
+         VALUES ('Postgres Dashboard Vendor', $1, 'integration-only-not-a-login-hash', TRUE) RETURNING id`,
         [`vendor-${emailSuffix}@example.invalid`],
       )).rows[0];
       const organizer = (await tx.query(
-        `INSERT INTO users (full_name, email, password_hash)
-         VALUES ('Postgres Dashboard Organizer', $1, 'integration-only-not-a-login-hash') RETURNING id`,
+        `INSERT INTO users (full_name, email, password_hash, email_verified)
+         VALUES ('Postgres Dashboard Organizer', $1, 'integration-only-not-a-login-hash', TRUE) RETURNING id`,
         [`organizer-${emailSuffix}@example.invalid`],
       )).rows[0];
       await tx.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [vendorUser.id, vendorRole.id]);

@@ -44,11 +44,11 @@ try {
     `SELECT id, LOWER(name) AS name FROM roles
      WHERE is_active = TRUE AND is_admin = FALSE
        AND LOWER(name) = ANY($1::varchar[])`,
-    [['organizer', 'vendor']],
+    [['provider', 'customer']],
   );
   const roleIds = new Map(roleResult.rows.map(({ id, name }) => [name, id]));
-  if (!roleIds.has('organizer') || !roleIds.has('vendor')) {
-    throw new Error('Active Organizer and Vendor roles are required before account setup.');
+  if (!roleIds.has('provider') || !roleIds.has('customer')) {
+    throw new Error('Active Provider and Customer roles are required before account setup.');
   }
 
   const admin = accountByRole.get('admin');
@@ -68,55 +68,50 @@ try {
     password: admin.password,
   });
   const setCookie = login.headers.get('set-cookie');
-  const platformSession = setCookie?.match(/(?:^|,\s*)platform_session=([^;]+)/)?.[1];
-  if (!platformSession) {
-    throw new Error('Admin login succeeded but did not issue the expected session cookie.');
+  const adminSession = setCookie?.match(/(?:^|,\s*)admin_session=([^;]+)/)?.[1];
+  if (!adminSession) {
+    throw new Error('Admin login succeeded but did not issue the expected administrator session cookie.');
   }
-  adminCookie = `platform_session=${platformSession}`;
+  adminCookie = `admin_session=${adminSession}`;
 
-  for (const role of ['organizer', 'vendor']) {
+  for (const role of ['provider', 'customer']) {
     const account = accountByRole.get(role);
     await postJson(baseUrl, '/api/admin/users', {
       full_name: account.name,
       email: account.email,
       password: account.password,
       role_id: roleIds.get(role),
-      status: 'active',
     }, adminCookie);
   }
 
-  const customer = accountByRole.get('customer');
-  await postJson(baseUrl, '/api/platform/register', {
-    name: customer.name,
-    email: customer.email,
-    password: customer.password,
-  });
-
   for (const account of accounts) {
-    const accountLogin = await postJson(baseUrl, '/api/auth/login', {
+    const isAdmin = account.role === 'admin';
+    const loginPath = isAdmin ? '/api/auth/login' : '/api/platform/login';
+    const sessionPath = isAdmin ? '/api/auth/me' : '/api/platform/me';
+    const logoutPath = isAdmin ? '/api/auth/logout' : '/api/platform/logout';
+    const cookieName = isAdmin ? 'admin_session' : 'platform_session';
+    const accountLogin = await postJson(baseUrl, loginPath, {
       email: account.email,
       password: account.password,
     });
-    const cookie = accountLogin.headers.get('set-cookie')?.match(/(?:^|,\s*)platform_session=([^;]+)/)?.[1];
+    const cookie = accountLogin.headers.get('set-cookie')
+      ?.match(new RegExp(`(?:^|,\\s*)${cookieName}=([^;]+)`))?.[1];
     if (!cookie) throw new Error(`Login verification failed for the ${account.role} benchmark account.`);
 
-    const sessionResponse = await fetch(`${baseUrl}/api/auth/me`, {
-      headers: { Cookie: `platform_session=${cookie}` },
+    const sessionResponse = await fetch(`${baseUrl}${sessionPath}`, {
+      headers: { Cookie: `${cookieName}=${cookie}` },
     });
     const sessionBody = await sessionResponse.json();
-    const verifiedRole = account.role === 'admin'
-      ? sessionBody.user?.role
-      : sessionBody.data?.user?.role;
+    const verifiedRole = isAdmin ? sessionBody.user?.role : sessionBody.data?.user?.role;
     if (!sessionResponse.ok || verifiedRole !== account.role) {
       throw new Error(`Session verification failed for the ${account.role} benchmark account.`);
     }
 
-    await postJson(baseUrl, '/api/auth/logout', {}, `platform_session=${cookie}`);
+    await postJson(baseUrl, logoutPath, {}, `${cookieName}=${cookie}`);
   }
 
-  await postJson(baseUrl, '/api/auth/logout', {}, adminCookie);
   adminCookie = null;
-  console.log('Created isolated Neon test accounts for Admin, Organizer, Vendor, and Customer.');
+  console.log('Created isolated Neon test accounts for Admin, Provider, and Customer.');
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Dashboard benchmark account setup failed.');
   process.exitCode = 1;

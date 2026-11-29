@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { createApp } from '../src/app.js';
 import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
+import { DEFAULT_SYSTEM_SETTINGS } from '../src/lib/systemSettings.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
@@ -14,7 +15,6 @@ test('Neon public contact endpoints read settings and persist submitted messages
   const environment = await loadNeonTestEnvironment();
   const database = createPostgresDatabase(environment);
   const email = `contact-integration-${randomUUID()}@example.invalid`;
-  const subject = `Support ${randomUUID()}`;
   let server;
 
   try {
@@ -29,13 +29,29 @@ test('Neon public contact endpoints read settings and persist submitted messages
 
     const healthResponse = await fetch(`${baseUrl}/api/health`);
     assert.equal(healthResponse.status, 200);
-    assert.deepEqual(await healthResponse.json(), { status: 'ok', db: true });
+    assert.deepEqual(await healthResponse.json(), { status: 'ok', database: 'connected' });
 
     const contactResponse = await fetch(`${baseUrl}/api/contact`);
     assert.equal(contactResponse.status, 200);
     const contactData = await contactResponse.json();
     assert.equal(contactData.success, true);
     assert.ok(Array.isArray(contactData.data.faq));
+    const supportSettings = await database.runtimeAdapter.query(
+      `SELECT setting_key, setting_value FROM system_settings
+       WHERE setting_key = ANY($1::varchar[])`,
+      [['support_phone', 'support_email']],
+    );
+    const configuredSupport = new Map(
+      supportSettings.rows.map(({ setting_key, setting_value }) => [setting_key, setting_value]),
+    );
+    assert.equal(
+      contactData.data.contact.phone,
+      configuredSupport.get('support_phone') || DEFAULT_SYSTEM_SETTINGS.support_phone,
+    );
+    assert.equal(
+      contactData.data.contact.email,
+      configuredSupport.get('support_email') || DEFAULT_SYSTEM_SETTINGS.support_email,
+    );
 
     const submissionResponse = await fetch(`${baseUrl}/api/contact`, {
       method: 'POST',
@@ -43,7 +59,6 @@ test('Neon public contact endpoints read settings and persist submitted messages
       body: JSON.stringify({
         full_name: 'EventHub Contact Integration',
         email,
-        subject,
         message: 'Please help with this real Neon contact integration check.',
       }),
     });
@@ -60,7 +75,7 @@ test('Neon public contact endpoints read settings and persist submitted messages
       reference_id: submission.data.reference,
       full_name: 'EventHub Contact Integration',
       email,
-      subject,
+      subject: 'Contact message',
       message: 'Please help with this real Neon contact integration check.',
       status: 'new',
     });
@@ -72,8 +87,8 @@ test('Neon public contact endpoints read settings and persist submitted messages
     }
     try {
       await database.runtimeAdapter.query(
-        'DELETE FROM contact_messages WHERE email = $1 AND subject = $2',
-        [email, subject],
+        'DELETE FROM contact_messages WHERE email = $1',
+        [email],
       );
     } finally {
       await database.close();

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
+import { phoneSchema } from '../src/lib/accountValidation.js';
 import { hashPassword, isPublicRole, parsePublicLogin, parsePublicRegistration } from '../src/lib/platformAuth.js';
 
 const validRegistration = (overrides = {}) => ({
@@ -14,19 +15,19 @@ const validRegistration = (overrides = {}) => ({
   ...overrides,
 });
 
-test('public registration accepts Customer and Organizer but never Vendor or Admin', () => {
+test('public registration accepts Customer and Provider but never Admin', () => {
   for (const [accountType, expectedRole] of [
     ['Customer', 'customer'],
     ['customer', 'customer'],
-    ['Organizer', 'organizer'],
-    ['event_organizer', 'organizer'],
+    ['Provider', 'provider'],
+    ['provider', 'provider'],
   ]) {
     const result = parsePublicRegistration(validRegistration({ accountType }));
     assert.equal(result.success, true);
     assert.equal(result.data.accountType, expectedRole);
   }
   assert.equal(parsePublicRegistration(validRegistration({ accountType: undefined })).data.accountType, 'customer');
-  for (const accountType of ['Vendor', 'Admin', 'Other']) {
+  for (const accountType of ['Vendor', 'Organizer', 'Admin', 'Other']) {
     assert.equal(parsePublicRegistration(validRegistration({ accountType })).success, false);
   }
 });
@@ -44,6 +45,19 @@ test('registration normalizes username, email, phone, and trims name', () => {
   assert.equal(result.data.username, 'hana_bekele');
   assert.equal(result.data.phone, '+251986481821');
   assert.equal(parsePublicRegistration(validRegistration({ fullName: 'H', email: 'bad' })).success, false);
+});
+
+test('phone normalization accepts Ethiopian 07 and 09 formats and validates account phone values', () => {
+  const providerRegistration = parsePublicRegistration(validRegistration({
+    accountType: 'provider',
+    phone: ' (078) 648-1821 ',
+  }));
+  assert.equal(providerRegistration.success, true);
+  assert.equal(providerRegistration.data.phone, '+251786481821');
+  assert.equal(phoneSchema.parse('  +1 (202) 555-0199 '), '+12025550199');
+  assert.equal(phoneSchema.parse('0986481821'), '+251986481821');
+  assert.equal(phoneSchema.safeParse('555-0199').success, false);
+  assert.equal(phoneSchema.parse(''), '');
 });
 
 test('registration requires a valid phone and accepted terms', () => {
@@ -86,7 +100,8 @@ test('password hashing uses bcrypt and does not preserve plaintext', async () =>
 test('public role guard rejects privileged and unknown roles', () => {
   assert.equal(isPublicRole('customer'), true);
   assert.equal(isPublicRole('vendor'), false);
-  assert.equal(isPublicRole('organizer'), true);
+  assert.equal(isPublicRole('organizer'), false);
+  assert.equal(isPublicRole('provider'), true);
   assert.equal(isPublicRole('admin'), false);
   assert.equal(isPublicRole(''), false);
 });

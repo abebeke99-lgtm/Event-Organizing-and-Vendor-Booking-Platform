@@ -7,32 +7,28 @@ const ADMIN_PERMISSION_SET = Object.freeze([
   'events.view', 'events.create', 'events.edit', 'events.delete', 'events.publish', 'events.unpublish', 'events.approve', 'events.reject', 'events.manage_all',
   'vendors.view', 'vendors.create', 'vendors.edit', 'vendors.delete', 'vendors.verify', 'vendors.reject', 'vendors.suspend', 'vendors.restore',
   'services.view', 'services.create', 'services.edit', 'services.delete', 'services.approve', 'services.reject', 'services.publish',
-  'bookings.view', 'bookings.create', 'bookings.edit', 'bookings.cancel', 'bookings.approve', 'bookings.reject', 'bookings.manage_status', 'bookings.view_all', 'bookings.manage', 'bookings.moderate',
+  'bookings.view', 'bookings.create', 'bookings.edit', 'bookings.cancel', 'bookings.approve', 'bookings.reject', 'bookings.manage_status', 'bookings.view_all', 'bookings.manage', 'bookings.moderate', 'bookings.export',
   'quotations.view', 'quotations.create', 'quotations.edit', 'quotations.approve', 'quotations.reject', 'quotations.manage',
   'payments.view', 'payments.process', 'payments.refund', 'payments.manage', 'payments.export', 'payments.reports',
   'categories.view', 'categories.create', 'categories.edit', 'categories.delete',
   'content.view', 'content.create', 'content.edit', 'content.delete', 'content.publish', 'content.manage',
   'messages.view', 'messages.send', 'messages.delete', 'notifications.view', 'notifications.manage',
+  'profile.view', 'profile.edit',
   'reviews.view', 'reviews.create', 'reviews.edit', 'reviews.delete', 'reviews.moderate',
   'reports.view', 'reports.generate', 'reports.export',
   'settings.view', 'settings.edit', 'system.manage', 'system.security', 'audit_logs.view', 'audit_logs.export',
   'system.settings.manage', 'system.modules.manage', 'system.security.manage', 'users.manage', 'users.lock', 'roles.manage', 'roles.permissions.manage', 'vendors.manage', 'complaints.manage', 'notifications.manage', 'reports.view'
 ]);
 
-const ORGANIZER_PERMISSION_SET = Object.freeze([
-  'dashboard.view', 'dashboard.analytics',
-  'events.view', 'events.create', 'events.edit', 'events.delete', 'events.publish', 'events.unpublish', 'events.manage_own', 'events.view_own',
-  'bookings.create', 'bookings.view_own', 'bookings.cancel_own', 'bookings.manage_status',
-  'vendors.view', 'quotes.manage_own', 'notifications.view_own', 'payments.view_own',
-  'messages.view', 'messages.send'
-]);
-
-const VENDOR_PERMISSION_SET = Object.freeze([
-  'dashboard.view',
+const PROVIDER_PERMISSION_SET = Object.freeze([
+  'dashboard.view', 'dashboard.analytics', 'dashboard.reports',
+  'events.view', 'events.create', 'events.edit', 'events.publish', 'events.unpublish', 'events.manage_own', 'events.view_own',
+  'bookings.create', 'bookings.view_own', 'bookings.cancel_own', 'bookings.manage_status', 'bookings.accept_own',
   'vendors.view', 'vendors.view_own', 'vendors.manage_own', 'vendors.edit',
-  'services.view', 'services.create', 'services.edit', 'services.delete', 'services.publish', 'services.manage_own',
-  'bookings.view_own', 'bookings.accept_own', 'bookings.manage_status',
-  'payments.view_own', 'reviews.view_own', 'notifications.view_own', 'messages.view'
+  'services.view', 'services.create', 'services.edit', 'services.publish', 'services.manage_own',
+  'quotes.manage_own', 'payments.view_own', 'reviews.view_own',
+  'favorites.manage_own', 'profile.view', 'profile.edit',
+  'notifications.view_own', 'messages.view', 'messages.send',
 ]);
 
 const CUSTOMER_PERMISSION_SET = Object.freeze([
@@ -42,20 +38,14 @@ const CUSTOMER_PERMISSION_SET = Object.freeze([
   'reviews.create', 'reviews.view'
 ]);
 
-const VISITOR_PERMISSION_SET = Object.freeze(['dashboard.view']);
-
 export const ROLE_PERMISSION_MATRIX = Object.freeze({
   admin: [...ADMIN_PERMISSION_SET],
-  administrator: [...ADMIN_PERMISSION_SET],
-  organizer: [...ORGANIZER_PERMISSION_SET],
-  vendor: [...VENDOR_PERMISSION_SET],
+  provider: [...PROVIDER_PERMISSION_SET],
   customer: [...CUSTOMER_PERMISSION_SET],
-  visitor: [...VISITOR_PERMISSION_SET],
-  guest: [...VISITOR_PERMISSION_SET],
 });
 
-export const DEFAULT_SYSTEM_ROLES = Object.freeze(['administrator', 'organizer', 'vendor', 'customer', 'visitor']);
-export const ASSIGNABLE_PLATFORM_ROLES = Object.freeze(['organizer', 'vendor', 'customer']);
+export const DEFAULT_SYSTEM_ROLES = Object.freeze(['admin', 'provider', 'customer']);
+export const ASSIGNABLE_PLATFORM_ROLES = Object.freeze(['provider', 'customer']);
 
 export const CRITICAL_PERMISSION_KEYS = Object.freeze([
   'admin:*',
@@ -73,6 +63,14 @@ export const CRITICAL_PERMISSION_KEYS = Object.freeze([
   'reports.export',
 ]);
 
+export function getMainRoleName(roleName) {
+  const normalizedRole = String(roleName ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  if (['admin', 'administrator', 'super administrator', 'super admin'].includes(normalizedRole)) return 'admin';
+  if (['organizer', 'event organizer', 'vendor', 'provider'].includes(normalizedRole)) return 'provider';
+  if (['customer', 'visitor', 'guest'].includes(normalizedRole)) return 'customer';
+  return null;
+}
+
 function normalizePermissionToken(value) {
   const trimmed = String(value ?? '').trim();
   if (!trimmed) return '';
@@ -80,10 +78,9 @@ function normalizePermissionToken(value) {
 }
 
 export function getRolePermissionPolicy(roleName) {
-  const normalizedRole = String(roleName ?? '').trim().toLowerCase();
-  const alias = normalizedRole === 'administrator' ? 'admin' : normalizedRole === 'guest' ? 'visitor' : normalizedRole;
-  return Object.hasOwn(ROLE_PERMISSION_MATRIX, alias)
-    ? ROLE_PERMISSION_MATRIX[alias]
+  const mainRole = getMainRoleName(roleName);
+  return mainRole && Object.hasOwn(ROLE_PERMISSION_MATRIX, mainRole)
+    ? ROLE_PERMISSION_MATRIX[mainRole]
     : [];
 }
 
@@ -101,7 +98,7 @@ export function describePermission(permissionKey) {
   const normalized = normalizePermissionToken(permissionKey);
   if (!normalized) return { module: '', action: 'manage' };
   if (normalized === 'admin.*' || normalized === 'admin:*') {
-    return { module: 'administrator', action: 'all' };
+    return { module: 'admin', action: 'all' };
   }
   const separator = normalized.lastIndexOf('.');
   if (separator < 1) {
@@ -142,6 +139,8 @@ export function hasPermission(permissionSet = [], requiredPermission = '') {
 
   const legacyPermissionAliases = {
     'bookings.moderate': ['bookings.approve', 'bookings.manage'],
+    'contact.manage': ['messages.send'],
+    'contact.view': ['messages.view'],
     'categories.create': ['events.create', 'events.manage'],
     'categories.delete': ['events.delete', 'events.manage'],
     'categories.edit': ['events.edit', 'events.manage'],
@@ -149,15 +148,27 @@ export function hasPermission(permissionSet = [], requiredPermission = '') {
     'complaints.manage': ['contact.manage'],
     'content.manage': ['posts.manage'],
     'payments.refund': ['payments.approve', 'payments.manage'],
-    'reviews.view': ['posts.view'],
+    'payments.create': ['payments.manage'],
+    'payments.edit': ['payments.manage'],
+    'payments.delete': ['payments.manage'],
+    'posts.create': ['content.create'],
+    'posts.delete': ['content.delete'],
+    'posts.edit': ['content.edit'],
+    'posts.manage': ['content.manage'],
+    'posts.publish': ['content.publish'],
+    'posts.view': ['content.view'],
+    'reviews.view': ['posts.view', 'reviews.moderate'],
     'reviews.moderate': ['posts.approve', 'posts.manage'],
     'roles.permissions.manage': ['roles.manage'],
     'system.modules.manage': ['settings.manage'],
     'system.settings.manage': ['settings.manage'],
+    'settings.manage': ['system.settings.manage', 'settings.edit'],
     'users.activate': ['users.edit', 'users.manage'],
     'users.assign_role': ['users.manage'],
     'users.deactivate': ['users.edit', 'users.manage'],
     'vendors.verify': ['vendors.approve', 'vendors.manage'],
+    'vendors.approve': ['vendors.verify', 'vendors.manage'],
+    'notifications.view': ['notifications.manage'],
   };
   if (legacyPermissionAliases[permission]?.some((alias) => permissions.includes(alias))) {
     return true;
@@ -182,6 +193,9 @@ export function getAdminRequestPermission(req) {
     .split('?')[0]
     .replace(/^\/api\/admin(?=\/|$)/, '') || '/';
   const method = String(req.method || 'GET').toUpperCase();
+  if (/^\/(?:api\/)?users\/me\/avatar(?:\/|$)/.test(pathname)) {
+    return method === 'GET' || method === 'HEAD' ? 'profile.view' : 'profile.edit';
+  }
   const actionFor = (module) => {
     if (/\/export(?:\/|$)/i.test(pathname)) return `${module}.export`;
     if (/\/(?:status|moderation|decision|verify|approve)(?:\/|$)/i.test(pathname)) {
@@ -194,6 +208,7 @@ export function getAdminRequestPermission(req) {
     return `${module}.manage`;
   };
 
+  if (pathname === '/rbac/matrix') return 'roles.view';
   if (/^\/roles\/\d+\/permissions(?:\/|$)/.test(pathname)) {
     return method === 'GET' ? 'roles.view' : 'roles.manage';
   }
@@ -259,6 +274,7 @@ export function getAdminRequestPermission(req) {
   if (/^\/contact(?:\/|$)/.test(pathname) || /^\/messages(?:\/|$)/.test(pathname)) {
     return method === 'GET' ? 'contact.view' : 'contact.manage';
   }
+  if (/^\/posts\/\d+\/(?:publish|archive)$/.test(pathname)) return 'posts.publish';
   if (/^\/(?:posts|homepage-content|hero-slides|about)(?:\/|$)/.test(pathname)) {
     return actionFor('posts');
   }

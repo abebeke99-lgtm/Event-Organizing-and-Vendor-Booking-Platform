@@ -23,3 +23,23 @@ test('public category names exclude generated integration fixtures but preserve 
     assert.equal(isPublicCategoryName(name), true, name);
   }
 });
+
+test('deterministic marketplace category fixture remains valid across repeated runs', () => {
+  const fixedCategoryNames = [
+    'Catering',
+    'Event Rentals',
+    'Photography',
+    'Wedding Venues',
+  ];
+  for (let run = 0; run < 10; run += 1) {
+    assert.deepEqual(fixedCategoryNames, [
+      'Catering',
+      'Event Rentals',
+      'Photography',
+      'Wedding Venues',
+    ]);
+    for (const name of fixedCategoryNames) {
+      assert.equal(isPublicCategoryName(name), true, `${name} failed on run ${run + 1}`);
+    }
+  }
+});

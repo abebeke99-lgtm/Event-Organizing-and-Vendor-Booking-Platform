@@ -20,7 +20,7 @@ test('default settings include all 19 sections and use ETB as the currency', () 
   assert.equal(defaults.general.currency, 'ETB');
   assert.equal(defaults.localization.currency, 'ETB');
   assert.deepEqual(defaults.roles.roles.map((role) => role.name), [
-    'Administrator', 'Event Organizer', 'Vendor', 'Customer', 'Visitor / Guest',
+    'Admin', 'Provider', 'Customer',
   ]);
 });
 

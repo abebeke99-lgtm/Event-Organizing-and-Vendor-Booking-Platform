@@ -3,13 +3,13 @@ import authBackground from '../assets/auth-bg.jpg';
 import { translate, useLanguage } from '../language.js';
 import BrandLogo from './common/BrandLogo.jsx';
 
-export default function AuthLayout({ children, languageSelector, showBrandingContent = true }) {
+export default function AuthLayout({ children, languageSelector, showBrandingContent = true, className = '' }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const [imageUnavailable, setImageUnavailable] = useState(false);
 
   return (
-    <main className={`auth-layout min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-surface-page${imageUnavailable ? ' auth-layout-image-unavailable' : ''}`}>
+    <main className={`auth-layout min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-surface-page ${className}${imageUnavailable ? ' auth-layout-image-unavailable' : ''}`.trim()}>
       {languageSelector && <div className="auth-layout-language absolute right-4 top-4 z-20 sm:right-6 sm:top-6">{languageSelector}</div>}
       <section
         className="auth-layout-panel relative hidden min-h-[320px] overflow-hidden p-8 text-white lg:flex lg:flex-col lg:justify-between"

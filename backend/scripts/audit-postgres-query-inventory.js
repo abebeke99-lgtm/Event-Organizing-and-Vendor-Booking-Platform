@@ -209,11 +209,11 @@ const currentNeonVerifiedCallsites = new Map([
     description: 'Aggregate organizer dashboard overview for the authenticated account',
     test: 'backend/test/postgresBookingsIntegration.test.js',
   }],
-  ['backend/src/routes/postgresAdmin.js:500:27', {
+  ['backend/src/routes/postgresAdmin.js:958:27', {
     description: 'Count administrator user results with combined search, status, role, and date filters',
     test: 'backend/test/postgresAdminIntegration.test.js',
   }],
-  ['backend/src/routes/postgresAdmin.js:518:26', {
+  ['backend/src/routes/postgresAdmin.js:976:26', {
     description: 'Fetch the filtered and paginated administrator user roster',
     test: 'backend/test/postgresAdminIntegration.test.js',
   }],

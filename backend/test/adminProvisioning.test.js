@@ -33,6 +33,40 @@ function createDatabase({ existing = [], roles = [{ id: 7 }], duplicateInsert = 
   };
 }
 
+function createPostgresDatabase({ existing = [], adminRoles = [{ id: 7 }], superAdminRoles = [{ id: 8 }], assignedSuperAdmins = [] } = {}) {
+  const statements = [];
+  const transaction = { started: false, committed: false, rolledBack: false };
+  const connection = {
+    async query(sql, values = []) {
+      statements.push({ sql, values });
+      if (sql.startsWith('SELECT id FROM users')) return { rows: existing };
+      if (sql.includes('is_super_admin = TRUE')) return { rows: superAdminRoles };
+      if (sql.includes('is_super_admin = FALSE')) return { rows: adminRoles };
+      if (sql.startsWith('SELECT user_id FROM user_roles')) return { rows: assignedSuperAdmins };
+      if (sql.startsWith('INSERT INTO users')) return { rows: [{ id: 31 }] };
+      return { rows: [] };
+    },
+  };
+  return {
+    database: {
+      async query() { return { rows: [] }; },
+      async inTransaction(work) {
+        transaction.started = true;
+        try {
+          const result = await work(connection);
+          transaction.committed = true;
+          return result;
+        } catch (error) {
+          transaction.rolledBack = true;
+          throw error;
+        }
+      },
+    },
+    statements,
+    transaction,
+  };
+}
+
 const credentials = {
   email: '  ADMIN@example.test ',
   name: '  Initial Administrator ',
@@ -57,6 +91,26 @@ test('initial admin provisioning stores only a bcrypt hash and links the active 
     state.statements.find(({ sql }) => sql.startsWith('INSERT INTO user_roles')).values,
     [31, 7],
   );
+});
+
+test('explicit Super Administrator bootstrap assigns only an empty protected role', async () => {
+  const state = createPostgresDatabase();
+  await provisionAdministrator(state.database, { ...credentials, superAdmin: true }, async () => 'synthetic-hash');
+
+  assert.equal(state.transaction.committed, true);
+  assert.ok(state.statements.some(({ sql }) => sql.includes('is_super_admin = TRUE')));
+  assert.deepEqual(
+    state.statements.find(({ sql }) => sql.startsWith('INSERT INTO user_roles')).values,
+    [31, 8],
+  );
+
+  const alreadyAssigned = createPostgresDatabase({ assignedSuperAdmins: [{ user_id: 9 }] });
+  await assert.rejects(
+    provisionAdministrator(alreadyAssigned.database, { ...credentials, superAdmin: true }, async () => 'unused'),
+    { name: 'AdministratorProvisioningError', message: /already has an assigned account/ },
+  );
+  assert.equal(alreadyAssigned.transaction.rolledBack, true);
+  assert.equal(alreadyAssigned.statements.some(({ sql }) => sql.startsWith('INSERT INTO users')), false);
 });
 
 test('existing account email is refused without hashing or modifying records', async () => {
@@ -140,6 +194,21 @@ test('bootstrap configuration requires all variables and validates email and pas
     ADMIN_BOOTSTRAP_NAME: 'Initial Administrator',
     ADMIN_BOOTSTRAP_PASSWORD: '!@#$%^&*()_+',
   }).password, '!@#$%^&*()_+');
+  assert.equal(getAdministratorBootstrapConfig({
+    ADMIN_BOOTSTRAP_EMAIL: 'admin@example.test',
+    ADMIN_BOOTSTRAP_NAME: 'Initial Administrator',
+    ADMIN_BOOTSTRAP_PASSWORD: '!@#$%^&*()_+',
+    ADMIN_BOOTSTRAP_SUPER_ADMIN: 'true',
+  }).superAdmin, true);
+  assert.throws(
+    () => getAdministratorBootstrapConfig({
+      ADMIN_BOOTSTRAP_EMAIL: 'admin@example.test',
+      ADMIN_BOOTSTRAP_NAME: 'Initial Administrator',
+      ADMIN_BOOTSTRAP_PASSWORD: '!@#$%^&*()_+',
+      ADMIN_BOOTSTRAP_SUPER_ADMIN: 'yes',
+    }),
+    { name: 'AdministratorProvisioningError', message: /must be true or false/ },
+  );
   assert.throws(
     () => getAdministratorBootstrapConfig({
       ADMIN_BOOTSTRAP_EMAIL: 'admin@example.test',

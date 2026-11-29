@@ -23,29 +23,27 @@ export const SYSTEM_SETTINGS_SECTIONS = [
 ];
 
 const notificationTypes = [
-  'New User Registration', 'New Organizer Registration', 'New Vendor Registration',
+  'New User Registration',
   'Vendor Verification Request', 'Vendor Verification Approved', 'Vendor Verification Rejected',
   'New Event Created', 'New Booking Request', 'Booking Confirmed', 'Booking Cancelled',
   'New Quotation', 'Payment Status Updated', 'New Review', 'New Complaint', 'System Maintenance',
 ];
 
 const bookingStatuses = ['Pending', 'Accepted', 'Awaiting Payment', 'Confirmed', 'In Progress', 'Completed', 'Rejected', 'Cancelled', 'Expired'];
-const roleNames = ['Administrator', 'Event Organizer', 'Vendor', 'Customer', 'Visitor / Guest'];
+const roleNames = ['Admin', 'Provider', 'Customer'];
 const permissionNames = ['View', 'Create', 'Edit', 'Delete', 'Approve', 'Manage'];
 const roleDescriptions = [
   'Full platform administration and configuration.',
-  'Creates and manages events and vendor bookings.',
-  'Manages services, quotations, and assigned bookings.',
+  'Manages events, services, bookings, and provider operations.',
   'Browses services and manages personal bookings.',
-  'Browses public event and vendor information.',
 ];
 
 const makeRole = (name, index) => ({
   name,
   description: roleDescriptions[index],
   enabled: true,
-  dashboard: ['Admin dashboard', 'Organizer dashboard', 'Vendor dashboard', 'Customer dashboard', 'Public site'][index],
-  activation: ['Manual approval', 'Email verification', 'Admin verification', 'Email verification', 'No account'][index],
+  dashboard: ['Admin dashboard', '/provider/dashboard', '/customer/dashboard'][index],
+  activation: ['Admin provisioning', 'Email verification', 'Email verification'][index],
   permissions: Object.fromEntries(permissionNames.map((permission) => [permission, index === 0 || (index === 1 && ['View', 'Create', 'Edit', 'Delete'].includes(permission)) || (index === 2 && ['View', 'Create', 'Edit'].includes(permission)) || (index === 3 && ['View', 'Create', 'Edit'].includes(permission)) || (index === 4 && permission === 'View')])),
 });
 
@@ -104,11 +102,11 @@ export const DEFAULT_ADMIN_SYSTEM_SETTINGS = {
     title: 'Privacy Policy', content: 'This demonstration does not send settings to a server. Preferences are stored in this browser only.\\n\\nDo not enter real credentials or sensitive personal information.', version: '1.0', updatedAt: '2025-01-01', status: 'Draft',
   },
   logs: { records: [
-    { id: 'DEMO-001', activity: 'Administrator signed in', user: 'admin@eventhub.example', role: 'Administrator', type: 'Authentication', date: '2025-02-20T08:30:00Z', status: 'Success', details: 'Sample browser-generated log. Not a server audit record.' },
-    { id: 'DEMO-002', activity: 'Vendor verification reviewed', user: 'admin@eventhub.example', role: 'Administrator', type: 'Vendor', date: '2025-02-19T13:15:00Z', status: 'Success', details: 'Demonstration review activity.' },
-    { id: 'DEMO-003', activity: 'Booking settings previewed', user: 'admin@eventhub.example', role: 'Administrator', type: 'Settings', date: '2025-02-18T10:45:00Z', status: 'Info', details: 'Settings page opened in demonstration mode.' },
-    { id: 'DEMO-004', activity: 'Payment demonstration initiated', user: 'vendor@eventhub.example', role: 'Vendor', type: 'Payment', date: '2025-02-17T15:05:00Z', status: 'Info', details: 'No payment gateway or real transaction was used.' },
-    { id: 'DEMO-005', activity: 'Account activation request', user: 'organizer@eventhub.example', role: 'Event Organizer', type: 'Account', date: '2025-02-16T09:10:00Z', status: 'Pending', details: 'Sample organizer activation record.' },
+    { id: 'DEMO-001', activity: 'Admin signed in', user: 'admin@eventhub.example', role: 'Admin', type: 'Authentication', date: '2025-02-20T08:30:00Z', status: 'Success', details: 'Sample browser-generated log. Not a server audit record.' },
+    { id: 'DEMO-002', activity: 'Provider verification reviewed', user: 'admin@eventhub.example', role: 'Admin', type: 'Provider', date: '2025-02-19T13:15:00Z', status: 'Success', details: 'Demonstration review activity.' },
+    { id: 'DEMO-003', activity: 'Booking settings previewed', user: 'admin@eventhub.example', role: 'Admin', type: 'Settings', date: '2025-02-18T10:45:00Z', status: 'Info', details: 'Settings page opened in demonstration mode.' },
+    { id: 'DEMO-004', activity: 'Payment demonstration initiated', user: 'provider@eventhub.example', role: 'Provider', type: 'Payment', date: '2025-02-17T15:05:00Z', status: 'Info', details: 'No payment gateway or real transaction was used.' },
+    { id: 'DEMO-005', activity: 'Account activation request', user: 'provider@eventhub.example', role: 'Provider', type: 'Account', date: '2025-02-16T09:10:00Z', status: 'Pending', details: 'Sample provider activation record.' },
   ] },
 };
 

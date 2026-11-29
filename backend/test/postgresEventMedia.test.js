@@ -21,7 +21,8 @@ test('event image upload enforces event ownership and public reads use signed UR
           email: 'organizer@example.test',
           status: 'active',
           email_verified: true,
-          role: 'organizer',
+          role: 'provider',
+          is_organizer: true,
           permission_keys: [],
         }] };
       }

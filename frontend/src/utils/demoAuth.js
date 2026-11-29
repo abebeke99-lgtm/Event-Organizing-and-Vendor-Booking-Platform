@@ -5,11 +5,11 @@ export const DEMO_PROFILE_STORAGE_KEY = 'eventhub-demo-profiles';
 export const DEMO_LOGIN_CREDENTIALS = [
   { username: 'admin', email: 'admin@demo.eventhub', password: 'AdminDemo123', name: 'Demo Administrator', role: 'admin' },
   { username: 'customer', email: 'customer@demo.eventhub', password: 'CustomerDemo12', name: 'Demo Customer', role: 'customer' },
-  { username: 'organizer', email: 'organizer@demo.eventhub', password: 'Organizer12Ab', name: 'Demo Organizer', role: 'organizer' },
-  { username: 'vendor', email: 'vendor@demo.eventhub', password: 'VendorDemo12', name: 'Demo Vendor', role: 'vendor' },
+  { username: 'provider', email: 'provider@demo.eventhub', password: 'Provider12Ab', name: 'Demo Provider', role: 'provider' },
+  { username: 'vendor', email: 'vendor@demo.eventhub', password: 'VendorDemo12', name: 'Demo Vendor', role: 'provider' },
 ];
 
-const DEMO_ROLES = new Set(['admin', 'customer', 'organizer', 'vendor']);
+const DEMO_ROLES = new Set(['admin', 'customer', 'provider']);
 
 export function isValidDemoPassword(password) {
   return typeof password === 'string'

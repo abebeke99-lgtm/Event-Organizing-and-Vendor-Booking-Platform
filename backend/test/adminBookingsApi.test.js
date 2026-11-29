@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'admin-bookings-test-session';
 const booking = {
@@ -50,6 +51,7 @@ function createDatabase() {
         phone: null,
         status: 'active',
         roles: 'Admin',
+        permission_keys: ADMIN_TEST_PERMISSION_KEYS,
       }] : []];
     }
     if (sql.includes('SELECT COUNT(*) AS total')) return [[{ total: 1 }]];

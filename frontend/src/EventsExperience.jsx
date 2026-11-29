@@ -349,7 +349,7 @@ function localDateTimeInput(value) {
   return String(value).replace(' ', 'T').slice(0, 16);
 }
 
-export function OrganizerEventsManager({ api }) {
+export function ProviderEventsManager({ api }) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

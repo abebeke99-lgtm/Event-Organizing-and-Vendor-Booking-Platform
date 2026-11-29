@@ -11,10 +11,12 @@ const standaloneTopBarSource = await readFile(new URL('../src/components/Header/
 test('public header uses a scroll-away utility bar and a sticky main bar', () => {
   assert.match(appSource, /<ContactTopBar[\s\S]*?contactInfo=\{siteContactInfo\}[\s\S]*?contactError=\{contactInfoError\}[\s\S]*?>/);
   assert.match(appSource, /<header className="site-header">/);
-  assert.match(styleSource, /\.contact-top-bar\{min-height:52px;background:var\(--public-utility\)/);
+  assert.match(styleSource, /\.contact-top-bar\{min-height:52px;background:linear-gradient\(/);
+  assert.doesNotMatch(appSource, /Plan your perfect event with confidence\./);
+  assert.doesNotMatch(styleSource, /contact-top-bar-tagline/);
   assert.match(styleSource, /\.site-header\{[^}]*position:sticky;top:0;z-index:40/);
   assert.doesNotMatch(styleSource.match(/\.contact-top-bar\{([^}]*)\}/)?.[1] || '', /position:\s*(?:sticky|fixed)/);
-  assert.match(styleSource, /--public-utility:#12376b/);
+  assert.match(styleSource, /--public-utility:#082653/);
 });
 
 test('standalone EventHub header keeps the top bar scrollable and sticks only the navbar', () => {
@@ -36,7 +38,7 @@ test('main header retains its logo and navigation without the search control', (
   assert.match(styleSource, /\.site-header-inner\{[^}]*max-width:1560px[^}]*display:grid;grid-template-columns/);
   assert.match(appSource, /className="header-actions public-header-actions"/);
   assert.doesNotMatch(appSource, /public-search-anchor|public-global-search|header-search-panel/);
-  assert.doesNotMatch(styleSource, /\.site-header[^}]*width:100vw/);
+  assert.doesNotMatch(styleSource, /\.site-header[^}]*?(?<!-)width:\s*100vw/);
 });
 
 test('tablet and mobile breakpoints keep the navigation drawer available', () => {

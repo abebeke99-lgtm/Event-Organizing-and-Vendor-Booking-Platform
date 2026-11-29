@@ -5,6 +5,30 @@ export function formatDashboardDate(date) {
   return `${year}-${month}-${day}`;
 }
 
+export function parseDashboardDate(value) {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (typeof value !== 'string' || !value.trim()) return null;
+
+  const dateOnly = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  let date;
+  if (dateOnly) {
+    const [, year, month, day] = dateOnly;
+    date = new Date(Number(year), Number(month) - 1, Number(day));
+    if (date.getFullYear() !== Number(year)
+      || date.getMonth() !== Number(month) - 1
+      || date.getDate() !== Number(day)) return null;
+  } else {
+    date = new Date(value.trim());
+  }
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatUpcomingEventDate(value) {
+  return parseDashboardDate(value)?.toLocaleDateString() ?? null;
+}
+
 export function getDashboardDateRange(preset, now = new Date(), customRange = {}) {
   const endDate = formatDashboardDate(now);
   if (preset === 'custom') {

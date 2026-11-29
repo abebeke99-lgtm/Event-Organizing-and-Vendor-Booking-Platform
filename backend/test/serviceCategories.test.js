@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'service-category-management-test';
 const admin = {
@@ -12,6 +13,7 @@ const admin = {
   phone: null,
   status: 'active',
   roles: 'Admin',
+  permission_keys: ADMIN_TEST_PERMISSION_KEYS,
 };
 
 function createDatabase() {
@@ -187,6 +189,10 @@ async function execute(sql, values = []) {
   async function query(sql, values = []) {
     statements.push({ sql, values });
     const normalizedSql = normalizePlaceholder(sql);
+    if (normalizedSql.includes('FROM admin_sessions s')) {
+      const rows = values[0] === hashToken(adminToken) ? [{ ...admin }] : [];
+      return { rows, rowCount: rows.length };
+    }
     if (normalizedSql.startsWith('SELECT COUNT(*) AS total FROM service_categories sc')
       || normalizedSql.includes('LEFT JOIN services s ON s.category_id = sc.id')) {
       return execute(sql, values);
@@ -210,6 +216,7 @@ async function execute(sql, values = []) {
         display_order: category.display_order,
         service_menu_order: category.service_menu_order,
         image_mime: category.image_mime,
+        has_image: Boolean(category.image?.length),
         vendor_count: 0,
         service_count: services.filter((service) => service.category_id === category.id).length,
       })), []];

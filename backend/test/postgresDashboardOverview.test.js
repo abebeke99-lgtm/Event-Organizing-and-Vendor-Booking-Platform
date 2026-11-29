@@ -49,8 +49,11 @@ test('overview route supports 7, 30, and 90 day presets for authenticated admini
   app.use('/api/admin', createPostgresAdminRouter({
     database: {
       async query(sql) {
+        if (/FROM (?:payments|refund_requests)/i.test(sql)) {
+          throw new Error('Financial data must not be queried without payments.view.');
+        }
         if (sql.includes('AS administrators')) {
-          return { rows: [{ total: 4, administrators: 1, customers: 1, organizers: 1, vendors: 1 }] };
+          return { rows: [{ total: 4, administrators: 1, customers: 1, providers: 2 }] };
         }
         if (sql.includes('FROM vendor_profiles') && sql.includes('AS pending')) {
           return { rows: [{ total: 2, verified: 1, pending: 1 }] };
@@ -74,6 +77,8 @@ test('overview route supports 7, 30, and 90 day presets for authenticated admini
         if (sql.includes('AS period') && sql.includes('FROM bookings')) return { rows: [] };
         if (sql.includes('AS period') && sql.includes('FROM payments')) return { rows: [] };
         if (sql.includes('FROM (') && sql.includes('activity')) return { rows: [] };
+        if (sql.includes('FROM bookings b') && sql.includes('LEFT JOIN events e')) return { rows: [] };
+        if (sql.includes('WHERE start_date >= CURRENT_DATE')) return { rows: [] };
         throw new Error(`Unexpected dashboard query: ${sql}`);
       },
     },
@@ -91,5 +96,8 @@ test('overview route supports 7, 30, and 90 day presets for authenticated admini
     const body = await response.json();
     assert.ok(body.data);
     assert.ok(body.data.users);
+    assert.equal(Object.hasOwn(body.data, 'payments'), false);
+    assert.equal(Object.hasOwn(body.data, 'revenue'), false);
+    assert.equal(Object.hasOwn(body.data.charts, 'revenue'), false);
   }
 });

@@ -193,7 +193,7 @@ test('permission directory groups real database permissions and flags protected 
   assert.deepEqual(reportsPermission.assignable_roles, []);
   assert.equal(bookingsPermission.module, 'bookings');
   assert.equal(bookingsPermission.action, 'view_own');
-  assert.deepEqual(bookingsPermission.assignable_roles, ['organizer', 'vendor', 'customer']);
+  assert.deepEqual(bookingsPermission.assignable_roles, ['provider', 'customer']);
 });
 
 test('role membership is searchable and paginated using database records', async () => {

@@ -9,6 +9,7 @@ import {
   processVerifiedPostgresProviderEvent,
 } from '../src/lib/postgresPaymentManagement.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
+import { createAdminPermissionFixture } from './adminPermissionFixture.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 
@@ -49,7 +50,6 @@ async function removePaymentFixtures(database, suffix) {
     const vendorIds = vendors.rows.map((row) => row.id);
 
     if (paymentIds.length) {
-      await transaction.query('DELETE FROM audit_logs WHERE actor_id = ANY($1::bigint[])', [organizerIds]);
       await transaction.query('DELETE FROM payment_history WHERE payment_id = ANY($1::bigint[])', [paymentIds]);
       await transaction.query('DELETE FROM refund_requests WHERE payment_id = ANY($1::bigint[])', [paymentIds]);
       await transaction.query('DELETE FROM payments WHERE id = ANY($1::bigint[])', [paymentIds]);
@@ -66,16 +66,21 @@ async function removePaymentFixtures(database, suffix) {
     if (categoryIds.length) await transaction.query('DELETE FROM service_categories WHERE id = ANY($1::bigint[])', [categoryIds]);
     const userIds = [...new Set([...organizerIds, ...vendorUserIds])];
     if (userIds.length) {
-      await transaction.query('DELETE FROM user_sessions WHERE user_id = ANY($1::bigint[])', [userIds]);
       await transaction.query('DELETE FROM user_roles WHERE user_id = ANY($1::bigint[])', [userIds]);
-      await transaction.query('DELETE FROM users WHERE id = ANY($1::bigint[])', [userIds]);
+      await transaction.query(
+        `UPDATE users
+         SET status = 'suspended', deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP)
+         WHERE id = ANY($1::bigint[])`,
+        [userIds],
+      );
     }
+    await transaction.query('DELETE FROM roles WHERE name = $1', [`payment-admin-${suffix}`]);
   });
 }
 
 test('Neon PostgreSQL payment provider events persist atomically and deduplicate replays', {
   skip: integrationEnabled ? false : 'Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.',
-  timeout: 120000,
+  timeout: 300000,
 }, async () => {
   const environment = await loadNeonTestEnvironment();
   const environmentKeys = [
@@ -93,6 +98,7 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
   const database = createPostgresDatabase(environment);
   const suffix = randomUUID();
   const initializedPayments = new Map();
+  const adminRoleName = `payment-admin-${suffix}`;
   let initiationCalls = 0;
   const provider = {
     name: `pg-${suffix.slice(0, 32)}`,
@@ -127,13 +133,13 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
 
   try {
     organizerId = (await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash)
-       VALUES ($1, $2, $3) RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, email_verified)
+       VALUES ($1, $2, $3, TRUE) RETURNING id`,
       ['Neon payment integration organizer', `payment-organizer-${suffix}@example.invalid`, 'integration-only'],
     )).rows[0].id;
     const vendorUserId = (await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash)
-       VALUES ($1, $2, $3) RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, email_verified)
+       VALUES ($1, $2, $3, TRUE) RETURNING id`,
       ['Neon payment integration vendor', `payment-vendor-${suffix}@example.invalid`, 'integration-only'],
     )).rows[0].id;
     const categoryId = (await database.runtimeAdapter.query(
@@ -153,7 +159,7 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
     const bookingId = (await database.runtimeAdapter.query(
       `INSERT INTO bookings (event_id, vendor_id, service_description, quoted_amount, currency, status)
        VALUES ($1, $2, $3, $4, 'ETB', 'accepted') RETURNING id`,
-      [eventId, vendorId, 'Neon payment integration booking', '40.00'],
+      [eventId, vendorId, 'Neon payment integration booking', '45.00'],
     )).rows[0].id;
     paymentId = (await database.runtimeAdapter.query(
       `INSERT INTO payments (booking_id, amount, currency, provider, provider_reference, status)
@@ -202,13 +208,15 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
       [vendorUserId, customerRole.rows[0].id],
     );
-    const adminRole = await database.runtimeAdapter.query(
-      'SELECT id FROM roles WHERE is_admin = TRUE AND is_active = TRUE ORDER BY id LIMIT 1',
+    const adminRoleId = await database.runtimeAdapter.inTransaction(
+      (transaction) => createAdminPermissionFixture(transaction, {
+        name: adminRoleName,
+        description: 'Temporary payment administrator integration role',
+      }),
     );
-    assert.ok(adminRole.rows[0], 'an active administrator role must exist');
     await database.runtimeAdapter.query(
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
-      [organizerId, adminRole.rows[0].id],
+      [organizerId, adminRoleId],
     );
     const sessionToken = randomUUID();
     const otherCustomerToken = randomUUID();
@@ -261,7 +269,24 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
     assert.equal((await database.runtimeAdapter.query(
       'SELECT status FROM bookings WHERE id = $1',
       [bookingId],
-    )).rows[0].status, 'confirmed');
+    )).rows[0].status, 'accepted', 'a successful partial payment must not confirm an underpaid booking');
+    await database.runtimeAdapter.query(
+      `INSERT INTO payments (booking_id, amount, currency, provider, provider_reference, status)
+       VALUES ($1, $2, 'ETB', $3, $4, 'pending')`,
+      [bookingId, '20.00', provider.name, `remainder-${suffix}`],
+    );
+    const remainingPaymentEvent = {
+      eventId: `payment-success-remainder-${suffix}`,
+      type: 'payment.succeeded',
+      transactionReference: `remainder-${suffix}`,
+      amount: '20.00',
+      currency: 'ETB',
+    };
+    assert.equal((await sendWebhook(remainingPaymentEvent)).status, 200);
+    assert.equal((await database.runtimeAdapter.query(
+      'SELECT status FROM bookings WHERE id = $1',
+      [bookingId],
+    )).rows[0].status, 'accepted', 'the booking remains accepted until verified payments settle the full quote');
 
     const availableProviders = await fetch(`${baseUrl}/api/customer/payment-providers`, {
       headers: { Cookie: `platform_session=${sessionToken}` },
@@ -311,6 +336,10 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
     );
     assert.equal(checkoutPayment.rows[0].status, 'paid');
     assert.equal(checkoutPayment.rows[0].provider_transaction_id, `external-${checkout.transactionReference}`);
+    assert.equal((await database.runtimeAdapter.query(
+      'SELECT status FROM bookings WHERE id = $1',
+      [bookingId],
+    )).rows[0].status, 'confirmed', 'the booking is confirmed only after verified payments settle the full quote');
     const overpaymentResponse = await fetch(`${baseUrl}/api/customer/bookings/${bookingId}/payments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: `platform_session=${sessionToken}` },

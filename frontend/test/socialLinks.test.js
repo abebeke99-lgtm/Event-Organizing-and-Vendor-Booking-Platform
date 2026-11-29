@@ -113,15 +113,36 @@ test('footer omits unconfigured contact details and WhatsApp', () => {
   assert.match(markup, /aria-disabled="true"/);
 });
 
-test('footer contact column includes configured support contact details', () => {
+test('footer includes configured support contact details', () => {
   const markup = renderFooterWithContactSettings({
     supportEmail: 'support@eventhub.test',
     supportPhone: '+251 11 111 1111',
   });
-  assert.match(markup, /footer-contact-column/);
-  assert.match(markup, /footer-contact-email/);
+  assert.match(markup, /footer-bottom-contact/);
   assert.match(markup, /mailto:support@eventhub\.test/);
   assert.match(markup, /href="tel:\+251111111111"/);
+});
+
+test('footer consumes configured contact and social settings from its public layout', () => {
+  const markup = renderToStaticMarkup(React.createElement(AppFooter, {
+    contactInfo: {
+      email: 'support@eventhub.test',
+      phone: '+251 11 222 3333',
+      socials: [{ label: 'Facebook', url: 'https://facebook.com/eventhub' }],
+    },
+  }));
+  assert.match(markup, /mailto:support@eventhub\.test/);
+  assert.match(markup, /href="tel:\+251112223333"/);
+  assert.match(markup, /href="https:\/\/facebook\.com\/eventhub"/);
+  assert.match(markup, /Plan\. Book\. Celebrate\./);
+});
+
+test('footer replaces technical or sensitive platform descriptions with public copy', () => {
+  const markup = renderFooterWithContactSettings({
+    platformDescription: 'Neon integration details 00000000-0000-0000-0000-000000000000',
+  });
+  assert.doesNotMatch(markup, /Neon integration details|00000000-0000-0000-0000-000000000000/);
+  assert.match(markup, /One trusted marketplace for event planning/);
 });
 
 test('footer service categories link opens the service category listing', () => {
@@ -129,20 +150,31 @@ test('footer service categories link opens the service category listing', () => 
   assert.match(markup, /href="\/service-categories">Service Categories<\/a>/);
 });
 
-test('footer places copyright and developer credit at the right of the Legal column', () => {
+test('footer places copyright and developer credit in the bottom bar', () => {
   const year = new Date().getFullYear();
   const markup = renderToStaticMarkup(React.createElement(AppFooter));
-  assert.match(markup, new RegExp('class="footer-column footer-legal-column[^"]*"[\\s\\S]*class="footer-attribution[^"]*"[\\s\\S]*<span>' + year + ' EventHub\\. All Rights Reserved\\.<\\/span><span>Developed by Bekele Abebe<\\/span>'));
-  assert.doesNotMatch(markup, /class="site-footer-bottom"[\s\S]*footer-attribution/);
+  assert.match(markup, new RegExp('class="site-footer-bottom"[^>]*>[\\s\\S]*class="footer-attribution"[^>]*>[\\s\\S]*' + year + ' EventHub\\. All Rights Reserved\\.[\\s\\S]*Developed by Bekele Abebe'));
 });
-test('footer credit aligns to the right of Legal without adding a divider', async () => {
-  const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
-  const attribution = styles.match(/\.footer-legal-column \.footer-attribution\{([^}]*)\}/)?.[1];
+test('footer attribution aligns responsively below the link columns', async () => {
+  const styles = await readFile(new URL('../src/AppFooter.css', import.meta.url), 'utf8');
+  const attribution = styles.match(/\.footer-attribution\s*\{([^}]*)\}/)?.[1];
 
   assert.ok(attribution);
-  assert.match(attribution, /justify-self:\s*end/);
-  assert.match(attribution, /text-align:\s*right/);
-  assert.doesNotMatch(styles.match(/\.site-footer-bottom\{([^}]*)\}/)?.[1] || '', /border-top/);
+  assert.match(attribution, /justify-content:\s*flex-end/);
+  assert.match(styles, /\.site-footer-bottom\s*\{[^}]*border-top:\s*1px solid var\(--footer-border\)/);
+});
+
+test('footer exposes all three existing role portal routes with role labels', () => {
+  const markup = renderToStaticMarkup(React.createElement(AppFooter));
+  assert.match(markup, /href="\/admin\/login"/);
+  assert.match(markup, /href="\/provider\/dashboard"/);
+  assert.match(markup, /href="\/customer\/dashboard"/);
+  const portalList = markup.match(/class="footer-portal-list">([\s\S]*?)<\/div><\/section>/)?.[1] || '';
+  assert.equal((portalList.match(/class="footer-portal-card"/g) || []).length, 3);
+  assert.match(portalList, /Admin/);
+  assert.match(portalList, /Provider/);
+  assert.match(portalList, /Customer/);
+  assert.doesNotMatch(portalList, /Organizer|Vendor/);
 });
 
 test('social media links open safely in a new tab and expose an accessible label', () => {

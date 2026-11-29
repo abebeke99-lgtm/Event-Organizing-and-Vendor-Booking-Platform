@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 
 const organizerToken = 'platform-booking-test-session';
+const customerToken = 'platform-booking-customer-session';
 const organizerId = 44;
 const eventDate = new Date(Date.now() + (400 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 19).replace('T', ' ');
 const bookings = [];
@@ -19,13 +20,14 @@ async function execute(sql, values = []) {
     return [rows, []];
   }
   if (sql.includes('FROM user_sessions s')) {
-    return [values[0] === hashToken(organizerToken) ? [{
+    const token = values[0];
+    return [token === hashToken(organizerToken) || token === hashToken(customerToken) ? [{
       id: organizerId,
-      full_name: 'Event Organizer',
-      email: 'organizer@example.test',
+      full_name: token === hashToken(customerToken) ? 'Test Customer' : 'Event Organizer',
+      email: token === hashToken(customerToken) ? 'customer@example.test' : 'organizer@example.test',
       phone: null,
       status: 'active',
-      role: 'organizer',
+      role: token === hashToken(customerToken) ? 'customer' : 'organizer',
       permission_keys: '',
     }] : []];
   }
@@ -110,7 +112,7 @@ function createBooking() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Cookie: `platform_session=${organizerToken}`,
+      Cookie: `platform_session=${customerToken}`,
     },
     body: JSON.stringify({ eventId: 11, serviceId: 14 }),
     signal: AbortSignal.timeout(8000),

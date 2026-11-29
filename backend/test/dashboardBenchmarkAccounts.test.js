@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getDashboardBenchmarkAccounts } from '../src/lib/dashboardBenchmarkAccounts.js';
 
@@ -6,8 +6,7 @@ function validEnvironment() {
   const environment = {};
   const passwords = {
     ADMIN: 'AdmnSafeP2026XYZ',
-    ORGANIZER: 'OrganSafe2026XYZ',
-    VENDOR: 'VendorSafe2026XY',
+    PROVIDER: 'ProvdSafe2026XYZ',
     CUSTOMER: 'CustomSafe2026XY',
   };
   for (const role of Object.keys(passwords)) {
@@ -18,12 +17,12 @@ function validEnvironment() {
   return environment;
 }
 
-test('benchmark account configuration normalizes emails and returns all four roles', () => {
+test('benchmark account configuration normalizes emails and returns the three primary roles', () => {
   const environment = validEnvironment();
   environment.EVENTHUB_BENCHMARK_ADMIN_EMAIL = 'ADMIN@EVENTHUB.TEST';
   const accounts = getDashboardBenchmarkAccounts(environment);
 
-  assert.deepEqual(accounts.map(({ role }) => role), ['admin', 'organizer', 'vendor', 'customer']);
+  assert.deepEqual(accounts.map(({ role }) => role), ['admin', 'provider', 'customer']);
   assert.equal(accounts[0].email, 'admin@eventhub.test');
 });
 
@@ -31,7 +30,7 @@ test('benchmark account configuration rejects missing values and routable email 
   assert.throws(() => getDashboardBenchmarkAccounts({}), /Missing benchmark account environment variables/);
 
   const environment = validEnvironment();
-  environment.EVENTHUB_BENCHMARK_VENDOR_EMAIL = 'vendor@example.com';
+  environment.EVENTHUB_BENCHMARK_PROVIDER_EMAIL = 'provider@example.com';
   assert.throws(() => getDashboardBenchmarkAccounts(environment), /\.test addresses/);
 });
 

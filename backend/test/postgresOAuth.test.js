@@ -351,14 +351,14 @@ test('legacy provider registration callback sends unknown users to password-base
           nonce: 'one-time-nonce',
           code_verifier: 'one-time-verifier',
           remember_me: false,
-          registration_role: 'organizer',
+          registration_role: 'provider',
         }] };
       }
       if (sql.includes('FROM oauth_identities oi')) return { rows: [] };
       if (sql.includes('SELECT id FROM users WHERE LOWER(email)')) return { rows: [] };
       if (sql.includes("setting_key = 'public_registration_enabled'")) return { rows: [] };
       if (sql.includes('SELECT id FROM roles') && sql.includes('LOWER(name) = $1')) {
-        assert.equal(values[0], 'organizer');
+        assert.equal(values[0], 'provider');
         return { rows: [{ id: 21 }] };
       }
       if (sql.startsWith('INSERT INTO users')) {
@@ -443,7 +443,7 @@ test('an existing email requires correct password confirmation before provider l
     email: 'existing@example.test',
     password_hash: passwordHash,
     status: 'active',
-    role: 'organizer',
+    role: 'provider',
     is_admin: false,
     role_is_active: true,
   };
@@ -536,7 +536,7 @@ test('an existing email requires correct password confirmation before provider l
       body: JSON.stringify({ email: existingUser.email, password }),
     });
     assert.equal(linked.status, 200);
-    assert.equal((await linked.json()).user.role, 'organizer');
+    assert.equal((await linked.json()).user.role, 'provider');
     assert.equal(saved.identities.length, 1);
     assert.equal(saved.sessions.length, 1);
   }, {

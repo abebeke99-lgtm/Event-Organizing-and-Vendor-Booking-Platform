@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const initialToken = 'admin-profile-test-session';
 const imageBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -24,6 +25,7 @@ let profile = {
   status: 'active',
   created_at: '2024-01-02 10:00:00',
   roles: 'Admin',
+  permission_keys: ADMIN_TEST_PERMISSION_KEYS,
   profile_photo: null,
   profile_photo_mime: null,
 };
@@ -64,6 +66,7 @@ async function execute(queryText, values = []) {
       preferred_language: profile.preferred_language,
       status: profile.status,
       roles: profile.roles,
+      permission_keys: profile.permission_keys,
     }] : []];
   }
   if (sql.startsWith('SELECT id, full_name, email, password_hash FROM users WHERE id = ? FOR UPDATE')) {
@@ -150,6 +153,7 @@ async function execute(queryText, values = []) {
   if (sql.startsWith('SELECT id, full_name, phone FROM users')) {
     return [[{ id: profile.id, full_name: profile.full_name, phone: profile.phone }]];
   }
+  if (sql.startsWith('SELECT id FROM users WHERE phone = ?')) return [[]];
   if (sql.startsWith('UPDATE users SET full_name') || sql.startsWith('UPDATE users SET phone')) {
     const fields = sql.match(/SET ([\s\S]+?)\s+WHERE/)[1].replace(/\s+/g, ' ').split(', ')
       .map((field) => field.split(' =')[0]);
@@ -276,12 +280,12 @@ test('administrator can update only permitted profile fields and changes are aud
   const changed = await adminRequest('/api/admin/profile', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ full_name: 'Updated Admin', phone: '555-0199' }),
+    body: JSON.stringify({ full_name: 'Updated Admin', phone: '+1 (202) 555-0199' }),
   });
   assert.equal(changed.status, 200);
   const result = await changed.json();
   assert.equal(result.user.full_name, 'Updated Admin');
-  assert.equal(result.user.phone, '555-0199');
+  assert.equal(result.user.phone, '+12025550199');
   assert.ok(auditRecords.some(({ values }) => values[1] === 'admin.profile_updated'));
 
   const roleChange = await adminRequest('/api/admin/profile', {

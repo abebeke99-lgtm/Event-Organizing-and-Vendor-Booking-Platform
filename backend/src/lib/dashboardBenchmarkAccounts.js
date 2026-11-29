@@ -1,4 +1,4 @@
-const ROLES = ['admin', 'organizer', 'vendor', 'customer'];
+﻿const ROLES = ['admin', 'provider', 'customer'];
 
 export function getDashboardBenchmarkAccounts(environment = process.env) {
   const missing = [];

@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'admin-notifications-test-session';
+const viewOnlyAdminToken = 'admin-notifications-view-only-test-session';
+const noNotificationPermissionToken = 'admin-notifications-no-view-test-session';
 const records = new Map();
 const statements = [];
 let nextId = 100;
@@ -14,10 +17,28 @@ async function execute(queryText, values = []) {
   statements.push({ sql: queryText, values });
   const sql = queryText.trim().replace(/\s+/g, ' ').replace(/\$\d+/g, '?');
   if (sql.includes('FROM admin_sessions s')) {
-    return [values[0] === hashToken(adminToken) ? [{
-      id: 1, full_name: 'Platform Admin', email: 'admin@example.test',
-      phone: null, status: 'active', roles: 'Admin',
-    }] : []];
+    if (values[0] === hashToken(adminToken)) {
+      return [[{
+        id: 1, full_name: 'Platform Admin', email: 'admin@example.test',
+        phone: null, status: 'active', roles: 'Admin',
+        permission_keys: ADMIN_TEST_PERMISSION_KEYS,
+      }]];
+    }
+    if (values[0] === hashToken(viewOnlyAdminToken)) {
+      return [[{
+        id: 3, full_name: 'Read Only Admin', email: 'read-only-admin@example.test',
+        phone: null, status: 'active', roles: 'Admin',
+        permission_keys: ['dashboard.view', 'notifications.view'],
+      }]];
+    }
+    if (values[0] === hashToken(noNotificationPermissionToken)) {
+      return [[{
+        id: 4, full_name: 'Restricted Admin', email: 'restricted-admin@example.test',
+        phone: null, status: 'active', roles: 'Admin',
+        permission_keys: ['dashboard.view'],
+      }]];
+    }
+    return [[]];
   }
   if (sql.includes('COUNT(*)::integer AS total FROM notifications')) {
     return [[{ total: [...records.values()].filter((row) => row.user_id === Number(values[0])).length }]];
@@ -126,14 +147,25 @@ after(async () => {
   });
 });
 
-function adminRequest(path, options = {}) {
+function adminRequest(path, options = {}, token = adminToken) {
   const headers = new Headers(options.headers || {});
-  headers.set('Cookie', `admin_session=${adminToken}`);
+  headers.set('Cookie', `admin_session=${token}`);
   return fetch(`${baseUrl}${path}`, { ...options, headers, signal: AbortSignal.timeout(8000) });
 }
 
 test('notification center requires an authenticated administrator', async () => {
   assert.equal((await fetch(`${baseUrl}/api/admin/notifications`)).status, 401);
+});
+
+test('notification access requires view permission and view-only admins cannot mutate', async () => {
+  const denied = await adminRequest('/api/admin/notifications', {}, noNotificationPermissionToken);
+  assert.equal(denied.status, 403);
+
+  const allowed = await adminRequest('/api/admin/notifications', {}, viewOnlyAdminToken);
+  assert.equal(allowed.status, 200);
+
+  const mutation = await adminRequest('/api/admin/notifications/read-all', { method: 'POST' }, viewOnlyAdminToken);
+  assert.equal(mutation.status, 403);
 });
 
 test('notification history is recipient-scoped and only configured channels are advertised', async () => {

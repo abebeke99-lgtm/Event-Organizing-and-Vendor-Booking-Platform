@@ -49,7 +49,7 @@ test('official EventHub artwork is the shared logo in header, footer, and authen
   assert.match(brandLogoSource, /href: linkTo/);
   assert.match(brandLogoEntry, /export \{ default \} from '\.\/BrandLogo\.js'/);
   assert.match(footerSource, /import BrandLogo from '\.\/components\/common\/BrandLogo\.js'/);
-  assert.match(footerSource, /className: 'footer-brand-logo-link', size: '160px', linkTo: '\/'/);
+  assert.match(footerSource, /className: 'footer-brand-logo-link', size: '72px', linkTo: '\/'/);
   assert.match(authCardSource, /import BrandLogo from '\.\/common\/BrandLogo\.jsx'/);
   assert.match(authLayoutSource, /import BrandLogo from '\.\/common\/BrandLogo\.jsx'/);
 });

@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
+import { createAdminPermissionFixture } from './adminPermissionFixture.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 
@@ -26,11 +27,10 @@ test('Neon PostgreSQL admin audit-log filters, pagination, export, and authoriza
 
   try {
     await database.inTransaction(async (client) => {
-      const role = await client.query(
-        'INSERT INTO roles (name, description, is_admin, is_active) VALUES ($1, $2, TRUE, TRUE) RETURNING id',
-        [roleName, 'Temporary audit log integration role'],
-      );
-      roleId = role.rows[0].id;
+      roleId = await createAdminPermissionFixture(client, {
+        name: roleName,
+        description: 'Temporary audit log integration role',
+      });
       const user = await client.query(
         `INSERT INTO users (full_name, email, password_hash, status)
          VALUES ('Audit Log Integration Admin', $1, 'integration-only-not-a-login-hash', 'active')

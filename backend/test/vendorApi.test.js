@@ -11,7 +11,8 @@ const user = {
   email: 'vendor-test@example.test',
   phone: null,
   status: 'active',
-  role: 'vendor',
+  role: 'provider',
+  is_vendor: true,
 };
 
 function createDatabase() {
@@ -49,6 +50,9 @@ async function execute(sql, values = []) {
     const normalizedSql = normalizePlaceholder(sql);
     if (sql.includes('FROM system_settings')) {
       return [[{ setting_key: 'platform_currency', setting_value: platformCurrency }], []];
+    }
+    if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
+      return [[{ history_table_exists: false }], []];
     }
     if (sql.includes('FROM user_sessions s')) {
       return [values[0] === hashToken(sessionToken) ? [{ ...user, permission_keys: permissionKeys.join(',') }] : [], []];

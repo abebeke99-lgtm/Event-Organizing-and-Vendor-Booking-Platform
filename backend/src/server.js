@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { getAiProviderConfiguration } from './services/aiProvider.js';
 import { getDatabaseDialect, getStartupConfigurationErrors } from './lib/startupConfig.js';
+import { validateEmailVerificationConfiguration } from './lib/passwordResetEmail.js';
 import { inspectExistingEventHubServer } from './lib/devServerGuard.js';
 import { createSocketServer, listenForPostgresNotifications } from './lib/socketServer.js';
 import { createR2Storage } from './lib/r2Storage.js';
@@ -19,6 +20,12 @@ const configuredPort = process.env.PORT?.trim();
 const PORT = configuredPort ? Number(configuredPort) : 4000;
 const HOST = '0.0.0.0';
 const configurationErrors = getStartupConfigurationErrors();
+const emailVerificationConfiguration = validateEmailVerificationConfiguration();
+if (!emailVerificationConfiguration.configured) {
+  console.warn(
+    `Email verification is unavailable; missing or invalid variables: ${emailVerificationConfiguration.missingOrInvalidVariables.join(', ')}.`,
+  );
+}
 
 const aiProviderConfiguration = getAiProviderConfiguration();
 if (!aiProviderConfiguration.configured) {

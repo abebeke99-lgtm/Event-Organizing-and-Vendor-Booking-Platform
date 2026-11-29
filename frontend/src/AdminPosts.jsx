@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Eye, Pencil, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, Eye, Pencil, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react';
 import apiClient from './api/axios.js';
 import HomepageImage from './HomepageImage.jsx';
 import { POST_CATEGORIES } from './PostsFeed.jsx';
@@ -14,6 +14,7 @@ export default function AdminPosts() {
   const [posts, setPosts] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
+  const [capabilities, setCapabilities] = useState(null);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
@@ -22,6 +23,7 @@ export default function AdminPosts() {
   const [notice, setNotice] = useState(null);
   const [editor, setEditor] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [wasArchived, setWasArchived] = useState(false);
   const [form, setForm] = useState(blankForm);
   const [imageFile, setImageFile] = useState(null);
   const [existingImage, setExistingImage] = useState('');
@@ -38,6 +40,7 @@ export default function AdminPosts() {
       const response = await apiClient.get('/admin/posts', { params: { page, limit: 12, search: query || undefined, category: category || undefined, status: status || undefined } });
       setPosts(response.data?.data || []);
       setPagination(response.data?.pagination || { total: 0, totalPages: 1 });
+      setCapabilities(response.data?.capabilities || null);
     } catch (error) {
       setNotice({ error: true, text: errorMessage(error) });
     } finally {
@@ -67,6 +70,7 @@ export default function AdminPosts() {
     previewRef.current = '';
     setEditor(false);
     setEditingId(null);
+    setWasArchived(false);
     setForm(blankForm);
     setImageFile(null);
     setExistingImage('');
@@ -85,7 +89,8 @@ export default function AdminPosts() {
       const response = await apiClient.get(`/admin/posts/${encodeURIComponent(post.id)}`);
       const data = response.data.data;
       setEditingId(data.id);
-      setForm({ title: data.title, description: data.description, summary: data.summary || '', category: data.category, status: data.status, is_featured: data.isFeatured });
+      setWasArchived(data.status === 'archived');
+      setForm({ title: data.title, description: data.description, summary: data.summary || '', category: data.category, status: data.status === 'published' ? 'published' : 'draft', is_featured: data.isFeatured });
       setExistingImage(data.imageUrl || '');
       setPreview(data.imageUrl || '');
       setImageFile(null);
@@ -131,7 +136,13 @@ export default function AdminPosts() {
     try {
       const response = await apiClient.patch(`/admin/posts/${encodeURIComponent(post.id)}/${action}`);
       setPosts((current) => current.map((item) => Number(item.id) === Number(post.id) ? response.data.data : item));
-      setNotice({ text: action === 'feature' ? (response.data.data.isFeatured ? 'Post featured.' : 'Post unfeatured.') : (response.data.data.status === 'published' ? 'Post published.' : 'Post unpublished.') });
+      const notice = action === 'feature'
+        ? (response.data.data.isFeatured ? 'Post featured.' : 'Post unfeatured.')
+        : action === 'archive'
+          ? (response.data.data.status === 'archived' ? 'Post archived.' : 'Post restored.')
+          : (response.data.data.status === 'published' ? 'Post published.' : 'Post unpublished.');
+      setNotice({ text: notice });
+      if (status && response.data.data.status !== status) await loadPosts();
     } catch (error) {
       setNotice({ error: true, text: errorMessage(error) });
     }
@@ -152,23 +163,26 @@ export default function AdminPosts() {
   return <section className="admin-posts">
     <header className="admin-posts-heading"><div><p className="eyebrow">EDITORIAL</p><h1>Posts &amp; Announcements</h1><p>Publish updates for the EventHub homepage and customer dashboard.</p></div><button className="button" type="button" onClick={openCreate}><Plus size={17}/>Create Post</button></header>
     {notice && <div className={`admin-posts-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : 'status'}>{notice.text}</div>}
+    {capabilities && (!capabilities.archiving || !capabilities.viewCounts) && <p className="admin-posts-schema-note" role="status">Post archiving and view tracking will be available after the ordered Posts database migration is applied.</p>}
     <div className="admin-posts-toolbar">
       <form className="admin-posts-search" role="search" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); setPage(1); }}><label className="sr-only" htmlFor="admin-post-search">Search posts</label><input id="admin-post-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or description"/><button className="button secondary small" type="submit"><Search size={15}/>Search</button></form>
       <label className="sr-only" htmlFor="admin-post-category">Filter by category</label><select id="admin-post-category" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }}><option value="">All categories</option>{POST_CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select>
-      <label className="sr-only" htmlFor="admin-post-status">Filter by status</label><select id="admin-post-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select>
+      <label className="sr-only" htmlFor="admin-post-status">Filter by status</label><select id="admin-post-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option><option value="draft">Draft</option><option value="published">Published</option><option value="archived" disabled={capabilities == null || !capabilities.archiving}>Archived</option></select>
     </div>
-    <div className="admin-posts-table-wrap"><table className="admin-posts-table"><thead><tr><th>Image</th><th>Post</th><th>Category</th><th>Status</th><th>Featured</th><th>Date</th><th>Actions</th></tr></thead><tbody>
-      {loading && <tr><td colSpan="7"><div className="loading" role="status"><span className="spinner"/>Loading posts…</div></td></tr>}
-      {!loading && !posts.length && <tr><td colSpan="7"><div className="homepage-content-state"><strong>No posts found</strong><p>Create a post to share updates.</p></div></td></tr>}
+    <div className="admin-posts-table-wrap"><table className="admin-posts-table"><thead><tr><th>Image</th><th>Post</th><th>Category</th><th>Status</th><th>Featured</th><th>Date</th><th>Views</th><th>Actions</th></tr></thead><tbody>
+      {loading && <tr><td colSpan="8"><div className="loading" role="status"><span className="spinner"/>Loading posts…</div></td></tr>}
+      {!loading && !posts.length && <tr><td colSpan="8"><div className="homepage-content-state"><strong>No posts found</strong><p>Create a post to share updates.</p></div></td></tr>}
       {!loading && posts.map((post) => <tr key={post.id}>
         <td>{post.imageUrl ? <HomepageImage className="admin-posts-thumb" src={post.imageUrl} alt=""/> : <BookOpen size={20} aria-label="No image"/>}</td>
         <td className="admin-posts-row-title">{post.title}<small>{post.summary}</small></td>
         <td>{post.category}</td><td><span className={`homepage-content-status ${post.status}`}>{post.status}</span></td>
         <td><span aria-label={post.isFeatured ? 'Featured' : 'Not featured'}>{post.isFeatured ? '★' : '☆'}</span></td><td>{dateLabel(post.publishedAt || post.createdAt)}</td>
+        <td title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}>{post.viewCount == null ? '—' : new Intl.NumberFormat().format(post.viewCount)}</td>
         <td><div className="admin-posts-actions">
           <button type="button" aria-label={`Edit ${post.title}`} title="Edit" onClick={() => void openEdit(post)}><Pencil size={16}/></button>
           <button type="button" aria-label={post.status === 'published' ? `Unpublish ${post.title}` : `Publish ${post.title}`} title={post.status === 'published' ? 'Unpublish' : 'Publish'} onClick={() => void togglePost(post, 'publish')}><Eye size={16}/></button>
           <button type="button" aria-label={post.isFeatured ? `Unfeature ${post.title}` : `Feature ${post.title}`} title={post.isFeatured ? 'Unfeature' : 'Feature'} onClick={() => void togglePost(post, 'feature')}><Star size={16} fill={post.isFeatured ? 'currentColor' : 'none'}/></button>
+          <button type="button" disabled={capabilities == null || !capabilities.archiving} aria-label={post.status === 'archived' ? `Restore ${post.title}` : `Archive ${post.title}`} title={capabilities == null || !capabilities.archiving ? 'Archive requires the Posts database migration' : post.status === 'archived' ? 'Restore' : 'Archive'} onClick={() => void togglePost(post, 'archive')}>{post.status === 'archived' ? <ArchiveRestore size={16}/> : <Archive size={16}/>}</button>
           <button type="button" aria-label={`Delete ${post.title}`} title="Delete" onClick={() => setDeleteTarget(post)}><Trash2 size={16}/></button>
         </div></td>
       </tr>)}
@@ -179,6 +193,7 @@ export default function AdminPosts() {
       <form className="homepage-content-dialog admin-posts-editor" onSubmit={(event) => void savePost(event, form.status)}>
         <button className="homepage-content-close" type="button" aria-label="Close post editor" onClick={closeEditor}><X size={19}/></button>
         <p className="eyebrow">{editingId ? 'EDIT POST' : 'NEW POST'}</p><h2>{editingId ? 'Edit post' : 'Create a post'}</h2>
+        {wasArchived && <p className="muted" role="note">Saving this archived post will restore it as a draft.</p>}
         {formError && <p className="alert error" role="alert">{formError}</p>}
         <div className="admin-posts-editor-grid">
           <div className="field wide"><span>Image upload</span><div className={`posts-editor-upload${dragging ? ' dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); setImage(event.dataTransfer.files[0]); }}>

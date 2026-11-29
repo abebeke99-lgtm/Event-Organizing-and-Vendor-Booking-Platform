@@ -218,12 +218,13 @@ export async function loadPostgresPublicVendorPage(database, rawFilters = {}) {
 
   if (filters.category) {
     const categories = await database.query(
-      'SELECT id, name FROM service_categories WHERE is_active = TRUE',
+      'SELECT id, name, service_menu_name FROM service_categories WHERE is_active = TRUE',
     );
     const key = normalizeCategoryKey(filters.category);
     const category = key
       ? categories.rows.find((row) => (
-        isPublicCategoryName(row.name) && normalizeCategoryKey(row.name) === key
+        isPublicCategoryName(row.name)
+        && (normalizeCategoryKey(row.name) === key || normalizeCategoryKey(row.service_menu_name) === key)
       ))
       : null;
     if (!category) {
@@ -358,7 +359,8 @@ export async function loadPostgresPublicMarketplace(database) {
   const services = await loadPostgresPublicServices(database);
   const vendors = await loadPostgresPublicVendors(database, services);
   const result = await database.query(
-    `SELECT id, name, service_menu_name, description, display_order, image_mime, is_active
+    `SELECT id, name, service_menu_name, description, display_order, image_mime, is_active,
+            (image IS NOT NULL AND octet_length(image) > 0) AS has_image
      FROM service_categories WHERE is_active = TRUE ORDER BY display_order ASC, name ASC`,
   );
   const categories = result.rows.filter((row) => isPublicCategoryName(row.name)).map((row) => {
@@ -369,7 +371,9 @@ export async function loadPostgresPublicMarketplace(database) {
       serviceMenuName: String(row.service_menu_name || '').trim() || null,
       slug: key || 'category',
       description: String(row.description || '').trim(),
-      image: row.image_mime ? `/api/platform/categories/${Number(row.id)}/image` : null,
+      image: row.image_mime && row.has_image
+        ? `/api/platform/categories/${Number(row.id)}/image`
+        : null,
       isActive: Boolean(row.is_active),
       displayOrder: Number(row.display_order || 0),
       vendorCount: vendors.filter((vendor) => normalizeKey(vendor.category) === key).length,

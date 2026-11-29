@@ -100,6 +100,56 @@ function createDatabase() {
 
   async function query(sql, values = []) {
     statements.push({ sql, values });
+    if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
+      return { rows: [{ history_table_exists: false }], rowCount: 1 };
+    }
+    if (sql.includes('FROM user_sessions s')) {
+      const rows = values[0] === hashToken(sessionToken)
+        ? [{ ...user, permission_keys: permissionKeys, is_vendor: false, is_organizer: false }]
+        : [];
+      return { rows, rowCount: rows.length };
+    }
+    if (sql.startsWith("SELECT id FROM vendor_profiles WHERE id = $1 AND verification_status = 'verified'")) {
+      const vendor = vendorRows.find((row) => row.id === Number(values[0]) && row.verification_status === 'verified');
+      const rows = vendor ? [{ id: vendor.id }] : [];
+      return { rows, rowCount: rows.length };
+    }
+    if (sql.startsWith('INSERT INTO favorites (user_id, vendor_id) VALUES ($1, $2)')
+      && sql.includes('ON CONFLICT (user_id, vendor_id) DO NOTHING RETURNING id')) {
+      const existing = favorites.some((favorite) => favorite.user_id === Number(values[0]) && favorite.vendor_id === Number(values[1]));
+      if (existing) return { rows: [], rowCount: 0 };
+      const favorite = { id: nextFavoriteId++, user_id: Number(values[0]), vendor_id: Number(values[1]) };
+      favorites.push(favorite);
+      const rows = [{ id: favorite.id }];
+      return { rows, rowCount: rows.length };
+    }
+    if (sql.includes('FROM favorites f JOIN vendor_profiles vp')) {
+      const rows = favorites
+        .filter((favorite) => favorite.user_id === Number(values[0]))
+        .map((favorite) => {
+          const vendor = vendorRows.find((row) => row.id === favorite.vendor_id);
+          return {
+            id: vendor.id,
+            business_name: vendor.business_name,
+            city: vendor.city,
+            description: vendor.description,
+            verification_status: vendor.verification_status,
+            category: vendor.category,
+          };
+        });
+      return { rows, rowCount: rows.length };
+    }
+    if (sql === 'DELETE FROM favorites WHERE user_id = $1 AND vendor_id = $2 RETURNING vendor_id') {
+      const index = favorites.findIndex((favorite) => favorite.user_id === Number(values[0]) && favorite.vendor_id === Number(values[1]));
+      if (index < 0) return { rows: [], rowCount: 0 };
+      const [favorite] = favorites.splice(index, 1);
+      const rows = [{ vendor_id: favorite.vendor_id }];
+      return { rows, rowCount: rows.length };
+    }
+    if (sql === 'UPDATE users SET preferred_language = $1 WHERE id = $2') {
+      user.preferred_language = values[0];
+      return { rows: [], rowCount: 1 };
+    }
     if (sql.includes('WITH booking_summary AS')) {
       return [[{
         total_bookings: 3,
@@ -364,7 +414,7 @@ test('authenticated platform users can persist supported language preferences', 
   });
   assert.equal(saved.status, 200);
   assert.deepEqual((await saved.json()).data, { language: 'am' });
-  assert.ok(database.statements.some(({ sql, values }) => sql === 'UPDATE users SET preferred_language = ? WHERE id = ?'
+  assert.ok(database.statements.some(({ sql, values }) => sql === 'UPDATE users SET preferred_language = $1 WHERE id = $2'
     && values[0] === 'am' && values[1] === user.id));
 
   const invalid = await request('/api/platform/preferences/language', {

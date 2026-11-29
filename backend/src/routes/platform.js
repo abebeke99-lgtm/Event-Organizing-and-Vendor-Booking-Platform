@@ -17,6 +17,7 @@ import {
   VENDOR_VERIFICATION_DOCUMENT_TYPES,
 } from '../lib/vendorVerificationDocuments.js';
 import { loadSystemSettings } from '../lib/systemSettings.js';
+import { getMainRoleName } from '../lib/rbac.js';
 import { isValidCategoryName } from '../lib/categoryName.js';
 import { calculateDashboardSummary, createBookingSnapshot } from '../lib/bookingRules.js';
 import { buildPublicEventCategoriesQuery, buildPublicEventListingQuery, getPublicEvents, mapDatabaseEvent, resolveEventCategoryFilter, sanitizeText } from '../lib/eventCatalog.js';
@@ -36,6 +37,7 @@ import {
 import {
   categorySlug,
   ensureVendorProfile as ensureVendorProfileRecord,
+  loadVendorProfileForUser as loadExistingVendorProfile,
   loadPublicMarketplace,
   mapBookingRecord,
 } from '../lib/marketplace.js';
@@ -47,6 +49,10 @@ const vendorVerificationDocumentParser = express.raw({
   limit: MAX_VENDOR_VERIFICATION_DOCUMENT_BYTES,
 });
 const databaseFor = (req) => req.app?.locals?.database || pool;
+const isEventOrganizerRole = (user) => getMainRoleName(user?.role) === 'provider'
+  && Boolean(user.is_organizer);
+const isCustomerOrEventOrganizerRole = (user) => String(user?.role || '').trim().toLowerCase() === 'customer'
+  || isEventOrganizerRole(user);
 async function inDatabaseTransaction(database, work) {
   const connection = await database.getConnection();
   try {
@@ -161,9 +167,13 @@ const publicEventsQuerySchema = z.object({
 });
 
 async function loadOwnedBookings(user) {
-  if (user.role === 'vendor') {
-    const vendor = await ensureVendorProfileRecord(user.id, user.full_name);
-    const [rows] = await pool.execute(`${bookingSelect} WHERE b.vendor_id = ? ORDER BY b.created_at DESC`, [vendor.id]);
+  if (getMainRoleName(user.role) === 'provider') {
+    const [rows] = await pool.execute(
+      `${bookingSelect}
+       WHERE vp.user_id = ? OR e.organizer_id = ?
+       ORDER BY b.created_at DESC`,
+      [user.id, user.id],
+    );
     return rows;
   }
   const [rows] = await pool.execute(`${bookingSelect} WHERE e.organizer_id = ? ORDER BY b.created_at DESC`, [user.id]);
@@ -751,7 +761,7 @@ router.get('/events/:id/tickets', async (req, res) => {
 });
 
 router.get('/events/:id/tickets/manage', requirePlatformUser, async (req, res) => {
-  if (req.platformUser.role !== 'organizer') return res.status(403).json({ error: 'Organizer access is required.' });
+  if (!isEventOrganizerRole(req.platformUser)) return res.status(403).json({ error: 'Event organizer access is required.' });
   const [events] = await pool.execute('SELECT id, organizer_id FROM events WHERE id = ? LIMIT 1', [req.params.id]);
   if (!events.length) return res.status(404).json({ error: 'Event not found.' });
   if (Number(events[0].organizer_id) !== Number(req.platformUser.id)) {
@@ -777,6 +787,9 @@ router.get('/events/:id/tickets/manage', requirePlatformUser, async (req, res) =
 });
 
 router.get('/events/mine', requirePlatformUser, async (req, res) => {
+  if (req.platformUser.role === 'provider' && !req.platformUser.is_organizer) {
+    return res.status(403).json({ error: 'Provider event access is required.' });
+  }
   const [rows] = await databaseFor(req).execute(
     `SELECT id, organizer_id, title, event_type, description, city, venue, cover_image_url,
             gallery_images, start_date, end_date, budget, guest_count, capacity, notes, status,
@@ -796,8 +809,8 @@ router.get('/events/mine', requirePlatformUser, async (req, res) => {
 });
 
 router.post('/events', requirePlatformUser, async (req, res) => {
-  if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-    return res.status(403).json({ error: 'Only customers and organizers can create events.' });
+  if (!isCustomerOrEventOrganizerRole(req.platformUser)) {
+    return res.status(403).json({ error: 'Only customers and providers can create events.' });
   }
 
   const parsed = createEventSchema.safeParse(req.body || {});
@@ -915,7 +928,7 @@ router.post('/events/:id/contact', requirePlatformUser, async (req, res) => {
 });
 
 router.patch('/events/:id', requirePlatformUser, async (req, res) => {
-  if (!['organizer', 'customer'].includes(req.platformUser.role)) {
+  if (!isCustomerOrEventOrganizerRole(req.platformUser)) {
     return res.status(403).json({ error: 'Only event owners can edit events.' });
   }
   const parsed = partialEventSchema.safeParse(req.body || {});
@@ -1007,7 +1020,7 @@ router.patch('/events/:id', requirePlatformUser, async (req, res) => {
 });
 
 router.delete('/events/:id', requirePlatformUser, async (req, res) => {
-  if (!['organizer', 'customer'].includes(req.platformUser.role)) {
+  if (!isCustomerOrEventOrganizerRole(req.platformUser)) {
     return res.status(403).json({ error: 'Only event owners can delete events.' });
   }
   const id = z.coerce.number().int().positive().safeParse(req.params.id);
@@ -1070,7 +1083,7 @@ router.patch('/events/:id/publish', requirePlatformUser, async (req, res) => {
   const [rows] = await database.execute('SELECT id, organizer_id, status FROM events WHERE id = ? LIMIT 1', [req.params.id]);
   const event = rows[0];
   if (!event) return res.status(404).json({ error: 'Event not found.' });
-  if (!['organizer', 'customer'].includes(req.platformUser.role)
+  if (!isCustomerOrEventOrganizerRole(req.platformUser)
     || Number(event.organizer_id) !== Number(req.platformUser.id)) {
     return res.status(403).json({ error: 'You can only publish your own events.' });
   }
@@ -1099,7 +1112,7 @@ router.patch('/events/:id/cancel', requirePlatformUser, async (req, res) => {
   const [rows] = await database.execute('SELECT id, organizer_id, status FROM events WHERE id = ? LIMIT 1', [req.params.id]);
   const event = rows[0];
   if (!event) return res.status(404).json({ error: 'Event not found.' });
-  if (!['organizer', 'customer'].includes(req.platformUser.role)
+  if (!isCustomerOrEventOrganizerRole(req.platformUser)
     || Number(event.organizer_id) !== Number(req.platformUser.id)) {
     return res.status(403).json({ error: 'You can only cancel your own events.' });
   }
@@ -1156,7 +1169,7 @@ router.post('/events/:id/tickets', requirePlatformUser, async (req, res) => {
   );
   const event = events[0];
   if (!event) return res.status(404).json({ error: 'Event not found.' });
-  if (req.platformUser.role !== 'organizer'
+  if (!isEventOrganizerRole(req.platformUser)
     || Number(event.organizer_id) !== Number(req.platformUser.id)) {
     return res.status(403).json({ error: 'You can only manage tickets for your own events.' });
   }
@@ -1200,7 +1213,7 @@ router.patch('/events/:id/tickets/:ticketId', requirePlatformUser, async (req, r
   }
   const [events] = await pool.execute('SELECT id, organizer_id FROM events WHERE id = ? LIMIT 1', [req.params.id]);
   if (!events.length) return res.status(404).json({ error: 'Event not found.' });
-  if (req.platformUser.role !== 'organizer'
+  if (req.platformUser.role !== 'provider' || !req.platformUser.is_organizer
     || Number(events[0].organizer_id) !== Number(req.platformUser.id)) {
     return res.status(403).json({ error: 'You can only manage tickets for your own events.' });
   }
@@ -1530,8 +1543,8 @@ router.get('/bookings', requirePlatformUser, async (req, res) => {
 });
 
 router.get('/vendor-application', requirePlatformUser, async (req, res) => {
-  if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-    return res.status(403).json({ error: 'Vendor applications are available to customer and organizer accounts.' });
+  if (!['customer', 'provider'].includes(getMainRoleName(req.platformUser.role))) {
+    return res.status(403).json({ error: 'Vendor applications are available to customer and provider accounts.' });
   }
   const [rows] = await pool.execute(
     `SELECT vp.id, vp.business_name, vp.category_id, sc.name AS category_name,
@@ -1547,8 +1560,8 @@ router.get('/vendor-application', requirePlatformUser, async (req, res) => {
 });
 
 router.post('/vendor-application', requirePlatformUser, async (req, res) => {
-  if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-    return res.status(403).json({ error: 'Vendor applications are available to customer and organizer accounts.' });
+  if (!['customer', 'provider'].includes(getMainRoleName(req.platformUser.role))) {
+    return res.status(403).json({ error: 'Vendor applications are available to customer and provider accounts.' });
   }
   const applicationSettings = await loadSystemSettings(databaseFor(req), [
     'vendor_require_category',
@@ -1657,7 +1670,7 @@ router.post('/vendor-application', requirePlatformUser, async (req, res) => {
 });
 
 router.get('/vendor-application/documents', requirePlatformUser, async (req, res) => {
-  if (!['customer', 'organizer'].includes(req.platformUser.role)) {
+  if (!['customer', 'provider'].includes(getMainRoleName(req.platformUser.role))) {
     return res.status(403).json({ error: 'Vendor application documents are unavailable to this account.' });
   }
   const database = databaseFor(req);
@@ -1675,7 +1688,7 @@ router.get('/vendor-application/documents', requirePlatformUser, async (req, res
 });
 
 router.post('/vendor-application/documents', requirePlatformUser, vendorVerificationDocumentParser, async (req, res) => {
-  if (!['customer', 'organizer'].includes(req.platformUser.role)) {
+  if (!['customer', 'provider'].includes(getMainRoleName(req.platformUser.role))) {
     return res.status(403).json({ error: 'Vendor application documents are unavailable to this account.' });
   }
   const contentType = String(req.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
@@ -1717,8 +1730,9 @@ router.post('/vendor-application/documents', requirePlatformUser, vendorVerifica
 });
 
 router.post('/bookings', requirePlatformUser, async (req, res, next) => {
-  if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-    return res.status(403).json({ error: 'Only customers and organizers can create bookings.' });
+  const mainRole = getMainRoleName(req.platformUser.role);
+  if (mainRole !== 'customer' && !(mainRole === 'provider' && req.platformUser.is_organizer)) {
+    return res.status(403).json({ error: 'Only customers and providers with event access can create bookings.' });
   }
 
   const schema = z.object({
@@ -1842,7 +1856,7 @@ router.patch('/bookings/:id/status', requirePlatformUser, async (req, res, next)
   });
   const parsed = schema.safeParse(req.body || {});
   if (!parsed.success) return res.status(400).json({ error: 'Invalid booking status.' });
-  if (req.platformUser.role === 'vendor' && parsed.data.status === 'rejected' && parsed.data.reason.trim().length < 5) {
+  if (req.platformUser.role === 'provider' && parsed.data.status === 'rejected' && parsed.data.reason.trim().length < 5) {
     return res.status(400).json({ error: 'Provide a rejection reason of at least five characters.' });
   }
 
@@ -2029,8 +2043,8 @@ router.post(['/quotes', '/service-quote-requests'], requirePlatformUser, asyncHa
     message: z.string().trim().max(2000).optional().default(''),
     notes: z.string().trim().max(2000).optional().default(''),
   }).strict();
-  if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-    return res.status(403).json({ error: 'Customer or organizer access is required.' });
+  if (!['customer', 'provider'].includes(getMainRoleName(req.platformUser.role))) {
+    return res.status(403).json({ error: 'Customer or provider access is required.' });
   }
   const parsed = schema.safeParse(req.body || {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid quote request.' });
@@ -2127,8 +2141,8 @@ router.post(['/quotes', '/service-quote-requests'], requirePlatformUser, asyncHa
 }));
 
 router.patch('/quotations/:id/respond', requirePlatformUser, asyncHandler(async (req, res) => {
-  if (req.platformUser.role !== 'vendor') {
-    return res.status(403).json({ error: 'Vendor access is required.' });
+  if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) {
+    return res.status(403).json({ error: 'Provider vendor access is required.' });
   }
   const id = Number(req.params.id);
   const parsed = z.object({
@@ -2255,7 +2269,7 @@ router.post('/register', registrationLimiter, asyncHandler(async (req, res) => {
         [parsed.data.fullName, normalizedEmail, phone, passwordHash, preferredLanguage],
       );
       await connection.execute('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [result.insertId, role.id]);
-      if (roleName === 'vendor') {
+      if (roleName === 'provider') {
         await ensureVendorProfileRecord(result.insertId, parsed.data.fullName || 'Vendor', connection);
       }
       const { token } = await createUserSession(connection, result.insertId);
@@ -2328,10 +2342,9 @@ export const platformLoginHandler = asyncHandler(async (req, res) => {
        JOIN roles r ON r.id = ur.role_id
        WHERE LOWER(u.email) = ? OR LOWER(u.username) = ? OR u.phone = ?
        ORDER BY r.is_active DESC,
-         CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
-              WHEN LOWER(r.name) = 'organizer' THEN 2
-              WHEN LOWER(r.name) = 'vendor' THEN 3
-              WHEN LOWER(r.name) = 'customer' THEN 4 ELSE 5 END
+CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
+             WHEN LOWER(r.name) = 'provider' THEN 2
+             WHEN LOWER(r.name) = 'customer' THEN 3 ELSE 4 END
        `,
       [identifier, identifier, phoneIdentifier]
     );
@@ -2354,17 +2367,15 @@ export const platformLoginHandler = asyncHandler(async (req, res) => {
     if (!Number(user.role_is_active)) {
       return res.status(403).json({ message: 'This account role is inactive. Contact support for assistance.' });
     }
-    const role = Number(user.is_admin) || ['admin', 'administrator'].includes(user.role)
-      ? 'admin'
-      : user.role;
-    if (!['admin', 'organizer', 'vendor', 'customer'].includes(role)) {
+    const mainRole = Number(user.is_admin) ? 'admin' : getMainRoleName(user.role);
+    if (!mainRole) {
       return res.status(403).json({ message: 'This account role is not permitted to sign in.' });
     }
+    const role = mainRole;
 
     await database.execute('UPDATE users SET last_login_at = NOW() WHERE id = ?', [user.id]);
     const token = await inDatabaseTransaction(database, async (connection) => {
       const session = await createUserSession(connection, user.id);
-      if (role === 'vendor') await ensureVendorProfileRecord(user.id, user.full_name, connection);
       await writeAudit(connection, {
         actorId: user.id,
         action: 'auth.login',
@@ -2404,8 +2415,8 @@ router.post('/logout', async (req, res) => {
 
 router.get('/me', sessionCheckLimiter, optionalPlatformUser, asyncHandler(async (req, res) => {
   if (!req.platformUser) return res.json({ user: null });
-  const profile = req.platformUser.role === 'vendor'
-    ? await ensureVendorProfileRecord(req.platformUser.id, req.platformUser.full_name)
+  const profile = req.platformUser.role === 'provider'
+    ? await loadExistingVendorProfile(req.platformUser.id)
     : null;
   return res.json({
     data: {
@@ -2415,6 +2426,12 @@ router.get('/me', sessionCheckLimiter, optionalPlatformUser, asyncHandler(async 
         email: req.platformUser.email,
         phone: req.platformUser.phone,
         role: req.platformUser.role,
+        providerCapabilities: req.platformUser.role === 'provider'
+          ? {
+              events: Boolean(req.platformUser.is_organizer),
+              services: Boolean(req.platformUser.is_vendor),
+            }
+          : undefined,
         preferred_language: req.platformUser.preferred_language,
         vendorProfile: profile
           ? {

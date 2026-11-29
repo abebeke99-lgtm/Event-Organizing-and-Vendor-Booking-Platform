@@ -6,7 +6,7 @@ import { createPostgresAdminRouter } from '../src/routes/postgresAdmin.js';
 
 test('PostgreSQL admin deletion authorizes, soft-deletes, and revokes sessions', async () => {
   const statements = [];
-  let target = { id: 2, status: 'active', is_admin: false };
+  let target = { id: 2, status: 'active', is_super_admin: false };
   let permissions = ['users.delete'];
   const database = {
     async query(sql, values = []) {
@@ -26,7 +26,7 @@ test('PostgreSQL admin deletion authorizes, soft-deletes, and revokes sessions',
   const app = express();
   app.use('/api/admin', (req, _res, next) => {
     req.admin = { id: 1 };
-    req.user = { permissions };
+    req.user = { id: 1, permissions };
     next();
   }, createPostgresAdminRouter({ database }));
   const server = app.listen(0, '127.0.0.1');
@@ -43,10 +43,10 @@ test('PostgreSQL admin deletion authorizes, soft-deletes, and revokes sessions',
     permissions = ['users.delete'];
     assert.equal((await removeUser(1)).status, 409);
 
-    target = { id: 2, status: 'active', is_admin: true };
+    target = { id: 2, status: 'active', is_super_admin: true };
     assert.equal((await removeUser(2)).status, 409);
 
-    target = { id: 2, status: 'active', is_admin: false };
+    target = { id: 2, status: 'active', is_super_admin: false };
     const response = await removeUser(2);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { data: { id: 2, deleted: true } });

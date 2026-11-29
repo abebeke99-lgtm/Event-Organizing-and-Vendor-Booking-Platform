@@ -9,6 +9,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { validateProfilePhoto, MAX_PROFILE_PHOTO_BYTES } from '../lib/profilePhoto.js';
 import { getRequestId } from '../lib/requestContext.js';
 import { auditSeverityForAction, sanitizeAuditDetails } from '../lib/security.js';
+import { hasPermission } from '../lib/rbac.js';
 
 export const POST_UPLOADS_DIRECTORY = fileURLToPath(new URL('../../uploads/posts/', import.meta.url));
 const uploadExtensions = new Map([
@@ -24,8 +25,6 @@ const categories = [
   'Tips & Guides',
   'Promotion',
 ];
-const postColumns = `id, title, description, summary, category, image_url, status,
-  is_featured, author_id, published_at, created_at, updated_at`;
 const idSchema = z.coerce.number().int().positive();
 const postSchema = z.object({
   title: z.string().trim().min(2).max(200),
@@ -41,15 +40,17 @@ const postSchema = z.object({
 const listSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(12),
-  status: z.enum(['draft', 'published']).optional(),
+  status: z.enum(['draft', 'published', 'archived']).optional(),
   category: z.enum(categories).optional(),
   search: z.string().trim().max(120).default(''),
 }).strict();
 const publicListSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(30).default(9),
+  sort: z.enum(['featured', 'latest', 'recommended']).default('featured'),
   featured: z.enum(['true', 'false']).optional(),
   category: z.enum(categories).optional(),
+  status: z.enum(['draft', 'published']).optional(),
 }).strict();
 
 await mkdir(POST_UPLOADS_DIRECTORY, { recursive: true });
@@ -126,6 +127,7 @@ function normalizePost(row) {
     isFeatured: Boolean(row.is_featured),
     authorId: row.author_id == null ? null : Number(row.author_id),
     publishedAt: row.published_at,
+    viewCount: row.view_count == null ? null : Number(row.view_count),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -170,16 +172,37 @@ export function createPostRouters({ database }) {
   const publicRouter = express.Router();
   const customerRouter = express.Router();
   const adminRouter = express.Router();
+  let viewCountAvailable;
+
+  async function supportsViewCounts() {
+    if (viewCountAvailable !== undefined) return viewCountAvailable;
+    const result = await database.query(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = current_schema()
+           AND table_name = 'posts'
+           AND column_name = 'view_count'
+       ) AS available`,
+    );
+    viewCountAvailable = result.rows[0]?.available === true;
+    return viewCountAvailable;
+  }
 
   const listPublished = async (req, res) => {
     const parsed = publicListSchema.safeParse(req.query);
     if (!parsed.success) return validationError(res, parsed.error);
-    const { page, limit, category, featured } = parsed.data;
+    const { page, limit, category, featured, sort } = parsed.data;
     const values = [];
     const where = applyPublicFilters('SELECT * FROM posts', values, category, featured);
+    const useViewCounts = sort === 'recommended' && await supportsViewCounts();
+    const orderBy = useViewCounts
+      ? 'view_count DESC, is_featured DESC, published_at DESC, id DESC'
+      : sort === 'latest'
+        ? 'published_at DESC, id DESC'
+        : 'is_featured DESC, published_at DESC, id DESC';
     const [items, count] = await Promise.all([
       database.query(
-        `${where} ORDER BY is_featured DESC, published_at DESC, id DESC
+        `${where} ORDER BY ${orderBy}
          LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
         [...values, limit, (page - 1) * limit],
       ),
@@ -196,11 +219,19 @@ export function createPostRouters({ database }) {
   const getPublished = async (req, res) => {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) return res.status(404).json({ error: 'Post not found.' });
-    const result = await database.query(
-      `SELECT ${postColumns} FROM posts
-       WHERE id = $1 AND status = 'published' AND published_at IS NOT NULL AND published_at <= NOW()`,
-      [id.data],
-    );
+    const canTrackViews = await supportsViewCounts();
+    const result = canTrackViews
+      ? await database.query(
+        `UPDATE posts SET view_count = view_count + 1
+         WHERE id = $1 AND status = 'published' AND published_at IS NOT NULL AND published_at <= NOW()
+         RETURNING *`,
+        [id.data],
+      )
+      : await database.query(
+        `SELECT * FROM posts
+         WHERE id = $1 AND status = 'published' AND published_at IS NOT NULL AND published_at <= NOW()`,
+        [id.data],
+      );
     if (!result.rows[0]) return res.status(404).json({ error: 'Post not found.' });
     res.set('Cache-Control', 'no-store');
     return res.json({ data: normalizePost(result.rows[0]) });
@@ -217,6 +248,7 @@ export function createPostRouters({ database }) {
     const parsed = listSchema.safeParse(req.query);
     if (!parsed.success) return validationError(res, parsed.error);
     const { page, limit, status, category, search } = parsed.data;
+    const schemaSupportsPostEnhancements = await supportsViewCounts();
     const values = [];
     const clauses = [];
     for (const [column, value] of [['status', status], ['category', category]]) {
@@ -231,7 +263,7 @@ export function createPostRouters({ database }) {
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const [items, count] = await Promise.all([
       database.query(
-        `SELECT ${postColumns} FROM posts ${where}
+        `SELECT * FROM posts ${where}
          ORDER BY updated_at DESC, id DESC
          LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
         [...values, limit, (page - 1) * limit],
@@ -242,18 +274,32 @@ export function createPostRouters({ database }) {
     return res.json({
       data: items.rows.map(normalizePost),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      capabilities: {
+        archiving: schemaSupportsPostEnhancements,
+        viewCounts: schemaSupportsPostEnhancements,
+      },
     });
   }));
 
   adminRouter.get('/posts/:id', asyncHandler(async (req, res) => {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Post ID is invalid.' });
-    const result = await database.query(`SELECT ${postColumns} FROM posts WHERE id = $1`, [id.data]);
+    const result = await database.query('SELECT * FROM posts WHERE id = $1', [id.data]);
     if (!result.rows[0]) return res.status(404).json({ error: 'Post not found.' });
     return res.json({ data: normalizePost(result.rows[0]) });
   }));
 
-  adminRouter.post('/posts', parseUpload, asyncHandler(async (req, res) => {
+  function requirePublishPermission(req, res, next) {
+    if (req.body?.status !== 'published'
+      || req.admin?.is_super_admin
+      || hasPermission(req.admin?.permissions || [], 'posts.publish')) {
+      return next();
+    }
+    return removeUpload(req.file?.path)
+      .then(() => res.status(403).json({ error: 'Access denied.' }), next);
+  }
+
+  adminRouter.post('/posts', parseUpload, requirePublishPermission, asyncHandler(async (req, res) => {
     const parsed = postSchema.safeParse(req.body || {});
     if (!parsed.success) {
       await removeUpload(req.file?.path);
@@ -268,7 +314,7 @@ export function createPostRouters({ database }) {
           `INSERT INTO posts (title, description, summary, category, image_url, status, is_featured, author_id, published_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
              CASE WHEN $6::varchar = 'published' THEN NOW() ELSE NULL END)
-           RETURNING ${postColumns}`,
+           RETURNING *`,
           [
             record.title, record.description, record.summary || null, record.category,
             uploadUrl(req.file), record.status, record.is_featured, req.admin.id,
@@ -289,7 +335,7 @@ export function createPostRouters({ database }) {
     }
   }));
 
-  adminRouter.put('/posts/:id', parseUpload, asyncHandler(async (req, res) => {
+  adminRouter.put('/posts/:id', parseUpload, requirePublishPermission, asyncHandler(async (req, res) => {
     const id = idSchema.safeParse(req.params.id);
     const parsed = postSchema.safeParse(req.body || {});
     if (!id.success) {
@@ -316,7 +362,7 @@ export function createPostRouters({ database }) {
              image_url = COALESCE($5, image_url), status = $6, is_featured = $7,
              published_at = CASE WHEN $6::varchar = 'published' THEN COALESCE(published_at, NOW()) ELSE NULL END,
              author_id = COALESCE(author_id, $8)
-           WHERE id = $9 RETURNING ${postColumns}`,
+           WHERE id = $9 RETURNING *`,
           [
             record.title, record.description, record.summary || null, record.category,
             uploadUrl(req.file), record.status, record.is_featured, req.admin.id, id.data,
@@ -357,7 +403,7 @@ export function createPostRouters({ database }) {
       const nextStatus = selected.rows[0].status === 'published' ? 'draft' : 'published';
       const result = await transaction.query(
         `UPDATE posts SET status = $1, published_at = CASE WHEN $1::varchar = 'published' THEN NOW() ELSE NULL END
-         WHERE id = $2 RETURNING ${postColumns}`,
+         WHERE id = $2 RETURNING *`,
         [nextStatus, id.data],
       );
       await writePostAudit(
@@ -373,12 +419,47 @@ export function createPostRouters({ database }) {
     return res.json({ data: normalizePost(updated) });
   }));
 
+  adminRouter.patch('/posts/:id/archive', asyncHandler(async (req, res) => {
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Post ID is invalid.' });
+    if (!await supportsViewCounts()) {
+      return res.status(409).json({ error: 'Post archiving is unavailable until the ordered Posts database migration is applied.' });
+    }
+    const updated = await database.inTransaction(async (transaction) => {
+      const selected = await transaction.query(
+        'SELECT status, published_at FROM posts WHERE id = $1 FOR UPDATE',
+        [id.data],
+      );
+      if (!selected.rows[0]) return null;
+      const previous = selected.rows[0];
+      const nextStatus = previous.status === 'archived'
+        ? (previous.published_at ? 'published' : 'draft')
+        : 'archived';
+      const result = await transaction.query(
+        `UPDATE posts SET status = $1,
+           published_at = CASE WHEN $1::varchar = 'draft' THEN NULL ELSE published_at END
+         WHERE id = $2 RETURNING *`,
+        [nextStatus, id.data],
+      );
+      await writePostAudit(
+        transaction,
+        req,
+        nextStatus === 'archived' ? 'post.archived' : 'post.unarchived',
+        id.data,
+        { fromStatus: previous.status, toStatus: nextStatus },
+      );
+      return result.rows[0];
+    });
+    if (!updated) return res.status(404).json({ error: 'Post not found.' });
+    return res.json({ data: normalizePost(updated) });
+  }));
+
   adminRouter.patch('/posts/:id/feature', asyncHandler(async (req, res) => {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Post ID is invalid.' });
     const updated = await database.inTransaction(async (transaction) => {
       const result = await transaction.query(
-        `UPDATE posts SET is_featured = NOT is_featured WHERE id = $1 RETURNING ${postColumns}`,
+        `UPDATE posts SET is_featured = NOT is_featured WHERE id = $1 RETURNING *`,
         [id.data],
       );
       if (!result.rows[0]) return null;

@@ -1,4 +1,10 @@
-const PLATFORM_ROLES = new Set(['admin', 'organizer', 'vendor', 'customer']);
+export function mainRoleForRole(role) {
+  const normalizedRole = String(role || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  if (['admin', 'administrator', 'super administrator', 'super admin'].includes(normalizedRole)) return 'admin';
+  if (['organizer', 'event organizer', 'vendor', 'provider'].includes(normalizedRole)) return 'provider';
+  if (['customer', 'visitor', 'guest'].includes(normalizedRole)) return 'customer';
+  return null;
+}
 
 export async function authenticateAdministrator(request, email, password, rememberMe = false) {
   const loginResponse = await request('/auth/login', {
@@ -50,27 +56,56 @@ export async function authenticatePlatformUser(request, email, password, remembe
     body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe }),
   });
   const user = response?.user ?? response?.data?.user;
-  if (!user || !PLATFORM_ROLES.has(String(user.role || '').toLowerCase())) {
+  const loginRole = mainRoleForRole(user?.role);
+  if (!user || user.id == null || !loginRole) {
+    if (user) await request('/platform/logout', { method: 'POST' });
     throw new Error('The server did not confirm a valid account and role.');
   }
-  return { ...user, role: String(user.role).toLowerCase() };
+
+  let sessionResponse;
+  try {
+    sessionResponse = await request('/platform/me');
+  } catch (sessionError) {
+    try {
+      await request('/platform/logout', { method: 'POST' });
+    } catch (logoutError) {
+      throw new AggregateError(
+        [sessionError, logoutError],
+        'The platform session could not be verified or terminated.',
+      );
+    }
+    throw sessionError;
+  }
+
+  const sessionUser = sessionResponse?.data?.user ?? sessionResponse?.user;
+  const sessionRole = mainRoleForRole(sessionUser?.role);
+  if (!sessionUser
+    || String(sessionUser.id) !== String(user.id)
+    || sessionRole !== loginRole
+    || (typeof user.email === 'string'
+      && typeof sessionUser.email === 'string'
+      && sessionUser.email.toLowerCase() !== user.email.toLowerCase())) {
+    await request('/platform/logout', { method: 'POST' });
+    throw new Error('The platform session could not be verified.');
+  }
+
+  return { ...sessionUser, role: sessionRole };
 }
 
 export function dashboardPathForRole(role) {
   const paths = {
-    admin: '/admin',
-    organizer: '/organizer/dashboard',
-    vendor: '/vendor/dashboard',
+    admin: '/admin/dashboard',
+    provider: '/provider/dashboard',
     customer: '/customer/dashboard',
   };
-  return paths[String(role || '').toLowerCase()] || '/login';
+  return paths[mainRoleForRole(role)] || '/login';
 }
 
 export function getAdministratorRouteRedirect(path, user) {
   const route = String(path || '').split('?')[0];
   const role = String(user?.role || '').toLowerCase();
-  if (route === '/admin/login') return role === 'admin' ? '/admin' : null;
-  if (!route.startsWith('/admin') || role === 'admin') return null;
+  if (route === '/admin/login') return mainRoleForRole(role) === 'admin' ? '/admin/dashboard' : null;
+  if (!route.startsWith('/admin') || mainRoleForRole(role) === 'admin') return null;
   return user ? null : '/admin/login';
 }
 

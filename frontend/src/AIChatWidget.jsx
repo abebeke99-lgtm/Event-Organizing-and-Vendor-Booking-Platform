@@ -9,12 +9,14 @@ const copy = {
     open: 'Chat with EventHub AI',
     title: 'EventHub AI',
     subtitle: 'Event planning assistant',
+    welcomeTitle: 'How can I help?',
     checking: 'Checking service',
     configured: 'Configured',
     online: 'Online',
     offline: 'Offline',
     placeholder: 'Ask about events, vendors, or planning…',
     send: 'Send message',
+    sending: 'Sending message',
     close: 'Close chat',
     minimize: 'Minimize chat',
     clear: 'Clear conversation',
@@ -28,8 +30,8 @@ const copy = {
     services: 'Browse services',
     failed: 'I could not get a response right now. Please try again shortly.',
     noProvider: 'AI chat is temporarily unavailable. Please try again later.',
-    unconfigured: 'AI chat is unavailable because the backend has no valid OpenAI API key. Add one to backend/.env and restart the backend.',
-    placeholderKey: 'The backend OpenAI API key is a placeholder. Replace it with a valid key in backend/.env and restart the backend.',
+    unconfigured: 'EventHub AI is not available right now. Please try again later.',
+    placeholderKey: 'The EventHub AI service is not fully configured on the server. Please try again later or contact support.',
     retry: 'Retry',
     rateLimited: 'Too many chat requests. Please wait a minute and try again.',
     timedOut: 'The chat took too long to respond. Please try again.',
@@ -40,12 +42,14 @@ const copy = {
     open: 'ከEventHub AI ጋር ይወያዩ',
     title: 'EventHub AI',
     subtitle: 'የዝግጅት እቅድ ረዳት',
+    welcomeTitle: 'እንዴት ልርዳዎት?',
     checking: 'አገልግሎቱን በመፈተሽ ላይ',
     configured: 'ተዘጋጅቷል',
     online: 'የበራ',
     offline: 'ከመስመር ውጭ',
     placeholder: 'ስለ ዝግጅቶች፣ አቅራቢዎች ወይም ዕቅድ ይጠይቁ…',
     send: 'መልዕክት ይላኩ',
+    sending: 'በመላክ ላይ',
     close: 'ውይይቱን ዝጋ',
     minimize: 'ውይይቱን አሳንስ',
     clear: 'ውይይቱን አጽዳ',
@@ -59,8 +63,8 @@ const copy = {
     services: 'አገልግሎቶችን ይመልከቱ',
     failed: 'አሁን ምላሽ ማግኘት አልቻልኩም። እባክዎ ቆይተው ይሞክሩ።',
     noProvider: 'የAI ውይይት ለጊዜው አይገኝም። እባክዎ ቆይተው ይሞክሩ።',
-    unconfigured: 'ትክክለኛ የOpenAI API ቁልፍ ስለሌለ የAI ውይይት አይገኝም። በbackend/.env ውስጥ ጨምረው backend እንደገና ያስጀምሩ።',
-    placeholderKey: 'የbackend OpenAI API ቁልፍ ምሳሌ ነው። በbackend/.env ውስጥ ትክክለኛ ቁልፍ ያስገቡና backend እንደገና ያስጀምሩ።',
+    unconfigured: 'EventHub AI በዚህ ጊዜ አይገኝም። እባክዎ ቆይተው እንደገና ይሞክሩ።',
+    placeholderKey: 'የEventHub AI አገልግሎት በአገልጋዩ ላይ ሙሉ በሙሉ አልተዋቀረም። እባክዎ ቆይተው ይሞክሩ ወይም ድጋፍን ያነጋግሩ።',
     retry: 'እንደገና ይሞክሩ',
     rateLimited: 'ብዙ የውይይት ጥያቄዎች ተልከዋል። እባክዎ አንድ ደቂቃ ጠብቀው ይሞክሩ።',
     timedOut: 'ውይይቱ ምላሽ ለመስጠት ብዙ ጊዜ ወስዷል። እባክዎ እንደገና ይሞክሩ።',
@@ -222,25 +226,30 @@ export default function AIChatWidget({ user, onNavigate }) {
   const statusText = status === 'checking' ? text.checking : status === 'online' ? text.online : text.offline;
 
   return <div className="ai-chat-widget">
-    {open && <section className={`ai-widget-panel ${minimized ? 'is-minimized' : ''}`} aria-label={text.title}>
+    {open && <section id="ai-widget-panel" className={`ai-widget-panel ${minimized ? 'is-minimized' : ''}`} role="dialog" aria-modal="false" aria-label={text.title}>
       <header className="ai-widget-header">
         <div className="ai-widget-brand">
           <span className="ai-widget-logo"><Sparkles size={18}/></span>
-          <span><strong>{text.title}</strong><small><i className={`ai-widget-status is-${status}`}/>{statusText}</small></span>
+          <span className="ai-widget-brand-copy">
+            <strong>{text.title}</strong>
+            <small className="ai-widget-subtitle">{text.subtitle}</small>
+            <small className="ai-widget-status-line"><i className={`ai-widget-status is-${status}`}/>{statusText}</small>
+          </span>
         </div>
         <div className="ai-widget-controls">
-          <button type="button" aria-label={text.clear} title={text.clear} onClick={clearConversation}><Trash2 size={16}/></button>
+          <button className="ai-widget-clear" type="button" aria-label={text.clear} title={text.clear} onClick={clearConversation}><Trash2 size={16}/></button>
           <button type="button" aria-label={text.minimize} title={text.minimize} onClick={() => setMinimized((value) => !value)}><Minus size={17}/></button>
           <button type="button" aria-label={text.close} title={text.close} onClick={() => { setOpen(false); setMinimized(false); }}><X size={17}/></button>
         </div>
       </header>
       {!minimized && <>
-        <div className="ai-widget-messages" ref={scrollRef} aria-live="polite">
+        <div className="ai-widget-messages" ref={scrollRef} aria-live="polite" aria-relevant="additions">
           {messages.length === 0 && <div className="ai-widget-welcome">
             <span className="ai-widget-welcome-icon"><Bot size={23}/></span>
+            <h2>{text.welcomeTitle}</h2>
             <p>{text.welcome}</p>
             <div className="ai-widget-suggestions">
-              {text.suggestions.map((suggestion) => <button key={suggestion} type="button" onClick={() => void sendMessage(undefined, suggestion)} disabled={sending || status === 'checking' || providerConfigured === false}>{suggestion}</button>)}
+              {text.suggestions.map((suggestion) => <button key={suggestion} type="button" onClick={() => void sendMessage(undefined, suggestion)} disabled={sending || status === 'checking' || providerConfigured === false}><span>{suggestion}</span><span className="ai-widget-suggestion-arrow" aria-hidden="true">→</span></button>)}
             </div>
           </div>}
           {messages.map((message) => <article className={`ai-widget-message ${message.role}`} key={message.id}>
@@ -281,11 +290,11 @@ export default function AIChatWidget({ user, onNavigate }) {
             rows={1}
             disabled={sending || status === 'checking' || providerConfigured === false}
           />
-          <button type="submit" aria-label={text.send} disabled={!draft.trim() || sending || status === 'checking' || providerConfigured === false}><Send size={17}/></button>
+          <button type="submit" aria-label={sending ? text.sending : text.send} aria-busy={sending} disabled={!draft.trim() || sending || status === 'checking' || providerConfigured === false}>{sending ? <span className="ai-widget-send-spinner" aria-hidden="true"/> : <Send size={17}/>}</button>
         </form>
       </>}
     </section>}
-    <button className={`ai-widget-launcher ${open ? 'is-open' : ''}`} type="button" aria-label={text.open} title={text.open} aria-expanded={open} onClick={() => {
+    <button className={`ai-widget-launcher ${open ? 'is-open' : ''}`} type="button" aria-label={text.open} title={text.open} aria-controls="ai-widget-panel" aria-expanded={open} onClick={() => {
       setOpen((value) => !value);
       setMinimized(false);
     }}>

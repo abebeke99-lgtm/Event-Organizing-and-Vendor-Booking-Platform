@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
+import { createAdminPermissionFixture } from './adminPermissionFixture.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 
@@ -22,6 +23,7 @@ test('Neon PostgreSQL profile photo routes persist, return, and remove image byt
   const adminEmail = `pg-profile-photo-admin-${suffix}@example.invalid`;
   let userId;
   let adminUserId;
+  let adminRoleId;
   let server;
 
   try {
@@ -29,12 +31,13 @@ test('Neon PostgreSQL profile photo routes persist, return, and remove image byt
       `SELECT id FROM roles WHERE LOWER(name) = 'customer' AND is_active = TRUE LIMIT 1`,
     )).rows[0];
     assert.ok(role, 'seeded customer role must exist');
-    const adminRole = (await database.runtimeAdapter.query(
-      'SELECT id FROM roles WHERE is_admin = TRUE AND is_active = TRUE LIMIT 1',
-    )).rows[0];
-    assert.ok(adminRole, 'an active administrator role must exist');
+    adminRoleId = await createAdminPermissionFixture(database.runtimeAdapter, {
+      name: `pg-profile-photo-admin-role-${suffix}`,
+      description: 'Temporary profile photo administrator integration role',
+    });
     userId = (await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash) VALUES ($1, $2, $3) RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, email_verified)
+       VALUES ($1, $2, $3, TRUE) RETURNING id`,
       ['Neon profile photo integration', email, 'integration-only-not-a-password'],
     )).rows[0].id;
     await database.runtimeAdapter.query(
@@ -52,7 +55,7 @@ test('Neon PostgreSQL profile photo routes persist, return, and remove image byt
     )).rows[0].id;
     await database.runtimeAdapter.query(
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
-      [adminUserId, adminRole.id],
+      [adminUserId, adminRoleId],
     );
     await database.runtimeAdapter.query(
       `INSERT INTO admin_sessions (token_hash, user_id, expires_at)
@@ -158,6 +161,7 @@ test('Neon PostgreSQL profile photo routes persist, return, and remove image byt
           await database.runtimeAdapter.query('DELETE FROM user_roles WHERE user_id = $1', [adminUserId]);
           await database.runtimeAdapter.query('DELETE FROM users WHERE id = $1', [adminUserId]);
         }
+        if (adminRoleId) await database.runtimeAdapter.query('DELETE FROM roles WHERE id = $1', [adminRoleId]);
       } finally {
         await database.close();
       }

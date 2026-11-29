@@ -8,6 +8,9 @@ function createDatabase() {
   const categories = [];
   const expenses = [];
   const tasks = [];
+  const notifications = [
+    { id: 501, user_id: 44, title: 'Task update', message: 'The vendor task was updated.', notification_type: 'task', related_entity_type: 'task', related_entity_id: '501', status: 'unread', created_at: '2026-11-28T12:00:00.000Z' },
+  ];
   const queries = [];
   let nextId = 1;
   const database = {
@@ -137,6 +140,31 @@ function createDatabase() {
       if (sql.startsWith('INSERT INTO notification_history') || sql.startsWith('INSERT INTO audit_logs')) {
         return { rows: [], rowCount: 1 };
       }
+      if (sql.includes('FROM notifications') && sql.includes('ORDER BY created_at DESC') && sql.includes('LIMIT 50')) {
+        return {
+          rows: notifications.filter((row) => row.user_id === Number(values[0])).map((row) => ({ ...row })),
+          rowCount: notifications.length,
+        };
+      }
+      if (sql.includes('SELECT COUNT(*)::integer AS total FROM notifications')) {
+        const total = notifications.filter((row) => row.user_id === Number(values[0]) && row.status !== 'read').length;
+        return { rows: [{ total: String(total) }], rowCount: 1 };
+      }
+      if (sql.startsWith('UPDATE notifications') && sql.includes('WHERE id = $1 AND user_id = $2')) {
+        const row = notifications.find((item) => item.id === Number(values[0]) && item.user_id === Number(values[1]));
+        if (!row || row.status === 'read') return { rows: [], rowCount: 0 };
+        row.status = 'read';
+        return { rows: [{ id: row.id }], rowCount: 1 };
+      }
+      if (sql.startsWith('SELECT id FROM notifications WHERE id = $1 AND user_id = $2')) {
+        const row = notifications.find((item) => item.id === Number(values[0]) && item.user_id === Number(values[1]));
+        return { rows: row ? [{ id: row.id }] : [], rowCount: row ? 1 : 0 };
+      }
+      if (sql.includes('WITH changed AS') && sql.includes('UPDATE notifications')) {
+        const changed = notifications.filter((row) => row.user_id === Number(values[0]) && row.status !== 'read');
+        changed.forEach((row) => { row.status = 'read'; });
+        return { rows: [{ changed: String(changed.length) }], rowCount: 1 };
+      }
       if (sql.startsWith('UPDATE event_vendor_tasks')) {
         const row = tasks.find((item) => item.id === Number(values[4]) && item.event_id === Number(values[5]));
         if (!row) return { rows: [], rowCount: 0 };
@@ -163,7 +191,8 @@ const database = createDatabase();
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => {
-  req.platformUser = { id: 44, role: req.get('x-test-role') || 'organizer' };
+  const role = req.get('x-test-role') || 'provider';
+  req.platformUser = { id: 44, role, is_organizer: role === 'provider' };
   next();
 });
 app.use('/api/platform/organizer', createPostgresOrganizerPlanningRouter({ database }));
@@ -205,6 +234,23 @@ test('PostgreSQL organizer overview is role-scoped and returns persisted aggrega
   assert.match(overviewQuery.sql, /e\.organizer_id = \$1/);
   assert.doesNotMatch(overviewQuery.sql, /\?|DATE_ADD|DATE_FORMAT/);
   assert.equal((await request('/overview', { headers: { 'x-test-role': 'customer' } })).status, 403);
+});
+
+test('PostgreSQL organizer notification routes return the owned inbox and support read mutations', async () => {
+  const inbox = await request('/notifications');
+  assert.equal(inbox.status, 200);
+  const inboxBody = await inbox.json();
+  assert.equal(inboxBody.unreadCount, 1);
+  assert.equal(inboxBody.data[0].title, 'Task update');
+
+  const read = await request('/notifications/501/read', { method: 'POST' });
+  assert.equal(read.status, 200);
+  assert.deepEqual((await read.json()).data, { id: 501, read: true });
+
+  const readAll = await request('/notifications/read-all', { method: 'POST' });
+  assert.equal(readAll.status, 200);
+  assert.deepEqual((await readAll.json()).data, { changed: 0 });
+  assert.equal((await request('/notifications/999/read', { method: 'POST' })).status, 404);
 });
 
 test('PostgreSQL organizer planning routes enforce event ownership and validate input', async () => {

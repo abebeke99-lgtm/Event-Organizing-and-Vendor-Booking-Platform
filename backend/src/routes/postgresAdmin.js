@@ -9,7 +9,7 @@ import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { getPasswordResetEmailConfig, sendPasswordSetupEmail } from '../lib/passwordResetEmail.js';
 import { hashToken, newSessionToken } from '../lib/security.js';
 import { isStrongPassword } from '../lib/authFlow.js';
-import { usernameSchema } from '../lib/accountValidation.js';
+import { phoneSchema, usernameSchema } from '../lib/accountValidation.js';
 import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
 import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
 import { dashboardDateRangeSchema, loadAdminDashboardOverview, resolveDashboardDateRange } from '../lib/dashboardFilters.js';
@@ -26,10 +26,6 @@ import {
 
 const userIdSchema = z.coerce.number().int().positive();
 const emailSchema = z.string().trim().email().max(254).transform((email) => email.toLowerCase());
-const phoneSchema = z.string().trim().min(1).max(40).refine((value) => {
-  const digits = value.replace(/\D/g, '');
-  return /^\+?[\d().\s-]+$/.test(value) && digits.length >= 7 && digits.length <= 15;
-});
 const createUserLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -69,8 +65,22 @@ function sendValidationError(res, error) {
   });
 }
 
-function statusError(message, status) {
-  return Object.assign(new Error(message), { status });
+function statusError(message, status, field) {
+  return Object.assign(new Error(message), {
+    status,
+    ...(field ? { field } : {}),
+  });
+}
+
+const userUniqueConflicts = new Map([
+  ['users_email_key', { field: 'email', message: 'An account with this email already exists.' }],
+  ['uq_users_email_lower', { field: 'email', message: 'An account with this email already exists.' }],
+  ['uq_users_username_lower', { field: 'username', message: 'An account with this username already exists.' }],
+  ['uq_users_phone', { field: 'phone', message: 'An account with this phone number already exists.' }],
+]);
+
+function getUserUniqueConflict(error) {
+  return error?.code === '23505' ? userUniqueConflicts.get(error.constraint) || null : null;
 }
 
 function parseUserProfilePhoto(req, res, next) {
@@ -168,8 +178,27 @@ async function saveRolePermissions(executor, { roleId, role, permissionKeys, act
 }
 
 async function assertRoleCanBeDisabled(executor, roleId, role) {
+  if (['admin', 'provider', 'customer'].includes(String(role.name || '').trim().toLowerCase())) {
+    throw statusError('The three main roles must remain active.', 409);
+  }
   if (role.is_super_admin) {
     throw statusError('The Super Administrator role cannot be disabled.', 409);
+  }
+  if (role.is_admin) {
+    const activeAdministrators = await executor.query(
+      `SELECT COUNT(DISTINCT u.id) AS total
+       FROM users u
+       JOIN user_roles ur ON ur.user_id = u.id
+       JOIN roles active_admin_role ON active_admin_role.id = ur.role_id
+       WHERE u.status = 'active' AND u.deleted_at IS NULL
+         AND active_admin_role.is_admin = TRUE AND active_admin_role.is_active = TRUE
+         AND active_admin_role.id <> $1`,
+      [roleId],
+    );
+    if (Number(activeAdministrators.rows[0].total) === 0) {
+      throw statusError('The last active Administrator role cannot be disabled.', 409);
+    }
+    return;
   }
   const assigned = await executor.query(
     'SELECT COUNT(DISTINCT user_id) AS total FROM user_roles WHERE role_id = $1',
@@ -190,6 +219,9 @@ async function loadAssignableRole(executor, roleId, actor) {
   if (!role) throw statusError('Active role not found.', 404);
   if (role.is_super_admin) {
     throw statusError('The Super Administrator role cannot be assigned.', 403);
+  }
+  if (role.is_admin && !actor.is_super_admin) {
+    throw statusError('Only a Super Administrator can assign Administrator access.', 403);
   }
   const permissionResult = await executor.query(
     `SELECT p.permission_key FROM role_permissions rp
@@ -236,7 +268,11 @@ export function createPostgresAdminRouter({
     }
     try {
       const period = resolveDashboardDateRange(parsed.data);
-      const data = await loadAdminDashboardOverview(database, period);
+      const includeFinancials = hasPermission(
+        req.permissions ?? req.admin?.permissions ?? req.user?.permissions ?? [],
+        'payments.view',
+      );
+      const data = await loadAdminDashboardOverview(database, period, { includeFinancials });
       return res.json({ data });
     } catch (error) {
       return next(error);
@@ -299,7 +335,7 @@ export function createPostgresAdminRouter({
     }).strict().safeParse(req.query);
     if (!parsed.success) return sendValidationError(res, parsed.error);
     const { page, pageSize, q, status, sortBy, sortDirection } = parsed.data;
-    const conditions = [];
+    const conditions = [`LOWER(TRIM(r.name)) IN ('admin', 'provider', 'customer')`];
     const values = [];
     if (q) {
       values.push(`%${q}%`);
@@ -335,7 +371,7 @@ export function createPostgresAdminRouter({
       );
       const data = roles.rows.map((role) => ({
         ...role,
-        is_assignable: !role.is_super_admin,
+        is_assignable: !role.is_super_admin && (!role.is_admin || req.admin.is_super_admin),
         permission_policy_count: getRolePermissionPolicy(role.name).length,
       }));
       return res.json({ data, pagination: { page, pageSize, total: Number(count.rows[0].total) } });
@@ -545,58 +581,7 @@ export function createPostgresAdminRouter({
   });
 
   router.post('/roles', requirePermission('roles.create'), async (req, res, next) => {
-    const parsed = z.object({
-      name: roleNameSchema,
-      description: z.string().trim().max(255).nullable().optional(),
-      is_active: z.boolean().default(true),
-      permission_keys: rolePermissionKeysSchema.default([]),
-    }).strict().safeParse(req.body);
-    if (!parsed.success) return sendValidationError(res, parsed.error);
-    if (parsed.data.permission_keys.length && !req.admin.is_super_admin
-      && !hasPermission(req.admin.permissions, 'roles.manage')) {
-      return res.status(403).json({ error: 'You need roles.manage permission to assign role permissions.' });
-    }
-    const normalizedName = parsed.data.name.toLowerCase();
-    if (['admin', 'administrator', 'organizer', 'vendor', 'customer', 'visitor', 'super administrator'].includes(normalizedName)) {
-      return res.status(409).json({ error: 'This role name is reserved for a protected system role.' });
-    }
-    try {
-      const created = await database.inTransaction(async (client) => {
-        await client.query('SELECT pg_advisory_xact_lock($1)', [7342719]);
-        await assertUniqueRoleName(client, parsed.data.name);
-        const roleResult = await client.query(
-          `INSERT INTO roles (name, description, is_admin, is_super_admin, is_active)
-           VALUES ($1, $2, TRUE, FALSE, $3)
-           RETURNING id, name, description, is_admin, is_super_admin, is_active, created_at`,
-          [parsed.data.name, parsed.data.description || null, parsed.data.is_active],
-        );
-        const role = roleResult.rows[0];
-        const permissionChanges = await saveRolePermissions(client, {
-          roleId: role.id,
-          role,
-          permissionKeys: parsed.data.permission_keys,
-          actor: req.admin,
-        });
-        await writeAudit(client, {
-          actorId: req.admin.id,
-          action: 'role.created',
-          entityType: 'role',
-          entityId: role.id,
-          details: {
-            name: role.name,
-            is_active: role.is_active,
-            permission_keys: permissionChanges.permission_keys,
-          },
-          ip: req.ip,
-        });
-        return { ...role, permission_keys: permissionChanges.permission_keys };
-      });
-      return res.status(201).json({ data: created });
-    } catch (error) {
-      if (error.status) return res.status(error.status).json({ error: error.message });
-      if (error.code === '23505') return res.status(409).json({ error: 'A role with this name already exists.' });
-      return next(error);
-    }
+    return res.status(405).json({ error: 'Only Admin, Provider, and Customer roles may exist.' });
   });
 
   router.patch('/roles/:id/status', requirePermission('roles.edit'), async (req, res, next) => {
@@ -655,10 +640,10 @@ export function createPostgresAdminRouter({
       && !hasPermission(req.admin.permissions, 'roles.manage')) {
       return res.status(403).json({ error: 'You need roles.manage permission to change role permissions.' });
     }
-    const reservedNames = ['admin', 'administrator', 'organizer', 'vendor', 'customer', 'visitor', 'super administrator'];
-    if (parsed.data.name && reservedNames.includes(parsed.data.name.toLowerCase())) {
-      return res.status(409).json({ error: 'This role name is reserved for a protected system role.' });
-    }
+    const reservedNames = [
+      'admin', 'administrator', 'provider', 'organizer', 'vendor', 'customer', 'visitor',
+      'super administrator', 'super_admin', 'super-admin',
+    ];
     try {
       const updated = await database.inTransaction(async (client) => {
         await client.query('SELECT pg_advisory_xact_lock($1)', [7342719]);
@@ -669,6 +654,11 @@ export function createPostgresAdminRouter({
         );
         const role = roleResult.rows[0];
         if (!role) throw statusError('Role not found.', 404);
+        if (parsed.data.name
+          && parsed.data.name.toLowerCase() !== role.name.toLowerCase()
+          && reservedNames.includes(parsed.data.name.toLowerCase())) {
+          throw statusError('This role name is reserved for a protected system role.', 409);
+        }
         if (role.is_super_admin) {
           throw statusError('The Super Administrator role is protected and cannot be edited.', 409);
         }
@@ -788,7 +778,7 @@ export function createPostgresAdminRouter({
         data: permissions.rows.map((permission) => ({
           ...permission,
           ...describePermission(permission.permission_key),
-          assignable: permission.permission_key !== 'admin:*'
+          assignable: !['admin:*', 'admin.*', '*'].includes(permission.permission_key)
             && (Boolean(req.admin.is_super_admin)
               || (req.admin.permissions || []).includes(permission.permission_key)),
           assignable_roles: ASSIGNABLE_PLATFORM_ROLES.filter((role) => (
@@ -817,9 +807,13 @@ export function createPostgresAdminRouter({
          WHERE rp.role_id = $1 ORDER BY p.permission_key`,
         [roleId.data],
       );
-      const currentKeys = permissionResult.rows.map((row) => row.permission_key);
+      const currentKeys = permissionResult.rows
+        .map((row) => row.permission_key)
+        .filter((key) => role.is_super_admin || !['admin:*', 'admin.*', '*'].includes(key));
       const grantablePermissionResult = role.is_admin && req.admin.is_super_admin
-        ? await database.query("SELECT permission_key FROM permissions WHERE permission_key <> 'admin:*' ORDER BY permission_key")
+        ? await database.query(
+          "SELECT permission_key FROM permissions WHERE permission_key NOT IN ('admin:*', 'admin.*', '*') ORDER BY permission_key",
+        )
         : null;
       const allowedPermissionKeys = role.is_admin
         ? req.admin.is_super_admin
@@ -830,7 +824,9 @@ export function createPostgresAdminRouter({
         data: {
           role,
           permission_keys: currentKeys,
-          allowed_permission_keys: allowedPermissionKeys.filter((key) => key !== 'admin:*'),
+          allowed_permission_keys: allowedPermissionKeys.filter(
+            (key) => role.is_super_admin || !['admin:*', 'admin.*', '*'].includes(key),
+          ),
           permissions: currentKeys.map((permission_key) => ({
             permission_key,
             ...describePermission(permission_key),
@@ -1070,6 +1066,133 @@ export function createPostgresAdminRouter({
     }
   });
 
+  router.get('/users/:id/dashboard', requirePermission('users.view'), async (req, res, next) => {
+    const id = userIdSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'User ID is invalid.' });
+    try {
+      const accountResult = await database.query(
+        `SELECT u.id, u.full_name, u.email, u.phone, u.status, u.preferred_language,
+           CASE
+             WHEN BOOL_OR(r.is_admin = TRUE OR r.is_super_admin = TRUE) THEN 'admin'
+             WHEN BOOL_OR(r.main_role = 'provider' OR LOWER(TRIM(r.name)) IN (
+               'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider'
+             )) THEN 'provider'
+             WHEN BOOL_OR(r.main_role = 'customer' OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest'))
+               THEN 'customer'
+             ELSE NULL
+           END AS role
+         FROM users u
+         LEFT JOIN user_roles ur ON ur.user_id = u.id
+         LEFT JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
+         WHERE u.id = $1 AND u.deleted_at IS NULL
+         GROUP BY u.id`,
+        [id.data],
+      );
+      const account = accountResult.rows[0];
+      if (!account) return res.status(404).json({ error: 'User not found.' });
+      if (!['provider', 'customer'].includes(account.role)) {
+        return res.status(403).json({ error: 'Only Provider and Customer dashboards can be viewed.' });
+      }
+
+      const profile = {
+        id: account.id,
+        fullName: account.full_name,
+        email: account.email,
+        phone: account.phone,
+        status: account.status,
+        preferredLanguage: account.preferred_language,
+      };
+      let providerProfile = null;
+      let summary;
+      if (account.role === 'provider') {
+        const providerResult = await database.query(
+          `SELECT id, business_name, verification_status
+           FROM vendor_profiles WHERE user_id = $1`,
+          [id.data],
+        );
+        providerProfile = providerResult.rows[0] || null;
+        const providerId = providerProfile?.id ?? null;
+        const canViewFinancials = hasPermission(
+          req.admin?.permissions ?? req.permissions ?? [],
+          'payments.view',
+        );
+        const dashboardQueries = [
+          database.query('SELECT COUNT(*)::int AS count FROM services WHERE vendor_id = $1', [providerId]),
+          database.query('SELECT COUNT(*)::int AS count FROM events WHERE organizer_id = $1', [id.data]),
+          database.query(
+            `SELECT COUNT(DISTINCT b.id)::int AS count
+             FROM bookings b
+             JOIN events e ON e.id = b.event_id
+             LEFT JOIN vendor_profiles vp ON vp.id = b.vendor_id
+             WHERE e.organizer_id = $1 OR vp.user_id = $1`,
+            [id.data],
+          ),
+          database.query(
+            `SELECT COUNT(*)::int AS count FROM notifications
+             WHERE user_id = $1 AND status <> 'read'`,
+            [id.data],
+          ),
+          database.query(
+            `SELECT COUNT(*)::int AS count
+             FROM reviews r JOIN bookings b ON b.id = r.booking_id
+             WHERE b.vendor_id = $1 AND r.status = 'published'`,
+            [providerId],
+          ),
+        ];
+        if (canViewFinancials) {
+          dashboardQueries.push(database.query(
+            `SELECT COALESCE(SUM(p.amount), 0)::text AS total
+             FROM payments p JOIN bookings b ON b.id = p.booking_id
+             WHERE b.vendor_id = $1 AND p.status = 'paid'`,
+            [providerId],
+          ));
+        }
+        const [services, events, bookings, notifications, reviews, earnings] = await Promise.all(dashboardQueries);
+        summary = {
+          services: Number(services.rows[0].count),
+          events: Number(events.rows[0].count),
+          bookings: Number(bookings.rows[0].count),
+          unreadNotifications: Number(notifications.rows[0].count),
+          reviews: Number(reviews.rows[0].count),
+        };
+        if (canViewFinancials) summary.earnings = earnings.rows[0].total;
+      } else {
+        const [events, bookings, notifications] = await Promise.all([
+          database.query('SELECT COUNT(*)::int AS count FROM events WHERE organizer_id = $1', [id.data]),
+          database.query(
+            `SELECT COUNT(*)::int AS count
+             FROM bookings b JOIN events e ON e.id = b.event_id
+             WHERE e.organizer_id = $1`,
+            [id.data],
+          ),
+          database.query(
+            `SELECT COUNT(*)::int AS count FROM notifications
+             WHERE user_id = $1 AND status <> 'read'`,
+            [id.data],
+          ),
+        ]);
+        summary = {
+          events: Number(events.rows[0].count),
+          bookings: Number(bookings.rows[0].count),
+          unreadNotifications: Number(notifications.rows[0].count),
+        };
+      }
+
+      await database.inTransaction((transaction) => writeAudit(transaction, {
+        actorId: req.admin.id,
+        action: 'admin.user_dashboard_viewed',
+        entityType: 'user',
+        entityId: id.data,
+        details: { role: account.role },
+        ip: req.ip,
+      }));
+
+      return res.json({ data: { role: account.role, profile, providerProfile, summary } });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   router.get('/users/:id/profile-photo', requirePermission('users.view'), async (req, res, next) => {
     const id = userIdSchema.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'User ID is invalid.' });
@@ -1135,21 +1258,29 @@ export function createPostgresAdminRouter({
       const created = await database.inTransaction(async (client) => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext(LOWER($1)))', [parsed.data.email]);
         const roleResult = await client.query(
-          'SELECT id, name FROM roles WHERE id = $1 AND is_active = TRUE FOR UPDATE',
+          'SELECT id, name, is_admin, is_super_admin FROM roles WHERE id = $1 AND is_active = TRUE FOR UPDATE',
           [parsed.data.role_id],
         );
         const role = roleResult.rows[0];
         const roleName = String(role?.name || '').toLowerCase();
-        if (!role || !['customer', 'organizer', 'vendor'].includes(roleName)) {
+        if (!role || (!role.is_admin && !['customer', 'provider'].includes(roleName))) {
           throw statusError('Choose a valid role for this account.', 400);
         }
-        if (roleName === 'vendor' && (!parsed.data.business_name || !parsed.data.category_id)) {
-          throw statusError('Vendor accounts require a business name and service category.', 400);
+        if (role.is_super_admin) {
+          throw statusError('The Super Administrator role cannot be assigned during account creation.', 403);
         }
-        if (roleName !== 'vendor' && (parsed.data.business_name || parsed.data.category_id)) {
-          throw statusError('Business name and service category are only valid for Vendor accounts.', 400);
+        if (role.is_admin && !req.admin.is_super_admin) {
+          throw statusError('Only a Super Administrator can create an Administrator account.', 403);
         }
-        if (roleName === 'vendor') {
+        const hasBusinessName = Boolean(parsed.data.business_name);
+        const hasCategory = parsed.data.category_id !== undefined;
+        if (roleName === 'provider' && hasBusinessName !== hasCategory) {
+          throw statusError('Provider business accounts require both a business name and service category.', 400);
+        }
+        if (roleName !== 'provider' && (parsed.data.business_name || parsed.data.category_id)) {
+          throw statusError('Business name and service category are only valid for Provider accounts.', 400);
+        }
+        if (roleName === 'provider' && hasBusinessName) {
           const category = await client.query(
             'SELECT id FROM service_categories WHERE id = $1 AND is_active = TRUE',
             [parsed.data.category_id],
@@ -1157,14 +1288,20 @@ export function createPostgresAdminRouter({
           if (!category.rows.length) throw statusError('Choose an active service category.', 400);
         }
         const existing = await client.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [parsed.data.email]);
-        if (existing.rows.length) throw statusError('An account with this email already exists.', 409);
+        if (existing.rows.length) {
+          throw statusError('An account with this email already exists.', 409, 'email');
+        }
         if (username) {
           const existingUsername = await client.query('SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1', [username]);
-          if (existingUsername.rows.length) throw statusError('An account with this username already exists.', 409);
+          if (existingUsername.rows.length) {
+            throw statusError('An account with this username already exists.', 409, 'username');
+          }
         }
         if (parsed.data.phone) {
           const existingPhone = await client.query('SELECT id FROM users WHERE phone = $1 LIMIT 1', [parsed.data.phone]);
-          if (existingPhone.rows.length) throw statusError('An account with this phone number already exists.', 409);
+          if (existingPhone.rows.length) {
+            throw statusError('An account with this phone number already exists.', 409, 'phone');
+          }
         }
         const userResult = await client.query(
           `INSERT INTO users (full_name, username, email, phone, password_hash, status, fid_number, email_verified)
@@ -1196,7 +1333,7 @@ export function createPostgresAdminRouter({
           );
         }
         await client.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [userId, role.id]);
-        if (roleName === 'vendor') {
+        if (roleName === 'provider' && hasBusinessName) {
           await client.query(
             `INSERT INTO vendor_profiles (user_id, business_name, category_id, verification_status)
              VALUES ($1, $2, $3, 'pending')`,
@@ -1228,11 +1365,16 @@ export function createPostgresAdminRouter({
           console.error('Failed to remove a profile photo after account creation failed.');
         }
       }
-      if (error.status) return res.status(error.status).json({ error: error.message });
-      if (error.code === '23505' && error.constraint === 'uq_users_phone') {
-        return res.status(409).json({ error: 'An account with this phone number already exists.' });
+      if (error.status) {
+        return res.status(error.status).json({
+          error: error.message,
+          ...(error.field ? { field: error.field } : {}),
+        });
       }
-      if (error.code === '23505') return res.status(409).json({ error: 'A record with the same unique value already exists.' });
+      const uniqueConflict = getUserUniqueConflict(error);
+      if (uniqueConflict) {
+        return res.status(409).json({ error: uniqueConflict.message, field: uniqueConflict.field });
+      }
       return next(error);
     }
   });
@@ -1290,7 +1432,8 @@ export function createPostgresAdminRouter({
     const parsed = z.object({
       full_name: z.string().trim().min(1).max(160).optional(),
       email: emailSchema.optional(),
-      phone: z.string().trim().max(40).nullable().optional(),
+      phone: phoneSchema.nullable().optional()
+        .transform((value) => typeof value === 'string' && !value ? null : value),
     }).strict().safeParse(req.body);
     if (!id.success || !parsed.success || !Object.keys(parsed.data || {}).length) {
       return res.status(400).json({ error: 'Provide a valid name, email, or phone number.' });
@@ -1314,14 +1457,18 @@ export function createPostgresAdminRouter({
             'SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2 LIMIT 1',
             [parsed.data.email, id.data],
           );
-          if (duplicate.rows.length) throw statusError('An account with this email already exists.', 409);
+          if (duplicate.rows.length) {
+            throw statusError('An account with this email already exists.', 409, 'email');
+          }
         }
         if (parsed.data.phone) {
           const duplicatePhone = await client.query(
             'SELECT id FROM users WHERE phone = $1 AND id <> $2 LIMIT 1',
             [parsed.data.phone, id.data],
           );
-          if (duplicatePhone.rows.length) throw statusError('An account with this phone number already exists.', 409);
+          if (duplicatePhone.rows.length) {
+            throw statusError('An account with this phone number already exists.', 409, 'phone');
+          }
         }
         const assignments = fields.map((field, index) => `${field} = $${index + 1}`);
         await client.query(`UPDATE users SET ${assignments.join(', ')} WHERE id = $${values.length + 1}`, [...values, id.data]);
@@ -1335,8 +1482,16 @@ export function createPostgresAdminRouter({
       });
       return res.json({ data: { id: id.data } });
     } catch (error) {
-      if (error.status) return res.status(error.status).json({ error: error.message });
-      if (error.code === '23505') return res.status(409).json({ error: 'A record with the same unique value already exists.' });
+      if (error.status) {
+        return res.status(error.status).json({
+          error: error.message,
+          ...(error.field ? { field: error.field } : {}),
+        });
+      }
+      const uniqueConflict = getUserUniqueConflict(error);
+      if (uniqueConflict && ['email', 'phone'].includes(uniqueConflict.field)) {
+        return res.status(409).json({ error: uniqueConflict.message, field: uniqueConflict.field });
+      }
       return next(error);
     }
   });

@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { createPostgresAdminProfileRouter } from '../src/routes/postgresAdminProfile.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const initialToken = 'postgres-admin-profile-test-session';
 const otpValue = '123456';
@@ -20,6 +21,7 @@ test('PostgreSQL administrator profile, password, and email APIs preserve the le
     created_at: '2024-01-02T10:00:00.000Z',
     has_profile_photo: false,
     roles: 'Admin',
+    permission_keys: ADMIN_TEST_PERMISSION_KEYS,
   };
   const sessions = new Set([hashToken(initialToken)]);
   const statements = [];
@@ -35,6 +37,7 @@ test('PostgreSQL administrator profile, password, and email APIs preserve the le
     if (sql.startsWith('SELECT id, full_name, phone FROM users')) {
       return { rows: [{ id: profile.id, full_name: profile.full_name, phone: profile.phone }] };
     }
+    if (sql.startsWith('SELECT id FROM users WHERE phone = $1')) return { rows: [] };
     if (sql.startsWith('SELECT password_hash FROM users')) return { rows: [{ password_hash: passwordHash }] };
     if (sql.startsWith('SELECT id, full_name, email, password_hash FROM users')) {
       return {
@@ -129,6 +132,8 @@ test('PostgreSQL administrator profile, password, and email APIs preserve the le
   app.use(cookieParser());
   app.use((req, _res, next) => {
     req.admin = { id: profile.id };
+    req.user = { permissions: ADMIN_TEST_PERMISSION_KEYS };
+    req.permissions = ADMIN_TEST_PERMISSION_KEYS;
     next();
   });
   app.locals.adminEmailChange = {
@@ -170,10 +175,18 @@ test('PostgreSQL administrator profile, password, and email APIs preserve the le
 
   const patched = await request('/profile', {
     method: 'PATCH',
-    body: JSON.stringify({ full_name: 'Updated Profile', phone: null }),
+    body: JSON.stringify({ full_name: 'Updated Profile', phone: ' (098) 648-1821 ' }),
   });
   assert.equal(patched.status, 200);
   assert.equal((await patched.json()).user.full_name, 'Updated Profile');
+  assert.equal(profile.phone, '+251986481821');
+  assert.ok(audits.some((values) => values[1] === 'admin.profile_updated'));
+
+  const clearedPhone = await request('/profile', {
+    method: 'PATCH',
+    body: JSON.stringify({ phone: null }),
+  });
+  assert.equal(clearedPhone.status, 200);
   assert.equal(profile.phone, null);
   assert.ok(audits.some((values) => values[1] === 'admin.profile_updated'));
 

@@ -51,7 +51,7 @@ test('PostgreSQL vendor directory applies database filters before pagination', a
   const database = {
     async query(sql, values = []) {
       queries.push({ sql, values });
-      if (sql.includes('SELECT id, name FROM service_categories')) {
+      if (sql.includes('SELECT id, name, service_menu_name FROM service_categories')) {
         return { rows: [{ id: 7, name: 'Catering' }], rowCount: 1 };
       }
       if (sql.includes('WITH vendor_candidates')) {

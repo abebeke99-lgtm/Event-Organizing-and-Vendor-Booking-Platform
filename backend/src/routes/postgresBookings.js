@@ -44,6 +44,11 @@ function rowsOf(result) {
   return result.rows;
 }
 
+function canManageOwnEvent(user) {
+  return user.role === 'customer'
+    || (user.role === 'provider' && Boolean(user.is_organizer));
+}
+
 async function notify(database, { userId, title, message, type, relatedType, relatedId, actorId, idempotencyKey }) {
   if (!userId || Number(userId) === Number(actorId)) return;
   const result = await database.query(
@@ -137,8 +142,8 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   const router = Router();
 
   router.post('/events/:id/media', requirePlatformUser, eventImageUpload, asyncHandler(async (req, res) => {
-    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-      return res.status(403).json({ error: 'Only event owners can upload event images.' });
+    if (!canManageOwnEvent(req.platformUser)) {
+      return res.status(403).json({ error: 'Event organizer access is required.' });
     }
     if (!storage) return res.status(503).json({ error: 'Event image storage is unavailable.' });
     const eventId = z.coerce.number().int().positive().safeParse(req.params.id);
@@ -228,12 +233,7 @@ function createPostgresPlatformRouter({ database, storage = null }) {
 
   router.get('/bookings', requirePlatformUser, asyncHandler(async (req, res) => {
     let rows;
-    if (req.platformUser.role === 'vendor') {
-      const vendor = rowsOf(await database.query(
-        'SELECT id FROM vendor_profiles WHERE user_id = $1',
-        [req.platformUser.id],
-      ))[0];
-      if (!vendor) return res.json({ data: [] });
+    if (req.platformUser.role === 'provider') {
       rows = rowsOf(await database.query(
         `SELECT b.id, b.event_id, b.vendor_id, b.service_description, b.quoted_amount, b.currency,
                 b.status, b.moderation_reason, b.created_at, e.title AS event_title,
@@ -242,8 +242,9 @@ function createPostgresPlatformRouter({ database, storage = null }) {
          FROM bookings b JOIN events e ON e.id = b.event_id
          JOIN users u ON u.id = e.organizer_id
          JOIN vendor_profiles vp ON vp.id = b.vendor_id
-         WHERE b.vendor_id = $1 ORDER BY b.created_at DESC`,
-        [vendor.id],
+         WHERE e.organizer_id = $1 OR vp.user_id = $1
+         ORDER BY b.created_at DESC`,
+        [req.platformUser.id],
       ));
     } else {
       rows = rowsOf(await database.query(
@@ -262,6 +263,9 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.get('/events/mine', requirePlatformUser, asyncHandler(async (req, res) => {
+    if (req.platformUser.role === 'provider' && !req.platformUser.is_organizer) {
+      return res.status(403).json({ error: 'Provider event access is required.' });
+    }
     const result = await database.query(
       `SELECT id, title, event_type, description, city, venue, cover_image_url,
               gallery_images, start_date, end_date, budget, guest_count, capacity,
@@ -281,8 +285,8 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.post('/events', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-      return res.status(403).json({ error: 'Only customers and organizers can create events.' });
+    if (!canManageOwnEvent(req.platformUser)) {
+      return res.status(403).json({ error: 'Provider event access is required.' });
     }
     const parsed = createEventSchema.safeParse(req.body || {});
     if (!parsed.success) {
@@ -337,8 +341,8 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.patch('/events/:id', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-      return res.status(403).json({ error: 'Only event owners can edit events.' });
+    if (!canManageOwnEvent(req.platformUser)) {
+      return res.status(403).json({ error: 'Provider event access is required.' });
     }
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     const parsed = partialEventSchema.safeParse(req.body || {});
@@ -421,8 +425,8 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.patch('/events/:id/publish', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-      return res.status(403).json({ error: 'Only event owners can publish events.' });
+    if (!canManageOwnEvent(req.platformUser)) {
+      return res.status(403).json({ error: 'Provider event access is required.' });
     }
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Event ID is invalid.' });
@@ -456,8 +460,8 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.patch('/events/:id/cancel', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-      return res.status(403).json({ error: 'Only event owners can cancel events.' });
+    if (!canManageOwnEvent(req.platformUser)) {
+      return res.status(403).json({ error: 'Provider event access is required.' });
     }
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Event ID is invalid.' });
@@ -496,8 +500,8 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.delete('/events/:id', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-      return res.status(403).json({ error: 'Only event owners can delete events.' });
+    if (!canManageOwnEvent(req.platformUser)) {
+      return res.status(403).json({ error: 'Provider event access is required.' });
     }
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Event ID is invalid.' });
@@ -544,8 +548,8 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.post('/bookings', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
-      return res.status(403).json({ error: 'Only customers and organizers can create bookings.' });
+    if (!canManageOwnEvent(req.platformUser)) {
+      return res.status(403).json({ error: 'Only customers and providers with event access can create bookings.' });
     }
     const parsed = z.object({
       eventId: z.coerce.number().int().positive(),
@@ -635,7 +639,7 @@ function createPostgresPlatformRouter({ database, storage = null }) {
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid booking status.' });
     if (!id.success) return res.status(400).json({ error: 'Booking ID is invalid.' });
-    if (req.platformUser.role === 'vendor' && parsed.data.status === 'rejected' && parsed.data.reason.length < 5) {
+    if (req.platformUser.role === 'provider' && parsed.data.status === 'rejected' && parsed.data.reason.length < 5) {
       return res.status(400).json({ error: 'Provide a rejection reason of at least five characters.' });
     }
 
@@ -726,7 +730,7 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.post(['/quotes', '/service-quote-requests'], requirePlatformUser, asyncHandler(async (req, res) => {
-    if (!['customer', 'organizer'].includes(req.platformUser.role)) {
+    if (!['customer', 'provider'].includes(req.platformUser.role)) {
       return res.status(403).json({ error: 'Customer or organizer access is required.' });
     }
     const parsed = z.object({
@@ -810,7 +814,7 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.post('/events/:eventId/bulk-rfq', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'organizer') {
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_organizer) {
       return res.status(403).json({ error: 'Organizer access is required.' });
     }
     const eventId = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).safeParse(req.params.eventId);
@@ -956,7 +960,7 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.patch('/quotations/:id/respond', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'vendor') return res.status(403).json({ error: 'Vendor access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     const parsed = z.object({
       status: z.enum(['sent', 'declined']),
@@ -1007,7 +1011,7 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.get('/organizer/quotations', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'organizer') return res.status(403).json({ error: 'Organizer access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_organizer) return res.status(403).json({ error: 'Provider organizer access is required.' });
     const rows = rowsOf(await database.query(
       `SELECT q.*, vp.business_name AS vendor_name, e.title AS event_title
        FROM quotations q JOIN vendor_profiles vp ON vp.id = q.vendor_id
@@ -1020,7 +1024,7 @@ function createPostgresPlatformRouter({ database, storage = null }) {
   }));
 
   router.patch('/organizer/quotations/:id/decision', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'organizer') return res.status(403).json({ error: 'Organizer access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_organizer) return res.status(403).json({ error: 'Provider organizer access is required.' });
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     const parsed = z.object({
       status: z.enum(['accepted', 'declined', 'revision_requested', 'cancelled']),
@@ -1383,12 +1387,19 @@ function createPostgresCustomerRouter({ database }) {
   }));
 
   router.get('/notifications', requirePlatformUser, requirePermission('notifications.view_own'), asyncHandler(async (req, res) => {
-    const result = await database.query(
-      `SELECT id, title, message, notification_type, related_entity_type, related_entity_id, status, created_at
-       FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
-      [req.platformUser.id],
-    );
-    return res.json({ success: true, data: result.rows.map((row) => ({
+    const [result, unreadCount] = await Promise.all([
+      database.query(
+        `SELECT id, title, message, notification_type, related_entity_type, related_entity_id, status, created_at
+         FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
+        [req.platformUser.id],
+      ),
+      database.query(
+        `SELECT COUNT(*)::integer AS total
+         FROM notifications WHERE user_id = $1 AND status <> 'read'`,
+        [req.platformUser.id],
+      ),
+    ]);
+    return res.json({ success: true, unreadCount: Number(unreadCount.rows[0].total), data: result.rows.map((row) => ({
       id: Number(row.id),
       title: row.title,
       message: row.message,
@@ -2229,7 +2240,7 @@ function createPostgresVendorRouter({ database }) {
   }
 
   router.get('/availability', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'vendor') return res.status(403).json({ error: 'Vendor access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     const vendor = await ownVendor(req);
     if (!vendor) return res.status(404).json({ error: 'Vendor profile not found.' });
     const [availability, bookings] = await Promise.all([
@@ -2275,7 +2286,7 @@ function createPostgresVendorRouter({ database }) {
   }
 
   router.post('/availability', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'vendor') return res.status(403).json({ error: 'Vendor access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     const parsed = availabilitySchema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: 'Invalid request data.', details: parsed.error.issues.map(({ path, message }) => ({ field: path.join('.'), message })) });
     if (!validDateOnly(parsed.data.date)
@@ -2303,7 +2314,7 @@ function createPostgresVendorRouter({ database }) {
   }));
 
   router.patch('/availability/:date', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'vendor') return res.status(403).json({ error: 'Vendor access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     const parsed = availabilitySchema.safeParse({ ...req.body, date: req.params.date });
     if (!parsed.success) return res.status(400).json({ error: 'Invalid request data.' });
     if (!validDateOnly(parsed.data.date)
@@ -2330,7 +2341,7 @@ function createPostgresVendorRouter({ database }) {
   }));
 
   router.delete('/availability/:date', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'vendor') return res.status(403).json({ error: 'Vendor access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).safeParse(req.params.date);
     if (!date.success || !validDateOnly(date.data)) return res.status(400).json({ error: 'A valid availability date is required.' });
     const vendor = await ownVendor(req);
@@ -2352,7 +2363,7 @@ function createPostgresVendorRouter({ database }) {
   }));
 
   router.get('/quotations', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'vendor') return res.status(403).json({ error: 'Vendor access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     const vendor = await ownVendor(req);
     if (!vendor) return res.status(404).json({ error: 'Vendor profile not found.' });
     const rows = rowsOf(await database.query(
@@ -2370,7 +2381,7 @@ function createPostgresVendorRouter({ database }) {
   }));
 
   router.get('/bookings', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'vendor') return res.status(403).json({ error: 'Vendor access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     const vendor = await ownVendor(req);
     if (!vendor) return res.status(404).json({ error: 'Vendor profile not found.' });
     const rows = rowsOf(await database.query(
@@ -2396,7 +2407,7 @@ function createPostgresVendorRouter({ database }) {
   }));
 
   router.get('/booking-requests', requirePlatformUser, asyncHandler(async (req, res) => {
-    if (req.platformUser.role !== 'vendor') return res.status(403).json({ error: 'Vendor access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     const vendor = await ownVendor(req);
     if (!vendor) return res.status(404).json({ error: 'Vendor profile not found.' });
     const rows = rowsOf(await database.query(

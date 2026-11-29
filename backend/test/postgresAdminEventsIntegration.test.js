@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
+import { createAdminPermissionFixture } from './adminPermissionFixture.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 
@@ -21,7 +22,7 @@ test('Neon admin event create, list, update, status changes, overlap rollback, a
   let adminId;
   let adminRoleId;
   let organizerId;
-  let organizerRoleId;
+  let providerRoleId;
   let server;
 
   try {
@@ -29,20 +30,18 @@ test('Neon admin event create, list, update, status changes, overlap rollback, a
     assert.equal(identity.database_name, 'eventhub');
 
     await database.inTransaction(async (client) => {
-      const organizerRole = await client.query(
+      const providerRole = await client.query(
         `SELECT id FROM roles
-         WHERE LOWER(name) = 'organizer' AND is_admin = FALSE AND is_active = TRUE
+         WHERE LOWER(name) = 'provider' AND is_admin = FALSE AND is_active = TRUE
          LIMIT 1`,
       );
-      assert.ok(organizerRole.rows[0], 'an active organizer role must exist');
-      organizerRoleId = organizerRole.rows[0].id;
+      assert.ok(providerRole.rows[0], 'an active Provider role must exist');
+      providerRoleId = providerRole.rows[0].id;
 
-      const adminRole = await client.query(
-        `INSERT INTO roles (name, description, is_admin, is_active)
-         VALUES ($1, 'Temporary admin event integration role', TRUE, TRUE) RETURNING id`,
-        [`event-admin-${suffix}`],
-      );
-      adminRoleId = adminRole.rows[0].id;
+      adminRoleId = await createAdminPermissionFixture(client, {
+        name: `event-admin-${suffix}`,
+        description: 'Temporary admin event integration role',
+      });
       const admin = await client.query(
         `INSERT INTO users (full_name, email, password_hash, status)
          VALUES ('Event Integration Admin', $1, 'integration-only-not-a-login-hash', 'active')
@@ -69,7 +68,7 @@ test('Neon admin event create, list, update, status changes, overlap rollback, a
       organizerId = organizer.rows[0].id;
       await client.query(
         'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
-        [organizerId, organizerRoleId],
+        [organizerId, providerRoleId],
       );
       await client.query(
         `INSERT INTO user_sessions (token_hash, user_id, expires_at)

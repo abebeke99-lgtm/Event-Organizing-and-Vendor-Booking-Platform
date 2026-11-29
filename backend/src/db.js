@@ -94,6 +94,8 @@ export function normalizeDatabaseAdapter(database) {
   const originalExecute = typeof database.execute === 'function' ? database.execute : null;
   const boundOriginalQuery = originalQuery ? originalQuery.bind(database) : null;
   const boundOriginalExecute = originalExecute ? originalExecute.bind(database) : null;
+  const supportsLegacyExecuteFallback = database.dialect !== 'postgres'
+    && Boolean(originalExecute && originalExecute !== originalQuery);
   let queryWrapper = null;
   let executeWrapper = null;
   const rewriteLegacyPlaceholders = (sql) => (typeof sql === 'string' ? sql.replace(/\$\d+/g, '?') : sql);
@@ -136,7 +138,7 @@ export function normalizeDatabaseAdapter(database) {
         const result = await query(...args);
         const normalizedResult = normalizeQueryResult(result);
         const isReadQuery = /^\s*(SELECT|WITH)\b/i.test(args[0]);
-        if (originalExecute && isReadQuery && Array.isArray(result) && normalizedResult.rows.length === 0) {
+        if (supportsLegacyExecuteFallback && isReadQuery && Array.isArray(result) && normalizedResult.rows.length === 0) {
           try {
             return normalizeQueryResult(await callLegacyExecute(args));
           } catch {
@@ -145,7 +147,7 @@ export function normalizeDatabaseAdapter(database) {
         }
         return normalizedResult;
       } catch (error) {
-        if (resolveExecute()) {
+        if (supportsLegacyExecuteFallback) {
           return normalizeQueryResult(await callLegacyExecute(args));
         }
         throw error;

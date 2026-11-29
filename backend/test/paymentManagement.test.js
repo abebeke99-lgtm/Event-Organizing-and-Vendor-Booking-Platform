@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { after, test } from 'node:test';
 import { createApp } from '../src/app.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 import {
   createRefundRequest,
   decideRefundRequest,
@@ -488,6 +489,7 @@ test('admin refund rejection requires a reason and generic CRUD cannot create or
         phone: null,
         status: 'active',
         roles: 'Admin',
+        permission_keys: ADMIN_TEST_PERMISSION_KEYS,
       }], []];
     }
     writes.push(sql);

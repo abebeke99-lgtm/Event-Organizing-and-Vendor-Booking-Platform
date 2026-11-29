@@ -6,14 +6,15 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { createPostgresAdminRouter } from '../src/routes/postgresAdmin.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'test-administrator-session-token';
 const adminId = 1;
 const roles = new Map([
-  [1, { id: 1, name: 'Administrator', is_admin: true, is_active: true }],
-  [2, { id: 2, name: 'Customer', is_admin: false, is_active: true }],
-  [3, { id: 3, name: 'Organizer', is_admin: false, is_active: true }],
-  [4, { id: 4, name: 'Vendor', is_admin: false, is_active: true }],
+  [1, { id: 1, name: 'Admin', is_admin: true, is_super_admin: false, is_active: true }],
+  [2, { id: 2, name: 'Customer', is_admin: false, is_super_admin: false, is_active: true }],
+  [3, { id: 3, name: 'Provider', is_admin: false, is_super_admin: false, is_active: true }],
+  [5, { id: 5, name: 'Super Administrator', is_admin: true, is_super_admin: true, is_active: true }],
 ]);
 
 function createDatabase() {
@@ -24,24 +25,46 @@ function createDatabase() {
     status: 'active',
     created_at: new Date(),
     roles: 'Administrator',
+    permission_keys: ADMIN_TEST_PERMISSION_KEYS,
   }]]);
   const assignments = new Map([[adminId, 1]]);
   const tokens = new Map();
   const audits = [];
   let nextId = 2;
+  let nextInsertError = null;
 
   async function query(sql, values = []) {
     if (sql.includes('admin_sessions') && sql.includes('STRING_AGG(DISTINCT r.name')) {
+      const adminRole = roles.get(assignments.get(adminId));
       return values.includes(hashToken(adminToken))
-        ? { rows: [{ ...users.get(adminId), phone: null, preferred_language: 'en' }], rowCount: 1 }
+        ? {
+          rows: [{
+            ...users.get(adminId),
+            phone: null,
+            preferred_language: 'en',
+            is_super_admin: Boolean(adminRole?.is_super_admin),
+          }],
+          rowCount: 1,
+        }
         : { rows: [], rowCount: 0 };
     }
     if (sql.startsWith('SELECT pg_advisory_xact_lock')) {
       return { rows: [], rowCount: 0 };
     }
+    if (sql.startsWith('SELECT id, name, is_admin, is_super_admin FROM roles WHERE id = $1')) {
+      const role = roles.get(values[0]);
+      return { rows: role ? [role] : [], rowCount: role ? 1 : 0 };
+    }
+    if (sql.startsWith('SELECT id, name, is_admin, is_super_admin, is_active')) {
+      const role = roles.get(values[0]);
+      return { rows: role ? [role] : [], rowCount: role ? 1 : 0 };
+    }
     if (sql.startsWith('SELECT id, name FROM roles WHERE id = $1')) {
       const role = roles.get(values[0]);
       return { rows: role ? [role] : [], rowCount: role ? 1 : 0 };
+    }
+    if (sql.includes('SELECT p.permission_key FROM role_permissions')) {
+      return { rows: [], rowCount: 0 };
     }
     if (sql.startsWith('SELECT id FROM service_categories')) {
       return values[0] === 7 ? { rows: [{ id: 7 }], rowCount: 1 } : { rows: [], rowCount: 0 };
@@ -59,6 +82,11 @@ function createDatabase() {
       return { rows: user ? [{ id: user.id }] : [], rowCount: user ? 1 : 0 };
     }
     if (sql.startsWith('INSERT INTO users')) {
+      if (nextInsertError) {
+        const error = nextInsertError;
+        nextInsertError = null;
+        throw error;
+      }
       const id = nextId++;
       const digitalId = `EH-${String(id).padStart(32, '0')}`;
       users.set(id, {
@@ -166,6 +194,12 @@ function createDatabase() {
     assignments,
     tokens,
     audits,
+    setNextInsertError(error) {
+      nextInsertError = error;
+    },
+    setSuperAdmin(enabled) {
+      assignments.set(adminId, enabled ? 5 : 1);
+    },
     createPendingUser(email) {
       const id = nextId++;
       users.set(id, {
@@ -183,7 +217,7 @@ function createDatabase() {
   };
 }
 
-test('PostgreSQL admin creates active organizer/vendor/customer accounts with hashed passwords and generated IDs', async (context) => {
+test('PostgreSQL admin creates active provider/customer accounts with hashed passwords and generated IDs', async (context) => {
   const database = createDatabase();
   const invitations = [];
   let configured = true;
@@ -203,6 +237,10 @@ test('PostgreSQL admin creates active organizer/vendor/customer accounts with ha
     },
     frontendUrl: 'https://eventhub.example.test',
   }));
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    return res.status(500).json({ error: 'Internal Server Error' });
+  });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   context.after(() => new Promise((resolve, reject) => {
@@ -210,10 +248,17 @@ test('PostgreSQL admin creates active organizer/vendor/customer accounts with ha
   }));
 
   const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin`;
-  const request = (path, { method = 'GET', body, token = adminToken } = {}) => fetch(`${baseUrl}${path}`, {
+  let nextRequestIp = 1;
+  const request = (path, {
+    method = 'GET',
+    body,
+    token = adminToken,
+    ip = `198.51.100.${nextRequestIp++}`,
+  } = {}) => fetch(`${baseUrl}${path}`, {
     method,
     headers: {
       ...(token ? { Cookie: `${token === adminToken ? 'admin_session' : 'platform_session'}=${token}` } : {}),
+      'X-Forwarded-For': ip,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -302,12 +347,13 @@ test('PostgreSQL admin creates active organizer/vendor/customer accounts with ha
 
   assert.equal((await request('/users', { token: null })).status, 401);
 
-  const organizerResponse = await request('/users', {
+  const providerResponse = await request('/users', {
     method: 'POST',
+    ip: '198.51.100.250',
     body: {
-      full_name: 'Created Organizer',
-      username: 'created_organizer',
-      email: 'organizer@example.test',
+      full_name: 'Created Provider',
+      username: 'created_provider',
+      email: 'provider@example.test',
       phone: '+12025550123',
       password: 'StrongPass123',
       confirm_password: 'StrongPass123',
@@ -315,33 +361,135 @@ test('PostgreSQL admin creates active organizer/vendor/customer accounts with ha
       fid_number: 'FID-ORG-123',
     },
   });
-assert.equal(organizerResponse.status, 201);
-  const organizerBody = await organizerResponse.json();
-  const organizerId = organizerBody.data.id;
-  const organizer = database.users.get(organizerId);
-  assert.equal(organizer.status, 'active');
-  assert.equal(database.assignments.get(organizerId), 3);
-  assert.equal(typeof organizer.password_hash, 'string');
-  assert.notEqual(organizer.password_hash, 'StrongPass123');
-  assert.equal(await bcrypt.compare('StrongPass123', organizer.password_hash), true);
-  assert.match(organizer.digital_id, /^EH-[A-F0-9]{32}$/);
-  assert.equal(organizer.fid_number, 'FID-ORG-123');
-  assert.equal(organizerBody.data.digital_id, organizer.digital_id);
-  assert.equal(organizerBody.data.fid_number, organizer.fid_number);
-  assert.equal(JSON.stringify(organizerBody).includes('password_hash'), false);
-  assert.equal(JSON.stringify(organizerBody).includes('StrongPass123'), false);
+  assert.equal(providerResponse.status, 201);
+  const providerBody = await providerResponse.json();
+  const providerId = providerBody.data.id;
+  const provider = database.users.get(providerId);
+  assert.equal(provider.status, 'active');
+  assert.equal(database.assignments.get(providerId), 3);
+  assert.equal(typeof provider.password_hash, 'string');
+  assert.notEqual(provider.password_hash, 'StrongPass123');
+  assert.equal(await bcrypt.compare('StrongPass123', provider.password_hash), true);
+  assert.match(provider.digital_id, /^EH-[A-F0-9]{32}$/);
+  assert.equal(provider.fid_number, 'FID-ORG-123');
+  assert.equal(providerBody.data.digital_id, provider.digital_id);
+  assert.equal(providerBody.data.fid_number, provider.fid_number);
+  assert.equal(JSON.stringify(providerBody).includes('password_hash'), false);
+  assert.equal(JSON.stringify(providerBody).includes('StrongPass123'), false);
+  assert.equal(provider.vendorProfile, undefined);
   assert.equal(invitations.length, 0);
+
+  const accountCountBeforeRetry = database.users.size;
+  const repeatedProvider = await request('/users', {
+    method: 'POST',
+    ip: '198.51.100.250',
+    body: {
+      full_name: 'Created Provider',
+      username: 'created_provider',
+      email: 'provider@example.test',
+      phone: '+12025550123',
+      password: 'StrongPass123',
+      confirm_password: 'StrongPass123',
+      role_id: 3,
+      fid_number: 'FID-ORG-123',
+    },
+  });
+  assert.equal(repeatedProvider.status, 409);
+  assert.deepEqual(await repeatedProvider.json(), {
+    error: 'An account with this email already exists.',
+    field: 'email',
+  });
+  assert.equal(database.users.size, accountCountBeforeRetry);
+
+  const duplicateUsername = await request('/users', {
+    method: 'POST',
+    body: {
+      full_name: 'Duplicate Username',
+      username: 'CREATED_PROVIDER',
+      email: 'different-provider@example.test',
+      phone: '+12025550130',
+      password: 'StrongPass123',
+      confirm_password: 'StrongPass123',
+      role_id: 3,
+    },
+  });
+  assert.equal(duplicateUsername.status, 409);
+  assert.deepEqual(await duplicateUsername.json(), {
+    error: 'An account with this username already exists.',
+    field: 'username',
+  });
+  assert.equal(database.users.size, accountCountBeforeRetry);
+
+  database.setNextInsertError(Object.assign(new Error('duplicate username'), {
+    code: '23505',
+    constraint: 'uq_users_username_lower',
+  }));
+  const concurrentDuplicateUsername = await request('/users', {
+    method: 'POST',
+    body: {
+      full_name: 'Concurrent Duplicate Username',
+      username: 'concurrent_username',
+      email: 'concurrent-username@example.test',
+      phone: '+12025550132',
+      password: 'StrongPass123',
+      confirm_password: 'StrongPass123',
+      role_id: 3,
+    },
+  });
+  assert.equal(concurrentDuplicateUsername.status, 409);
+  assert.deepEqual(await concurrentDuplicateUsername.json(), {
+    error: 'An account with this username already exists.',
+    field: 'username',
+  });
+  assert.equal(database.users.size, accountCountBeforeRetry);
+
+  const duplicatePhone = await request('/users', {
+    method: 'POST',
+    body: {
+      full_name: 'Duplicate Phone',
+      email: 'different-phone@example.test',
+      phone: '+12025550123',
+      password: 'StrongPass123',
+      confirm_password: 'StrongPass123',
+      role_id: 3,
+    },
+  });
+  assert.equal(duplicatePhone.status, 409);
+  assert.deepEqual(await duplicatePhone.json(), {
+    error: 'An account with this phone number already exists.',
+    field: 'phone',
+  });
+  assert.equal(database.users.size, accountCountBeforeRetry);
+
+  database.setNextInsertError(Object.assign(new Error('unrelated unique violation'), {
+    code: '23505',
+    constraint: 'unrelated_unique_constraint',
+  }));
+  const unrelatedUniqueError = await request('/users', {
+    method: 'POST',
+    body: {
+      full_name: 'Unique Error',
+      email: 'unique-error@example.test',
+      phone: '+12025550131',
+      password: 'StrongPass123',
+      confirm_password: 'StrongPass123',
+      role_id: 3,
+    },
+  });
+  assert.equal(unrelatedUniqueError.status, 500);
+  assert.deepEqual(await unrelatedUniqueError.json(), { error: 'Internal Server Error' });
+  assert.equal(database.users.size, accountCountBeforeRetry);
 
   const vendorResponse = await request('/users', {
     method: 'POST',
     body: {
-      full_name: 'Created Vendor',
-      username: 'created_vendor',
+      full_name: 'Created Provider Business',
+      username: 'created_provider_business',
       email: 'vendor@example.test',
       phone: '+12025550124',
       password: 'StrongPass123',
       confirm_password: 'StrongPass123',
-      role_id: 4,
+      role_id: 3,
       business_name: 'Test Venue',
       category_id: 7,
     },
@@ -349,7 +497,7 @@ assert.equal(organizerResponse.status, 201);
   assert.equal(vendorResponse.status, 201);
   const vendorBody = await vendorResponse.json();
   const vendor = database.users.get(vendorBody.data.id);
-  assert.equal(database.assignments.get(vendor.id), 4);
+  assert.equal(database.assignments.get(vendor.id), 3);
   assert.deepEqual(vendor.vendorProfile, { business_name: 'Test Venue', category_id: 7 });
 
   const customerResponse = await request('/users', {
@@ -368,6 +516,7 @@ assert.equal(organizerResponse.status, 201);
   const customerBody = await customerResponse.json();
   assert.equal(database.assignments.get(customerBody.data.id), 2);
 
+  database.setSuperAdmin(true);
   const adminRole = await request('/users', {
     method: 'POST',
     body: {
@@ -380,14 +529,17 @@ assert.equal(organizerResponse.status, 201);
       role_id: 1,
     },
   });
-  assert.equal(adminRole.status, 400);
+  assert.equal(adminRole.status, 201);
+  const adminRoleBody = await adminRole.json();
+  assert.equal(database.assignments.get(adminRoleBody.data.id), 1);
+  database.setSuperAdmin(false);
 
-  const promotion = await request(`/users/${organizerId}/role`, {
+  const promotion = await request(`/users/${providerId}/role`, {
     method: 'PATCH',
     body: { role_id: 1 },
   });
-  assert.equal(promotion.status, 200);
-  assert.equal(database.assignments.get(organizerId), 1);
+  assert.equal(promotion.status, 403);
+  assert.equal(database.assignments.get(providerId), 3);
 
   const passwordMismatch = await request('/users', {
     method: 'POST',
@@ -405,9 +557,13 @@ assert.equal(organizerResponse.status, 201);
 
   const missingRequired = await request('/users', {
     method: 'POST',
-    body: { full_name: 'Missing Credentials', email: 'missing@example.test', role_id: 3 },
+    body: { email: 'missing@example.test', role_id: 3 },
   });
   assert.equal(missingRequired.status, 400);
+  const missingRequiredBody = await missingRequired.json();
+  assert.equal(missingRequiredBody.error, 'Invalid request data.');
+  assert.ok(missingRequiredBody.details.some((detail) => detail.field === 'full_name'));
+  assert.ok(missingRequiredBody.details.some((detail) => detail.field === 'password'));
   const invalidEmail = await request('/users', {
     method: 'POST',
     body: {
@@ -421,13 +577,28 @@ assert.equal(organizerResponse.status, 201);
     },
   });
   assert.equal(invalidEmail.status, 400);
+  assert.ok((await invalidEmail.json()).details.some((detail) => detail.field === 'email'));
+
+  const invalidPhone = await request('/users', {
+    method: 'POST',
+    body: {
+      full_name: 'Invalid Phone',
+      email: 'invalid-phone@example.test',
+      phone: '12025550132',
+      password: 'StrongPass123',
+      confirm_password: 'StrongPass123',
+      role_id: 3,
+    },
+  });
+  assert.equal(invalidPhone.status, 400);
+  assert.ok((await invalidPhone.json()).details.some((detail) => detail.field === 'phone'));
 
   const duplicateEmail = await request('/users', {
     method: 'POST',
     body: {
       full_name: 'Duplicate Email',
       username: 'duplicate_email',
-      email: 'ORGANIZER@example.test',
+      email: 'PROVIDER@example.test',
       phone: '+12025550129',
       password: 'StrongPass123',
       confirm_password: 'StrongPass123',
@@ -435,6 +606,10 @@ assert.equal(organizerResponse.status, 201);
     },
   });
   assert.equal(duplicateEmail.status, 409);
+  assert.deepEqual(await duplicateEmail.json(), {
+    error: 'An account with this email already exists.',
+    field: 'email',
+  });
 
   failDelivery = true;
   const failedInviteId = database.createPendingUser('pending@example.test');
@@ -450,6 +625,10 @@ assert.equal(organizerResponse.status, 201);
   assert.equal(pendingList.status, 200);
   const pendingBody = await pendingList.json();
   assert.ok(pendingBody.data.some((user) => user.id === failedInviteId && user.status === 'pending' && user.created_at));
+  const unexpectedQueryParam = await request('/users?focusId=42');
+  assert.equal(unexpectedQueryParam.status, 400);
+  const unexpectedQueryBody = await unexpectedQueryParam.json();
+  assert.ok(unexpectedQueryBody.details.some((detail) => detail.message.includes('focusId')));
   assert.ok(database.audits.some((entry) => entry[1] === 'user.created'));
   assert.ok(database.audits.some((entry) => entry[1] === 'user.invitation_resent'));
 });

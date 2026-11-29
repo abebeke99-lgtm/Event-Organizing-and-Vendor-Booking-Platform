@@ -34,7 +34,7 @@ function Modal({ title, children, onClose, footer }) {
   );
 }
 
-export default function AdminNotifications() {
+export default function AdminNotifications({ canManage = false }) {
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState(initialPagination);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -85,7 +85,7 @@ export default function AdminNotifications() {
   }, []);
 
   async function markRead(row) {
-    if (row.read) return;
+    if (row.read || !canManage) return;
     setBusy(true);
     setError('');
     try {
@@ -99,6 +99,7 @@ export default function AdminNotifications() {
   }
 
   async function markAllRead() {
+    if (!canManage) return;
     setBusy(true);
     setError('');
     try {
@@ -125,6 +126,7 @@ export default function AdminNotifications() {
   }
 
   async function retryDelivery(row) {
+    if (!canManage) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -148,6 +150,7 @@ export default function AdminNotifications() {
 
   async function submitAnnouncement(event) {
     event.preventDefault();
+    if (!canManage) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -190,12 +193,12 @@ export default function AdminNotifications() {
         </div>
         <div className="admin-notifications-heading-actions">
           <span className="admin-notifications-unread"><Bell size={16}/> {unreadCount} unread</span>
-          <button className="button secondary" type="button" disabled={busy || unreadCount === 0} onClick={markAllRead}>
+          {canManage && <button className="button secondary" type="button" disabled={busy || unreadCount === 0} onClick={markAllRead}>
             <Check size={16}/> Mark all read
-          </button>
-          <button className="button" type="button" onClick={() => { setError(''); setModal('announcement'); }}>
+          </button>}
+          {canManage && <button className="button" type="button" onClick={() => { setError(''); setModal('announcement'); }}>
             <Megaphone size={16}/> New announcement
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -269,9 +272,10 @@ export default function AdminNotifications() {
                 </div>
                 <div className="admin-notification-actions">
                   {row.relatedUrl && <a className="button secondary small" href={row.relatedUrl}>Open record <ExternalLink size={14}/></a>}
-                  {!row.read && <button className="button secondary small" type="button" disabled={busy} onClick={() => markRead(row)}>Mark read</button>}
+                  {!row.read && canManage && <button className="button secondary small" type="button" disabled={busy} onClick={() => markRead(row)}>Mark read</button>}
                   <button className="button secondary small" type="button" disabled={busy} onClick={() => openHistory(row)}>History</button>
                   {row.delivery_channel === 'email' && row.delivery_status === 'failed'
+                    && canManage
                     && <button className="button secondary small" type="button" disabled={busy} onClick={() => retryDelivery(row)}><RotateCw size={14}/> Retry</button>}
                 </div>
               </article>

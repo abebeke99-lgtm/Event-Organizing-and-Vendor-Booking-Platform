@@ -24,7 +24,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
   const phoneSuffix = suffix.replace(/\D/g, '').padEnd(10, '0').slice(0, 10);
   const adminEmail = `pg-admin-${suffix}@example.invalid`;
   const adminRoleName = `integration-admin-${suffix}`;
-  const testRoleName = `integration-role-${suffix}`;
+  const testRoleName = 'Provider';
   const adminToken = randomBytes(32).toString('hex');
   const userToken = randomBytes(32).toString('hex');
   let adminId;
@@ -36,11 +36,11 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
   let adminRoleId;
   let secondAdminRoleId;
   let rosterChangeAdminRoleId;
-  let testRoleId;
+  let roleAssignmentTestUserId;
   let platformAdminRoleId;
   let secondAdminToken;
-  let organizerRoleId;
-  let organizerPermissionIds;
+  let providerRoleId;
+  let providerPermissionIds;
   let vendorProfileId;
   let eventId;
   let bookingId;
@@ -79,14 +79,13 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
   try {
     const roleRows = await database.runtimeAdapter.query(
       `SELECT id, name FROM roles
-       WHERE LOWER(name) IN ('organizer', 'vendor', 'customer')
+       WHERE LOWER(name) IN ('provider', 'customer')
        AND is_active = TRUE AND is_admin = FALSE`,
     );
     const roles = new Map(roleRows.rows.map((role) => [role.name.toLowerCase(), role]));
-    assert.ok(roles.has('organizer'));
-    assert.ok(roles.has('vendor'));
+    assert.ok(roles.has('provider'));
     assert.ok(roles.has('customer'));
-    organizerRoleId = roles.get('organizer').id;
+    providerRoleId = roles.get('provider').id;
     const platformAdminRole = await database.runtimeAdapter.query(
       `SELECT id FROM roles
        WHERE is_admin = TRUE AND is_active = TRUE
@@ -95,9 +94,9 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     );
     assert.ok(platformAdminRole.rows[0], 'an active Admin role is required');
     platformAdminRoleId = platformAdminRole.rows[0].id;
-    organizerPermissionIds = (await database.runtimeAdapter.query(
+    providerPermissionIds = (await database.runtimeAdapter.query(
       'SELECT permission_id FROM role_permissions WHERE role_id = $1 ORDER BY permission_id',
-      [organizerRoleId],
+      [providerRoleId],
     )).rows.map((row) => row.permission_id);
 
     await database.inTransaction(async (client) => {
@@ -107,6 +106,13 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         [adminRoleName],
       );
       adminRoleId = adminRole.rows[0].id;
+      await client.query(
+        `INSERT INTO role_permissions (role_id, permission_id)
+         SELECT $1, p.id FROM permissions p
+         WHERE p.permission_key <> 'admin:*'
+         ON CONFLICT (role_id, permission_id) DO NOTHING`,
+        [adminRoleId],
+      );
       const admin = await client.query(
         `INSERT INTO users (full_name, email, password_hash, status)
          VALUES ('Postgres Admin Integration', $1, 'integration-only-not-a-login-hash', 'active')
@@ -119,12 +125,13 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         'INSERT INTO admin_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL \'1 hour\')',
         [hashToken(adminToken), adminId],
       );
-      const testRole = await client.query(
-        `INSERT INTO roles (name, description, is_admin, is_active)
-         VALUES ($1, 'Temporary role CRUD fixture', FALSE, TRUE) RETURNING id`,
-        [testRoleName],
+      const membershipUser = await client.query(
+        `INSERT INTO users (full_name, email, password_hash, status)
+         VALUES ('RBAC Assignment Integration User', $1, 'integration-only-not-a-login-hash', 'active')
+         RETURNING id`,
+        [`pg-role-member-${suffix}@example.invalid`],
       );
-      testRoleId = testRole.rows[0].id;
+      roleAssignmentTestUserId = membershipUser.rows[0].id;
     });
     profilePhase('fixture setup');
 
@@ -201,8 +208,53 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     assert.equal(rolesResponse.status, 200);
     const rolesBody = await rolesResponse.json();
     assert.equal(rolesBody.pagination.total, 1);
-    assert.equal(String(rolesBody.data[0].id), String(testRoleId));
-    assert.equal(rolesBody.data[0].is_assignable, false);
+    assert.equal(String(rolesBody.data[0].id), String(providerRoleId));
+    assert.equal(rolesBody.data[0].is_assignable, true);
+
+    const createRoleResponse = await request('/roles', {
+      method: 'POST',
+      body: {
+        name: `integration-extra-role-${suffix}`,
+        description: 'A non-canonical main role must be rejected.',
+        is_active: true,
+        permission_keys: ['events.view', 'events.create'],
+      },
+    });
+    const createRolePayload = await createRoleResponse.json();
+    assert.equal(createRoleResponse.status, 405, JSON.stringify(createRolePayload));
+    const mainRoleCount = await database.runtimeAdapter.query(
+      `SELECT COUNT(DISTINCT LOWER(name))::integer AS count FROM roles
+       WHERE is_active = TRUE AND LOWER(name) IN ('admin', 'provider', 'customer')`,
+    );
+    assert.equal(mainRoleCount.rows[0].count, 3);
+
+    const assignAdminRoleResponse = await request(`/roles/${adminRoleId}/users`, {
+      method: 'POST',
+      body: { user_id: roleAssignmentTestUserId },
+    });
+    assert.equal(assignAdminRoleResponse.status, 403);
+    const persistedAssignment = await database.runtimeAdapter.query(
+      'SELECT role_id FROM user_roles WHERE user_id = $1',
+      [roleAssignmentTestUserId],
+    );
+    assert.deepEqual(persistedAssignment.rows, []);
+    const assignRegularRoleResponse = await request(`/roles/${providerRoleId}/users`, {
+      method: 'POST',
+      body: { user_id: roleAssignmentTestUserId },
+    });
+    assert.equal(assignRegularRoleResponse.status, 200);
+    const regularRoleAssignment = await database.runtimeAdapter.query(
+      'SELECT role_id FROM user_roles WHERE user_id = $1',
+      [roleAssignmentTestUserId],
+    );
+    assert.deepEqual(regularRoleAssignment.rows.map((row) => String(row.role_id)), [String(providerRoleId)]);
+    const roleMemberResponse = await request(`/roles/${providerRoleId}/users?q=RBAC%20Assignment`);
+    assert.equal(roleMemberResponse.status, 200);
+    assert.equal((await roleMemberResponse.json()).pagination.total, 1);
+    const removeRoleResponse = await request(`/roles/${providerRoleId}/users/${roleAssignmentTestUserId}`, {
+      method: 'DELETE',
+    });
+    assert.equal(removeRoleResponse.status, 200);
 
     const reportSummaryResponse = await request('/reports/summary');
     assert.equal(reportSummaryResponse.status, 200);
@@ -255,17 +307,17 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
       matrixResponse,
       permissionsResponse,
       rolePermissionsResponse,
-      organizerPermissionsResult,
+      providerPermissionsResult,
     ] = await Promise.all([
       Promise.all(listPaths.map((path) => request(path))),
       overviewPromise,
-      request(`/roles/${testRoleId}/users`),
+      request(`/roles/${providerRoleId}/users`),
       request('/rbac/matrix'),
       request('/permissions'),
-      request(`/roles/${testRoleId}/permissions`),
+      request(`/roles/${providerRoleId}/permissions`),
       database.runtimeAdapter.query(
         'SELECT id, permission_key FROM permissions WHERE permission_key = ANY($1::text[]) ORDER BY permission_key LIMIT 1',
-        [getRolePermissionPolicy('organizer')],
+        [getRolePermissionPolicy('provider')],
       ),
     ]);
     for (const [index, response] of listResponses.entries()) {
@@ -289,23 +341,21 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     assert.ok(overview.recentActivity.length <= 10);
     const directCounts = await database.runtimeAdapter.query(
       `SELECT
-         (SELECT COUNT(*)::int FROM users WHERE created_at >= $1::date AND created_at < ($2::date + INTERVAL '1 day')) AS users_total,
+         (SELECT COUNT(*)::int FROM users u
+          WHERE u.deleted_at IS NULL
+            AND u.created_at >= $1::date AND u.created_at < ($2::date + INTERVAL '1 day')) AS users_total,
          (SELECT COUNT(DISTINCT u.id)::int FROM users u
           JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
-          WHERE u.created_at >= $1::date AND u.created_at < ($2::date + INTERVAL '1 day')
+          WHERE u.deleted_at IS NULL AND u.created_at >= $1::date AND u.created_at < ($2::date + INTERVAL '1 day')
             AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))) AS users_admins,
          (SELECT COUNT(DISTINCT u.id)::int FROM users u
           JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
-          WHERE u.created_at >= $1::date AND u.created_at < ($2::date + INTERVAL '1 day')
+          WHERE u.deleted_at IS NULL AND u.created_at >= $1::date AND u.created_at < ($2::date + INTERVAL '1 day')
             AND LOWER(r.name) = 'customer') AS users_customers,
          (SELECT COUNT(DISTINCT u.id)::int FROM users u
           JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
-          WHERE u.created_at >= $1::date AND u.created_at < ($2::date + INTERVAL '1 day')
-            AND LOWER(r.name) = 'organizer') AS users_organizers,
-         (SELECT COUNT(DISTINCT u.id)::int FROM users u
-          JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
-          WHERE u.created_at >= $1::date AND u.created_at < ($2::date + INTERVAL '1 day')
-            AND LOWER(r.name) = 'vendor') AS users_vendors,
+          WHERE u.deleted_at IS NULL AND u.created_at >= $1::date AND u.created_at < ($2::date + INTERVAL '1 day')
+            AND LOWER(r.name) = 'provider') AS users_providers,
          (SELECT COUNT(*)::int FROM vendor_profiles WHERE created_at >= $1::date AND created_at < ($2::date + INTERVAL '1 day')) AS vendors_total,
          (SELECT COUNT(*)::int FROM vendor_profiles WHERE created_at >= $1::date AND created_at < ($2::date + INTERVAL '1 day') AND verification_status = 'verified') AS vendors_verified,
          (SELECT COUNT(*)::int FROM vendor_profiles WHERE created_at >= $1::date AND created_at < ($2::date + INTERVAL '1 day') AND verification_status = 'pending') AS vendors_pending,
@@ -330,8 +380,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     assert.equal(overview.users.total, direct.users_total);
     assert.equal(overview.users.administrators, direct.users_admins);
     assert.equal(overview.users.customers, direct.users_customers);
-    assert.equal(overview.users.organizers, direct.users_organizers);
-    assert.equal(overview.users.vendors, direct.users_vendors);
+    assert.equal(overview.users.providers, direct.users_providers);
     assert.equal(overview.vendors.total, direct.vendors_total);
     assert.equal(overview.vendors.verified, direct.vendors_verified);
     assert.equal(overview.vendors.pending, direct.vendors_pending);
@@ -363,7 +412,12 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     })));
 
     assert.equal(roleUsersResponse.status, 200);
-    assert.equal((await roleUsersResponse.json()).pagination.total, 0);
+    const roleUsers = await roleUsersResponse.json();
+    const providerAssignmentCount = await database.runtimeAdapter.query(
+      'SELECT COUNT(DISTINCT user_id)::integer AS count FROM user_roles WHERE role_id = $1',
+      [providerRoleId],
+    );
+    assert.equal(roleUsers.pagination.total, providerAssignmentCount.rows[0].count);
 
     assert.equal(matrixResponse.status, 200);
     assert.ok((await matrixResponse.json()).data.roles.admin.includes('users.view'));
@@ -376,36 +430,29 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     )));
 
     assert.equal(rolePermissionsResponse.status, 200);
-    assert.deepEqual((await rolePermissionsResponse.json()).data.permission_keys, []);
-    const forbiddenPermission = await request(`/roles/${testRoleId}/permissions`, {
+    assert.ok((await rolePermissionsResponse.json()).data.permission_keys.length > 0);
+    const forbiddenPermission = await request(`/roles/${providerRoleId}/permissions`, {
       method: 'PATCH',
       body: { permission_keys: ['admin:*'] },
     });
     assert.equal(forbiddenPermission.status, 403);
-    assert.ok(organizerPermissionsResult.rows[0], 'Expected an allowed organizer permission in the Neon test database.');
-    const permittedPermission = organizerPermissionsResult.rows[0];
-    const [nonEmptyPermissionUpdate, permissionUpdate] = await Promise.all([
-      request(`/roles/${organizerRoleId}/permissions`, {
-        method: 'PATCH',
-        body: { permission_keys: [permittedPermission.permission_key] },
-      }),
-      request(`/roles/${testRoleId}/permissions`, {
-        method: 'PATCH',
-        body: { permission_keys: [] },
-      }),
-    ]);
+    assert.ok(providerPermissionsResult.rows[0], 'Expected an allowed Provider permission in the Neon test database.');
+    const permittedPermission = providerPermissionsResult.rows[0];
+    const nonEmptyPermissionUpdate = await request(`/roles/${providerRoleId}/permissions`, {
+      method: 'PATCH',
+      body: { permission_keys: [permittedPermission.permission_key] },
+    });
     assert.equal(nonEmptyPermissionUpdate.status, 200, await nonEmptyPermissionUpdate.text());
-    assert.equal(permissionUpdate.status, 200, `Empty permission update failed: ${await permissionUpdate.text()}`);
     const persistedPermissionUpdate = await database.runtimeAdapter.query(
       `SELECT p.permission_key FROM role_permissions rp
        JOIN permissions p ON p.id = rp.permission_id
        WHERE rp.role_id = $1 ORDER BY p.permission_key`,
-      [organizerRoleId],
+      [providerRoleId],
     );
     assert.deepEqual(persistedPermissionUpdate.rows.map((row) => row.permission_key), [permittedPermission.permission_key]);
     profilePhase('dashboard and role permissions');
 
-    const organizerRole = roles.get('organizer');
+    const providerRole = roles.get('provider');
     const userForm = new FormData();
     Object.entries({
       full_name: 'Postgres Admin Created User',
@@ -414,7 +461,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
       password: 'StrongPass123',
       confirm_password: 'StrongPass123',
       fid_number: `FID-${suffix}`,
-      role_id: String(organizerRole.id),
+      role_id: String(providerRole.id),
     }).forEach(([key, value]) => userForm.append(key, value));
     const photoBytes = Buffer.from([0xff, 0xd8, 0xff, 0x01, 0x02]);
     userForm.append('profile_photo', new Blob([photoBytes], { type: 'image/jpeg' }), 'profile.jpg');
@@ -465,13 +512,13 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
       headers: { Cookie: organizerCookie },
     });
     const organizerProfile = (await organizerMe.json()).data.user;
-    assert.equal(organizerProfile.role, 'organizer');
+    assert.equal(organizerProfile.role, 'provider');
     assert.equal(organizerProfile.digital_id, createdUser.data.digital_id);
     assert.equal(organizerProfile.fid_number, `FID-${suffix}`);
     const organizerRedirect = await fetch(`${apiOrigin}/api/platform/redirect`, {
       headers: { Cookie: organizerCookie },
     });
-    assert.equal((await organizerRedirect.json()).redirect, '/organizer/dashboard');
+    assert.equal((await organizerRedirect.json()).redirect, '/provider/dashboard');
 
     await assert.rejects(
       database.inTransaction((client) => client.query(
@@ -495,7 +542,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         phone: `+1666${phoneSuffix}`,
         password: 'StrongPass123',
         confirm_password: 'StrongPass123',
-        role_id: roles.get('vendor').id,
+        role_id: roles.get('provider').id,
         business_name: `Integration Vendor ${suffix}`,
         category_id: activeCategory.rows[0].id,
       },
@@ -513,7 +560,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     assert.equal(vendorLogin.status, 200);
     const vendorCookie = vendorLogin.headers.get('set-cookie')?.split(';', 1)[0];
     const vendorMe = await fetch(`${apiOrigin}/api/platform/me`, { headers: { Cookie: vendorCookie } });
-    assert.equal((await vendorMe.json()).data.user.role, 'vendor');
+    assert.equal((await vendorMe.json()).data.user.role, 'provider');
     const customerCreation = await request('/users', {
       method: 'POST',
       body: {
@@ -533,13 +580,13 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
       method: 'PATCH',
       body: { role_id: platformAdminRoleId },
     });
-    assert.equal(promotedCustomer.status, 200);
-    const promotedCustomerRole = await database.runtimeAdapter.query(
+    assert.equal(promotedCustomer.status, 403);
+    const unchangedCustomerRole = await database.runtimeAdapter.query(
       `SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-       WHERE ur.user_id = $1 AND r.is_admin = TRUE`,
+       WHERE ur.user_id = $1`,
       [customerUserId],
     );
-    assert.equal(promotedCustomerRole.rowCount, 1);
+    assert.deepEqual(unchangedCustomerRole.rows.map((row) => row.name.toLowerCase()), ['customer']);
     const adminCreation = await request('/users', {
       method: 'POST',
       body: {
@@ -552,61 +599,28 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         role_id: platformAdminRoleId,
       },
     });
-    assert.equal(adminCreation.status, 400);
+    assert.equal(adminCreation.status, 403);
     const rejectedAdminAccount = await database.runtimeAdapter.query(
       'SELECT id FROM users WHERE email = $1',
       [`pg-created-admin-${suffix}@example.invalid`],
     );
     assert.equal(rejectedAdminAccount.rowCount, 0);
-    const adminEmailLogin = await fetch(`${apiOrigin}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: `pg-customer-${suffix}@example.invalid`, password: 'StrongPass123' }),
-    });
-    assert.equal(adminEmailLogin.status, 200);
-    const adminUsernameLogin = await fetch(`${apiOrigin}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: `pg_customer_${phoneSuffix}`, password: 'StrongPass123' }),
-    });
-    assert.equal(adminUsernameLogin.status, 200);
-    const promotedAdminCookie = adminUsernameLogin.headers.get('set-cookie')?.split(';', 1)[0];
-    assert.ok(promotedAdminCookie?.startsWith('admin_session='));
-    const promotedAdminDashboard = await fetch(
-      `${apiOrigin}/api/admin/dashboard/overview?range=custom&from=${startDate}&to=${endDate}`,
-      { headers: { Cookie: promotedAdminCookie } },
-    );
-    assert.equal(promotedAdminDashboard.status, 200);
-
     const invitedVendorProfile = await database.runtimeAdapter.query(
       'SELECT business_name, category_id FROM vendor_profiles WHERE user_id = $1',
       [invitedVendorId],
     );
     assert.equal(invitedVendorProfile.rows[0].business_name, `Integration Vendor ${suffix}`);
     assert.equal(String(invitedVendorProfile.rows[0].category_id), String(activeCategory.rows[0].id));
-    await database.runtimeAdapter.query(
-      'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
-      [userId, testRoleId],
-    );
-    const disableAssignedRole = await request(`/roles/${testRoleId}/status`, {
+    const disabledRole = await request(`/roles/${providerRoleId}/status`, {
       method: 'PATCH',
       body: { is_active: false },
     });
-    assert.equal(disableAssignedRole.status, 409);
-    await database.runtimeAdapter.query(
-      'DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2',
-      [userId, testRoleId],
+    assert.equal(disabledRole.status, 409);
+    const providerRoleStatus = await database.runtimeAdapter.query(
+      'SELECT is_active FROM roles WHERE id = $1',
+      [providerRoleId],
     );
-    const disabledRole = await request(`/roles/${testRoleId}/status`, {
-      method: 'PATCH',
-      body: { is_active: false },
-    });
-    assert.equal(disabledRole.status, 200);
-    const enabledRole = await request(`/roles/${testRoleId}/status`, {
-      method: 'PATCH',
-      body: { is_active: true },
-    });
-    assert.equal(enabledRole.status, 200);
+    assert.equal(providerRoleStatus.rows[0].is_active, true);
 
     const setUserSession = await database.runtimeAdapter.query(
       `INSERT INTO user_sessions (token_hash, user_id, expires_at)
@@ -689,8 +703,14 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     await context.test('POST /notifications/read-all marks only the current admin inbox', async () => {
       const readAll = await request('/notifications/read-all', { method: 'POST' });
       assert.equal(readAll.status, 200);
-      assert.equal((await readAll.json()).data.changed, 1);
+      assert.ok((await readAll.json()).data.changed >= 1);
       assert.equal((await (await request('/notifications/read-all', { method: 'POST' })).json()).data.changed, 0);
+      const remainingUnread = await database.runtimeAdapter.query(
+        `SELECT COUNT(*)::integer AS total
+         FROM notifications WHERE user_id = $1 AND status <> 'read'`,
+        [adminId],
+      );
+      assert.equal(remainingUnread.rows[0].total, 0);
       const bulkState = await database.runtimeAdapter.query(
         `SELECT n.status, COUNT(h.id)::integer AS read_history
          FROM notifications n LEFT JOIN notification_history h
@@ -936,7 +956,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         { token: userToken },
       ),
       request(
-        `/users?q=${encodeURIComponent(`pg-user-${suffix}`)}&status=active&role=organizer`
+        `/users?q=${encodeURIComponent(`pg-user-${suffix}`)}&status=active&role=provider`
           + '&dateFrom=2000-01-01&dateTo=2099-12-31&pageSize=5',
       ),
     ]);
@@ -948,7 +968,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     const listBody = await listed.json();
     assert.equal(listBody.pagination.total, 1);
     assert.equal(String(listBody.data[0].id), String(userId));
-    assert.equal(listBody.data[0].roles, 'Organizer');
+    assert.equal(listBody.data[0].roles, 'Provider');
 
     const [updated, invalidRole] = await Promise.all([
       request(`/users/${userId}`, {
@@ -974,7 +994,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
 
     const roleChange = await request(`/users/${userId}/role`, {
       method: 'PATCH',
-      body: { role_id: roles.get('vendor').id },
+      body: { role_id: roles.get('customer').id },
     });
     assert.equal(roleChange.status, 200);
     const roleChangeState = await database.runtimeAdapter.query(
@@ -982,7 +1002,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
        WHERE ur.user_id = $1 AND r.is_admin = FALSE`,
       [userId],
     );
-    assert.deepEqual(roleChangeState.rows.map((role) => role.name.toLowerCase()), ['vendor']);
+    assert.deepEqual(roleChangeState.rows.map((role) => role.name.toLowerCase()), ['customer']);
     const sessionsAfterRoleChange = await database.runtimeAdapter.query(
       'SELECT id FROM user_sessions WHERE user_id = $1',
       [userId],
@@ -1088,6 +1108,13 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         [`integration-secondary-admin-${suffix}`],
       );
       secondAdminRoleId = secondRole.rows[0].id;
+      await client.query(
+        `INSERT INTO role_permissions (role_id, permission_id)
+         SELECT $1, p.id FROM permissions p
+         WHERE p.permission_key <> 'admin:*'
+         ON CONFLICT (role_id, permission_id) DO NOTHING`,
+        [secondAdminRoleId],
+      );
       const secondUser = await client.query(
         `INSERT INTO users (full_name, email, password_hash, status)
          VALUES ('Postgres Secondary Admin', $1, 'integration-only-not-a-login-hash', 'active')
@@ -1156,19 +1183,19 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         await database.inTransaction(async (client) => {
           const fixtureUserIds = [
             adminId, secondAdminId, rosterChangeAdminId, userId, invitedVendorId,
-            customerUserId,
+            customerUserId, roleAssignmentTestUserId,
           ].filter(Boolean);
           const fixtureRoleIds = [
-            adminRoleId, secondAdminRoleId, rosterChangeAdminRoleId, testRoleId,
+            adminRoleId, secondAdminRoleId, rosterChangeAdminRoleId,
           ].filter(Boolean);
-          if (organizerRoleId && organizerPermissionIds) {
-            await client.query('SELECT id FROM roles WHERE id = $1 FOR UPDATE', [organizerRoleId]);
-            await client.query('DELETE FROM role_permissions WHERE role_id = $1', [organizerRoleId]);
-            for (const permissionId of organizerPermissionIds) {
+          if (providerRoleId && providerPermissionIds) {
+            await client.query('SELECT id FROM roles WHERE id = $1 FOR UPDATE', [providerRoleId]);
+            await client.query('DELETE FROM role_permissions WHERE role_id = $1', [providerRoleId]);
+            for (const permissionId of providerPermissionIds) {
               await client.query(
                 `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)
                  ON CONFLICT (role_id, permission_id) DO NOTHING`,
-                [organizerRoleId, permissionId],
+                [providerRoleId, permissionId],
               );
             }
           }

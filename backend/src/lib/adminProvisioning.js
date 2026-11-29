@@ -17,6 +17,10 @@ export function getAdministratorBootstrapConfig(environment = process.env) {
   const email = environment.ADMIN_BOOTSTRAP_EMAIL.trim().toLowerCase();
   const name = environment.ADMIN_BOOTSTRAP_NAME.trim();
   const password = environment.ADMIN_BOOTSTRAP_PASSWORD;
+  const superAdminValue = String(environment.ADMIN_BOOTSTRAP_SUPER_ADMIN ?? 'false').trim().toLowerCase();
+  if (!['true', 'false', ''].includes(superAdminValue)) {
+    throw new AdministratorProvisioningError('ADMIN_BOOTSTRAP_SUPER_ADMIN must be true or false.');
+  }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     throw new AdministratorProvisioningError('ADMIN_BOOTSTRAP_EMAIL must be a valid email address.');
   }
@@ -29,7 +33,7 @@ export function getAdministratorBootstrapConfig(environment = process.env) {
       'ADMIN_BOOTSTRAP_PASSWORD must be between 12 and 16 characters and no more than 72 UTF-8 bytes.',
     );
   }
-  return { email, name, password };
+  return { email, name, password, superAdmin: superAdminValue === 'true' };
 }
 
 function isPostgresLikeDatabase(database) {
@@ -112,10 +116,11 @@ async function runProvisioningTransaction(database, work) {
 }
 
 export async function provisionAdministrator(database, credentials, passwordHasher = (value) => bcrypt.hash(value, 12)) {
-  const { email: normalizedEmail, name: normalizedName, password } = getAdministratorBootstrapConfig({
+  const { email: normalizedEmail, name: normalizedName, password, superAdmin } = getAdministratorBootstrapConfig({
     ADMIN_BOOTSTRAP_EMAIL: credentials?.email,
     ADMIN_BOOTSTRAP_NAME: credentials?.name,
     ADMIN_BOOTSTRAP_PASSWORD: credentials?.password,
+    ADMIN_BOOTSTRAP_SUPER_ADMIN: credentials?.superAdmin === true ? 'true' : 'false',
   });
 
   return runProvisioningTransaction(database, async (connection) => {
@@ -131,13 +136,36 @@ export async function provisionAdministrator(database, credentials, passwordHash
         );
       }
 
-      const rolesResult = await connection.query(
-        'SELECT id FROM roles WHERE LOWER(name) = LOWER($1) AND is_admin = TRUE AND is_active = TRUE LIMIT 1',
-        ['Admin'],
-      );
+      const rolesResult = superAdmin
+        ? await connection.query(
+          `SELECT id FROM roles
+           WHERE is_admin = TRUE AND is_active = TRUE AND is_super_admin = TRUE
+           ORDER BY id LIMIT 1 FOR UPDATE`,
+        )
+        : await connection.query(
+          `SELECT id FROM roles
+           WHERE LOWER(name) IN ('admin', 'administrator')
+             AND is_admin = TRUE AND is_active = TRUE AND is_super_admin = FALSE
+           ORDER BY id LIMIT 1`,
+        );
       const roles = normalizeRows(rolesResult);
       if (!roles.length) {
-        throw new AdministratorProvisioningError('Active Admin role is missing. Run the migrations first.');
+        throw new AdministratorProvisioningError(
+          superAdmin
+            ? 'An active Super Administrator role is missing. Run the migrations first.'
+            : 'Active Admin role is missing. Run the migrations first.',
+        );
+      }
+      if (superAdmin) {
+        const assignedUsers = normalizeRows(await connection.query(
+          'SELECT user_id FROM user_roles WHERE role_id = $1 LIMIT 1',
+          [roles[0].id],
+        ));
+        if (assignedUsers.length) {
+          throw new AdministratorProvisioningError(
+            'The Super Administrator role already has an assigned account; refusing to create another.',
+          );
+        }
       }
 
       const passwordHash = await passwordHasher(password);
@@ -151,6 +179,12 @@ export async function provisionAdministrator(database, credentials, passwordHash
         [createdId, roles[0].id],
       );
       return createdId;
+    }
+
+    if (superAdmin) {
+      throw new AdministratorProvisioningError(
+        'Super Administrator bootstrap requires the PostgreSQL role migration.',
+      );
     }
 
     const [existing] = await connection.execute(

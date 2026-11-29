@@ -16,7 +16,7 @@ const quotations = [];
 const writes = [];
 let eventOwnerId = organizerId;
 let nextQuotationId = 1;
-let role = 'organizer';
+let role = 'provider';
 
 const database = {
   dialect: 'postgres',
@@ -32,6 +32,8 @@ const database = {
           preferred_language: 'en',
           status: 'active',
           role,
+          is_organizer: true,
+          is_vendor: false,
           permission_keys: [],
         }] : [],
       };

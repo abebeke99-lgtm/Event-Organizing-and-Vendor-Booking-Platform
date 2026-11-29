@@ -121,6 +121,7 @@ export function createPostgresMarketplaceRouter({ database }) {
       const rows = await database.query(
         `SELECT sc.id, ${serviceScope ? 'COALESCE(sc.service_menu_name, sc.name)' : 'sc.name'} AS name,
                 sc.name AS database_name, sc.description, sc.display_order, sc.image_mime,
+                (sc.image IS NOT NULL AND octet_length(sc.image) > 0) AS has_image,
                 ${serviceScope ? 'sc.service_menu_order,' : ''}
                 COALESCE(vendor_counts.vendor_count, 0) AS vendor_count,
                 COALESCE(service_counts.service_count, 0) AS service_count
@@ -146,7 +147,9 @@ export function createPostgresMarketplaceRouter({ database }) {
       );
       const categories = rows.rows.filter((row) => isPublicCategoryName(row.name)).map((row) => {
         const id = Number(row.id);
-        const image = row.image_mime ? `/api/platform/categories/${id}/image` : null;
+        const image = row.image_mime && row.has_image
+          ? `/api/platform/categories/${id}/image`
+          : null;
         return {
           id,
           name: row.name,
@@ -189,7 +192,7 @@ export function createPostgresMarketplaceRouter({ database }) {
         [id.data],
       );
       const category = result.rows[0];
-      if (!category?.image) return res.status(404).json({ error: 'Category image not found.' });
+      if (!category?.image?.length) return res.status(404).json({ error: 'Category image not found.' });
       res.set({
         'Cache-Control': 'public, max-age=300',
         'X-Content-Type-Options': 'nosniff',

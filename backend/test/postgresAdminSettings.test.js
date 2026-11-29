@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { createPostgresAdminSettingsRouter } from '../src/routes/postgresAdminSettings.js';
 import { DEFAULT_SYSTEM_SETTINGS } from '../src/lib/systemSettings.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 function createDatabase({ failAudit = false } = {}) {
   const settings = new Map([
@@ -58,20 +59,50 @@ function createDatabase({ failAudit = false } = {}) {
   return { database, settings, auditRows };
 }
 
-async function createServer(database, { permissions = ['system.settings.manage'] } = {}) {
+async function createServer(database, {
+  permissions = ADMIN_TEST_PERMISSION_KEYS,
+  authenticated = true,
+  emailVerificationConfiguration,
+} = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.admin = { id: 41 };
-    req.user = { permissions };
+    if (authenticated) {
+      req.admin = { id: 41 };
+      req.user = { permissions };
+    }
     next();
   });
-  app.use('/api/admin', createPostgresAdminSettingsRouter({ database }));
+  app.use('/api/admin', createPostgresAdminSettingsRouter({ database, emailVerificationConfiguration }));
   app.use((error, _req, res, _next) => res.status(500).json({ error: error.message }));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return { app, server, baseUrl: `http://127.0.0.1:${server.address().port}/api/admin` };
 }
+
+test('email verification status is permission-protected and exposes only a boolean', async (context) => {
+  const { database } = createDatabase();
+  const allowed = await createServer(database, {
+    emailVerificationConfiguration: () => ({
+      configured: false,
+      missingOrInvalidVariables: ['SMTP_PASSWORD'],
+      smtpConfiguration: { password: 'must not be returned' },
+    }),
+  });
+  const denied = await createServer(database, { permissions: [] });
+  const unauthenticated = await createServer(database, { authenticated: false });
+  context.after(async () => {
+    await Promise.all([allowed.server, denied.server, unauthenticated.server].map(
+      (server) => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
+    ));
+  });
+
+  const response = await fetch(`${allowed.baseUrl}/email-verification-status`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { emailVerificationConfigured: false });
+  assert.equal((await fetch(`${denied.baseUrl}/email-verification-status`)).status, 403);
+  assert.equal((await fetch(`${unauthenticated.baseUrl}/email-verification-status`)).status, 403);
+});
 
 test('PostgreSQL admin settings read defaults and configuration with filtered currencies', async (context) => {
   const { database } = createDatabase();
@@ -100,6 +131,15 @@ test('PostgreSQL admin settings validate permissions and consequential confirmat
 
   const denied = await fetch(`${serverWithoutPermission.baseUrl}/settings`);
   assert.equal(denied.status, 403);
+  const deniedOfficeWrite = await fetch(`${serverWithoutPermission.baseUrl}/settings`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      office_name: 'Test Office',
+      office_directions_url: 'https://maps.example.test/test-office',
+    }),
+  });
+  assert.equal(deniedOfficeWrite.status, 403);
   const invalid = await fetch(`${serverWithPermission.baseUrl}/settings`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -130,6 +170,24 @@ test('PostgreSQL admin settings persist transactionally and reset only with expl
   assert.equal(settings.get('platform_description').setting_value, 'Updated description');
   assert.equal(auditRows.at(-1).values[1], 'settings.updated');
   assert.equal(app.locals.systemSettings.platform_description, 'Updated description');
+
+  const officeUpdate = await fetch(`${baseUrl}/settings`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      office_name: 'Test Office',
+      support_address: 'Test Address',
+      office_latitude: 9.03,
+      office_longitude: 38.74,
+      office_directions_url: 'https://maps.example.test/test-office',
+    }),
+  });
+  assert.equal(officeUpdate.status, 200);
+  const officeSettings = (await officeUpdate.json()).data;
+  assert.equal(officeSettings.office_name, 'Test Office');
+  assert.equal(officeSettings.office_directions_url, 'https://maps.example.test/test-office');
+  assert.equal(settings.get('office_latitude').setting_value, '9.03');
+  assert.equal(auditRows.at(-1).values[1], 'settings.updated');
 
   const unconfirmedReset = await fetch(`${baseUrl}/settings/reset`, {
     method: 'POST',

@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'admin-vendor-featured-test-session';
 const vendorRows = new Map([
@@ -22,6 +23,7 @@ async function execute(sql, values = []) {
       preferred_language: 'en',
       status: 'active',
       roles: 'Admin',
+      permission_keys: ADMIN_TEST_PERMISSION_KEYS,
     }] : [], []];
   }
   if (sql.startsWith('SELECT id, verification_status, is_featured FROM vendor_profiles')) {

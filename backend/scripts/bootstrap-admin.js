@@ -9,7 +9,11 @@ try {
   validateDatabaseEnvironment();
   const credentials = getAdministratorBootstrapConfig();
   await provisionAdministrator(pool, credentials);
-  console.log('Initial administrator provisioned successfully.');
+  console.log(
+    credentials.superAdmin
+      ? 'Initial Super Administrator provisioned successfully.'
+      : 'Initial administrator provisioned with the ordinary Admin role.',
+  );
 } catch (error) {
   if (error instanceof AdministratorProvisioningError) {
     console.error(error.message);

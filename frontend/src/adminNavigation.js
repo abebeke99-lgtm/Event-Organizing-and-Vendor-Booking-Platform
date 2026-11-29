@@ -30,19 +30,19 @@ const requiredPermissions = Object.freeze({
   users: 'users.view',
   vendors: 'vendors.view',
   'vendor-verification': 'vendors.approve',
-  categories: 'events.view',
+  categories: 'categories.view',
   roles: 'roles.view',
   events: 'events.view',
   bookings: 'bookings.view',
   payments: 'payments.view',
   refunds: 'payments.view',
-  reviews: 'posts.view',
+  reviews: 'reviews.view',
   complaints: 'contact.view',
   messages: 'contact.view',
   'package-requests': 'events.view',
   reports: 'reports.view',
   notifications: 'notifications.view',
-  settings: 'settings.view',
+  settings: 'system.settings.manage',
   'audit-logs': 'audit_logs.view',
   profile: 'profile.view',
   'hero-images': 'posts.view',
@@ -55,10 +55,24 @@ export function adminPermissionForSlug(slug) {
 }
 
 export function hasAdminPermission(user, permission) {
-  const permissions = Array.isArray(user?.permissions) ? user.permissions : [];
-  return permissions.includes('*')
-    || permissions.includes('admin:*')
-    || permissions.includes(permission);
+  const normalize = (value) => String(value ?? '').trim().replace(/:/g, '.').replace(/\.+/g, '.');
+  const permissions = (Array.isArray(user?.permissions) ? user.permissions : [])
+    .map(normalize)
+    .filter(Boolean);
+  const required = normalize(permission);
+  if (permissions.includes('*') || permissions.includes('admin.*')) return true;
+  if (permissions.includes(required)) return true;
+  const aliases = {
+    'vendors.approve': ['vendors.verify'],
+    'posts.view': ['content.view'],
+    'reviews.view': ['posts.view', 'reviews.moderate'],
+    'categories.view': ['events.view'],
+    'contact.view': ['messages.view'],
+    'notifications.view': ['notifications.manage'],
+  };
+  if ((aliases[required] || []).some((alias) => permissions.includes(alias))) return true;
+  const module = required.split('.')[0];
+  return permissions.includes(`${module}.*`);
 }
 
 export function filterAdminMenuItems(items, user) {
@@ -66,10 +80,14 @@ export function filterAdminMenuItems(items, user) {
     || hasAdminPermission(user, adminPermissionForSlug(slug)));
 }
 
+export function firstAuthorizedAdminSlug(user, slugs) {
+  return slugs.find((slug) => hasAdminPermission(user, adminPermissionForSlug(slug))) || null;
+}
+
 export function adminPathForSlug(slug) {
   const section = ADMIN_DASHBOARD_SLUGS.includes(slug) ? slug : 'overview';
   if (section === 'messages') return '/admin/contact-messages';
-  return section === 'overview' ? '/admin' : `/admin/${section}`;
+  return section === 'overview' ? '/admin/dashboard' : `/admin/${section}`;
 }
 
 export function adminSlugFromPath(path) {

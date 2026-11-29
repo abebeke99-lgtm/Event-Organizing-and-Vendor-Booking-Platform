@@ -284,7 +284,12 @@ export function createAuthRouter({
   });
 
   router.get('/me', sessionCheckLimiter, optionalAdmin, (req, res) => {
-    if (!req.admin) return res.status(401).json({ error: 'Authentication required.' });
+    if (!req.admin) {
+      if (!req.cookies?.admin_session && !req.cookies?.platform_session) {
+        return res.json({ user: null });
+      }
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
     return res.json({ user: req.admin });
   });
   return router;

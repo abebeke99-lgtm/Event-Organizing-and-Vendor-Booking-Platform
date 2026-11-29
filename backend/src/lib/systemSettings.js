@@ -1,21 +1,37 @@
 import { z } from 'zod';
 
-const socialLinksSchema = z.string().superRefine((value, context) => {
+const sanitizeSettingString = (value) => value
+  .normalize('NFKC')
+  .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+  .trim();
+const sanitizedString = (schema) => z.string().transform(sanitizeSettingString).pipe(schema);
+
+const socialLinksSchema = z.string().transform((value, context) => {
   let links;
   try {
     links = JSON.parse(value);
   } catch {
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter valid JSON.' });
-    return;
+    return z.NEVER;
   }
 
+  const sanitizedLinks = Array.isArray(links) ? links.map((link) => {
+    if (!link || typeof link !== 'object' || Array.isArray(link)) return link;
+    return {
+      ...link,
+      label: typeof link.label === 'string' ? sanitizeSettingString(link.label) : link.label,
+      url: typeof link.url === 'string' ? sanitizeSettingString(link.url) : link.url,
+    };
+  }) : links;
   const parsed = z.array(z.object({
     label: z.string().trim().min(1).max(40),
     url: z.string().url().max(500).refine((url) => /^https?:\/\//i.test(url)),
-  }).strict()).max(10).safeParse(links);
+  }).strict()).max(10).safeParse(sanitizedLinks);
   if (!parsed.success) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Social links must be an array of up to 10 label and HTTPS/HTTP URL pairs.' });
+    return z.NEVER;
   }
+  return JSON.stringify(parsed.data);
 });
 
 export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
@@ -23,11 +39,15 @@ export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
   platform_description: 'Event organizing and vendor booking platform.',
   branding_logo_url: '',
   platform_locale: 'en',
-  support_email: '',
-  support_phone: '',
+  support_email: 'bekelea906@gmail.com',
+  support_phone: '+251986481821',
   support_address: '',
   support_hours: '',
   social_links: '[]',
+  office_name: '',
+  office_latitude: '',
+  office_longitude: '',
+  office_directions_url: '',
   public_registration_enabled: true,
   default_registration_role: 'customer',
   platform_status: 'open',
@@ -52,36 +72,51 @@ const optionalHttpsUrlSchema = z.union([
   z.literal(''),
   z.string().trim().url().max(500).refine((value) => /^https:\/\//i.test(value), 'Use an HTTPS logo URL.'),
 ]);
+const officeDirectionsUrlSchema = z.union([
+  z.literal(''),
+  z.string().max(500).refine((value) => {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }, 'Use a valid HTTPS directions URL.'),
+]);
 const integerSetting = (maximum) => z.coerce.number().int().min(0).max(maximum);
 
 export const SYSTEM_SETTING_SCHEMAS = Object.freeze({
-  platform_name: z.string().trim().min(1).max(100),
-  platform_description: z.string().trim().max(500),
-  branding_logo_url: optionalHttpsUrlSchema,
-  platform_locale: z.enum(['en', 'am']),
-  support_email: z.union([z.literal(''), z.string().trim().email().max(254)]),
-  support_phone: z.string().trim().max(40).regex(/^[+\d().\-\s]*$/, 'Enter a valid phone number.'),
-  support_address: z.string().trim().max(255),
-  support_hours: z.string().trim().max(255),
+  platform_name: sanitizedString(z.string().min(1).max(100)),
+  platform_description: sanitizedString(z.string().max(500)),
+  branding_logo_url: sanitizedString(optionalHttpsUrlSchema),
+  platform_locale: sanitizedString(z.enum(['en', 'am'])),
+  support_email: sanitizedString(z.union([z.literal(''), z.string().email().max(254)])),
+  support_phone: sanitizedString(z.string().max(40).regex(/^[+\d().\-\s]*$/, 'Enter a valid phone number.')),
+  support_address: sanitizedString(z.string().max(255)),
+  support_hours: sanitizedString(z.string().max(255)),
   social_links: socialLinksSchema,
+  office_name: sanitizedString(z.string().max(160)),
+  office_latitude: z.union([z.literal(''), z.number().finite().min(-90).max(90)]),
+  office_longitude: z.union([z.literal(''), z.number().finite().min(-180).max(180)]),
+  office_directions_url: sanitizedString(officeDirectionsUrlSchema),
   public_registration_enabled: z.boolean(),
-  default_registration_role: z.enum(['customer', 'organizer', 'vendor']),
-  platform_status: z.enum(['open', 'locked', 'maintenance']),
+  default_registration_role: sanitizedString(z.enum(['customer', 'provider'])),
+  platform_status: sanitizedString(z.enum(['open', 'locked', 'maintenance'])),
   maintenance_mode: z.boolean(),
-  maintenance_message: z.string().trim().min(1).max(1000),
-  platform_currency: z.string().trim().regex(/^[A-Z]{3}$/, 'Use a three-letter ISO currency code.'),
-  report_timezone: z.string().trim().min(1).max(64).refine((value) => {
+  maintenance_message: sanitizedString(z.string().min(1).max(1000)),
+  platform_currency: sanitizedString(z.string().regex(/^[A-Z]{3}$/, 'Use a three-letter ISO currency code.')),
+  report_timezone: sanitizedString(z.string().min(1).max(64).refine((value) => {
     try {
       new Intl.DateTimeFormat('en-US', { timeZone: value }).format();
       return true;
     } catch {
       return false;
     }
-  }, 'Enter a valid IANA timezone.'),
+  }, 'Enter a valid IANA timezone.')),
   booking_cancellation_cutoff_hours: integerSetting(8760),
   booking_rescheduling_enabled: z.boolean(),
   booking_reschedule_cutoff_hours: integerSetting(8760),
-  booking_confirmation_workflow: z.enum(['vendor_acceptance', 'administrator_approval']),
+  booking_confirmation_workflow: sanitizedString(z.enum(['vendor_acceptance', 'administrator_approval'])),
   vendor_require_category: z.boolean(),
   vendor_require_city: z.boolean(),
   vendor_require_description: z.boolean(),
@@ -93,7 +128,24 @@ export const SYSTEM_SETTING_SCHEMAS = Object.freeze({
 
 export const systemSettingsPatchSchema = z.object(
   Object.fromEntries(Object.entries(SYSTEM_SETTING_SCHEMAS).map(([key, schema]) => [key, schema.optional()])),
-).strict().refine((settings) => Object.keys(settings).length > 0, 'At least one supported setting is required.');
+).strict().superRefine((settings, context) => {
+  if (!Object.keys(settings).length) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'At least one supported setting is required.',
+    });
+  }
+  const hasLatitude = Object.hasOwn(settings, 'office_latitude');
+  const hasLongitude = Object.hasOwn(settings, 'office_longitude');
+  if (hasLatitude !== hasLongitude
+    || (hasLatitude && (settings.office_latitude === '') !== (settings.office_longitude === ''))) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['office_latitude'],
+      message: 'Office latitude and longitude must both be configured or both be empty.',
+    });
+  }
+});
 
 export function serializeSystemSettingValue(value) {
   return String(value);
@@ -103,6 +155,9 @@ export function parseStoredSystemSetting(key, value) {
   const schema = SYSTEM_SETTING_SCHEMAS[key];
   if (!schema) return undefined;
   let candidate = String(value ?? '');
+  if (['office_latitude', 'office_longitude'].includes(key) && candidate !== '') {
+    candidate = Number(value);
+  }
   if ([
     'maintenance_mode',
     'public_registration_enabled',
@@ -132,6 +187,9 @@ export function mergeSystemSettings(rows = []) {
     if (Object.hasOwn(SYSTEM_SETTING_SCHEMAS, key)) {
       settings[key] = parseStoredSystemSetting(key, row.setting_value);
     }
+  }
+  if ((settings.office_latitude === '') !== (settings.office_longitude === '')) {
+    throw new Error('Stored office latitude and longitude must both be configured or both be empty.');
   }
   return settings;
 }

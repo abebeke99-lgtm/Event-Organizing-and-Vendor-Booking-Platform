@@ -105,6 +105,8 @@ Neon integration tests can create, update, and roll back database fixtures. Do n
 
 The test environment loader compares the configured test host with both production endpoints from `backend/.env` and the backend process environment. It refuses to connect if either test endpoint uses the production Neon branch, even if a different database name is supplied, and fails closed if production identity cannot be verified. After independently confirming the isolated branch, run `npm run migrate:neon-test -- --target=isolated-neon-eventhub --authorize-allowlisted-migrations` from `backend` to apply the guarded, additive test migrations, then run `npm run db:check:neon-test` to verify connectivity and schema (including username authentication). Only after the branch has been independently confirmed should Neon integration tests be enabled with `$env:RUN_NEON_INTEGRATION = 'true'` before running `npm test` from `backend`. The normal backend test command leaves these integration tests skipped.
 
+Authentication integration fixtures use a unique test-run UUID, verify the live database identity and `RUN_NEON_INTEGRATION` flag before cleanup, and delete only exact fixture accounts created by that run inside a transaction. The harness deliberately does not search for or remove stale `pg-auth-*` records; review those manually rather than running broad cleanup.
+
 ### Render backend
 
 - Blueprint: the existing GitHub repository's `main` branch, repository-root directory, Node 20 (`.node-version` and `engines.node`), build command `npm ci`, start command `npm run start`, health path `/api/ready`.
@@ -304,9 +306,17 @@ $env:VITE_API_URL = 'http://127.0.0.1:5000/api'
 npm run dev --prefix frontend
 ```
 
+### Email verification setup
+
+Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `OTP_HMAC_SECRET`, and `OTP_EXPIRY_MINUTES` in the backend environment. Port 465 uses implicit TLS; port 587 uses STARTTLS. Leave `SMTP_SECURE` empty to infer the standard TLS mode, or set it explicitly for a custom port. Generate the HMAC secret with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64'))"` and keep it at least 32 bytes.
+
+For local development, point the same `SMTP_*` settings at an isolated mail sandbox such as Mailpit or Mailtrap; verification codes are sent to the sandbox and are never logged by the application. In production, use a verified sender and provider-issued SMTP credentials, require TLS, and store all SMTP credentials and the OTP secret in the hosting provider's secret manager. Do not commit real `.env` values.
+
+If configuration is incomplete, startup reports only missing or invalid variable names and registration returns a generic 503 before creating a user or OTP. If delivery fails after account creation, the account remains unverified, the challenge is invalidated when possible, and the existing resend flow remains available after its cooldown. Email/OTP verification is never bypassed.
+
 ### Account email verification, live notifications, and file storage
 
-Apply migrations with `npm run migrate --prefix backend`; this includes migrations `033_account_email_verification.sql`, `034_r2_file_metadata.sql`, and `035_notification_socket_delivery.sql`. Existing active users are retained as verified. New public customer and organizer registrations require a verified email before a session is created; the six-digit OTP is sent through the configured SMTP account and is rate-limited, expires, and has bounded verification attempts. Configure `SMTP_*`, `OTP_HMAC_SECRET`, and `OTP_EXPIRY_MINUTES` in the backend environment. SMTP or OTP configuration failures are reported rather than silently bypassing verification.
+Apply migrations with `npm run migrate --prefix backend`; this includes migrations `033_account_email_verification.sql`, `034_r2_file_metadata.sql`, and `035_notification_socket_delivery.sql`. Existing active users are retained as verified. New public customer and provider registrations require a verified email before a session is created; the six-digit OTP is sent through the configured SMTP account and is rate-limited, expires, and has bounded verification attempts.
 
 The backend sends notification IDs to the authenticated user's Socket.IO room. PostgreSQL notification rows remain authoritative, and its `LISTEN/NOTIFY` trigger provides cross-process delivery. Connections use the existing HttpOnly session cookies; event rooms are joined only after database ownership or booking authorization.
 

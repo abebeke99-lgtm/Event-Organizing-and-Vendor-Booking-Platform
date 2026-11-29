@@ -7,6 +7,7 @@ import {
   getPasswordResetEmailConfig,
   getSmtpDiagnostic,
   sendPasswordResetOtpEmail,
+  validateEmailVerificationConfiguration,
   verifySmtpConnection,
 } from '../src/lib/passwordResetEmail.js';
 
@@ -17,6 +18,11 @@ const smtpEnvironment = {
   SMTP_USER: 'smtp-user',
   SMTP_PASSWORD: 'smtp-password',
   SMTP_FROM: 'EventHub <no-reply@example.test>',
+};
+const verificationEnvironment = {
+  ...smtpEnvironment,
+  OTP_HMAC_SECRET: 'test-otp-secret-with-at-least-32-bytes',
+  OTP_EXPIRY_MINUTES: '10',
 };
 
 test('password reset OTP email includes the code, configured expiry, and escaped name', () => {
@@ -63,8 +69,45 @@ test('password reset email configuration accepts SMTP without a frontend URL', (
   assert.equal(getPasswordResetEmailConfig({ ...smtpEnvironment, SMTP_PASSWORD: '' }), null);
   assert.equal(getPasswordResetEmailConfig({ ...smtpEnvironment, SMTP_PORT: 'invalid' }), null);
   assert.equal(getPasswordResetEmailConfig({ ...smtpEnvironment, SMTP_SECURE: 'yes' }), null);
-  assert.equal(getPasswordResetEmailConfig({ ...smtpEnvironment, SMTP_SECURE: 'true' }).secure, true);
+  assert.equal(getPasswordResetEmailConfig({ ...smtpEnvironment, SMTP_PORT: '465', SMTP_SECURE: 'true' }).secure, true);
   assert.equal(getPasswordResetEmailConfig({ ...smtpEnvironment, SMTP_PORT: '465' }).secure, true);
+  assert.equal(getPasswordResetEmailConfig({ ...smtpEnvironment, SMTP_PORT: '587', SMTP_SECURE: 'true' }), null);
+});
+
+test('email verification validation reports names only and requires a strong secret and positive expiry', () => {
+  const valid = validateEmailVerificationConfiguration(verificationEnvironment);
+  assert.equal(valid.configured, true);
+  assert.deepEqual(valid.missingOrInvalidVariables, []);
+  assert.equal(valid.smtpConfiguration.secure, false);
+
+  const invalid = validateEmailVerificationConfiguration({
+    ...verificationEnvironment,
+    SMTP_FROM: 'not-an-email',
+    OTP_HMAC_SECRET: 'short',
+    OTP_EXPIRY_MINUTES: '0',
+  });
+  assert.equal(invalid.configured, false);
+  assert.deepEqual(invalid.missingOrInvalidVariables, ['OTP_EXPIRY_MINUTES', 'OTP_HMAC_SECRET', 'SMTP_FROM']);
+  assert.equal(JSON.stringify(invalid).includes('short'), false);
+  assert.equal(JSON.stringify(invalid).includes('not-an-email'), false);
+});
+
+test('email verification validation applies implicit TLS and STARTTLS port rules', () => {
+  assert.equal(validateEmailVerificationConfiguration({
+    ...verificationEnvironment,
+    SMTP_PORT: '465',
+    SMTP_SECURE: '',
+  }).smtpConfiguration.secure, true);
+  assert.equal(validateEmailVerificationConfiguration({
+    ...verificationEnvironment,
+    SMTP_PORT: '465',
+    SMTP_SECURE: 'false',
+  }).missingOrInvalidVariables.includes('SMTP_SECURE'), true);
+  assert.equal(validateEmailVerificationConfiguration({
+    ...verificationEnvironment,
+    SMTP_PORT: '587',
+    SMTP_SECURE: 'true',
+  }).missingOrInvalidVariables.includes('SMTP_SECURE'), true);
 });
 
 test('SMTP delivery succeeds only when the provider accepts the recipient', async () => {

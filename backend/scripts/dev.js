@@ -11,6 +11,13 @@ const existingServer = validPort
 
 if (existingServer.state === 'running') {
   console.log(`EventHub API is already healthy on port ${port}; reusing the existing instance.`);
+  const keepAlive = setInterval(() => {}, 60_000);
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => {
+      clearInterval(keepAlive);
+      process.exit(0);
+    });
+  }
 } else if (existingServer.state === 'unhealthy') {
   console.error(`An EventHub API already owns port ${port}, but its database health check failed. Refusing to start a duplicate.`);
   process.exitCode = 1;

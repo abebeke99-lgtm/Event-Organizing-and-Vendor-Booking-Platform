@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  buildUserManagementRequestParams,
   parseUserManagementQuery,
   updateUserManagementQuery,
   validateCreateUserForm,
@@ -62,6 +63,21 @@ test('user-management query parsing and updates preserve valid filters and unrel
     'focus=42&tab=users&q=vendor&status=active&role=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc');
 });
 
+test('user-list API params exclude UI-only focus state and match the strict backend query schema', () => {
+  const filters = parseUserManagementQuery('?focus=42&tab=users&role=provider');
+  assert.deepEqual(buildUserManagementRequestParams(1, 20, {
+    ...filters,
+    q: filters.q || filters.focusId,
+  }), {
+    page: 1,
+    pageSize: 20,
+    q: '42',
+    role: 'provider',
+    sortBy: 'created_at',
+    sortDirection: 'desc',
+  });
+});
+
 test('create-user validation reports required, format, password, and phone errors', () => {
   const errors = validateCreateUserForm({
     ...validForm,
@@ -90,6 +106,27 @@ test('create-user validation requires a phone and accepts an optional FID number
   });
 });
 
+test('create-user validation matches backend phone normalization and account field limits', () => {
+  for (const phone of ['0912345678', '251912345678', '+251912345678', '+12025550123']) {
+    assert.equal(validateCreateUserForm({ ...validForm, phone }, key, ['4']).phone, undefined);
+  }
+  for (const phone of ['12025550123', '+25191234567', '+12025550123456789']) {
+    assert.equal(validateCreateUserForm({ ...validForm, phone }, key, ['4']).phone, 'adminUserPhoneInvalid');
+  }
+  assert.deepEqual(validateCreateUserForm({
+    ...validForm,
+    full_name: 'N'.repeat(161),
+    email: `${'a'.repeat(245)}@example.test`,
+    role_id: '4',
+    business_name: 'B'.repeat(161),
+  }, key, ['4'], [{ id: '4', name: 'Provider' }]), {
+    full_name: 'adminUserFullNameTooLong',
+    email: 'adminUserEmailTooLong',
+    business_name: 'adminUserBusinessNameTooLong',
+    category_id: 'adminUserCategoryRequired',
+  });
+});
+
 test('administrator creation excludes the administrator role while allowing customer accounts', () => {
   const errors = validateCreateUserForm({ ...validForm, role_id: '5' }, key, ['2', '3', '4']);
   assert.deepEqual(errors, { role_id: 'adminUserRoleNotAllowed' });
@@ -104,10 +141,10 @@ test('role fields validate with localized messages', () => {
   assert.match(errors.role_id, /ደንበኛ|የዝግጅት|ይምረጡ/);
 });
 
-test('vendor account creation requires business details without requiring them for customers', () => {
+test('provider account creation requires business details without requiring them for customers', () => {
   const roles = [
     { id: '2', name: 'Customer' },
-    { id: '4', name: 'Vendor' },
+    { id: '4', name: 'Provider' },
   ];
   assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '4' }, key, ['2', '4'], roles), {
     business_name: 'adminUserBusinessNameRequired',

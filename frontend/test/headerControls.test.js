@@ -73,9 +73,18 @@ test('language and theme controls persist choices and expose both localized labe
 });
 
 test('logged-out actions switch to a role-aware account menu when signed in', () => {
-  assert.match(appSource, /\{isAuthenticated \? <details className="public-account"/);
+  assert.match(appSource, /function renderAuthActions\(menuRef\)[\s\S]*if \(!isAuthenticated\)[\s\S]*<details className="public-account" ref=\{menuRef\}/);
   assert.match(appSource, /<button type="button" className="public-login-button" onClick={onOpenLogin}/);
   assert.match(appSource, /<button type="button" className="public-register-button" onClick={onOpenRegister}/);
+  const topBarStart = appSource.indexOf('<ContactTopBar');
+  const topBarEnd = appSource.indexOf('</ContactTopBar>', topBarStart);
+  const themeTogglePosition = appSource.indexOf('<ThemeToggle />');
+  const languageSelectorPosition = appSource.indexOf('<LanguageSelector user={user} showIcon={false} />');
+  assert.ok(topBarStart >= 0 && themeTogglePosition > topBarStart && themeTogglePosition < topBarEnd);
+  assert.ok(languageSelectorPosition > themeTogglePosition && languageSelectorPosition < topBarEnd);
+  assert.ok(appSource.indexOf('<ThemeToggle />', topBarEnd) === -1);
+  assert.match(appSource, /mobileActions=\{renderAuthActions\(mobileAccountMenuRef\)\}/);
+  assert.match(appSource, /public-header-auth-desktop">\{renderAuthActions\(accountMenuRef\)\}/);
   assert.match(appSource, /translate\(`\$\{role\}Dashboard`, language\)/);
   assert.match(appSource, /onNavigate\(dashboardPath\)/);
   assert.match(appSource, /onNavigate\(accountSettingsPath\)/);

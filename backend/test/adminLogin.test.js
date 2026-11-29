@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const syntheticPassword = 'SyntheticAdminPassword12';
 const passwordHash = await bcrypt.hash(syntheticPassword, 4);
@@ -82,7 +83,11 @@ const database = {
     if (statement.includes('FROM users u') && statement.includes('GROUP_CONCAT(DISTINCT r.name')) {
       const session = findSession(values[0]);
       const user = findUserById(session?.user_id);
-      return [user?.is_admin ? [{ ...user, roles: 'Admin' }] : [], []];
+      return [user?.is_admin ? [{
+        ...user,
+        roles: 'Admin',
+        permission_keys: ADMIN_TEST_PERMISSION_KEYS,
+      }] : [], []];
     }
     if (statement.includes('FROM user_sessions s') && statement.includes('NOT (r.is_admin = TRUE')) {
       const session = findSession(values[0]);
@@ -92,7 +97,10 @@ const database = {
     if (statement.includes('FROM user_sessions s') && statement.includes('GROUP_CONCAT(DISTINCT p.permission_key')) {
       const user = findUserById(findSession(values[0])?.user_id);
       return [user && user.status === 'active' && user.role_is_active
-        ? [{ ...user, permission_keys: '' }]
+        ? [{
+          ...user,
+          permission_keys: isAdministrator(user) ? ADMIN_TEST_PERMISSION_KEYS : [],
+        }]
         : [], []];
     }
     if (statement.includes('FROM user_sessions s') && statement.includes('WHERE s.token_hash = ?')) {
@@ -156,7 +164,11 @@ const database = {
       const user = findUserById(session?.user_id);
       return {
         rows: isSessionActive(session) && user?.status === 'active' && isAdministrator(user) && user.role_is_active
-          ? [{ ...user, roles: 'Administrator' }]
+          ? [{
+            ...user,
+            roles: 'Administrator',
+            permission_keys: ADMIN_TEST_PERMISSION_KEYS,
+          }]
           : [],
       };
     }
@@ -164,10 +176,20 @@ const database = {
       const session = findSession(values[0]);
       const user = findUserById(session?.user_id);
       const hasNonAdminRoleFilter = statement.includes('NOT (r.is_admin = TRUE');
+      const includesNamedAdminPermissionRoles = statement.includes(
+        "LOWER(permission_r.name) IN ('admin', 'administrator'",
+      );
       return {
         rows: isSessionActive(session) && user?.status === 'active' && user.role_is_active
           && (!hasNonAdminRoleFilter || !isAdministrator(user))
-          ? [{ ...user, preferred_language: 'en', permission_keys: [] }]
+          ? [{
+            ...user,
+            preferred_language: 'en',
+            permission_keys: isAdministrator(user)
+              && (user.is_admin || includesNamedAdminPermissionRoles)
+              ? ADMIN_TEST_PERMISSION_KEYS
+              : [],
+          }]
           : [],
       };
     }
@@ -228,11 +250,11 @@ async function login(email, password = syntheticPassword, endpoint = '/api/platf
   return postLogin({ email, password }, endpoint, apiBaseUrl);
 }
 
-test('one platform login endpoint authenticates all four roles with a shared HttpOnly cookie session', async () => {
+test('one platform login endpoint maps legacy roles to the three main roles with a shared HttpOnly session', async () => {
   for (const [email, username, role] of [
     ['active-admin@example.test', 'active_admin', 'admin'],
-    ['organizer@example.test', 'synthetic_organizer', 'organizer'],
-    ['vendor@example.test', 'synthetic_vendor', 'vendor'],
+    ['organizer@example.test', 'synthetic_organizer', 'provider'],
+    ['vendor@example.test', 'synthetic_vendor', 'provider'],
     ['customer@example.test', 'synthetic_customer', 'customer'],
   ]) {
     for (const identifier of [email.toUpperCase(), ` ${username.toUpperCase()} `]) {
@@ -349,6 +371,16 @@ test('administrator role names are consistent between sign-in and admin authoriz
   assert.equal((await loginResponse.json()).user.role, 'admin');
   const token = (loginResponse.headers.get('set-cookie') || '').match(/platform_session=([^;]+)/)?.[1];
   assert.ok(token);
+
+  const sessionResponse = await fetch(`${postgresBaseUrl}/api/auth/me`, {
+    headers: { Cookie: `platform_session=${token}` },
+    credentials: 'omit',
+  });
+  const sessionUser = (await sessionResponse.json()).user;
+  assert.equal(sessionResponse.status, 200);
+  assert.equal(sessionUser.role, 'admin');
+  assert.ok(sessionUser.permissions.includes('dashboard.view'));
+  assert.ok(sessionUser.permissions.includes('users.view'));
 
   const response = await fetch(`${postgresBaseUrl}/api/admin/notifications?page=1&pageSize=5`, {
     headers: { Cookie: `platform_session=${token}` },

@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { buildRoleRedirect, hashToken } from '../lib/authFlow.js';
+import { getMainRoleName } from '../lib/rbac.js';
 import {
   emailSchema,
   parseLoginIdentifier,
@@ -29,6 +30,7 @@ import {
   sendAccountVerificationOtpEmail,
   sendPasswordChangedEmail,
   sendPasswordResetOtpEmail,
+  validateEmailVerificationConfiguration,
 } from '../lib/passwordResetEmail.js';
 import {
   createPasswordResetCode,
@@ -142,6 +144,95 @@ function query(database, sql, values = []) {
   return database.query(sql, values);
 }
 
+const providerRoleHistoryTableCache = new WeakMap();
+
+async function loadProviderCapabilities(database, userId) {
+  let historyTableExists = providerRoleHistoryTableCache.get(database);
+  if (historyTableExists === undefined) {
+    const tableResult = await query(
+      database,
+      `SELECT to_regclass('public.provider_role_migration_history') IS NOT NULL AS history_table_exists`,
+    );
+    historyTableExists = Boolean(tableResult.rows?.[0]?.history_table_exists);
+    if (historyTableExists) providerRoleHistoryTableCache.set(database, true);
+  }
+  const directProviderCapability = historyTableExists
+    ? `OR EXISTS (
+         SELECT 1
+         FROM user_roles assignment
+         JOIN roles provider_assignment_role ON provider_assignment_role.id = assignment.role_id
+         WHERE assignment.user_id = u.id
+           AND LOWER(provider_assignment_role.name) = 'provider'
+           AND (
+             NOT EXISTS (
+               SELECT 1 FROM provider_role_migration_history history
+               WHERE history.user_id = u.id
+             )
+             OR EXISTS (
+               SELECT 1 FROM provider_role_migration_history history
+               WHERE history.user_id = u.id
+                 AND history.provider_assignment_preexisting = TRUE
+             )
+           )
+       )`
+    : `OR EXISTS (
+         SELECT 1
+         FROM user_roles assignment
+         JOIN roles provider_assignment_role ON provider_assignment_role.id = assignment.role_id
+         WHERE assignment.user_id = u.id AND LOWER(provider_assignment_role.name) = 'provider'
+       )`;
+  const eventHistory = historyTableExists
+    ? `OR EXISTS (
+         SELECT 1
+         FROM provider_role_migration_history history
+         JOIN roles legacy ON legacy.id = history.legacy_role_id
+         WHERE history.user_id = u.id
+           AND LOWER(legacy.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer')
+       )`
+    : '';
+  const vendorHistory = historyTableExists
+    ? `OR EXISTS (
+         SELECT 1
+         FROM provider_role_migration_history history
+         JOIN roles legacy ON legacy.id = history.legacy_role_id
+         WHERE history.user_id = u.id AND LOWER(legacy.name) = 'vendor'
+       )`
+    : '';
+  const result = await query(
+    database,
+    `SELECT
+       (
+         EXISTS (SELECT 1 FROM events e WHERE e.organizer_id = u.id)
+         OR EXISTS (
+           SELECT 1 FROM user_roles assignment
+           JOIN roles legacy ON legacy.id = assignment.role_id
+           WHERE assignment.user_id = u.id
+             AND LOWER(legacy.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer')
+         )
+         ${eventHistory}
+           ${directProviderCapability}
+       ) AS events,
+       (
+         EXISTS (SELECT 1 FROM vendor_profiles profile WHERE profile.user_id = u.id)
+         OR EXISTS (
+           SELECT 1 FROM user_roles assignment
+           JOIN roles legacy ON legacy.id = assignment.role_id
+           WHERE assignment.user_id = u.id AND LOWER(legacy.name) = 'vendor'
+         )
+         ${vendorHistory}
+         ${directProviderCapability}
+       ) AS services
+     FROM users u
+     WHERE u.id = $1`,
+    [userId],
+  );
+  const capabilities = result.rows?.[0];
+  return {
+    events: Boolean(capabilities?.events),
+    services: Boolean(capabilities?.services),
+  };
+}
+
 async function inTransaction(database, work) {
   if (typeof database?.inTransaction !== 'function') {
     throw new TypeError('PostgreSQL transaction support is unavailable.');
@@ -226,7 +317,7 @@ export function createPostgresAuthRouter({
   database,
   adminNamespace = false,
   otpHmacSecret = process.env.OTP_HMAC_SECRET,
-  otpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES || '10',
+  otpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES,
   verificationOtpGenerator = createPasswordResetCode,
   accountVerificationEmailSender = sendAccountVerificationOtpEmail,
   resetOtpEmailSender = sendPasswordResetOtpEmail,
@@ -238,6 +329,28 @@ export function createPostgresAuthRouter({
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   const router = Router();
+  const getVerificationConfiguration = () => {
+    const environment = {
+      ...process.env,
+      OTP_HMAC_SECRET: otpHmacSecret,
+      OTP_EXPIRY_MINUTES: String(otpExpiryMinutes ?? ''),
+    };
+    if (emailConfiguration && typeof emailConfiguration === 'object') {
+      Object.assign(environment, {
+        SMTP_HOST: emailConfiguration.host ?? '',
+        SMTP_PORT: emailConfiguration.port === undefined || emailConfiguration.port === null
+          ? ''
+          : String(emailConfiguration.port),
+        SMTP_USER: emailConfiguration.user ?? '',
+        SMTP_PASSWORD: emailConfiguration.password ?? '',
+        SMTP_FROM: emailConfiguration.from ?? '',
+        SMTP_SECURE: emailConfiguration.secure === undefined
+          ? ''
+          : String(emailConfiguration.secure),
+      });
+    }
+    return validateEmailVerificationConfiguration(environment);
+  };
 
   if (!adminNamespace) {
     router.patch('/preferences/language', requirePlatformUser, async (req, res, next) => {
@@ -308,7 +421,14 @@ export function createPostgresAuthRouter({
     }
   });
 
-  router.post('/register', registrationLimiter, async (req, res, next) => {
+  router.post('/register', (req, res, next) => {
+    if (adminNamespace) {
+      return res.status(403).json({
+        error: 'Administrator accounts must be provisioned by an authorized Super Administrator.',
+      });
+    }
+    return next();
+  }, registrationLimiter, async (req, res, next) => {
     const requestStartedAt = performance.now();
     let activeStep = 'validation';
     const parsed = publicRegistrationSchema.safeParse(req.body || {});
@@ -335,11 +455,14 @@ export function createPostgresAuthRouter({
       if (!registrationSettings.public_registration_enabled) {
         return res.status(403).json({ error: 'Public registration is currently disabled.' });
       }
+      const emailVerificationConfiguration = getVerificationConfiguration();
       const verificationExpiryMinutes = Number(otpExpiryMinutes);
-      if (typeof otpHmacSecret !== 'string' || Buffer.byteLength(otpHmacSecret, 'utf8') < 32
-        || !Number.isInteger(verificationExpiryMinutes) || verificationExpiryMinutes < 1
-        || verificationExpiryMinutes > 30 || !emailConfiguration) {
-        return res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again later.' });
+      if (!emailVerificationConfiguration.configured) {
+        return res.status(503).json({
+          code: 'EMAIL_VERIFICATION_UNAVAILABLE',
+          message: 'Email verification is not configured. Contact the platform administrator.',
+          missingConfiguration: emailVerificationConfiguration.missingOrInvalidVariables,
+        });
       }
       const normalizedEmail = parsed.data.email;
       const { phone } = parsed.data;
@@ -456,7 +579,8 @@ export function createPostgresAuthRouter({
           console.error('Failed to invalidate an undelivered account verification challenge.');
         }
         return res.status(503).json({
-          error: 'We could not deliver the verification email. Please request a new code.',
+          code: 'EMAIL_DELIVERY_FAILED',
+          message: 'We could not deliver the verification email. Please try again later.',
         });
       }
       scheduleRegistrationNotifications(database, req, {
@@ -508,8 +632,13 @@ export function createPostgresAuthRouter({
       async (req, res, next) => {
         const parsed = verificationRequestSchema.safeParse(req.body || {});
         if (!parsed.success) return res.status(400).json({ error: 'Enter a valid email address.' });
-        if (!verificationCryptographyReady() || !emailConfiguration) {
-          return res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again later.' });
+        const configuration = getVerificationConfiguration();
+        if (!verificationCryptographyReady() || !configuration.configured) {
+          return res.status(503).json({
+            code: 'EMAIL_VERIFICATION_UNAVAILABLE',
+            error: 'Email verification is not configured. Contact the platform administrator.',
+            missingConfiguration: configuration.missingOrInvalidVariables,
+          });
         }
         try {
           const expiryMinutes = Number(otpExpiryMinutes);
@@ -569,6 +698,7 @@ export function createPostgresAuthRouter({
                 [challenge.id],
               );
               return res.status(503).json({
+                code: 'EMAIL_DELIVERY_FAILED',
                 error: 'We could not deliver the verification email. Please try again later.',
               });
             }
@@ -997,9 +1127,8 @@ export function createPostgresAuthRouter({
          WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1 OR u.phone = $2
          ORDER BY r.is_active DESC,
            CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
-                WHEN LOWER(r.name) = 'organizer' THEN 2
-                WHEN LOWER(r.name) = 'vendor' THEN 3
-                WHEN LOWER(r.name) = 'customer' THEN 4 ELSE 5 END
+                WHEN LOWER(r.name) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
+                WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
          `,
         [identifier, phoneIdentifier],
       );
@@ -1026,15 +1155,16 @@ export function createPostgresAuthRouter({
       if (!user.role_is_active) {
         return res.status(403).json({ message: 'This account role is inactive. Contact support for assistance.' });
       }
-      const role = user.is_admin || ['admin', 'administrator'].includes(user.role)
-        ? 'admin'
-        : user.role;
-      if (!['admin', 'organizer', 'vendor', 'customer'].includes(role)) {
+      const role = getMainRoleName(user.is_admin ? 'admin' : user.role);
+      if (!['admin', 'provider', 'customer'].includes(role)) {
         return res.status(403).json({ message: 'This account role is not permitted to sign in.' });
       }
       if (adminNamespace && role !== 'admin') {
         return res.status(403).json({ message: 'Administrator access is required.' });
       }
+      const providerCapabilities = role === 'provider'
+        ? await loadProviderCapabilities(database, user.id)
+        : undefined;
       const token = await inTransaction(database, async (tx) => {
         await tx.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
         const lifetimeMs = parsed.data.rememberMe
@@ -1043,14 +1173,6 @@ export function createPostgresAuthRouter({
         const sessionToken = adminNamespace
           ? await createAdminSession(tx, user.id, lifetimeMs)
           : await createSession(tx, user.id, lifetimeMs);
-        if (role === 'vendor') {
-          await tx.query(
-            `INSERT INTO vendor_profiles (user_id, business_name)
-             VALUES ($1, $2)
-             ON CONFLICT (user_id) DO NOTHING`,
-            [user.id, user.full_name],
-          );
-        }
         await writeAudit(tx, {
           actorId: user.id,
           action: 'auth.login',
@@ -1069,6 +1191,7 @@ export function createPostgresAuthRouter({
           email: user.email,
           phone: user.phone,
           role,
+          ...(providerCapabilities ? { providerCapabilities } : {}),
           digital_id: user.digital_id,
           fid_number: user.fid_number,
         },
@@ -1127,16 +1250,24 @@ export function createPostgresAuthRouter({
       const adminSession = adminNamespace && Boolean(req.cookies?.admin_session);
       const token = adminSession ? req.cookies.admin_session : req.cookies?.platform_session;
       if (!token) {
-        return adminNamespace
-          ? res.status(401).json({ error: 'Authentication required.' })
-          : res.json({ user: null });
+        if (adminNamespace) {
+          return res.status(401).json({ error: 'Authentication required.' });
+        }
+        return res.status(401).json({ message: 'Unauthorized' });
       }
       const result = await query(
         database,
         `SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number,
                 u.preferred_language, u.status,
-                CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator')
-                  THEN 'admin' ELSE LOWER(r.name) END AS role,
+                CASE
+                  WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+                    THEN 'admin'
+                  WHEN LOWER(r.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
+                    THEN 'provider'
+                  WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest')
+                    THEN 'customer'
+                  ELSE LOWER(r.name)
+                END AS role,
                 r.is_admin, vp.id AS vendor_profile_id, vp.business_name, sc.name AS category_name,
                 EXISTS (
                   SELECT 1 FROM user_roles protected_ur
@@ -1150,14 +1281,21 @@ export function createPostgresAuthRouter({
                   JOIN roles permission_r ON permission_r.id = permission_ur.role_id
                   JOIN role_permissions permission_rp ON permission_rp.role_id = permission_r.id
                   JOIN permissions p ON p.id = permission_rp.permission_id
-                  WHERE permission_ur.user_id = u.id AND permission_r.is_admin = TRUE
-                    AND permission_r.is_active = TRUE AND p.permission_key <> 'admin:*'
+                  WHERE permission_ur.user_id = u.id
+                    AND (
+                      permission_r.is_admin = TRUE
+                      OR LOWER(permission_r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+                    )
+                    AND permission_r.is_active = TRUE
+                    AND p.permission_key NOT IN ('admin:*', 'admin.*', '*')
                   ORDER BY p.permission_key
                 ) AS permission_keys,
                 (SELECT STRING_AGG(role_names.name, ', ' ORDER BY role_names.name)
                  FROM (
                    SELECT DISTINCT CASE
-                     WHEN role.is_admin = TRUE OR LOWER(role.name) IN ('admin', 'administrator') THEN 'Admin'
+                     WHEN role.is_admin = TRUE OR LOWER(role.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 'Admin'
+                     WHEN LOWER(role.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider') THEN 'Provider'
+                     WHEN LOWER(role.name) IN ('customer', 'visitor', 'guest') THEN 'Customer'
                      ELSE role.name
                    END AS name
                    FROM user_roles user_role
@@ -1173,9 +1311,9 @@ export function createPostgresAuthRouter({
          WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.status = 'active'
            AND r.is_active = TRUE
            AND (${adminSession ? 'TRUE' : 'u.email_verified = TRUE'})
-         ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
-           WHEN LOWER(r.name) = 'organizer' THEN 2 WHEN LOWER(r.name) = 'vendor' THEN 3
-           WHEN LOWER(r.name) = 'customer' THEN 4 ELSE 5 END
+         ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
+           WHEN LOWER(r.name) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
+           WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
          LIMIT 1`,
         [hashToken(token)],
       );
@@ -1212,6 +1350,9 @@ export function createPostgresAuthRouter({
         clearSessionCookie(res);
         return res.status(401).json({ message: 'Unauthorized' });
       }
+      const providerCapabilities = user.role === 'provider'
+        ? await loadProviderCapabilities(database, user.id)
+        : undefined;
       return res.json({
         data: {
           user: {
@@ -1223,7 +1364,8 @@ export function createPostgresAuthRouter({
             fid_number: user.fid_number,
             role: user.role,
             preferred_language: user.preferred_language,
-            ...(user.role === 'vendor' && user.vendor_profile_id
+            ...(providerCapabilities ? { providerCapabilities } : {}),
+            ...(user.role === 'provider' && user.vendor_profile_id
               ? {
                   vendorProfile: {
                     id: Number(user.vendor_profile_id),
@@ -1236,15 +1378,6 @@ export function createPostgresAuthRouter({
         },
       });
     } catch (error) {
-      if (isTransientPostgresError(error)) return next(error);
-      const cookieName = adminNamespace && req.cookies?.admin_session ? 'admin_session' : 'platform_session';
-      if (req.cookies?.[cookieName]) {
-        res.clearCookie(cookieName, getCookieOptions());
-        if (adminNamespace) {
-          return res.status(401).json({ error: 'Authentication required.' });
-        }
-        return res.status(401).json({ message: 'Unauthorized' });
-      }
       return next(error);
     }
   });

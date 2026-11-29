@@ -30,7 +30,7 @@ export async function inspectExistingEventHubServer({
     } catch {
       return { state: 'unhealthy' };
     }
-    return health?.status === 'ok' && health?.db === true
+    return health?.status === 'ok' && health?.database === 'connected'
       ? { state: 'running' }
       : { state: 'unhealthy' };
   } catch (error) {

@@ -54,13 +54,13 @@ test('a refreshed verified administrator session keeps the protected dashboard o
   assert.equal(getAdministratorRouteRedirect('/admin', result.user, result.role), null);
 });
 
-test('401 responses resolve to an anonymous state without inventing a user', async () => {
+test('an unauthenticated administrator 401 resolves to signed-out when no platform cookie exists', async () => {
   let adminCalls = 0;
   let platformCalls = 0;
   const loader = createAuthSessionLoader({
     async getAdminSession() {
       adminCalls += 1;
-      return { user: null };
+      throw httpError(401);
     },
     async getPlatformSession() {
       platformCalls += 1;
@@ -75,7 +75,7 @@ test('401 responses resolve to an anonymous state without inventing a user', asy
   assert.equal(platformCalls, 1);
 });
 
-test('guest bootstrap skips the platform session request when no session hint exists', async () => {
+test('guest bootstrap confirms there is no platform session when no local hint exists', async () => {
   let platformCalls = 0;
   const loader = createAuthSessionLoader({
     async getAdminSession() {
@@ -85,13 +85,29 @@ test('guest bootstrap skips the platform session request when no session hint ex
       platformCalls += 1;
       return { data: { user: null } };
     },
-    hasPlatformSession: () => false,
   });
 
   const result = await loader.load();
 
   assert.deepEqual(result, { status: 'unauthenticated', user: null, role: null });
-  assert.equal(platformCalls, 0);
+  assert.equal(platformCalls, 1);
+});
+
+test('a valid platform cookie restores the session when the local hint is missing', async () => {
+  const loader = createAuthSessionLoader({
+    async getAdminSession() {
+      throw httpError(401);
+    },
+    async getPlatformSession() {
+      return { data: { user: { id: 22, role: 'vendor' } } };
+    },
+  });
+
+  const result = await loader.load();
+
+  assert.equal(result.status, 'authenticated');
+  assert.equal(result.role, 'vendor');
+  assert.equal(result.user.id, 22);
 });
 
 test('a valid platform session is loaded after the expected administrator 401', async () => {

@@ -1,5 +1,5 @@
 import { pool } from '../db.js';
-import { getRolePermissionPolicy, isCriticalPermission } from '../lib/rbac.js';
+import { getMainRoleName, getRolePermissionPolicy, isCriticalPermission } from '../lib/rbac.js';
 import { hashToken } from '../lib/security.js';
 import { getCookieOptions } from '../lib/cookieOptions.js';
 import { isTransientPostgresError } from '../lib/postgresRetry.js';
@@ -10,15 +10,72 @@ function normalizePermissionKeys(value) {
   return [];
 }
 
+const providerRoleHistoryTableCache = new WeakMap();
+
+async function hasProviderRoleHistoryTable(database) {
+  if (providerRoleHistoryTableCache.get(database) === true) return true;
+  const result = await database.query(
+    `SELECT to_regclass('public.provider_role_migration_history') IS NOT NULL AS history_table_exists`,
+  );
+  const rows = Array.isArray(result) ? (result[0] || []) : (result?.rows || []);
+  const exists = Boolean(rows[0]?.history_table_exists);
+  if (exists) providerRoleHistoryTableCache.set(database, true);
+  return exists;
+}
+
 async function loadPlatformUser(req, { includeAdmins = false } = {}) {
   const database = req.app?.locals?.database || pool;
   if (req.app?.locals?.databaseDialect === 'postgres') {
+    const historyTableExists = await hasProviderRoleHistoryTable(database);
+    const vendorRoleHistory = historyTableExists
+      ? `OR EXISTS (
+           SELECT 1
+           FROM provider_role_migration_history history
+           JOIN roles legacy ON legacy.id = history.legacy_role_id
+           WHERE history.user_id = u.id AND LOWER(legacy.name) = 'vendor'
+         )`
+      : '';
+    const organizerRoleHistory = historyTableExists
+      ? `OR EXISTS (
+           SELECT 1
+           FROM provider_role_migration_history history
+           JOIN roles legacy ON legacy.id = history.legacy_role_id
+           WHERE history.user_id = u.id
+             AND LOWER(legacy.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer')
+         )`
+      : '';
     const adminRoleFilter = includeAdmins ? '' : 'AND r.is_admin = FALSE';
     const result = await database.query(
       `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, u.email_verified,
-         CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator')
-           THEN 'admin' ELSE LOWER(r.name) END AS role,
-         ARRAY_REMOVE(ARRAY_AGG(DISTINCT p.permission_key), NULL) AS permission_keys
+         CASE
+           WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+             THEN 'admin'
+           WHEN LOWER(r.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
+             THEN 'provider'
+           WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest')
+             THEN 'customer'
+           ELSE LOWER(r.name)
+         END AS role,
+         ARRAY_REMOVE(ARRAY_AGG(DISTINCT p.permission_key), NULL) AS permission_keys,
+         (
+           EXISTS (SELECT 1 FROM vendor_profiles vp WHERE vp.user_id = u.id)
+           OR EXISTS (
+             SELECT 1 FROM user_roles legacy_assignment
+             JOIN roles legacy ON legacy.id = legacy_assignment.role_id
+             WHERE legacy_assignment.user_id = u.id AND LOWER(legacy.name) = 'vendor'
+           )
+            ${vendorRoleHistory}
+          ) AS is_vendor,
+         (
+           EXISTS (SELECT 1 FROM events e WHERE e.organizer_id = u.id)
+           OR EXISTS (
+             SELECT 1 FROM user_roles legacy_assignment
+             JOIN roles legacy ON legacy.id = legacy_assignment.role_id
+             WHERE legacy_assignment.user_id = u.id
+               AND LOWER(legacy.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer')
+           )
+            ${organizerRoleHistory}
+          ) AS is_organizer
        FROM user_sessions s
        JOIN users u ON u.id = s.user_id
        JOIN user_roles ur ON ur.user_id = u.id
@@ -29,9 +86,9 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
          AND (u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
          AND r.is_active = TRUE ${adminRoleFilter}
        GROUP BY u.id, r.name, r.is_admin
-       ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
-         WHEN LOWER(r.name) = 'organizer' THEN 2 WHEN LOWER(r.name) = 'vendor' THEN 3
-         WHEN LOWER(r.name) = 'customer' THEN 4 ELSE 5 END
+       ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
+         WHEN LOWER(r.name) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
+         WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
        LIMIT 1`,
       [hashToken(req.cookies.platform_session)],
     );
@@ -39,17 +96,42 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
     const user = rows[0];
     if (!user) return null;
 
-    const allowedPermissions = new Set(getRolePermissionPolicy(user.role));
+    const mainRole = getMainRoleName(user.role);
+    const allowedPermissions = new Set(getRolePermissionPolicy(mainRole));
     const permissions = normalizePermissionKeys(user.permission_keys)
       .filter((permission) => allowedPermissions.has(permission) && !isCriticalPermission(permission));
-    return { ...user, name: user.full_name, permissions };
+    return { ...user, role: mainRole || user.role, name: user.full_name, permissions };
   }
   const adminRoleFilter = includeAdmins ? '' : 'AND r.is_admin = FALSE';
   const [rows] = await database.execute(
     `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, u.email_verified,
-       CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator')
-         THEN 'admin' ELSE LOWER(r.name) END AS role,
-       GROUP_CONCAT(DISTINCT p.permission_key ORDER BY p.permission_key SEPARATOR ',') AS permission_keys
+       CASE
+         WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+           THEN 'admin'
+         WHEN LOWER(r.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
+           THEN 'provider'
+         WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest')
+           THEN 'customer'
+         ELSE LOWER(r.name)
+       END AS role,
+       GROUP_CONCAT(DISTINCT p.permission_key ORDER BY p.permission_key SEPARATOR ',') AS permission_keys,
+       (
+         EXISTS (SELECT 1 FROM vendor_profiles vp WHERE vp.user_id = u.id)
+         OR EXISTS (
+           SELECT 1 FROM user_roles legacy_assignment
+           JOIN roles legacy ON legacy.id = legacy_assignment.role_id
+           WHERE legacy_assignment.user_id = u.id AND LOWER(legacy.name) = 'vendor'
+         )
+       ) AS is_vendor,
+       (
+         EXISTS (SELECT 1 FROM events e WHERE e.organizer_id = u.id)
+         OR EXISTS (
+           SELECT 1 FROM user_roles legacy_assignment
+           JOIN roles legacy ON legacy.id = legacy_assignment.role_id
+           WHERE legacy_assignment.user_id = u.id
+             AND LOWER(legacy.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer')
+         )
+       ) AS is_organizer
      FROM user_sessions s
      JOIN users u ON u.id = s.user_id
      JOIN user_roles ur ON ur.user_id = u.id
@@ -60,9 +142,9 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
        AND (u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
        AND r.is_active = TRUE ${adminRoleFilter}
      GROUP BY u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, r.name, r.is_admin
-     ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
-       WHEN LOWER(r.name) = 'organizer' THEN 2 WHEN LOWER(r.name) = 'vendor' THEN 3
-       WHEN LOWER(r.name) = 'customer' THEN 4 ELSE 5 END
+     ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
+       WHEN LOWER(r.name) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
+       WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
      LIMIT 1`,
     [hashToken(req.cookies.platform_session)],
   );
@@ -73,7 +155,8 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
   const permissions = (user.permission_keys || '')
     .split(',')
     .filter((permission) => permission && allowedPermissions.has(permission) && !isCriticalPermission(permission));
-  return { ...user, name: user.full_name, permissions };
+  const mainRole = getMainRoleName(user.role);
+  return { ...user, role: mainRole || user.role, name: user.full_name, permissions };
 }
 
 function clearPlatformCookie(res) {
@@ -101,10 +184,6 @@ export async function requirePlatformUser(req, res, next) {
     return next();
   } catch (error) {
     if (isTransientPostgresError(error)) return next(error);
-    clearPlatformCookie(res);
-    if (req.cookies?.platform_session) {
-      return res.status(401).json({ message: 'Unauthorized' });
-    }
     return next(error);
   }
 }
@@ -125,8 +204,7 @@ export function optionalPlatformUser(req, res, next) {
     })
     .catch((error) => {
       if (isTransientPostgresError(error)) return next(error);
-      clearPlatformCookie(res);
-      return res.status(401).json({ message: 'Unauthorized' });
+      return next(error);
     });
 }
 
@@ -134,7 +212,47 @@ export function requirePlatformRole(...allowedRoles) {
   return (req, res, next) => requirePlatformUser(req, res, (error) => {
     if (error) return next(error);
     if (res.headersSent) return;
-    if (!allowedRoles.includes(req.platformUser.role)) return res.status(403).json({ error: 'Access denied.' });
+    const role = String(req.platformUser.role || '').trim().toLowerCase();
+    const mainRole = getMainRoleName(role);
+    const allowed = allowedRoles.includes(role) || allowedRoles.includes(mainRole);
+    if (!allowed) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    next();
+  });
+}
+
+const providerCapabilityFields = Object.freeze({
+  events: 'is_organizer',
+  services: 'is_vendor',
+});
+
+export function requireProviderCapability(capability) {
+  const field = providerCapabilityFields[capability];
+  if (!field) throw new TypeError(`Unsupported provider capability: ${capability}`);
+  return (req, res, next) => requirePlatformUser(req, res, (error) => {
+    if (error) return next(error);
+    if (res.headersSent) return;
+    if (getMainRoleName(req.platformUser?.role) !== 'provider' || !req.platformUser[field]) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    next();
+  });
+}
+
+export function requirePlatformRoleOrProviderCapability(role, capability) {
+  const field = providerCapabilityFields[capability];
+  if (!['admin', 'customer', 'provider'].includes(role) || !field) {
+    throw new TypeError('A canonical platform role and provider capability are required.');
+  }
+  return (req, res, next) => requirePlatformUser(req, res, (error) => {
+    if (error) return next(error);
+    if (res.headersSent) return;
+    const mainRole = getMainRoleName(req.platformUser?.role);
+    if (mainRole !== role
+      && !(mainRole === 'provider' && req.platformUser[field])) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
     next();
   });
 }

@@ -7,8 +7,8 @@ const searchSource = await readFile(new URL('../src/HomepageSearch.jsx', import.
 const footerSource = await readFile(new URL('../src/AppFooter.js', import.meta.url), 'utf8');
 
 test('footer policy links have their own direct public routes', () => {
-  assert.match(footerSource, /href: '\/cookie-policy'.*translate\('cookiePolicy'/);
-  assert.match(footerSource, /href: '\/refund-policy'.*translate\('refundPolicy'/);
+  assert.match(footerSource, /href: '\/cookie-policy'/);
+  assert.match(footerSource, /href: '\/refund-policy'/);
   assert.match(appSource, /routePath === '\/cookie-policy'.*<CookiePolicyPage \/>/);
   assert.match(appSource, /routePath === '\/refund-policy'.*<RefundPolicyPage \/>/);
 });

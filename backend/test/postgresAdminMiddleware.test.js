@@ -37,3 +37,32 @@ test('PostgreSQL admin authorization never retries with legacy MySQL placeholder
     });
   }
 });
+
+test('PostgreSQL admin authorization reports schema failures as server errors without clearing the session', async () => {
+  const database = {
+    dialect: 'postgres',
+    async query(sql) {
+      if (sql.includes('BOOL_OR(r.is_super_admin)')) {
+        throw Object.assign(new Error('column roles.is_super_admin does not exist'), { code: '42703' });
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const app = createApp({ database, databaseDialect: 'postgres' });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/admin/settings`, {
+      headers: { Cookie: 'admin_session=potentially-valid-session' },
+    });
+
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { message: 'The request could not be completed.' });
+    assert.equal(response.headers.get('set-cookie'), null);
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    });
+  }
+});

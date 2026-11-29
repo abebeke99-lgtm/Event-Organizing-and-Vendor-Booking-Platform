@@ -35,7 +35,7 @@ test('Neon PostgreSQL administrator settings queries persist and restore isolate
         for (const row of originalSettings) {
           await transaction.query(
             `INSERT INTO system_settings (setting_key, setting_value, updated_by, updated_at)
-             VALUES ($1, $2, $3, $4)`,
+             VALUES ($1, $2, CASE WHEN EXISTS (SELECT 1 FROM users WHERE id = $3) THEN $3 ELSE NULL END, $4)`,
             [row.setting_key, row.setting_value, row.updated_by, row.updated_at],
           );
         }
@@ -58,7 +58,7 @@ test('Neon PostgreSQL administrator settings queries persist and restore isolate
     app.use(express.json());
     app.use((req, _res, next) => {
       req.admin = { id: actorId };
-      req.user = { permissions: ['system.settings.manage'] };
+      req.user = { permissions: ['settings.view', 'system.settings.manage'] };
       next();
     });
     app.use('/api/admin', createPostgresAdminSettingsRouter({ database: database.runtimeAdapter }));

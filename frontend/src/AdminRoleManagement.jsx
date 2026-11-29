@@ -44,9 +44,15 @@ function RoleEditor({ role, permissions, allowedKeys, initialKeys, busy, onClose
     return result;
   }, {}), [permissions]);
 
+  function canSelect(permission) {
+    return allowed.has(permission.permission_key)
+      && !permission.critical
+      && (permission.action === 'view' || allowed.has(`${permission.module}.view`));
+  }
+
   function togglePermission(permission) {
     const key = permission.permission_key;
-    if (!allowed.has(key) || permission.critical) return;
+    if (!canSelect(permission)) return;
     setSelected((current) => {
       if (current.includes(key)) {
         const [module] = key.split('.');
@@ -57,21 +63,23 @@ function RoleEditor({ role, permissions, allowedKeys, initialKeys, busy, onClose
       }
       const next = new Set(current);
       const [module] = key.split('.');
-      if (permission.action !== 'view') next.add(`${module}.view`);
+      if (permission.action !== 'view' && allowed.has(`${module}.view`)) next.add(`${module}.view`);
       next.add(key);
       return [...next];
     });
   }
 
   function setModulePermissions(rows, checked) {
-    const mutable = rows.filter((permission) => allowed.has(permission.permission_key) && !permission.critical);
+    const mutable = rows.filter(canSelect);
     const module = rows[0]?.module;
     setSelected((current) => {
       if (!module) return current;
       const next = new Set(current);
       if (checked) {
         for (const permission of mutable) next.add(permission.permission_key);
-        if (mutable.some((permission) => permission.action !== 'view')) next.add(`${module}.view`);
+        if (mutable.some((permission) => permission.action !== 'view') && allowed.has(`${module}.view`)) {
+          next.add(`${module}.view`);
+        }
       } else {
         for (const permission of rows) next.delete(permission.permission_key);
       }
@@ -85,11 +93,12 @@ function RoleEditor({ role, permissions, allowedKeys, initialKeys, busy, onClose
       return;
     }
     const keys = permissions
-      .filter((permission) => allowed.has(permission.permission_key) && !permission.critical)
+      .filter(canSelect)
       .map((permission) => permission.permission_key);
     const selectedKeys = new Set(keys);
     for (const permission of permissions) {
-      if (selectedKeys.has(permission.permission_key) && permission.action !== 'view') {
+      if (selectedKeys.has(permission.permission_key) && permission.action !== 'view'
+        && allowed.has(`${permission.module}.view`)) {
         selectedKeys.add(`${permission.module}.view`);
       }
     }
@@ -98,8 +107,16 @@ function RoleEditor({ role, permissions, allowedKeys, initialKeys, busy, onClose
 
   function selectViewOnly() {
     setSelected(permissions
-      .filter((permission) => permission.action === 'view' && allowed.has(permission.permission_key))
+      .filter((permission) => permission.action === 'view' && canSelect(permission))
       .map((permission) => permission.permission_key));
+  }
+
+  function reset() {
+    setName(role?.name || '');
+    setDescription(role?.description || '');
+    setActive(role?.is_active ?? true);
+    setSelected(initialKeys);
+    setFormError('');
   }
 
   async function submit(event) {
@@ -148,7 +165,7 @@ function RoleEditor({ role, permissions, allowedKeys, initialKeys, busy, onClose
                   <header><strong>{moduleLabel(module)}</strong><label><input type="checkbox" checked={allChecked} disabled={!selectable.length || busy} onChange={(event) => setModulePermissions(rows, event.target.checked)}/> Select module</label></header>
                   <div className="rm-editor-checks">{rows.map((permission) => {
                     const checked = selected.includes(permission.permission_key);
-                    const permitted = allowed.has(permission.permission_key) && !permission.critical;
+                    const permitted = canSelect(permission);
                     return <label className={`rm-permission-option ${!permitted ? 'locked' : ''}`} key={permission.permission_key}>
                       <input type="checkbox" checked={checked} disabled={!permitted || busy} onChange={() => togglePermission(permission)}/>
                       <span className="rm-checkbox-mark"><Check size={12}/></span>
@@ -160,6 +177,7 @@ function RoleEditor({ role, permissions, allowedKeys, initialKeys, busy, onClose
             </section>
           </div>
           <footer className="rm-editor-foot">
+            <button type="button" className="button secondary rm-reset" disabled={busy} onClick={reset}>Reset</button>
             <button type="button" className="button secondary" disabled={busy} onClick={onClose}>Cancel</button>
             <button type="submit" className="button" disabled={busy}>{busy ? 'Saving…' : role ? 'Save changes' : 'Create role'}</button>
           </footer>
@@ -445,6 +463,7 @@ export default function AdminRoleManagement({ user }) {
           <label>Status<select value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
           <label>Sort by<select value={sortBy} onChange={(event) => { setPage(1); setSortBy(event.target.value); }}><option value="name">Name</option><option value="users">Assigned users</option><option value="permissions">Permissions</option><option value="status">Status</option><option value="created_at">Created date</option></select></label>
           <button className="button secondary rm-sort-direction" type="button" onClick={() => setSortDirection((current) => current === 'asc' ? 'desc' : 'asc')}>{sortDirection === 'asc' ? 'Ascending' : 'Descending'}</button>
+          <button className="button secondary rm-sort-direction" type="button" disabled={loading} onClick={() => loadRoles(page)}>Refresh</button>
         </div>
         {loading ? <div className="rm-loading"><span className="spinner"/>Loading roles…</div> : roles.length ? <div className="rm-table-wrap">
           <table className="rm-role-table">

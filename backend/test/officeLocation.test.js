@@ -223,7 +223,12 @@ test('public location search validates input and safely handles provider respons
     globalThis.fetch = nativeFetch;
   }
 
-  globalThis.fetch = async () => { throw new Error('provider unreachable'); };
+  globalThis.fetch = async (url) => {
+    if (String(url).startsWith('https://nominatim.openstreetmap.org/')) {
+      throw new Error('provider unreachable');
+    }
+    return nativeFetch(url);
+  };
   try {
     const unavailableResponse = await fetch(`${searchUrl}?q=${encodeURIComponent('Gondar')}`);
     assert.equal(unavailableResponse.status, 503);

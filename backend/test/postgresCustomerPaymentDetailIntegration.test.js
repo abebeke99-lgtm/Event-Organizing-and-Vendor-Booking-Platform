@@ -35,39 +35,36 @@ test('Neon PostgreSQL customer payment detail endpoint enforces ownership and re
   const environment = await loadNeonTestEnvironment();
   const database = createPostgresDatabase(environment);
   const suffix = randomUUID();
+  const phoneSuffix = suffix.replace(/\D/g, '').slice(0, 7).padStart(7, '0');
   const ownerToken = randomUUID();
   const otherToken = randomUUID();
   const ids = { paymentId: null, refundId: null, historyId: null, eventId: null, bookingId: null, categoryId: null, organizerId: null, otherUserId: null, vendorUserId: null, vendorId: null };
   let server;
 
   try {
-    const organizerRoleResult = await database.runtimeAdapter.query(
-      "SELECT id FROM roles WHERE LOWER(name) = 'organizer' AND is_active = TRUE LIMIT 1",
+    const providerRoleResult = await database.runtimeAdapter.query(
+      "SELECT id FROM roles WHERE LOWER(name) = 'provider' AND is_active = TRUE LIMIT 1",
     );
     const customerRoleResult = await database.runtimeAdapter.query(
       "SELECT id FROM roles WHERE LOWER(name) = 'customer' AND is_active = TRUE LIMIT 1",
     );
-    const vendorRoleResult = await database.runtimeAdapter.query(
-      "SELECT id FROM roles WHERE LOWER(name) = 'vendor' AND is_active = TRUE LIMIT 1",
-    );
-    assert.ok(organizerRoleResult.rows[0], 'The organizer role must exist for this integration test.');
+    assert.ok(providerRoleResult.rows[0], 'The Provider role must exist for this integration test.');
     assert.ok(customerRoleResult.rows[0], 'The customer role must exist for this integration test.');
-    assert.ok(vendorRoleResult.rows[0], 'The vendor role must exist for this integration test.');
 
     const organizerUser = await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, phone, password_hash, status)
-       VALUES ($1, $2, $3, $4, 'active') RETURNING id`,
-      [`Owner ${suffix}`, `customer-payment-owner-${suffix}@example.invalid`, '+15550000001', 'integration-only'],
+      `INSERT INTO users (full_name, email, phone, password_hash, status, email_verified)
+       VALUES ($1, $2, $3, $4, 'active', TRUE) RETURNING id`,
+      [`Owner ${suffix}`, `customer-payment-owner-${suffix}@example.invalid`, `+1555${phoneSuffix}`, 'integration-only'],
     );
     const otherUser = await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, phone, password_hash, status)
-       VALUES ($1, $2, $3, $4, 'active') RETURNING id`,
-      [`Other ${suffix}`, `customer-payment-other-${suffix}@example.invalid`, '+15550000002', 'integration-only'],
+      `INSERT INTO users (full_name, email, phone, password_hash, status, email_verified)
+       VALUES ($1, $2, $3, $4, 'active', TRUE) RETURNING id`,
+      [`Other ${suffix}`, `customer-payment-other-${suffix}@example.invalid`, `+1666${phoneSuffix}`, 'integration-only'],
     );
     const vendorUser = await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, phone, password_hash, status)
-       VALUES ($1, $2, $3, $4, 'active') RETURNING id`,
-      [`Vendor ${suffix}`, `customer-payment-vendor-${suffix}@example.invalid`, '+15550000003', 'integration-only'],
+      `INSERT INTO users (full_name, email, phone, password_hash, status, email_verified)
+       VALUES ($1, $2, $3, $4, 'active', TRUE) RETURNING id`,
+      [`Vendor ${suffix}`, `customer-payment-vendor-${suffix}@example.invalid`, `+1777${phoneSuffix}`, 'integration-only'],
     );
     ids.organizerId = organizerUser.rows[0].id;
     ids.otherUserId = otherUser.rows[0].id;
@@ -75,7 +72,7 @@ test('Neon PostgreSQL customer payment detail endpoint enforces ownership and re
 
     await database.runtimeAdapter.query(
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2), ($1, $3)',
-      [ids.organizerId, organizerRoleResult.rows[0].id, customerRoleResult.rows[0].id],
+      [ids.organizerId, providerRoleResult.rows[0].id, customerRoleResult.rows[0].id],
     );
     await database.runtimeAdapter.query(
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
@@ -83,7 +80,7 @@ test('Neon PostgreSQL customer payment detail endpoint enforces ownership and re
     );
     await database.runtimeAdapter.query(
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
-      [ids.vendorUserId, vendorRoleResult.rows[0].id],
+      [ids.vendorUserId, providerRoleResult.rows[0].id],
     );
 
     await database.runtimeAdapter.query(

@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { getMainRoleName } from './rbac.js';
 
 export function normalizeEmail(value = '') {
   return String(value ?? '').trim().toLowerCase();
@@ -12,14 +13,13 @@ export function isStrongPassword(password = '') {
 }
 
 export function buildRoleRedirect(role = 'customer') {
-  const normalizedRole = String(role ?? '').trim().toLowerCase();
+  const mainRole = getMainRoleName(role);
   const map = {
-    admin: '/admin',
-    organizer: '/organizer/dashboard',
-    vendor: '/vendor/dashboard',
+    admin: '/admin/dashboard',
+    provider: '/provider/dashboard',
     customer: '/customer/dashboard',
   };
-  return map[normalizedRole] || '/customer/dashboard';
+  return map[mainRole] || '/customer/dashboard';
 }
 
 export function createSecureToken() {

@@ -10,6 +10,9 @@ const writes = [];
 
 async function execute(sql, values = []) {
   if (sql.includes('FROM system_settings')) return [[], []];
+  if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
+    return [[{ history_table_exists: false }], []];
+  }
   if (sql.includes('FROM user_sessions s')) {
     const role = values[0] === hashToken(organizerToken) ? 'organizer'
       : values[0] === hashToken(customerToken) ? 'customer' : null;
@@ -20,6 +23,8 @@ async function execute(sql, values = []) {
       phone: null,
       status: 'active',
       role,
+      is_organizer: role === 'organizer',
+      is_vendor: false,
       permission_keys: '',
     }] : [], []];
   }

@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 import { isEventOpenForBookings, parseAdminEventInput } from '../src/lib/adminEvents.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'admin-events-test-session';
 const adminId = 1;
@@ -80,6 +81,7 @@ function createDatabase() {
         phone: null,
         status: 'active',
         roles: 'Admin',
+        permission_keys: ADMIN_TEST_PERMISSION_KEYS,
       }] : [], []];
     }
     if (sql.trimStart().startsWith('SELECT DISTINCT u.id, u.full_name, u.email')) return [[organizer], []];
@@ -94,7 +96,9 @@ function createDatabase() {
         vendor_names: (bookings.get(event.id) || []).map((booking) => booking.vendor_name).join(', ') || null,
       })), []];
     }
-    if (sql.includes('SELECT u.id FROM users u') && sql.includes("LOWER(r.name) IN ('organizer', 'customer')")) {
+    if (sql.includes('SELECT u.id FROM users u')
+      && sql.includes("'provider'")
+      && sql.includes("'customer'")) {
       return [Number(values[0]) === organizer.id ? [{ id: organizer.id }] : [], []];
     }
     if (sql.trimStart().startsWith('SELECT id FROM users WHERE id = $1 FOR UPDATE')) return [[{ id: values[0] }], []];

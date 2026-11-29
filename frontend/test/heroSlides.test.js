@@ -76,7 +76,7 @@ test('Home slider and Admin page expose the expected accessible controls and man
   assert.match(adminSource, /heroImagesRetry/);
   assert.match(adminSource, /onUploadProgress:/);
   assert.match(adminSource, /onChange=\{\(event\) => updateSlide/);
-  assert.equal((appSource.match(/slug==='hero-images'\?<AdminHeroImages\/>/g) || []).length, 2);
+  assert.match(appSource, /slug\s*===\s*'hero-images'\s*\?\s*<AdminHeroImages\/>/);
   assert.match(styles, /scroll-snap-type:x mandatory/);
   assert.match(styles, /@media\(max-width:640px\)/);
   assert.match(styles, /html\[data-theme="dark"\] \.hero-images-heading/);

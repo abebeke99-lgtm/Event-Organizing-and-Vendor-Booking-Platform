@@ -16,7 +16,7 @@ function dayOffset(offset) {
 
 function responseFor(sql) {
   if (sql.includes('AS administrators')) {
-    return [{ total: '4', administrators: '1', customers: '1', organizers: '1', vendors: '1' }];
+    return [{ total: '4', administrators: '1', customers: '1', providers: '2' }];
   }
   if (sql.includes('AS published')) return [{ total: '3', published: '2', upcoming: '1' }];
   if (sql.includes('AS pending_authorized')) return [{ total: '4', successful: '2', pending_authorized: '1' }];
@@ -40,8 +40,10 @@ function responseFor(sql) {
     return [{ total: '6', pending: '2', confirmed: '1', completed: '2', cancelled: '1' }];
   }
   if (sql.includes('FROM (') && sql.includes('activity')) {
-    return [{ id: '18', type: 'payment', title: 'Payment #18', status: 'paid', created_at: new Date().toISOString() }];
+    return [{ id: '18', type: 'booking', title: 'New booking: Gala', status: 'accepted', created_at: new Date().toISOString() }];
   }
+  if (sql.includes('FROM bookings b') && sql.includes('LEFT JOIN events e')) return [];
+  if (sql.includes('WHERE start_date >= CURRENT_DATE')) return [];
   throw new Error(`Unexpected dashboard query: ${sql}`);
 }
 
@@ -122,17 +124,23 @@ test('overview runs PostgreSQL queries in parallel and returns zero-filled numer
 
   const result = await loadAdminDashboardOverview(database, period);
 
-  assert.equal(queries.length, 13);
-  assert.equal(maximumConcurrentQueries, 13);
+  assert.equal(queries.length, 15);
+  assert.equal(maximumConcurrentQueries, 15);
   for (const { sql, values } of queries) {
     for (let index = 0; index < values.length; index += 2) {
       assert.deepEqual(values.slice(index, index + 2), [from, to]);
     }
     assert.doesNotMatch(sql, /\?|DATE_FORMAT|DATE_ADD|execute\(/i);
   }
+  const recentActivityQuery = queries.find(({ sql }) => sql.includes("'vendor_application'"));
+  assert.equal(recentActivityQuery.values.length, 6);
+  assert.deepEqual(recentActivityQuery.values, [from, to, from, to, from, to]);
+  assert.match(recentActivityQuery.sql, /u\.deleted_at IS NULL/);
+  assert.match(queries.find(({ sql }) => sql.includes('AS administrators')).sql, /u\.deleted_at IS NULL/);
+  assert.match(queries.find(({ sql }) => sql.includes('AS period') && sql.includes('FROM users')).sql, /deleted_at IS NULL/);
   assert.deepEqual(result.period, { from, to });
   assert.deepEqual(result.users, {
-    total: 4, administrators: 1, customers: 1, organizers: 1, vendors: 1,
+    total: 4, administrators: 1, customers: 1, providers: 2,
   });
   assert.deepEqual(result.vendors, { total: 2, verified: 1, pending: 1 });
   assert.deepEqual(result.events, { total: 3, published: 2, upcoming: 1 });
@@ -158,11 +166,27 @@ test('overview runs PostgreSQL queries in parallel and returns zero-filled numer
   ]);
   assert.deepEqual(result.recentActivity, [{
     id: '18',
-    type: 'payment',
-    title: 'Payment #18',
-    status: 'paid',
+    type: 'booking',
+    title: 'New booking: Gala',
+    status: 'accepted',
     created_at: result.recentActivity[0].created_at,
   }]);
+});
+
+test('overview omits payment aggregates and transaction activity without financial permission', async () => {
+  const queries = [];
+  const result = await loadAdminDashboardOverview({
+    async query(sql, values) {
+      queries.push(sql);
+      return { rows: responseFor(sql) };
+    },
+  }, resolveDashboardDateRange({ range: 'today' }), { includeFinancials: false });
+
+  assert.equal(Object.hasOwn(result, 'payments'), false);
+  assert.equal(Object.hasOwn(result, 'revenue'), false);
+  assert.equal(Object.hasOwn(result.charts, 'revenue'), false);
+  assert.equal(queries.some((sql) => /FROM (?:payments|refund_requests)/i.test(sql)), false);
+  assert.doesNotMatch(queries.find((sql) => sql.includes('activity')), /FROM payments/i);
 });
 
 test('overview preserves PostgreSQL errors for the route handler', async () => {

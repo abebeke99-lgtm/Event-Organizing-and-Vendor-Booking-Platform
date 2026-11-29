@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'postgres-admin-reports-unit-session';
 const statements = [];
@@ -15,6 +16,7 @@ const database = {
         rows: values[0] === hashToken(adminToken) ? [{
           id: 8, full_name: 'Report Administrator', email: 'admin@example.test',
           phone: null, status: 'active', roles: 'Administrator',
+          permission_keys: ADMIN_TEST_PERMISSION_KEYS,
         }] : [],
       };
     }

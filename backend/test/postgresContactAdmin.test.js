@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createApp } from '../src/app.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 test('PostgreSQL admin contact routes are mounted, authorized, and use native queries', async () => {
   const statements = [];
@@ -32,7 +33,14 @@ test('PostgreSQL admin contact routes are mounted, authorized, and use native qu
       statements.push({ sql, values });
       if (sql.includes('FROM system_settings')) return { rows: [] };
       if (sql.includes('FROM users u') && sql.includes('STRING_AGG')) {
-        return { rows: [{ id: 2, full_name: 'Admin', email: 'admin@example.com', status: 'active', roles: 'admin' }] };
+        return { rows: [{
+          id: 2,
+          full_name: 'Admin',
+          email: 'admin@example.com',
+          status: 'active',
+          roles: 'admin',
+          permission_keys: ADMIN_TEST_PERMISSION_KEYS,
+        }] };
       }
       if (sql.startsWith('SELECT COUNT(*) AS total FROM contact_messages')) {
         return { rows: [{ total: '1' }] };

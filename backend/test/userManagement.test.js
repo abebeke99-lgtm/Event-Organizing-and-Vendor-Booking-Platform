@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'user-management-test-admin-session';
 const adminRow = {
@@ -13,6 +14,7 @@ const adminRow = {
   phone: null,
   status: 'active',
   roles: 'Admin',
+  permission_keys: ADMIN_TEST_PERMISSION_KEYS,
 };
 const account = {
   id: 2,
@@ -42,7 +44,8 @@ function createDatabase() {
     if (sql.includes('FROM system_settings')) {
       return [[{ setting_key: 'public_registration_enabled', setting_value: 'true' }], []];
     }
-    if (sql.includes("AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))")
+    if ((sql.includes("AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))")
+      || sql.includes('AND r.is_admin = TRUE'))
       && sql.includes('r.is_active = TRUE')) {
       return [sql.includes('FROM admin_sessions s') && values.includes(hashToken(adminToken)) ? [{ ...adminRow }] : [], []];
     }
@@ -82,13 +85,13 @@ function createDatabase() {
     if (sql.startsWith('SELECT id, name FROM roles WHERE id = ?')) {
       const roles = {
         3: { id: 3, name: 'Customer' },
-        4: { id: 4, name: 'Organizer' },
-        5: { id: 5, name: 'Vendor' },
+        4: { id: 4, name: 'Provider' },
+        5: { id: 5, name: 'Admin' },
       };
       return [roles[Number(values[0])] ? [roles[Number(values[0])]] : [], []];
     }
     if (sql.startsWith('SELECT id FROM roles WHERE LOWER(name) = ?')) {
-      const roleIds = { customer: 3, organizer: 4, vendor: 5 };
+      const roleIds = { customer: 3, provider: 4, admin: 5 };
       const id = roleIds[String(values[0]).toLowerCase()];
       return [id ? [{ id }] : [], []];
     }
@@ -152,13 +155,13 @@ function createDatabase() {
     if (sql.startsWith('SELECT id, name FROM roles WHERE id = ?')) {
       const roles = {
         3: { id: 3, name: 'Customer' },
-        4: { id: 4, name: 'Organizer' },
-        5: { id: 5, name: 'Vendor' },
+        4: { id: 4, name: 'Provider' },
+        5: { id: 5, name: 'Admin' },
       };
       return [roles[Number(values[0])] ? [roles[Number(values[0])]] : [], []];
     }
     if (sql.startsWith('SELECT id FROM roles WHERE LOWER(name) = ?')) {
-      const roleIds = { customer: 3, organizer: 4, vendor: 5 };
+      const roleIds = { customer: 3, provider: 4, admin: 5 };
       const id = roleIds[String(values[0]).toLowerCase()];
       return [id ? [{ id }] : [], []];
     }
@@ -262,28 +265,44 @@ test('user management endpoints require an authenticated administrator', async (
   assert.equal(platformUser.status, 401);
 });
 
-test('public registration permits organizers but rejects Vendor and Admin roles', async () => {
-  const organizerResponse = await fetch(`${baseUrl}/api/platform/register`, {
+test('public registration permits customers and providers but rejects Admin and Vendor roles', async () => {
+  const customerResponse = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'X-Forwarded-For': '198.51.100.30',
     },
     body: JSON.stringify({
-      fullName: 'New Organizer',
-      email: 'organizer@example.test',
+      fullName: 'New Customer',
+      email: 'customer@example.test',
       phone: '0986481834',
       password: 'StrongPass123!',
-      accountType: 'Organizer',
+      accountType: 'Customer',
       acceptedTerms: true,
     }),
   });
-  const organizerBody = await organizerResponse.json();
-  assert.equal(organizerResponse.status, 201, JSON.stringify(organizerBody));
-  assert.equal(organizerBody.data.user.role, 'organizer');
-  assert.equal(database.statements.some(({ sql, values }) => (
-    sql.startsWith('INSERT INTO user_roles') && values[1] === 4
-  )), true);
+  const customerBody = await customerResponse.json();
+  assert.equal(customerResponse.status, 201, JSON.stringify(customerBody));
+  assert.equal(customerBody.data.user.role, 'customer');
+
+  const providerResponse = await fetch(`${baseUrl}/api/platform/register`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': '198.51.100.31',
+    },
+    body: JSON.stringify({
+      fullName: 'New Provider',
+      email: 'provider@example.test',
+      phone: '0986481835',
+      password: 'StrongPass123!',
+      accountType: 'Provider',
+      acceptedTerms: true,
+    }),
+  });
+  const providerBody = await providerResponse.json();
+  assert.equal(providerResponse.status, 201, JSON.stringify(providerBody));
+  assert.equal(providerBody.data.user.role, 'provider');
 
   const administrator = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
@@ -294,7 +313,7 @@ test('public registration permits organizers but rejects Vendor and Admin roles'
     body: JSON.stringify({
       fullName: 'Self Registered Admin',
       email: 'self-admin@example.test',
-      phone: '0986481835',
+      phone: '0986481836',
       password: 'StrongPass123!',
       accountType: 'Admin',
       acceptedTerms: true,
@@ -308,7 +327,7 @@ test('public registration permits organizers but rejects Vendor and Admin roles'
     body: JSON.stringify({
       fullName: 'Self Registered Vendor',
       email: 'vendor@example.test',
-      phone: '0986481836',
+      phone: '0986481837',
       password: 'StrongPass123!',
       accountType: 'Vendor',
       acceptedTerms: true,
@@ -367,7 +386,7 @@ test('user listing rejects invalid registration dates and invalid pagination', a
   assert.equal(invalidPage.status, 400);
 });
 
-test('administrator can create organizer accounts and rejects vendor accounts', async () => {
+test('administrator can create provider and customer accounts and rejects admin roles', async () => {
   const weakPassword = await adminRequest('/api/admin/users', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -384,7 +403,7 @@ test('administrator can create organizer accounts and rejects vendor accounts', 
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      full_name: 'New Organizer',
+      full_name: 'New Provider',
       email: ' NEW@example.test ',
       phone: '',
       password: 'StrongInitialPassword123',
@@ -471,7 +490,8 @@ test('administrator can create organizer accounts and rejects vendor accounts', 
   assert.equal(customerRole.status, 201);
 });
 
-test('administrator can create organizer and customer accounts without vendor profiles', async () => {
+test('administrator can create provider and customer accounts without vendor profiles', async () => {
+  const statementStart = database.statements.length;
   for (const [roleId, status] of [[4, 'active'], [3, 'suspended']]) {
     const response = await adminRequest('/api/admin/users', {
       method: 'POST',
@@ -487,7 +507,30 @@ test('administrator can create organizer and customer accounts without vendor pr
     });
     assert.equal(response.status, 201);
   }
-  assert.equal(database.statements.some(({ sql }) => sql.startsWith('INSERT INTO vendor_profiles')), false);
+  assert.equal(database.statements.slice(statementStart)
+    .some(({ sql }) => sql.startsWith('INSERT INTO vendor_profiles')), false);
+});
+
+test('provider profile details must be complete before provisioning', async () => {
+  const statementStart = database.statements.length;
+  const response = await adminRequest('/api/admin/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'Incomplete Provider',
+      email: 'incomplete-provider@example.test',
+      password: 'StrongInitialPassword123',
+      confirm_password: 'StrongInitialPassword123',
+      role_id: 4,
+      business_name: 'Event Services',
+    }),
+  });
+
+  assert.equal(response.status, 400);
+  assert.equal(database.statements.slice(statementStart)
+    .some(({ sql }) => sql.startsWith('INSERT INTO users')), false);
+  assert.equal(database.statements.slice(statementStart)
+    .some(({ sql }) => sql.startsWith('INSERT INTO vendor_profiles')), false);
 });
 
 test('user updates validate editable fields and reject role escalation through profile updates', async () => {

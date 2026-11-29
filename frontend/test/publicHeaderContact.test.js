@@ -37,7 +37,14 @@ test('public header exposes contact loading, empty, and retry states', () => {
 
 test('contact details lead the left-side group and social icons follow the email', () => {
   const markup = renderToStaticMarkup(React.createElement(ContactTopBar, {
-    environment: { VITE_FACEBOOK_URL: 'https://facebook.com/eventhub' },
+    contactInfo: {
+      socials: [
+        { label: 'Facebook', url: 'https://facebook.com/eventhub' },
+        { label: 'WhatsApp', url: 'https://wa.me/251986481821' },
+        { label: 'LinkedIn', url: 'https://linkedin.com/company/eventhub' },
+        { label: 'YouTube', url: 'https://youtube.com/@eventhub' },
+      ],
+    },
     children: React.createElement('span', { id: 'language-switcher' }, 'English'),
   }));
   const leftContent = markup.match(/<div class="contact-top-bar-left">([\s\S]*?)<\/div>/)?.[1] || '';
@@ -45,6 +52,16 @@ test('contact details lead the left-side group and social icons follow the email
 
   assert.match(leftContent, /contact-top-bar-info/);
   assert.match(leftContent, /contact-top-bar-social-icons/);
+  assert.doesNotMatch(markup, /Plan your perfect event with confidence\.|contact-top-bar-tagline/);
+  for (const url of [
+    'https://facebook.com/eventhub',
+    'https://wa.me/251986481821',
+    'https://linkedin.com/company/eventhub',
+    'https://youtube.com/@eventhub',
+  ]) {
+    assert.ok(markup.includes(`href="${url}"`), `missing configured social URL ${url}`);
+  }
+  assert.doesNotMatch(markup, /href="https:\/\/t\.me\//);
   assert.ok(actionsContent.indexOf('contact-top-bar-actions-divider') > -1);
   assert.ok(actionsContent.indexOf('id="language-switcher"') > -1);
 });
@@ -55,7 +72,7 @@ test('mobile drawer shows full central contact details with tappable links', () 
   assert.match(navigationSource, /String\(contactInfo\.email \|\| ''\)\.trim\(\)/);
   assert.match(navigationSource, /href=\{phoneHref\}[\s\S]*?<span>\{phone\}<\/span>/);
   assert.match(navigationSource, /href=\{emailHref\}[\s\S]*?<span>\{email\}<\/span>/);
-  assert.match(styleSource, /@media\(max-width:767px\)\{[\s\S]*?\.contact-top-bar-item\{width:44px;min-height:44px;flex:0 0 44px;justify-content:center\}[\s\S]*?\.contact-top-bar-item span\{display:none\}/);
+  assert.match(styleSource, /@media\(max-width:767px\)\{[\s\S]*?\.contact-top-bar-info\{width:100%;flex:0 1 auto;flex-wrap:wrap;justify-content:center;gap:0\}[\s\S]*?\.contact-top-bar-item span\{display:inline;max-width:calc\(100vw - 120px\)/);
   assert.match(styleSource, /\.contact-top-bar-item span\{[^}]*overflow:hidden;text-overflow:ellipsis/);
   assert.match(styleSource, /\.contact-top-bar a:focus-visible/);
 });

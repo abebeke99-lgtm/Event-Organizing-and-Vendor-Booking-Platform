@@ -13,6 +13,7 @@ import {
 } from '../lib/systemSettings.js';
 import { auditSeverityForAction, sanitizeAuditDetails } from '../lib/security.js';
 import { requirePermission } from '../middleware/rbac.js';
+import { validateEmailVerificationConfiguration } from '../lib/passwordResetEmail.js';
 
 const consequentialSettings = new Set([
   'public_registration_enabled',
@@ -54,14 +55,22 @@ function validationError(res, error) {
   });
 }
 
-export function createPostgresAdminSettingsRouter({ database }) {
+export function createPostgresAdminSettingsRouter({
+  database,
+  emailVerificationConfiguration = validateEmailVerificationConfiguration,
+}) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   const router = Router();
 
-  router.get('/settings', requirePermission('settings.view'), async (req, res, next) => {
+  router.get('/email-verification-status', requirePermission('system.settings.manage'), (_req, res) => {
+    const configuration = emailVerificationConfiguration();
+    return res.json({ emailVerificationConfigured: configuration.configured });
+  });
+
+  router.get('/settings', requirePermission('system.settings.manage'), async (req, res, next) => {
     try {
       const supportedKeys = Object.keys(SYSTEM_SETTING_SCHEMAS);
       const placeholders = supportedKeys.map((_, index) => `$${index + 1}`).join(', ');

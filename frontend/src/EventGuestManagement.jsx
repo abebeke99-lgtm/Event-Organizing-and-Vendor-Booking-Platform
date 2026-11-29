@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import './organizerWorkspace.css';
+import './providerEventWorkspace.css';
 
 const emptyGuestForm = {
   fullName: '',

@@ -9,6 +9,7 @@ const languageSource = await readFile(new URL('../src/language.js', import.meta.
 const serviceCategoriesSource = await readFile(new URL('../src/ServiceCategoriesPage.jsx', import.meta.url), 'utf8');
 const homepageFeedSource = await readFile(new URL('../src/HomepageContentFeed.jsx', import.meta.url), 'utf8');
 const aboutPageSource = appSource.slice(appSource.indexOf('function AboutPage'), appSource.indexOf('function ContactPage'));
+const aboutHomeSource = aboutPageSource.slice(aboutPageSource.indexOf("{pageKey === ''"), aboutPageSource.indexOf("{pageKey === 'mission-vision'"));
 const vendorApplicationPageSource = appSource.slice(appSource.indexOf('function VendorApplicationPage'), appSource.indexOf('function PublicOverview'));
 const eventsPageSource = appSource.slice(appSource.indexOf('function EventsPage'), appSource.indexOf('function QuoteRequestModal'));
 const servicesPageSource = appSource.slice(appSource.indexOf('function ServicesPage'), appSource.indexOf('function CategoriesPage'));
@@ -45,8 +46,16 @@ test('About routes render one dedicated view without the removed closing banner'
   assert.match(aboutPageSource, /pageKey === '' && <>/);
   assert.match(aboutPageSource, /t\('aboutPageTitle'\)/);
   assert.match(aboutPageSource, /t\('aboutPageIntro'\)/);
+  assert.match(aboutPageSource, /t\('aboutPageEyebrow'\)/);
   assert.doesNotMatch(aboutPageSource, /className="about-story"/);
   assert.doesNotMatch(aboutPageSource, /about-hero-actions|t\('aboutStoryCopy'\)|t\('aboutServicesIntro'\)|t\('aboutAudienceIntro'\)|t\('aboutProcessIntro'\)|t\('aboutWhyIntro'\)/);
+  assert.doesNotMatch(aboutPageSource, /aboutWorkflowVendorsCopy|aboutAudienceVendors|\/vendor-application/);
+  assert.doesNotMatch(languageSource, /Join as a vendor|aboutWorkflowVendorsCopy|aboutAudienceVendorsAction/);
+  assert.match(aboutPageSource, /aboutAudienceCustomersTitle/);
+  assert.match(aboutPageSource, /aboutAudienceOrganizersTitle/);
+  assert.doesNotMatch(aboutHomeSource, /aboutProcessTitle|aboutJourney/);
+  assert.match(aboutPageSource, /aboutServiceVendorDiscoveryTitle/);
+  assert.match(aboutPageSource, /aboutServiceVendorBookingTitle/);
   assert.match(aboutPageSource, /loading && <div className="content-stack" role="status"/);
   assert.doesNotMatch(aboutPageSource, /if \(loading\) \{\s*return/);
   for (const page of ['mission-vision', 'how-it-works', 'why-choose', 'team', 'partners', 'success-stories', 'faqs']) {
@@ -55,7 +64,7 @@ test('About routes render one dedicated view without the removed closing banner'
   }
   assert.doesNotMatch(aboutPageSource, /about-cta|closingCallToAction|aboutCtaTitle/);
   assert.doesNotMatch(aboutPageSource, /onNavigate\('\/vendors'\)|onNavigate\('\/events'\)/);
-  for (const destination of ['/vendor-application', '/register']) {
+  for (const destination of ['/register']) {
     assert.ok(aboutPageSource.includes(`destination: '${destination}'`), `missing About audience route: ${destination}`);
   }
   for (const contentKey of ['aboutServicePaymentsCopy', 'aboutServiceEventRegistrationCopy', 'aboutJourneyTrackCopy', 'aboutValueReliabilityCopy']) {
@@ -64,17 +73,28 @@ test('About routes render one dedicated view without the removed closing banner'
   assert.match(appSource, /import aboutHeroImage from '\.\/assets\/auth-bg\.jpg'/);
   assert.match(aboutPageSource, /alt={t\('aboutHeroImageAlt'\)}/);
   assert.match(styleSource, /\.about-hero\{display:grid/);
-  assert.match(styleSource, /@media\(max-width:480px\)\{[\s\S]*?\.about-page \.about-step-grid/);
+  assert.match(styleSource, /@media\(max-width:600px\)\{[\s\S]*?\.about-page \.about-step-grid/);
   assert.match(aboutPageSource, /window\.scrollTo\(0, 0\)/);
   assert.doesNotMatch(aboutPageSource, /about-stats|about-section-nav|sections\.map/);
   assert.match(appSource, /if \(routePath === '\/about'\) return <PublicPageLayout[\s\S]*?<AboutPage/);
   assert.doesNotMatch(appSource, /destination = '\/about\/mission-vision'/);
 });
 
+test('About page keeps requested service and feature counts without a vendor promotion', () => {
+  const coreServicesSource = aboutPageSource.slice(aboutPageSource.indexOf('const coreServices'), aboutPageSource.indexOf('const platformFeatures'));
+  const featuresSource = aboutPageSource.slice(aboutPageSource.indexOf('const platformFeatures'), aboutPageSource.indexOf('const audiences'));
+  assert.equal((coreServicesSource.match(/title: 'aboutService/g) || []).length, 7);
+  assert.equal((featuresSource.match(/title: 'aboutFeature/g) || []).length, 7);
+  assert.match(aboutPageSource, /aboutMissionObjective6/);
+  assert.match(aboutPageSource, /aboutValueReliabilityCopy/);
+  assert.doesNotMatch(aboutHomeSource, /aboutAudienceVendors|aboutWorkflowVendorsCopy|destination: '\/vendor-application'/);
+  assert.doesNotMatch(languageSource, /Join as a vendor|aboutWorkflowVendorsCopy|aboutAudienceVendors(Action|Title)/);
+});
+
 test('new About page copy is translated in English and Amharic', () => {
   const keys = [
-    'aboutPageTitle', 'aboutPageIntro', 'aboutHeroImageAlt', 'aboutHeroImageCaption',
-    'aboutBecomeVendor', 'aboutCreateAccount',
+    'aboutPageEyebrow', 'aboutPageTitle', 'aboutPageIntro', 'aboutHeroImageAlt', 'aboutHeroImageCaption',
+    'aboutCreateAccount',
     'aboutValueTrustTitle', 'aboutValueTrustCopy', 'aboutValueTransparencyTitle', 'aboutValueTransparencyCopy',
     'aboutValueInnovationTitle', 'aboutValueInnovationCopy', 'aboutValueSatisfactionTitle', 'aboutValueSatisfactionCopy',
     'aboutValueConvenienceTitle', 'aboutValueConvenienceCopy', 'aboutValueProfessionalismTitle', 'aboutValueProfessionalismCopy',

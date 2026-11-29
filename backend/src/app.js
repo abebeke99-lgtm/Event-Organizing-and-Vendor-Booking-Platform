@@ -17,7 +17,11 @@ import { normalizeDatabaseAdapter, pool, databaseDialect as defaultDatabaseDiale
 import { formatDatabaseError, getDatabaseFailureCode } from './db.js';
 import { asyncHandler } from './middleware/asyncHandler.js';
 import { requireAdmin } from './middleware/requireAdmin.js';
-import { requirePlatformRole } from './middleware/requirePlatformUser.js';
+import {
+  requirePlatformRole,
+  requirePlatformRoleOrProviderCapability,
+  requireProviderCapability,
+} from './middleware/requirePlatformUser.js';
 import { requirePlatformAvailable } from './middleware/rbac.js';
 import { getSystemLockState } from './lib/rbac.js';
 import { loadSystemSettings, updateSystemSettingsCache } from './lib/systemSettings.js';
@@ -99,7 +103,7 @@ export function createApp({
   accountVerificationEmailConfiguration,
   verificationOtpGenerator,
   verificationOtpHmacSecret = process.env.OTP_HMAC_SECRET,
-  verificationOtpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES || '10',
+  verificationOtpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES,
   paymentProvider = null,
   paymentProviders = null,
   storage = null,
@@ -226,10 +230,10 @@ export function createApp({
   app.use('/api/admin', createPostgresAdminNotificationsRouter({ database: normalizedDatabase }));
   app.use('/api/admin', createPostgresAdminAuditLogRouter({ database: normalizedDatabase }));
   if (databaseDialect === 'postgres' && isLegacyCompatibilityAdapter) {
-    app.use('/api/platform/organizer', requirePlatformAvailable, requirePlatformRole('organizer'), organizerRoutes);
+    app.use('/api/platform/organizer', requirePlatformAvailable, requireProviderCapability('events'), organizerRoutes);
     app.use('/api/platform', requirePlatformAvailable, platformRoutes);
     app.use('/api/about', requirePlatformAvailable, aboutRoutes);
-    app.use('/api/vendor', requirePlatformAvailable, requirePlatformRole('vendor'), vendorRoutes);
+    app.use('/api/vendor', requirePlatformAvailable, requireProviderCapability('services'), vendorRoutes);
     app.use('/api/customer', requirePlatformAvailable, requirePlatformRole('customer'), customerRoutes);
     app.use('/api/auth', createAuthRouter({
       database: normalizedDatabase,
@@ -273,6 +277,7 @@ export function createApp({
     loadContext: aiChatServices.loadContext || loadPostgresAiChatContext,
   }));
   app.use('/api', createPostgresHomepageRouter({ database: normalizedDatabase }));
+  app.use('/api/public', createPublicGuestRsvpRouter({ database: normalizedDatabase }));
   const postRouters = createPostRouters({ database: normalizedDatabase });
   app.use('/api/public', postRouters.publicRouter);
   app.use('/api/customer/posts', requirePlatformRole('customer'), postRouters.customerRouter);
@@ -296,24 +301,28 @@ export function createApp({
   app.use('/api/admin', createPostgresAdminSettingsRouter({ database: normalizedDatabase }));
   app.use('/api/platform', requirePlatformAvailable, createPostgresMarketplaceRouter({ database: normalizedDatabase }));
   app.use('/api/platform/event-planning', requirePlatformAvailable,
-    requirePlatformRole('customer', 'organizer'),
+    requirePlatformRoleOrProviderCapability('customer', 'events'),
     createPostgresEventGuestsRouter({
       database: normalizedDatabase,
       emailSender: notificationEmailSender,
       frontendUrl: guestInvitationFrontendUrl,
     }));
-  app.use('/api/public', createPublicGuestRsvpRouter({ database: normalizedDatabase }));
   app.use('/api/platform', requirePlatformAvailable, postgresBookingRouters.platform);
-  app.use('/api/vendor', requirePlatformAvailable, requirePlatformRole('vendor'), postgresBookingRouters.vendor);
+  app.use('/api/vendor', requirePlatformAvailable, requireProviderCapability('services'), postgresBookingRouters.vendor);
   app.use('/api/vendor', requirePlatformAvailable,
     createPostgresVendorRouter({ database: normalizedDatabase, storage }));
-  app.use('/api/customer', requirePlatformAvailable, requirePlatformRole('customer', 'organizer'), createPostgresMarketplaceRouter({ database: normalizedDatabase }));
-  app.use('/api/customer', requirePlatformAvailable, requirePlatformRole('customer', 'organizer'), postgresBookingRouters.customer);
-  app.use('/api/customer', requirePlatformAvailable, requirePlatformRole('customer', 'organizer'),
+  app.use('/api/customer', requirePlatformAvailable,
+    requirePlatformRoleOrProviderCapability('customer', 'events'),
+    createPostgresMarketplaceRouter({ database: normalizedDatabase }));
+  app.use('/api/customer', requirePlatformAvailable,
+    requirePlatformRoleOrProviderCapability('customer', 'events'), postgresBookingRouters.customer);
+  app.use('/api/customer', requirePlatformAvailable,
+    requirePlatformRoleOrProviderCapability('customer', 'events'),
     postgresCustomerPaymentsRouter);
-  app.use('/api/customer', requirePlatformAvailable, requirePlatformRole('customer', 'organizer'),
+  app.use('/api/customer', requirePlatformAvailable,
+    requirePlatformRoleOrProviderCapability('customer', 'events'),
     createPostgresCustomerAccountRouter({ database: normalizedDatabase }));
-  app.use('/api/platform/organizer', requirePlatformAvailable, requirePlatformRole('organizer'),
+  app.use('/api/platform/organizer', requirePlatformAvailable, requireProviderCapability('events'),
     createPostgresOrganizerPlanningRouter({ database: normalizedDatabase }));
   app.use('/api/platform/profile/photo', requirePlatformAvailable,
     createPostgresProfilePhotoRouter({ database: normalizedDatabase, storage }));

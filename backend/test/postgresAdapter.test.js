@@ -70,6 +70,26 @@ test('database normalization wraps frozen PostgreSQL adapters without mutating t
   assert.equal(result.rowCount, 1);
 });
 
+test('database normalization does not retry PostgreSQL errors with legacy placeholders', async () => {
+  const sqlError = Object.assign(new Error('syntax error at or near "::"'), { code: '42601' });
+  const statements = [];
+  const database = normalizeDatabaseAdapter(Object.freeze(createPostgresAdapter({
+    async connect() {
+      return {
+        async query(text, values) {
+          statements.push({ text, values });
+          throw sqlError;
+        },
+        release() {},
+      };
+    },
+  })));
+  const sql = 'SELECT $1::date AS selected_date';
+
+  await assert.rejects(database.query(sql, ['2026-01-01']), (error) => error === sqlError);
+  assert.deepEqual(statements, [{ text: sql, values: ['2026-01-01'] }]);
+});
+
 test('database normalization leaves the shared PostgreSQL pool proxy intact', () => {
   assert.strictEqual(normalizeDatabaseAdapter(pool), pool);
 });

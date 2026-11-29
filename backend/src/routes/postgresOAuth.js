@@ -11,6 +11,7 @@ import {
 import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { OAuthProviderError, createOAuthProviderService } from '../lib/oauthProviders.js';
 import { normalizeDatabaseAdapter } from '../db.js';
+import { getMainRoleName } from '../lib/rbac.js';
 
 const stateLifetimeMs = 10 * 60 * 1000;
 const supportedProviders = new Set(['google', 'microsoft']);
@@ -126,19 +127,16 @@ async function getPrimaryRole(database, userId) {
      JOIN roles r ON r.id = ur.role_id
      WHERE u.id = $1
      ORDER BY r.is_active DESC,
-       CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 1
-            WHEN LOWER(r.name) = 'organizer' THEN 2
-            WHEN LOWER(r.name) = 'vendor' THEN 3
-            WHEN LOWER(r.name) = 'customer' THEN 4 ELSE 5 END
+       CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
+            WHEN LOWER(r.name) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
+            WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
      LIMIT 1`,
     [userId],
   );
   const user = result.rows[0];
   if (!user || user.status !== 'active' || !user.role_is_active) return null;
-  const role = user.is_admin || ['admin', 'administrator'].includes(user.role)
-    ? 'admin'
-    : user.role;
-  if (!['admin', 'organizer', 'vendor', 'customer'].includes(role)) return null;
+  const role = getMainRoleName(user.is_admin ? 'admin' : user.role);
+  if (!['admin', 'provider', 'customer'].includes(role)) return null;
   return { ...user, role };
 }
 
@@ -223,14 +221,6 @@ async function completeLogin(database, req, identity, state, oauthService) {
       };
     }
 
-    if (user.role === 'vendor') {
-      await tx.query(
-        `INSERT INTO vendor_profiles (user_id, business_name)
-         VALUES ($1, $2)
-         ON CONFLICT (user_id) DO NOTHING`,
-        [user.id, user.full_name],
-      );
-    }
     await tx.query('UPDATE users SET email_verified = TRUE WHERE id = $1', [user.id]);
     await tx.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
     const sessionToken = await createSession(tx, user.id, rememberMe);

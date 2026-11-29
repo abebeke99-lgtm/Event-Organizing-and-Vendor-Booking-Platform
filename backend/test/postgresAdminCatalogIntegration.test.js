@@ -10,6 +10,7 @@ import { requireAdmin } from '../src/middleware/requireAdmin.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
 import { runPostgresMigrations } from '../src/lib/postgresMigrate.js';
 import { createPostgresAdminCatalogRouter } from '../src/routes/postgresAdminCatalog.js';
+import { createAdminPermissionFixture } from './adminPermissionFixture.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 
@@ -43,12 +44,10 @@ test('Neon admin catalog routes enforce private verification access and manage c
     await runPostgresMigrations(database, { allowedMigrations: ['012_postgres_admin_catalog.sql'] });
     await runPostgresMigrations(database, { allowedMigrations: ['012_postgres_admin_catalog.sql'] });
     await database.inTransaction(async (client) => {
-      const adminRole = await client.query(
-        `INSERT INTO roles (name, description, is_admin, is_active)
-         VALUES ($1, 'Temporary catalog integration administrator', TRUE, TRUE) RETURNING id`,
-        [adminRoleName],
-      );
-      adminRoleId = adminRole.rows[0].id;
+      adminRoleId = await createAdminPermissionFixture(client, {
+        name: adminRoleName,
+        description: 'Temporary catalog integration administrator',
+      });
       const memberRole = await client.query(
         `INSERT INTO roles (name, description, is_admin, is_active)
          VALUES ($1, 'Temporary catalog integration member', FALSE, TRUE) RETURNING id`,

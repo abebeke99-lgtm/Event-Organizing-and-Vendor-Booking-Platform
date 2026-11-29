@@ -4,6 +4,7 @@ export const postgresApplicationTables = Object.freeze([
   'permissions',
   'user_roles',
   'role_permissions',
+  'provider_role_migration_history',
   'admin_sessions',
   'user_sessions',
   'password_reset_tokens',

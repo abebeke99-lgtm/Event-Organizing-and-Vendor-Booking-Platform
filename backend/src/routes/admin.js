@@ -25,7 +25,6 @@ import {
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
-import { ensureVendorProfile } from '../lib/marketplace.js';
 import {
   getProfilePhoto,
   MAX_PROFILE_PHOTO_BYTES,
@@ -56,7 +55,7 @@ const categoryImageParser = express.raw({
   limit: MAX_PROFILE_PHOTO_BYTES,
 });
 const idSchema = z.coerce.number().int().positive();
-const adminCreatableRoles = new Set(['customer', 'organizer']);
+const adminCreatableRoles = new Set(['customer', 'provider']);
 const adminEmailChangeRateLimit = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -1557,6 +1556,8 @@ router.post('/users', async (req, res, next) => {
     password: z.string().min(8).max(128),
     confirm_password: z.string().min(8).max(128),
     role_id: z.coerce.number().int().positive(),
+    business_name: z.string().trim().min(2).max(160).optional(),
+    category_id: z.coerce.number().int().positive().optional(),
     status: z.enum(['active', 'suspended']).optional().default('active'),
   }).strict().safeParse(req.body);
 
@@ -1571,7 +1572,14 @@ router.post('/users', async (req, res, next) => {
     const id = await inDatabaseTransaction(database, async (db) => {
       const [[role]] = await db.execute('SELECT id, name FROM roles WHERE id = ? AND is_active = TRUE AND is_admin = FALSE FOR UPDATE', [parsed.data.role_id]);
       if (!role || !adminCreatableRoles.has(String(role.name).toLowerCase())) {
-        throw Object.assign(new Error('Administrator-created accounts must use the Customer or Organizer role.'), { status: 400 });
+        throw Object.assign(new Error('Administrator-created accounts must use the Customer or Provider role.'), { status: 400 });
+      }
+      const roleName = String(role.name).toLowerCase();
+      const hasProviderProfileDetails = parsed.data.business_name !== undefined
+        || parsed.data.category_id !== undefined;
+      if (roleName === 'provider' && hasProviderProfileDetails
+        && (!parsed.data.business_name || !parsed.data.category_id)) {
+        throw Object.assign(new Error('Provider business name and category must be provided together.'), { status: 400 });
       }
       const [[existing]] = await db.execute('SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1', [parsed.data.email]);
       if (existing) throw Object.assign(new Error('An account with this email already exists.'), { status: 409 });
@@ -1584,8 +1592,11 @@ router.post('/users', async (req, res, next) => {
         [parsed.data.full_name, parsed.data.email, parsed.data.phone || null, passwordHash, parsed.data.status],
       );
       await db.execute('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [created.insertId, parsed.data.role_id]);
-      if (String(role.name).toLowerCase() === 'vendor') {
-        await ensureVendorProfile(created.insertId, parsed.data.full_name, db);
+      if (roleName === 'provider' && hasProviderProfileDetails) {
+        await db.execute(
+          'INSERT INTO vendor_profiles (user_id, business_name, category_id, verification_status) VALUES (?, ?, ?, \'pending\')',
+          [created.insertId, parsed.data.business_name, parsed.data.category_id],
+        );
       }
       // Note: username is not stored as a column; it was accepted from the form for compatibility
       await writeAudit(db, { actorId: req.admin.id, action: 'user.created', entityType: 'user', entityId: created.insertId, details: { role: role.name, status: parsed.data.status }, ip: req.ip });
@@ -2763,7 +2774,11 @@ router.get('/events/options', async (req, res, next) => {
        FROM users u
        JOIN user_roles ur ON ur.user_id = u.id
        JOIN roles r ON r.id = ur.role_id
-       WHERE u.status = 'active' AND r.is_active = TRUE AND LOWER(r.name) IN ('organizer', 'customer')
+       WHERE u.status = 'active' AND r.is_active = TRUE
+         AND LOWER(r.name) IN (
+           'organizer', 'event organizer', 'event_organizer', 'event-organizer',
+           'vendor', 'provider', 'customer'
+         )
        ORDER BY u.full_name, u.id`,
     );
     const [categories] = await database.execute(
@@ -2857,7 +2872,10 @@ router.post('/events', async (req, res, next) => {
          JOIN user_roles ur ON ur.user_id = u.id
          JOIN roles r ON r.id = ur.role_id
          WHERE u.id = ? AND u.status = 'active' AND r.is_active = TRUE
-           AND LOWER(r.name) IN ('organizer', 'customer')
+           AND LOWER(r.name) IN (
+             'organizer', 'event organizer', 'event_organizer', 'event-organizer',
+             'vendor', 'provider', 'customer'
+           )
          LIMIT 1 FOR UPDATE`,
         [event.organizer_id],
       );

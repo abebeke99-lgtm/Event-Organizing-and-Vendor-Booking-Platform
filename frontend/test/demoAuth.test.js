@@ -45,10 +45,10 @@ test('predefined demo credentials resolve only for exact mock passwords', () => 
   assert.equal(findDemoLogin('admin', 'AdminDemo123')?.role, 'admin');
   assert.equal(findDemoLogin('CUSTOMER@DEMO.EVENTHUB', 'CustomerDemo12')?.role, 'customer');
   assert.equal(findDemoLogin('customer', 'CustomerDemo12')?.role, 'customer');
-  assert.equal(findDemoLogin('organizer@demo.eventhub', 'Organizer12Ab')?.role, 'organizer');
-  assert.equal(findDemoLogin('organizer', 'Organizer12Ab')?.role, 'organizer');
-  assert.equal(findDemoLogin('vendor@demo.eventhub', 'VendorDemo12')?.role, 'vendor');
-  assert.equal(findDemoLogin('vendor', 'VendorDemo12')?.role, 'vendor');
+  assert.equal(findDemoLogin('provider@demo.eventhub', 'Provider12Ab')?.role, 'provider');
+  assert.equal(findDemoLogin('provider', 'Provider12Ab')?.role, 'provider');
+  assert.equal(findDemoLogin('vendor@demo.eventhub', 'VendorDemo12')?.role, 'provider');
+  assert.equal(findDemoLogin('vendor', 'VendorDemo12')?.role, 'provider');
   assert.equal(findDemoLogin('vendor@demo.eventhub', 'wrong-password'), null);
 });
 

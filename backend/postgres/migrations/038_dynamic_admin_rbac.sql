@@ -1,24 +1,9 @@
 ALTER TABLE roles
   ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT FALSE;
 
-WITH protected_role AS (
-  SELECT id
-  FROM roles
-  WHERE is_admin = TRUE
-    AND LOWER(name) IN ('admin', 'administrator')
-  ORDER BY CASE WHEN LOWER(name) = 'admin' THEN 0 ELSE 1 END, id
-  LIMIT 1
-)
-UPDATE roles
-SET is_super_admin = (id = (SELECT id FROM protected_role))
-WHERE is_admin = TRUE;
-
 CREATE UNIQUE INDEX IF NOT EXISTS uq_roles_single_super_admin
   ON roles (is_super_admin)
   WHERE is_super_admin = TRUE;
-
-CREATE INDEX IF NOT EXISTS idx_user_roles_role_user
-  ON user_roles (role_id, user_id);
 
 INSERT INTO permissions (permission_key, description)
 SELECT module.key || '.' || action.key,
@@ -48,4 +33,95 @@ CROSS JOIN (VALUES
   ('export', 'Export'),
   ('manage', 'Manage')
 ) AS action(key, label)
+ON CONFLICT (permission_key) DO NOTHING;
+
+INSERT INTO permissions (permission_key, description)
+SELECT permission_key, INITCAP(REPLACE(permission_key, '.', ' '))
+FROM (VALUES
+  ('dashboard.analytics'),
+  ('dashboard.reports'),
+  ('users.activate'),
+  ('users.deactivate'),
+  ('users.suspend'),
+  ('users.restore'),
+  ('users.assign_role'),
+  ('users.manage_permissions'),
+  ('users.manage'),
+  ('users.lock'),
+  ('roles.activate'),
+  ('roles.deactivate'),
+  ('roles.assign_permissions'),
+  ('roles.view_history'),
+  ('roles.permissions.manage'),
+  ('permissions.view'),
+  ('permissions.create'),
+  ('permissions.edit'),
+  ('permissions.delete'),
+  ('permissions.assign'),
+  ('permissions.revoke'),
+  ('events.publish'),
+  ('events.unpublish'),
+  ('events.reject'),
+  ('events.manage_all'),
+  ('vendors.verify'),
+  ('vendors.reject'),
+  ('vendors.manage'),
+  ('vendors.suspend'),
+  ('vendors.restore'),
+  ('services.view'),
+  ('services.create'),
+  ('services.edit'),
+  ('services.delete'),
+  ('services.approve'),
+  ('services.reject'),
+  ('services.publish'),
+  ('services.manage_own'),
+  ('bookings.cancel'),
+  ('bookings.reject'),
+  ('bookings.manage_status'),
+  ('bookings.view_all'),
+  ('bookings.moderate'),
+  ('quotations.view'),
+  ('quotations.create'),
+  ('quotations.edit'),
+  ('quotations.approve'),
+  ('quotations.reject'),
+  ('quotations.manage'),
+  ('payments.process'),
+  ('payments.manage'),
+  ('payments.approve'),
+  ('payments.refund'),
+  ('payments.reports'),
+  ('payments.create'),
+  ('payments.edit'),
+  ('payments.delete'),
+  ('categories.view'),
+  ('categories.create'),
+  ('categories.edit'),
+  ('categories.delete'),
+  ('content.view'),
+  ('content.create'),
+  ('content.edit'),
+  ('content.delete'),
+  ('content.publish'),
+  ('content.manage'),
+  ('messages.view'),
+  ('messages.send'),
+  ('messages.delete'),
+  ('reviews.view'),
+  ('reviews.create'),
+  ('reviews.edit'),
+  ('reviews.delete'),
+  ('reviews.moderate'),
+  ('reports.generate'),
+  ('settings.manage'),
+  ('system.manage'),
+  ('system.security'),
+  ('system.settings.manage'),
+  ('system.modules.manage'),
+  ('system.security.manage'),
+  ('audit_logs.export'),
+  ('contact.manage'),
+  ('complaints.manage')
+) AS required_permissions(permission_key)
 ON CONFLICT (permission_key) DO NOTHING;

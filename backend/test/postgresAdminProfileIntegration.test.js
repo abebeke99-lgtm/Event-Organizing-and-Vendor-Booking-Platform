@@ -7,6 +7,7 @@ import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
+import { createAdminPermissionFixture } from './adminPermissionFixture.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 
@@ -22,13 +23,14 @@ test('Neon administrator profile APIs update profiles, rotate passwords, and ver
   const nextEmail = `pg-admin-profile-new-${suffix}@example.invalid`;
   const otp = '123456';
   let userId;
+  let adminRoleId;
   let server;
 
   try {
-    const adminRole = (await database.runtimeAdapter.query(
-      'SELECT id FROM roles WHERE is_admin = TRUE AND is_active = TRUE LIMIT 1',
-    )).rows[0];
-    assert.ok(adminRole, 'an active administrator role must exist');
+    adminRoleId = await createAdminPermissionFixture(database.runtimeAdapter, {
+      name: `pg-admin-profile-role-${suffix}`,
+      description: 'Temporary administrator profile integration role',
+    });
 
     userId = (await database.runtimeAdapter.query(
       `INSERT INTO users (full_name, email, password_hash)
@@ -37,7 +39,7 @@ test('Neon administrator profile APIs update profiles, rotate passwords, and ver
     )).rows[0].id;
     await database.runtimeAdapter.query(
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
-      [userId, adminRole.id],
+      [userId, adminRoleId],
     );
     await database.runtimeAdapter.query(
       `INSERT INTO admin_sessions (token_hash, user_id, expires_at)
@@ -72,10 +74,10 @@ test('Neon administrator profile APIs update profiles, rotate passwords, and ver
 
     const patched = await request('/profile', {
       method: 'PATCH',
-      body: JSON.stringify({ full_name: 'Updated Neon Administrator', phone: '555-0199' }),
+      body: JSON.stringify({ full_name: 'Updated Neon Administrator', phone: '+1 (202) 555-0199' }),
     });
     assert.equal(patched.status, 200);
-    assert.equal((await patched.json()).user.phone, '555-0199');
+    assert.equal((await patched.json()).user.phone, '+12025550199');
 
     const changedPassword = await request('/profile/password', {
       method: 'POST',
@@ -138,6 +140,7 @@ test('Neon administrator profile APIs update profiles, rotate passwords, and ver
         await database.runtimeAdapter.query('DELETE FROM user_roles WHERE user_id = $1', [userId]);
         await database.runtimeAdapter.query('DELETE FROM users WHERE id = $1', [userId]);
       }
+      if (adminRoleId) await database.runtimeAdapter.query('DELETE FROM roles WHERE id = $1', [adminRoleId]);
       await database.close();
     }
   }

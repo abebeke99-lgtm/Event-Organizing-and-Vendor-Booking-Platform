@@ -3,25 +3,24 @@ import axios from 'axios';
 import { io } from 'socket.io-client';
 import { LockKeyhole, Mail } from 'lucide-react';
 import apiClient from './api/axios.js';
-import AdminOfficeLocationSettings from './AdminOfficeLocationSettings.jsx';
-import { Activity, ArrowLeft, ArrowRight, Award, BadgeCheck, BarChart3, Bell, BookOpen, BriefcaseBusiness, Building2, Cake, CalendarDays, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, ClipboardCheck, ClipboardList, Clock3, Compass, CreditCard, ExternalLink, Eye, EyeOff, GraduationCap, Heart, History, Image, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Menu, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, RotateCcw, Search, Send, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Trophy, User, UserCircle, UserPlus, UserRound, Users, Wallet, X } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, Award, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, CreditCard, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Image, Inbox, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, RotateCcw, Search, Send, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Trophy, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, X } from 'lucide-react';
 import {
   INQUIRY_TYPES,
   buildContactInfo,
   getContactSubmissionFieldErrors,
   getContactSubmissionReference,
+  getContactSubmissionEmailStatus,
   validateContactForm,
 } from './contactUtils.js';
 import GoogleOfficeMap from './components/GoogleOfficeMap.jsx';
 import {
   formatOfficeAddress,
-  getGoogleMapsLinks,
   isValidOfficeCoordinates,
 } from './officeLocationUtils.js';
 import { formatEventBudget, formatEventDate, formatEventDateOnly, formatEventTime } from './eventUtils.js';
 import { formatNotificationBadgeCount, getLanguage, setLanguage, setPlatformDefaultLanguage, translate, translateText, useLanguage } from './language.js';
 import { setTheme, useTheme } from './theme.js';
-import { summarizeOrganizerDashboard } from './organizerDashboardUtils.js';
+import { summarizeProviderEventDashboard } from './providerEventDashboardUtils.js';
 import {
   clearPlatformSessionHint,
   createAuthSessionLoader,
@@ -32,13 +31,16 @@ import {
   adminPathForSlug,
   adminPermissionForSlug,
   adminSlugFromPath,
+  firstAuthorizedAdminSlug,
   filterAdminMenuItems,
   hasAdminPermission,
 } from './adminNavigation.js';
+import { providerNavigation } from './providerNavigation.js';
 import {
   authenticateAdministrator,
   authenticatePlatformUser,
   dashboardPathForRole,
+  mainRoleForRole,
   getAdministratorSessionExpiredRedirect,
 } from './adminAuthentication.js';
 import { withStableKeys } from './listKeys.js';
@@ -58,6 +60,7 @@ import PublicNavigation from './PublicNavigation.jsx';
 import aboutHeroImage from './assets/auth-bg.jpg';
 import { getEventCategoryTranslationKey, getListingFiltersFromPath, validateCategoryName } from './publicNavigationUtils.js';
 import PostsFeed, { PostDetailPage } from './PostsFeed.jsx';
+import MapSection from './components/MapSection.jsx';
 const CompareVendorsPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ CompareVendorsPage }) => ({ default: CompareVendorsPage })));
 const EventCalendarPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ EventCalendarPage }) => ({ default: EventCalendarPage })));
 const MyFavoritesPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ MyFavoritesPage }) => ({ default: MyFavoritesPage })));
@@ -65,7 +68,7 @@ const PopularVenuesPage = React.lazy(() => import('./NavigationFeatures.jsx').th
 const RecentlyViewedPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ RecentlyViewedPage }) => ({ default: RecentlyViewedPage })));
 const RecommendationsPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ RecommendationsPage }) => ({ default: RecommendationsPage })));
 import { getComparedServiceIds, getComparedVendorIds, toggleComparedService, toggleComparedVendor } from './navigationFeatureUtils.js';
-import { clearDemoSession, isValidDemoPassword, readDemoProfile, readDemoSession, saveDemoAccount, saveDemoProfile, saveDemoSession } from './utils/demoAuth.js';
+import { clearDemoSession, isValidDemoPassword, normalizeDemoProfile, readDemoProfile, readDemoSession, saveDemoAccount, saveDemoProfile, saveDemoSession } from './utils/demoAuth.js';
 import { readDemoProfilePhoto, removeDemoProfilePhoto, saveDemoProfilePhoto } from './utils/demoProfileStorage.js';
 import { buildOAuthStartUrl, getConfiguredOAuthProviders } from './oauthProviders.js';
 import { getRegistrationPasswordValidation, isValidRegistrationPhone, validateRegistrationForm } from './registrationValidation.js';
@@ -73,9 +76,9 @@ const pageModules = () => import('./pages/index.jsx');
 const EventCountdown = React.lazy(() => pageModules().then(({ EventCountdown }) => ({ default: EventCountdown })));
 const EventDetailsPage = React.lazy(() => pageModules().then(({ EventDetailsPage }) => ({ default: EventDetailsPage })));
 const MyEventBookingsPage = React.lazy(() => pageModules().then(({ MyEventBookingsPage }) => ({ default: MyEventBookingsPage })));
-const OrganizerEventsManager = React.lazy(() => pageModules().then(({ OrganizerEventsManager }) => ({ default: OrganizerEventsManager })));
-const OrganizerWorkspace = React.lazy(() => import('./dashboards/organizer/index.jsx').then(({ OrganizerWorkspace }) => ({ default: OrganizerWorkspace })));
-const VendorWorkspace = React.lazy(() => import('./dashboards/vendor/index.jsx').then(({ VendorWorkspace }) => ({ default: VendorWorkspace })));
+const ProviderEventsManager = React.lazy(() => pageModules().then(({ ProviderEventsManager }) => ({ default: ProviderEventsManager })));
+const ProviderEventWorkspace = React.lazy(() => import('./ProviderEventWorkspace.jsx'));
+const ProviderServiceWorkspace = React.lazy(() => import('./ProviderServiceWorkspace.jsx'));
 const CustomerWorkspace = React.lazy(() => import('./dashboards/customer/index.jsx').then(({ CustomerWorkspace }) => ({ default: CustomerWorkspace })));
 const CustomerBookingDetailsPage = React.lazy(() => import('./dashboards/customer/index.jsx').then(({ CustomerBookingDetailsPage }) => ({ default: CustomerBookingDetailsPage })));
 const ServiceCategoriesPage = React.lazy(() => pageModules().then(({ ServiceCategoriesPage }) => ({ default: ServiceCategoriesPage })));
@@ -87,8 +90,8 @@ import {
   createCustomerDashboardOverviewRequests,
   getCustomerDashboardEndpoints,
 } from './customerDashboardData.js';
-import { createOrganizerDashboardOverviewRequests } from './organizerDashboardData.js';
-import { getVendorDashboardEndpoints } from './vendorDashboardData.js';
+import { createProviderEventDashboardOverviewRequests } from './providerEventDashboardData.js';
+import { getProviderServiceDashboardEndpoints } from './providerServiceDashboardData.js';
 import { requestDashboardData } from './dashboardRequests.js';
 const AdminUserManagement = React.lazy(() => import('./AdminUserManagement.jsx'));
 const AdminRoleManagement = React.lazy(() => import('./AdminRoleManagement.jsx'));
@@ -112,24 +115,31 @@ import HomeHeroSlider from './HomeHeroSlider.jsx';
 import './vendorDirectory.css';
 
 const DEMO_AUTH_ENABLED = false;
-const menu = [
-  ['overview','Dashboard Overview',LayoutDashboard],
-  ['posts','Posts & Announcements',BookOpen],
-  ['users','User Management',Users],
-  ['events','Event Management',CalendarDays],
-  ['bookings','Booking Management',ClipboardList],
-  ['vendors','Vendor Management',Store],
-  ['payments','Payment Management',CreditCard],
-  ['reports','Reports & Analytics',BarChart3],
-  ['notifications','Notifications',Bell],
-  ['settings','System Settings',Settings],
-  ['audit-logs','Audit Logs',History],
-  ['messages','Contact Management',MessageSquareWarning],
-  ['roles','Role Management',Shield],
-  ['profile','Administrator Profile',UserCircle],
-  ['logout','Logout',LogOut],
+const menuGroups = [
+  {
+    id: 'main-menu',
+    label: 'nav.admin.mainMenu',
+    items: [
+      ['overview', 'nav.dashboard.overview', LayoutDashboard],
+      ['homepage-content', 'nav.admin.homepageContent', MonitorSmartphone],
+      ['posts', 'nav.admin.posts', BookOpen],
+      ['users', 'nav.dashboard.userManagement', Users],
+      ['vendors', 'nav.admin.vendorManagement', Store],
+      ['vendor-verification', 'nav.dashboard.vendorVerification', BadgeCheck],
+      ['categories', 'nav.admin.categories', Tags],
+      ['events', 'nav.dashboard.eventManagement', CalendarDays],
+      ['bookings', 'nav.dashboard.bookingManagement', ClipboardList],
+      ['payments', 'nav.admin.paymentManagement', CreditCard],
+      ['refunds', 'nav.admin.refunds', RotateCcw],
+      ['reports', 'nav.admin.reportsAnalytics', BarChart3],
+      ['notifications', 'nav.dashboard.notifications', Bell],
+      ['messages', 'nav.dashboard.contactMessages', Mail],
+      ['settings', 'nav.dashboard.systemSettings', Settings],
+      ['audit-logs', 'nav.dashboard.auditLogs', History],
+    ],
+  },
 ];
-const menuGroups = [{ id: 'admin', label: '', items: menu }];
+const menu = menuGroups.flatMap((group) => group.items);
 const staticAdminMenuGroups = menuGroups;
 const modules = {
   users:{title:'User Management', endpoint:'users', columns:['id','full_name','email','phone','roles','status','created_at'], fields:[['full_name','Full name','text'],['email','Email','email'],['phone','Phone','text']], create:true, actions:['role','status']},
@@ -151,12 +161,12 @@ function canRoleAccessPath(role, path) {
   const destination = String(path || '');
   if (!destination.startsWith('/') || destination.startsWith('//')) return false;
   const pathname = destination.split('?')[0];
-  if (/^\/admin(?:\/|$)/.test(pathname)) return role === 'admin';
-  if (/^\/organizer\/dashboard(?:\/|$)/.test(pathname)) return role === 'organizer';
-  if (/^\/vendor\/dashboard(?:\/|$)/.test(pathname)) return role === 'vendor';
+  const mainRole = mainRoleForRole(role);
+  if (/^\/admin(?:\/|$)/.test(pathname)) return mainRole === 'admin';
+  if (/^\/provider\/dashboard(?:\/|$)/.test(pathname)) return mainRole === 'provider';
   if (/^\/customer\/(?:dashboard|bookings)(?:\/|$)/.test(pathname)
-    || pathname === '/my-bookings' || pathname === '/my-favorites') return role === 'customer';
-  if (/^\/ai-chat(?:\/|$)/.test(pathname)) return ['customer', 'organizer', 'vendor'].includes(role);
+    || pathname === '/my-bookings' || pathname === '/my-favorites') return mainRole === 'customer';
+  if (/^\/ai-chat(?:\/|$)/.test(pathname)) return ['customer', 'provider'].includes(mainRole);
   return false;
 }
 
@@ -168,7 +178,10 @@ const dashboardMenuIcons = {
   bookings: ClipboardList,
   history: History,
   events: CalendarDays,
+  calendar: CalendarRange,
+  guests: Users,
   favorites: Heart,
+  'saved-services': Bookmark,
   quotations: MessageSquareWarning,
   payments: Wallet,
   messages: MessageSquareWarning,
@@ -179,11 +192,17 @@ const dashboardMenuIcons = {
   settings: Settings,
   verification: BadgeCheck,
   'add-edit-services': BriefcaseBusiness,
+  'manage-quotations': FileText,
   pricing: CreditCard,
-  availability: CalendarDays,
+  availability: CalendarCheck,
   requests: ClipboardList,
-  confirmed: ClipboardList,
+  confirmed: CircleCheck,
   reports: ChartNoAxesCombined,
+  budget: Calculator,
+  inbox: Inbox,
+  messagesSquare: MessagesSquare,
+  walletCards: WalletCards,
+  userRoundCog: UserRoundCog,
 };
 
 function AuthBrand({ showEventHubLogo = true }) {
@@ -192,16 +211,33 @@ function AuthBrand({ showEventHubLogo = true }) {
   </div>;
 }
 
-function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileOpen, onCloseMobile, language, className = '', customerUser, onLogout, flat = false }) {
-  const sidebarRef = useRef(null);
+function Sidebar({ roleTitle, groups, activePage, onNavigate, onToggle, collapsed, mobileOpen, onCloseMobile, language, className = '', customerUser, adminUser, providerUser, onLogout, flat = false, showAllGroupsWhenCollapsed = false }) {
+  const authSessionState = useAuthSessionSnapshot();
   const isFlat = flat || groups.length === 1 && !groups[0].label;
-  const [expandedGroups, setExpandedGroups] = useState(() => Object.fromEntries(groups.map((group) => [group.id, true])));
-  const [flyout, setFlyout] = useState(null);
+  const activeGroupId = groups.find((group) => group.items.some(([itemId]) => itemId === activePage))?.id;
+  const [expandedGroups, setExpandedGroups] = useState(() => Object.fromEntries(groups.map((group) => [group.id, group.id === activeGroupId])));
   const [pendingVendorCount, setPendingVendorCount] = useState(null);
   const [vendorCountError, setVendorCountError] = useState('');
+  const canViewVendorVerifications = hasAdminPermission(authSessionState.user, 'vendors.approve');
+
+  useEffect(() => {
+    const nextActiveGroupId = groups.find((group) => group.items.some(([itemId]) => itemId === activePage))?.id;
+    if (!nextActiveGroupId) return;
+    setExpandedGroups((current) => {
+      if (Object.keys(current).length === groups.length
+        && groups.every((group) => (current[group.id] === true) === (group.id === nextActiveGroupId))) return current;
+      return Object.fromEntries(groups.map((group) => [group.id, group.id === nextActiveGroupId]));
+    });
+  }, [activePage, groups]);
 
   useEffect(() => {
     if (!/admin/i.test(roleTitle)) return undefined;
+    if (authSessionState.status !== 'authenticated') return undefined;
+    if (!canViewVendorVerifications) {
+      setPendingVendorCount(null);
+      setVendorCountError('');
+      return undefined;
+    }
     const controller = new AbortController();
     api('/admin/vendor-verification?status=pending&page=1&pageSize=1', { signal: controller.signal })
       .then((response) => {
@@ -217,58 +253,50 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
         }
       });
     return () => controller.abort();
-  }, [roleTitle]);
+  }, [roleTitle, authSessionState.status, canViewVendorVerifications]);
 
   useEffect(() => {
     function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        setFlyout(null);
-        if (window.matchMedia('(max-width: 760px)').matches) onCloseMobile();
-      }
-    }
-    function handlePointerDown(event) {
-      if (flyout && !sidebarRef.current?.contains(event.target)) setFlyout(null);
+      if (event.key === 'Escape' && window.matchMedia('(max-width: 760px)').matches) onCloseMobile();
     }
     document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('pointerdown', handlePointerDown);
-    };
-  }, [flyout, onCloseMobile]);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onCloseMobile]);
 
-  function toggleGroup(event, group) {
-    if (collapsed && group.flyoutWhenCollapsed && !window.matchMedia('(max-width: 760px)').matches) {
-      const currentFlyout = flyout?.groupId === group.id;
-      setExpandedGroups((current) => ({ ...current, [group.id]: true }));
-      setFlyout(currentFlyout ? null : { groupId: group.id, top: event.currentTarget.getBoundingClientRect().top });
-      return;
-    }
-    const shouldExpand = !expandedGroups[group.id];
+  function toggleGroup(group) {
+    const shouldExpand = expandedGroups[group.id] === false;
     setExpandedGroups((current) => ({ ...current, [group.id]: shouldExpand }));
-    setFlyout(null);
   }
 
-  function renderItems(items, flyoutItems = false) {
+  function renderItems(items) {
     return items.map(([id, label, Icon, badgeCount]) => {
-      const ItemIcon = Icon || dashboardMenuIcons[id] || LayoutDashboard;
+      const baseId = id.slice(id.lastIndexOf(':') + 1);
+      const ItemIcon = Icon || dashboardMenuIcons[id] || dashboardMenuIcons[baseId] || LayoutDashboard;
       const accessibleLabel = translate(label, language);
       const unreadCount = Number(badgeCount) || 0;
       const verificationBadge = id === 'vendor-verification' && pendingVendorCount > 0;
       const verificationStatus = id === 'vendor-verification' && vendorCountError ? vendorCountError : '';
       return <button key={id} className={`nav-item ${activePage === id ? 'active' : ''}`} title={verificationStatus || accessibleLabel} data-tooltip={accessibleLabel} aria-label={verificationBadge ? `${accessibleLabel}, ${pendingVendorCount} pending applications` : verificationStatus ? `${accessibleLabel}, ${verificationStatus}` : unreadCount ? `${accessibleLabel}, ${unreadCount} unread` : accessibleLabel} aria-current={activePage === id ? 'page' : undefined} onClick={() => {
-        setFlyout(null);
         onNavigate(id);
         if (window.matchMedia('(max-width: 760px)').matches) onCloseMobile();
-      }}><ItemIcon size={18}/><span>{accessibleLabel}</span>{unreadCount > 0 && <span className="nav-item-badge" aria-label={`${unreadCount} unread`}>{formatNotificationBadgeCount(unreadCount)}</span>}{!flyoutItems && verificationBadge && <span className="nav-dot" aria-label={`${pendingVendorCount} pending vendor applications`} title={`${pendingVendorCount} pending vendor applications`}/>}</button>;
+      }}><ItemIcon size={18}/><span>{accessibleLabel}</span>{unreadCount > 0 && <span className="nav-item-badge" aria-label={`${unreadCount} unread`}>{formatNotificationBadgeCount(unreadCount)}</span>}{verificationBadge && <span className="nav-dot" aria-label={`${pendingVendorCount} pending vendor applications`} title={`${pendingVendorCount} pending vendor applications`}/>}</button>;
     });
   }
 
-  return <aside ref={sidebarRef} className={`sidebar role-dashboard-sidebar ${className} ${mobileOpen ? 'open' : ''}`} aria-label={`${roleTitle} ${translate('nav.dashboard.navigation', language)}`}>
+  return <aside className={`sidebar role-dashboard-sidebar ${className} ${mobileOpen ? 'open' : ''}`} aria-label={`${roleTitle} ${translate('nav.dashboard.navigation', language)}`}>
     <div className="sidebar-brand">
       <Logo className="sidebar-brand-logo" size="sm" variant="mono-white" />
       <Logo className="sidebar-brand-symbol" size="xs" variant="icon" />
-      <div className="sidebar-brand-copy"><strong>EventHub</strong><span>{roleTitle}</span></div>
+      <div className="sidebar-brand-copy">
+        <strong>{providerUser ? 'EH – EventHub' : 'EventHub'}</strong>
+        <span>{roleTitle}</span>
+      </div>
+      {(adminUser || providerUser) && <button className="sidebar-collapse-toggle" type="button" onClick={onToggle}
+        aria-label={translate(collapsed ? 'nav.admin.expandSidebar' : 'nav.admin.collapseSidebar', language)}
+        aria-expanded={!collapsed}
+        title={translate(collapsed ? 'nav.admin.expandSidebar' : 'nav.admin.collapseSidebar', language)}>
+        {collapsed ? <PanelLeftOpen size={17}/> : <PanelLeftClose size={17}/>}
+      </button>}
     </div>
     {customerUser && <section className="customer-sidebar-profile" aria-label="Customer account">
       <ProfilePhotoDisplay user={customerUser}/>
@@ -281,22 +309,66 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
       ? <div className="sidebar-group-items">{renderItems(groups.flatMap((group) => group.items))}</div>
       : groups.map((group) => {
       const groupLabel = translate(group.label, language);
-      return <div className={`nav-group ${group.flyoutWhenCollapsed ? 'has-collapsed-flyout' : 'nav-group-flat'}`} key={group.id}>
-      <button className="nav-group-toggle" type="button" title={groupLabel} data-tooltip={groupLabel} aria-label={`${groupLabel} ${translate('nav.dashboard.navigation', language)}`} aria-expanded={collapsed && !mobileOpen ? flyout?.groupId === group.id : Boolean(expandedGroups[group.id])} onClick={(event) => toggleGroup(event, group)}><span>{groupLabel}</span><span className="nav-group-indicator" aria-hidden="true">{collapsed && !mobileOpen ? <ChevronRight size={15}/> : expandedGroups[group.id] ? '−' : '+'}</span></button>
-      {expandedGroups[group.id] && <div className="sidebar-group-items">{renderItems(group.items)}</div>}
+      const isExpanded = expandedGroups[group.id] !== false;
+      return <div className="nav-group" key={group.id}>
+      <button className="nav-group-toggle" type="button" title={groupLabel} data-tooltip={groupLabel} aria-label={`${groupLabel} ${translate('nav.dashboard.navigation', language)}`} aria-expanded={isExpanded} onClick={() => toggleGroup(group)}><span>{groupLabel}</span><span className="nav-group-indicator" aria-hidden="true">{isExpanded ? '−' : '+'}</span></button>
+      {(isExpanded || showAllGroupsWhenCollapsed && collapsed && !mobileOpen) && <div className="sidebar-group-items">{renderItems(group.items)}</div>}
     </div>;
     })}</nav>
-    {flyout && (() => {
-      const group = groups.find((entry) => entry.id === flyout.groupId);
-      return group ? <div className="sidebar-flyout" style={{ top: `${Math.min(flyout.top, window.innerHeight - Math.min(group.items.length * 45 + 24, window.innerHeight - 24))}px` }} aria-label={`${translate(group.label, language)} ${translate('nav.dashboard.navigation', language)}`}>{renderItems(group.items, true)}</div> : null;
-    })()}
     {customerUser && <button className="customer-sidebar-logout" type="button" onClick={onLogout}><LogOut size={17}/><span>{translate('logout', language)}</span></button>}
+    {providerUser && <section className="provider-sidebar-account" aria-label="Provider account">
+      <div className="provider-sidebar-profile">
+        <ProfilePhotoDisplay user={providerUser}/>
+        <span>
+          <strong>{providerUser.full_name || providerUser.name || providerUser.email || 'EventHub Provider'}</strong>
+          <small>Provider</small>
+        </span>
+      </div>
+      <button className="provider-sidebar-logout" type="button" onClick={onLogout}>
+        <LogOut size={17}/>
+        <span>{translate('logout', language)}</span>
+      </button>
+    </section>}
+    {adminUser && <section className="admin-sidebar-account" aria-label="Administrator account">
+      {hasAdminPermission(adminUser, 'profile.view')
+        ? <button className={`admin-sidebar-profile ${activePage === 'profile' ? 'active' : ''}`} type="button" aria-label={translate('nav.admin.adminProfile', language)} title={translate('nav.admin.adminProfile', language)} aria-current={activePage === 'profile' ? 'page' : undefined} onClick={() => onNavigate('profile')}>
+          <ProfilePhotoDisplay user={adminUser} isAdmin/>
+          <span>
+            <strong>{adminUser.full_name || adminUser.name || adminUser.email || 'EventHub Administrator'}</strong>
+            <small>Administrator</small>
+          </span>
+        </button>
+        : <div className="admin-sidebar-profile">
+        <ProfilePhotoDisplay user={adminUser} isAdmin/>
+        <span>
+          <strong>{adminUser.full_name || adminUser.name || adminUser.email || 'EventHub Administrator'}</strong>
+          <small>Administrator</small>
+        </span>
+        </div>}
+      <button className="admin-sidebar-logout" type="button" onClick={onLogout}>
+        <LogOut size={17}/>
+        <span>{translate('logout', language)}</span>
+      </button>
+    </section>}
   </aside>;
 }
 const DashboardSidebar = Sidebar;
 function navigateBrowserPath(path) {
   window.history.pushState({}, '', path);
   window.dispatchEvent(new PopStateEvent('popstate'));
+}
+function toDemoUser(profile) {
+  const normalized = normalizeDemoProfile(profile);
+  if (!normalized) return null;
+  return {
+    id: `demo:${normalized.email}`,
+    name: normalized.name,
+    full_name: normalized.name,
+    email: normalized.email,
+    role: normalized.role,
+    roles: [normalized.role],
+    permissions: [],
+  };
 }
 
 async function api(path, options={}) {
@@ -325,7 +397,6 @@ async function api(path, options={}) {
 const authSessionLoader = createAuthSessionLoader({
   getAdminSession: () => api('/auth/me'),
   getPlatformSession: () => api('/platform/me'),
-  hasPlatformSession: hasPlatformSessionHint,
   clearPlatformSession: clearPlatformSessionHint,
 });
 
@@ -556,6 +627,7 @@ function Modal({title,children,onClose,onSubmit,busy,submitLabel='Save',cancelLa
 const PUBLIC_NOTIFICATION_ENDPOINTS = {
   admin: '/admin/notifications?page=1&pageSize=8',
   customer: '/customer/notifications',
+  provider: '/platform/notifications',
   organizer: '/platform/organizer/notifications',
   vendor: '/vendor/notifications',
 };
@@ -625,7 +697,7 @@ function SessionRecoveryPage({ sessionState }) {
   </section></main>;
 }
 
-function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpenRegister }) {
+function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpenRegister, onContactInfoChange }) {
   const language = useLanguage();
   const authSessionState = useAuthSessionSnapshot();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -646,19 +718,49 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
   const isAuthenticated = Boolean(user);
   const routePath = currentPath.split('?')[0];
   const accountMenuRef = useRef(null);
+  const mobileAccountMenuRef = useRef(null);
   const headerToolsRef = useRef(null);
-  const role = user?.role || 'customer';
+  const role = String(user?.role || 'customer').toLowerCase();
+  const canViewAdminNotifications = role !== 'admin' || hasAdminPermission(user, 'notifications.view');
+  const canManageAdminNotifications = role !== 'admin' || hasAdminPermission(user, 'notifications.manage');
   const notificationEndpoint = isAuthenticated && authSessionState.status === 'authenticated'
+    && canViewAdminNotifications
     ? PUBLIC_NOTIFICATION_ENDPOINTS[role]
     : null;
   const notificationBasePath = notificationEndpoint?.split('?')[0];
   const unreadCount = notificationUnreadTotal ?? notificationItems.filter(isUnreadNotification).length;
   const dashboardPath = dashboardPathForRole(role);
+  const mainRole = mainRoleForRole(role);
   const profilePath = role === 'admin'
     ? '/admin/profile'
-    : `${dashboardPath}?view=${role === 'vendor' ? 'account' : 'profile'}`;
+    : `${dashboardPath}?view=${role === 'provider' && user?.vendorProfile ? 'account' : 'profile'}`;
   const accountSettingsPath = role === 'admin' ? adminPathForSlug('account-settings') : profilePath;
   const displayName = user?.name || user?.full_name || user?.email || 'EventHub User';
+
+  function renderAuthActions(menuRef) {
+    if (!isAuthenticated) {
+      return <div className="public-auth-actions">
+        <button type="button" className="public-login-button" onClick={onOpenLogin}>{translate('login', language)}</button>
+        <button type="button" className="public-register-button" onClick={onOpenRegister}>{translate('register', language)}</button>
+      </div>;
+    }
+
+    return <details className="public-account" ref={menuRef}>
+      <summary className="public-account-trigger" aria-label={`${displayName}, ${translate(`${role}Dashboard`, language)}. ${translate('accountControl', language)}`}>
+        <span className="public-account-avatar" aria-hidden="true">{displayName.trim().charAt(0).toUpperCase()}</span>
+        <span className="public-account-copy"><strong>{displayName}</strong><small>{translate(`${mainRole}Dashboard`, language)}</small></span>
+        <ChevronDown size={15} aria-hidden="true" />
+      </summary>
+      <div className="public-account-menu">
+        {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { menuRef.current.open = false; onNavigate('/ai-chat'); }}>{translate('aiChatAssistant', language)}</button>}
+        {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { menuRef.current.open = false; onNavigate('/account/connections'); }}>{translate('oauthConnectedAccounts', language)}</button>}
+        <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(dashboardPath); }}>{translate('goToDashboard', language)}</button>
+        <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(accountSettingsPath); }}>{translate('accountSettings', language)}</button>
+        <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(profilePath); }}>{translate('profile', language)}</button>
+        <button type="button" onClick={() => { menuRef.current.open = false; onLogout(); }}>{translate('signOut', language)}</button>
+      </div>
+    </details>;
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -669,7 +771,9 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
         if (!response?.data?.contact || typeof response.data.contact !== 'object') {
           throw new Error('Public contact settings returned an invalid response.');
         }
-        setSiteContactInfo(buildContactInfo(response.data.contact));
+        const contactInfo = buildContactInfo(response.data.contact);
+        setSiteContactInfo(contactInfo);
+        onContactInfoChange?.(contactInfo);
         setContactInfoError(false);
       })
       .catch((error) => {
@@ -681,7 +785,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
         if (!controller.signal.aborted) setContactInfoLoading(false);
       });
     return () => controller.abort();
-  }, [contactInfoRetry]);
+  }, [contactInfoRetry, onContactInfoChange]);
 
   useEffect(() => {
     if (!notificationEndpoint) {
@@ -697,7 +801,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
     setNotificationUnreadTotal(null);
     setNotificationLoading(true);
     setNotificationError('');
-    const unreadCountRequest = role === 'admin'
+    const unreadCountRequest = role === 'admin' || role === 'provider'
       ? Promise.resolve(null)
       : api(PUBLIC_NOTIFICATION_COUNT_ENDPOINTS[role], { signal: controller.signal });
     Promise.all([
@@ -707,7 +811,9 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
       .then(([response, countResponse]) => {
         if (!Array.isArray(response?.data)) throw new Error('Notifications could not be loaded because the response was invalid.');
         setNotificationItems(response.data);
-        const unreadTotal = role === 'admin' ? response.unreadCount : countResponse?.data?.unreadNotifications;
+        const unreadTotal = role === 'admin' || role === 'provider'
+          ? response.unreadCount
+          : countResponse?.data?.unreadNotifications;
         if (!Number.isFinite(unreadTotal)) throw new Error('The unread notification count could not be loaded.');
         setNotificationUnreadTotal(Math.max(0, unreadTotal));
       })
@@ -772,7 +878,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
   }, []);
 
   async function markNotificationRead(notification) {
-    if (!notificationBasePath || notificationBusy) return;
+    if (!notificationBasePath || notificationBusy || !canManageAdminNotifications) return;
     setNotificationBusy(true);
     setNotificationActionError('');
     try {
@@ -791,7 +897,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
   }
 
   async function markAllNotificationsRead() {
-    if (!notificationBasePath || notificationBusy) return;
+    if (!notificationBasePath || notificationBusy || !canManageAdminNotifications) return;
     setNotificationBusy(true);
     setNotificationActionError('');
     try {
@@ -818,35 +924,20 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
       contactError={contactInfoError}
       onRetryContact={() => setContactInfoRetry((retry) => retry + 1)}
     >
-      <LanguageSelector user={user} showIcon={false} />
       <ThemeToggle />
-      {isAuthenticated ? <details className="public-account" ref={accountMenuRef}>
-        <summary className="public-account-trigger" aria-label={`${displayName}, ${translate(`${role}Dashboard`, language)}. ${translate('accountControl', language)}`}>
-          <span className="public-account-avatar" aria-hidden="true">{displayName.trim().charAt(0).toUpperCase()}</span>
-          <span className="public-account-copy"><strong>{displayName}</strong><small>{translate(`${role}Dashboard`, language)}</small></span>
-          <ChevronDown size={15} aria-hidden="true" />
-        </summary>
-        <div className="public-account-menu">
-          {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { accountMenuRef.current.open = false; onNavigate('/ai-chat'); }}>{translate('aiChatAssistant', language)}</button>}
-          {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { accountMenuRef.current.open = false; onNavigate('/account/connections'); }}>{translate('oauthConnectedAccounts', language)}</button>}
-          <button type="button" onClick={() => { accountMenuRef.current.open = false; onNavigate(dashboardPath); }}>{translate('goToDashboard', language)}</button>
-          <button type="button" onClick={() => { accountMenuRef.current.open = false; onNavigate(accountSettingsPath); }}>{translate('accountSettings', language)}</button>
-          <button type="button" onClick={() => { accountMenuRef.current.open = false; onNavigate(profilePath); }}>{translate('profile', language)}</button>
-          <button type="button" onClick={() => { accountMenuRef.current.open = false; onLogout(); }}>{translate('signOut', language)}</button>
-        </div>
-      </details> : <div className="public-auth-actions">
-        <button type="button" className="public-login-button" onClick={onOpenLogin}>{translate('login', language)}</button>
-        <button type="button" className="public-register-button" onClick={onOpenRegister}>{translate('register', language)}</button>
-      </div>}
+      <LanguageSelector user={user} showIcon={false} />
     </ContactTopBar>
     <header className="site-header">
       <div className="site-header-inner">
-        <BrandLogo
-          className="site-brand"
-          size="clamp(76px, 7vw, 96px)"
-          linkTo="/"
-          onClick={(event) => { event.preventDefault(); onNavigate('/'); }}
-        />
+        <div className="site-brand-lockup">
+          <BrandLogo
+            className="site-brand"
+            size="clamp(76px, 7vw, 96px)"
+            linkTo="/"
+            onClick={(event) => { event.preventDefault(); onNavigate('/'); }}
+          />
+          <span className="site-brand-tagline">{translate('eventHubTagline', language)}</span>
+        </div>
         <PublicNavigation
           currentPath={currentPath}
           mobileOpen={mobileMenuOpen}
@@ -856,6 +947,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
           contactSettingsLoading={contactInfoLoading}
           contactSettingsError={contactInfoError}
           onRetryContact={() => setContactInfoRetry((retry) => retry + 1)}
+          mobileActions={renderAuthActions(mobileAccountMenuRef)}
         />
         <div className="header-actions public-header-actions">
           <div className="public-header-tools" ref={headerToolsRef}>
@@ -864,20 +956,21 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
               {notificationsOpen && <section id="header-notifications-panel" className="public-notification-panel" aria-label={translate('notifications', language)} aria-live="polite">
                 <div className="public-notification-heading">
                   <div><strong>{translate('notifications', language)}</strong><span>{unreadCount ? `${unreadCount} ${translate('unread', language)}` : translate('allCaughtUp', language)}</span><small className={`notification-connection-status is-${socketStatus}`}>{translate(`socketStatus${socketStatus.charAt(0).toUpperCase()}${socketStatus.slice(1)}`, language)}</small></div>
-                  {unreadCount > 0 && <button type="button" onClick={markAllNotificationsRead} disabled={notificationBusy}>{translate('markAllAsRead', language)}</button>}
+                  {unreadCount > 0 && canManageAdminNotifications && <button type="button" onClick={markAllNotificationsRead} disabled={notificationBusy}>{translate('markAllAsRead', language)}</button>}
                 </div>
                 {notificationLoading ? <div className="public-notification-empty" role="status">{translate('notificationsLoading', language)}</div>
                   : notificationError ? <div className="public-notification-error"><span>{notificationError}</span><button type="button" onClick={() => setNotificationRetry((retry) => retry + 1)}>{translate('retry', language)}</button></div>
                     : notificationItems.length ? <ul>{notificationItems.slice(0, 8).map((item) => <li key={item.id} className={isUnreadNotification(item) ? 'unread' : ''}>
                       <strong>{item.title}</strong><p>{item.message}</p>
                       {(item.createdAt || item.created_at) && <time dateTime={item.createdAt || item.created_at}>{new Date(item.createdAt || item.created_at).toLocaleString()}</time>}
-                      {isUnreadNotification(item) && <button type="button" onClick={() => markNotificationRead(item)} disabled={notificationBusy}>{translate('markAsRead', language)}</button>}
+                      {isUnreadNotification(item) && canManageAdminNotifications && <button type="button" onClick={() => markNotificationRead(item)} disabled={notificationBusy}>{translate('markAsRead', language)}</button>}
                     </li>)}</ul> : <div className="public-notification-empty">{translate('allCaughtUp', language)}</div>}
                 {notificationActionError && <div className="public-notification-error" role="alert">{translate('notificationUpdateFailed', language)} {notificationActionError}</div>}
                 <div className="public-notification-footer"><button type="button" onClick={viewAllNotifications}>{translate('viewAllNotifications', language)}</button></div>
               </section>}
             </div>}
           </div>
+          <div className="public-header-auth-desktop">{renderAuthActions(accountMenuRef)}</div>
         </div>
         <button
           type="button"
@@ -970,8 +1063,10 @@ function ProfilePhotoDisplay({ user, isAdmin = false }) {
     ? '/admin/profile/photo'
     : '/platform/profile/photo';
   const name = user.name || user.full_name || 'EventHub User';
+  const authSessionState = useAuthSessionSnapshot();
 
   useEffect(() => {
+    if (authSessionState.status !== 'authenticated') return undefined;
     let active = true;
     let objectUrl = '';
     setPhotoUrl('');
@@ -988,15 +1083,16 @@ function ProfilePhotoDisplay({ user, isAdmin = false }) {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [endpoint, user.id, user.email, user.profilePhotoVersion]);
+  }, [authSessionState.status, endpoint, user.id, user.email, user.profilePhotoVersion]);
 
   return <div className="profile-avatar" aria-label={translate('profilePhoto', language)}>
     {photoUrl ? <img src={photoUrl} alt={`${name}'s profile`} /> : name.trim().charAt(0).toUpperCase() || <UserRound size={20}/>}
   </div>;
 }
 
-function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sidebarExpanded, isAdmin = false, isOrganizer = false, isVendor = false, isCustomer = false }) {
+function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sidebarExpanded, isAdmin = false, isProvider = false, providerWorkspace = 'events', isCustomer = false }) {
   const language = useLanguage();
+  const authSessionState = useAuthSessionSnapshot();
   const [activePanel, setActivePanel] = useState('');
   const [globalSearch, setGlobalSearch] = useState('');
   const [viewingPhoto, setViewingPhoto] = useState(false);
@@ -1014,12 +1110,19 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
   const avatarObjectUrlRef = useRef('');
   const previewObjectUrlRef = useRef('');
   const role = user.role || 'customer';
+  const roleLabel = translate(`${mainRoleForRole(role)}Dashboard`, language);
   const name = user.name || user.full_name || 'EventHub User';
   const roleNames = Array.isArray(user.roles) ? user.roles.join(' ').toLowerCase() : String(user.roles || '').toLowerCase();
   const photoEndpoint = isAdmin || user.role === 'admin' || /admin/i.test(roleNames)
     ? '/admin/profile/photo'
     : '/platform/profile/photo';
-  const hasServerNotifications = isAdmin || isOrganizer || isVendor || isCustomer;
+  const providerNotificationsEndpoint = providerWorkspace === 'services'
+    ? '/vendor/notifications'
+    : '/platform/organizer/notifications';
+  const hasServerNotifications = isAdmin
+    ? hasAdminPermission(user, 'notifications.view')
+    : isProvider || isCustomer;
+  const canManageServerNotifications = !isAdmin || hasAdminPermission(user, 'notifications.manage');
   const localNotifications = [
     { id: 'booking', title: 'Booking update', message: 'Your recent booking activity is ready to review.', unread: true },
     { id: 'profile', title: 'Profile reminder', message: 'Keep your account details up to date.', unread: true },
@@ -1039,7 +1142,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
     try {
       const endpoint = isAdmin
         ? '/admin/notifications?page=1&pageSize=5&sortBy=created_at&sortDirection=desc'
-        : isOrganizer ? '/platform/organizer/notifications' : isVendor ? '/vendor/notifications' : '/customer/notifications';
+        : isProvider ? providerNotificationsEndpoint : '/customer/notifications';
       const response = await api(endpoint);
       setItems((response.data || []).map((item) => ({ ...item, unread: !item.read })));
       setServerUnreadCount(isAdmin && Number.isFinite(Number(response.unreadCount))
@@ -1050,7 +1153,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
     } finally {
       setNotificationLoading(false);
     }
-  }, [hasServerNotifications, isAdmin, isOrganizer, isVendor]);
+  }, [hasServerNotifications, isAdmin, isProvider, providerNotificationsEndpoint]);
 
   useEffect(() => {
     if (hasServerNotifications) loadAdminNotifications();
@@ -1058,6 +1161,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
 
   async function markNotificationRead(item) {
     if (!item.unread) return;
+    if (isAdmin && !canManageServerNotifications) return;
     if (!hasServerNotifications) {
       setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, unread: false } : entry));
       return;
@@ -1067,8 +1171,8 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
     try {
       const endpoint = isAdmin
         ? `/admin/notifications/${item.id}/read`
-        : isOrganizer ? `/platform/organizer/notifications/${item.id}/read`
-          : isVendor ? `/vendor/notifications/${item.id}/read` : `/customer/notifications/${item.id}/read`;
+        : isProvider ? `${providerNotificationsEndpoint}/${item.id}/read`
+          : `/customer/notifications/${item.id}/read`;
       await api(endpoint, { method: 'POST' });
       setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, unread: false } : entry));
       setServerUnreadCount((current) => current === null ? null : Math.max(0, current - 1));
@@ -1080,6 +1184,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
   }
 
   async function markAllNotificationsRead() {
+    if (isAdmin && !canManageServerNotifications) return;
     if (!hasServerNotifications) {
       setItems((current) => current.map((item) => ({ ...item, unread: false })));
       return;
@@ -1088,8 +1193,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
     setNotificationError('');
     try {
       const endpoint = isAdmin ? '/admin/notifications/read-all'
-        : isOrganizer ? '/platform/organizer/notifications/read-all'
-          : isVendor ? '/vendor/notifications/read-all' : '/customer/notifications/read-all';
+        : isProvider ? `${providerNotificationsEndpoint}/read-all` : '/customer/notifications/read-all';
       await api(endpoint, { method: 'POST' });
       setItems((current) => current.map((item) => ({ ...item, unread: false })));
       setServerUnreadCount(hasServerNotifications ? 0 : null);
@@ -1131,6 +1235,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
   }, [user.email]);
 
   useEffect(() => {
+    if (authSessionState.status !== 'authenticated') return undefined;
     let active = true;
     let loadedUrl = '';
     setPhotoLoading(true);
@@ -1158,7 +1263,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
         if (avatarObjectUrlRef.current === loadedUrl) avatarObjectUrlRef.current = '';
       }
     };
-  }, [photoEndpoint, user.id, user.email, user.profilePhotoVersion]);
+  }, [authSessionState.status, photoEndpoint, user.id, user.email, user.profilePhotoVersion]);
 
   useEffect(() => {
     function handlePointerDown(event) {
@@ -1284,19 +1389,19 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
     <div className="dashboard-header-actions">
       <LanguageSelector user={user} isAdmin={isAdmin}/>
       <ThemeToggle/>
-      <div className="dashboard-popover-anchor">
+      {(!isAdmin || hasAdminPermission(user, 'notifications.view')) && <div className="dashboard-popover-anchor">
         <button className="icon-button notification-toggle" type="button" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} aria-expanded={activePanel === 'notifications'} onClick={() => { const opening = activePanel !== 'notifications'; setActivePanel(opening ? 'notifications' : ''); if (opening && hasServerNotifications) loadAdminNotifications(); }}><Bell size={19}/>{unreadCount > 0 && <span className="notification-count">{unreadCount}</span>}</button>
         {activePanel === 'notifications' && <section className="dashboard-popover notification-popover" aria-label="Notifications">
-          <div className="popover-heading"><div><strong>Notifications</strong><span>{unreadCount ? `${unreadCount} unread` : 'All caught up'}</span></div><button className="text-action" type="button" onClick={markAllNotificationsRead} disabled={!unreadCount || notificationBusy}>Mark all read</button></div>
+          <div className="popover-heading"><div><strong>Notifications</strong><span>{unreadCount ? `${unreadCount} unread` : 'All caught up'}</span></div>{canManageServerNotifications && <button className="text-action" type="button" onClick={markAllNotificationsRead} disabled={!unreadCount || notificationBusy}>Mark all read</button>}</div>
           {notificationError && <div className="alert error" role="alert">{notificationError}</div>}
-          {notificationLoading ? <div className="notification-empty" role="status">Loading notifications...</div> : items.length ? <div className="notification-list">{items.map((item) => <article className={`notification-item ${item.unread ? 'unread' : ''}`} key={item.id}><div>{(isOrganizer || isVendor || isCustomer) && item.relatedType ? <button className="organizer-notification-link" type="button" onClick={() => { if (item.unread) markNotificationRead(item); setActivePanel(''); onNavigate?.(item.relatedType === 'booking' ? 'bookings' : item.relatedType === 'quotation' ? 'quotations' : item.relatedType === 'review' ? 'reviews' : 'events'); }}>{item.title}<ExternalLink size={13}/></button> : <strong>{item.title}</strong>}<p>{item.message}</p></div>{item.unread && <button className="text-action" type="button" onClick={() => markNotificationRead(item)} disabled={notificationBusy}>Mark read</button>}</article>)}</div> : <div className="notification-empty"><Bell size={20}/><strong>No notifications</strong><span>You’re all caught up.</span></div>}
+          {notificationLoading ? <div className="notification-empty" role="status">Loading notifications...</div> : items.length ? <div className="notification-list">{items.map((item) => <article className={`notification-item ${item.unread ? 'unread' : ''}`} key={item.id}><div>{(isProvider || isCustomer) && item.relatedType ? <button className="organizer-notification-link" type="button" onClick={() => { if (item.unread) markNotificationRead(item); setActivePanel(''); onNavigate?.(item.relatedType === 'booking' ? 'bookings' : item.relatedType === 'quotation' ? 'quotations' : item.relatedType === 'review' ? 'reviews' : 'events'); }}>{item.title}<ExternalLink size={13}/></button> : <strong>{item.title}</strong>}<p>{item.message}</p></div>{item.unread && canManageServerNotifications && <button className="text-action" type="button" onClick={() => markNotificationRead(item)} disabled={notificationBusy}>Mark read</button>}</article>)}</div> : <div className="notification-empty"><Bell size={20}/><strong>No notifications</strong><span>You’re all caught up.</span></div>}
           <div className="popover-footer">{hasServerNotifications ? <button className="text-action" type="button" onClick={() => { setActivePanel(''); onNavigate?.('notifications'); }}>View all notifications</button> : <button className="text-action subtle-danger" type="button" onClick={() => setItems([])} disabled={!items.length}>Clear notifications</button>}</div>
         </section>}
-      </div>
+      </div>}
       <button ref={photoButtonRef} className="dashboard-photo-toggle" type="button" aria-label={`${translate('profilePhoto', language)}: ${name}`} title={translate('profilePhoto', language)} onClick={() => { setActivePanel(''); setPhotoError(''); setPhotoSuccess(''); setViewingPhoto(true); }}>
         <span className="dashboard-avatar">{avatar ? <img src={avatar} alt="" /> : <UserRound size={19}/>}</span>
       </button>
-      <div className="dashboard-profile-copy"><strong>{name}</strong><small>{role}</small></div>
+      <div className="dashboard-profile-copy"><strong>{name}</strong><small>{roleLabel}</small></div>
       {isCustomer && <div className="dashboard-popover-anchor">
         <button className="icon-button customer-profile-menu-toggle" type="button" aria-label="Open profile menu" aria-expanded={activePanel === 'profile'} onClick={() => setActivePanel((current) => current === 'profile' ? '' : 'profile')}><ChevronDown size={16}/></button>
         {activePanel === 'profile' && <section className="dashboard-popover customer-profile-popover" aria-label="Profile menu">
@@ -1306,7 +1411,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
           <button className="customer-profile-menu-item customer-profile-menu-logout" type="button" onClick={onLogout}><LogOut size={15}/>{translate('logout', language)}</button>
         </section>}
       </div>}
-      <button className="icon-button dashboard-logout" type="button" aria-label={translate('logout', language)} title={translate('logout', language)} onClick={onLogout}><LogOut size={17}/></button>
+      {!isAdmin && <button className="icon-button dashboard-logout" type="button" aria-label={translate('logout', language)} title={translate('logout', language)} onClick={onLogout}><LogOut size={17}/></button>}
     </div>
     {viewingPhoto && <div className="profile-photo-overlay" onClick={(event) => { if (event.target === event.currentTarget) closeProfilePhoto(); }}>
       <section className="profile-photo-modal" role="dialog" aria-modal="true" aria-labelledby="profile-photo-title">
@@ -1315,7 +1420,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
         <div className="profile-photo-preview">{previewUrl || avatar ? <img src={previewUrl || avatar} alt={`${name}'s profile`} /> : <UserRound size={104} aria-label={translate('defaultProfileAvatar', language)}/>}</div>
         <strong className="profile-photo-name">{name}</strong>
         <span className="profile-photo-email">{user.email}</span>
-        <span className="profile-photo-role">{role}</span>
+        <span className="profile-photo-role">{roleLabel}</span>
         <input ref={photoInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseProfilePhoto} aria-label={translate('choosePhoto', language)} />
         {photoError && <p className="profile-photo-message error" role="alert">{photoError}</p>}
         {photoSuccess && <p className="profile-photo-message success" role="status">{photoSuccess}</p>}
@@ -1538,7 +1643,7 @@ function SearchResultsPage({ initialQuery, initialCategory = '', initialLocation
     </form>
     {searchError && <p className="field-error" role="alert">{searchError}</p>}
     {loading ? <div className="loading" role="status"><span className="spinner"/>Searching public listings…</div>
-      : hasSearch ? <div className="search-result-sections">
+      : hasSearch ? <div className="content-stack"><div className="search-result-sections">
         {sections.map((section) => <section key={section.key} className="content-stack">
           <div className="section-header compact-header"><div><p className="eyebrow">{section.title.toUpperCase()}</p><h2>{section.title}</h2></div>{section.key !== 'categories' && <button className="button secondary small" type="button" onClick={() => onNavigate(getListingPath(section.key))}>{t('viewAll')}</button>}</div>
           {errors[section.key] ? <div className="alert error" role="alert">{errors[section.key]}<button className="button secondary small" type="button" onClick={() => setRetryKey((value) => value + 1)}>Retry search</button></div>
@@ -1549,7 +1654,9 @@ function SearchResultsPage({ initialQuery, initialCategory = '', initialLocation
               : <p className="muted">No matching {section.title.toLowerCase()}.</p>}
         </section>)}
         {!hasResults && !Object.keys(errors).length && <div className="empty panel"><strong>No results found</strong><span>Try a different search term or browse the public listings.</span></div>}
-      </div> : <div className="empty panel"><strong>Search public listings</strong><span>Enter an event, vendor, service, category, or location above.</span></div>}
+      </div>
+      <MapSection events={results.events} />
+    </div> : <div className="empty panel"><strong>Search public listings</strong><span>Enter an event, vendor, service, category, or location above.</span></div>}
   </div></main>;
 }
 
@@ -1568,7 +1675,7 @@ function VendorApplicationPage({ user, onNavigate }) {
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
-    if (!user || !['customer', 'organizer'].includes(user.role)) {
+    if (!user || !['customer', 'provider'].includes(user.role)) {
       setLoading(false);
       return undefined;
     }
@@ -1676,19 +1783,18 @@ function VendorApplicationPage({ user, onNavigate }) {
     setSelectedDocuments(files);
   }
 
-  if (!user) return <main className="page-shell"><div className="content-stack"><div className="empty panel"><strong>Sign in to apply as a vendor</strong><span>Vendor applications are linked to your EventHub account and reviewed before approval.</span><button className="button" type="button" onClick={() => { sessionStorage.setItem('eventhub_after_login', '/vendor-application'); onNavigate('/login'); }}>Sign in</button><button className="button secondary" type="button" onClick={() => onNavigate('/register')}>{translate('publicCreateVendorAccount', language)}</button></div></div></main>;
-  if (user.role === 'vendor') return <main className="page-shell"><div className="empty panel"><strong>Vendor account</strong><span>Manage your vendor profile and application status from your dashboard.</span><button className="button" type="button" onClick={() => onNavigate('/vendor/dashboard')}>Open vendor dashboard</button></div></main>;
+  if (!user) return <main className="page-shell"><div className="content-stack"><div className="empty panel"><strong>Sign in to apply as a Provider</strong><span>Provider business applications are linked to your EventHub account and reviewed before approval.</span><button className="button" type="button" onClick={() => { sessionStorage.setItem('eventhub_after_login', '/vendor-application'); onNavigate('/login'); }}>Sign in</button><button className="button secondary" type="button" onClick={() => onNavigate('/register')}>{translate('publicCreateVendorAccount', language)}</button></div></div></main>;
   if (user.role === 'admin') return <main className="page-shell"><div className="empty panel"><strong>Admin account</strong><span>Vendor approval and role management remain with the admin dashboard.</span><button className="button" type="button" onClick={() => onNavigate('/admin')}>Open admin dashboard</button></div></main>;
-  if (!['customer', 'organizer'].includes(user.role)) return <main className="page-shell"><div className="alert error">This account is not eligible to submit a vendor application.</div></main>;
+  if (!['customer', 'provider'].includes(mainRoleForRole(user.role))) return <main className="page-shell"><div className="alert error">This account is not eligible to submit a provider business application.</div></main>;
 
   return <main className="page-shell"><div className="content-stack vendor-application-page">
-    <div className="section-header"><div><p className="eyebrow">VENDOR ONBOARDING</p><h1>Apply to become a vendor</h1><p className="muted">Applications are reviewed by the EventHub team. Submitting this form does not grant vendor access.</p></div></div>
+    <div className="section-header"><div><p className="eyebrow">PROVIDER BUSINESS ONBOARDING</p><h1>Apply to offer services as a Provider</h1><p className="muted">Applications are reviewed by the EventHub team. Submitting this form does not grant access to restricted business features.</p></div></div>
     {error && <div className="alert error" role="alert">{error}</div>}
     {categoryError && <div className="alert warning" role="status">{categoryError} You may submit without selecting a category.</div>}
     {notice && <div className="alert success" role="status">{notice}</div>}
     {loading ? <div className="loading" role="status"><span className="spinner"/>Loading application status…</div>
       : ['pending', 'under_review'].includes(application?.verification_status) ? <section className="panel vendor-application-status"><span className="pill pending">{application.verification_status === 'pending' ? 'Pending review' : 'Under review'}</span><h2>{application.business_name}</h2><p>Your application is with our review team. You may submit supporting documents while it is being reviewed.</p>{application.category_name && <p>Category: {application.category_name}</p>}<form onSubmit={uploadApplicationDocuments}><label className="field"><span>Verification documents (PDF, JPEG, PNG; up to 5 MB each)</span><input type="file" accept="application/pdf,image/jpeg,image/png" multiple onChange={chooseVerificationDocuments}/></label>{selectedDocuments.length > 0 && <p>{selectedDocuments.length} document(s) selected.</p>}<button type="submit" className="button secondary" disabled={busy || !selectedDocuments.length}>{busy ? 'Uploading…' : 'Upload documents'}</button></form>{documents.length > 0 && <div className="list-stack">{documents.map((document) => <div key={document.id} className="list-card"><strong>{document.original_name}</strong><small>{document.content_type} · {Math.ceil(document.file_size / 1024)} KB</small></div>)}</div>}</section>
-        : application?.verification_status === 'verified' ? <section className="panel vendor-application-status"><span className="pill verified">Approved</span><h2>{application.business_name}</h2><p>Your vendor profile has been approved. Vendor permissions are not granted automatically; contact an administrator if your account role has not been updated.</p></section>
+        : application?.verification_status === 'verified' ? <section className="panel vendor-application-status"><span className="pill verified">Approved</span><h2>{application.business_name}</h2><p>Your provider business profile has been approved. Your Provider role and permissions remain managed by the platform's existing access rules.</p><button className="button" type="button" onClick={() => onNavigate('/provider/dashboard')}>Open Provider Dashboard</button></section>
           : <form className="panel vendor-application-form" onSubmit={submitApplication}>
             {application?.verification_status === 'rejected' && <p className="alert error">Previous application was not approved: {application.verification_reason || 'No reason was provided.'} You may update the details and resubmit.</p>}
             {application?.verification_status === 'information_requested' && <p className="alert warning">Additional information was requested: {application.verification_reason || 'Review the requested information and update your application.'}</p>}
@@ -1706,6 +1812,7 @@ function VendorApplicationPage({ user, onNavigate }) {
 function PublicOverview({ user, currentPath, onNavigate, onLogout }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
+  const [siteContactInfo, setSiteContactInfo] = useState(buildContactInfo);
 
   useEffect(() => {
     const params = new URLSearchParams(String(currentPath).split('?')[1] || '');
@@ -1720,8 +1827,9 @@ function PublicOverview({ user, currentPath, onNavigate, onLogout }) {
   }, [currentPath]);
 
   return <>
-    <AppHeader user={user} currentPath={currentPath || '/'} onNavigate={onNavigate} onLogout={onLogout} onOpenLogin={() => onNavigate('/login')} onOpenRegister={() => onNavigate('/register')} />
-    <main className="platform-landing" id="main-content" tabIndex="-1">
+    <div className="public-site-layout">
+      <AppHeader user={user} currentPath={currentPath || '/'} onNavigate={onNavigate} onLogout={onLogout} onOpenLogin={() => onNavigate('/login')} onOpenRegister={() => onNavigate('/register')} onContactInfoChange={setSiteContactInfo} />
+      <main className="platform-landing" id="main-content" tabIndex="-1">
       <section className="homepage-hero">
         <HomeHeroSlider onNavigate={onNavigate}/>
         <div className="homepage-hero-content">
@@ -1735,16 +1843,25 @@ function PublicOverview({ user, currentPath, onNavigate, onLogout }) {
       <div className="homepage-search-panel">
         <HomepageSearch api={api} onNavigate={onNavigate} />
       </div>
-      <PostsFeed api={api} onNavigate={onNavigate} showHeading={false} showFilters={false}/>
-    </main>
-    <AppFooter/>
+      <PostsFeed api={api} onNavigate={onNavigate} showHeading={false} showFilters homepageSections user={user}/>
+      </main>
+      <AppFooter contactInfo={siteContactInfo}/>
+    </div>
     <BackToTopButton/>
     <AIChatWidget user={user} onNavigate={onNavigate}/>
   </>;
 }
 
 function PublicPageLayout({ currentPath, user, onNavigate, onLogout, children }) {
-  return <><AppHeader user={user} currentPath={currentPath} onNavigate={onNavigate} onLogout={onLogout} onOpenLogin={() => onNavigate('/login')} onOpenRegister={() => onNavigate('/register')} /><div id="main-content" className="public-main-content" tabIndex="-1"><div className="ui-page-shell">{children}</div></div><AppFooter /><AIChatWidget user={user} onNavigate={onNavigate}/></>;
+  const [siteContactInfo, setSiteContactInfo] = useState(buildContactInfo);
+  return <>
+    <div className="public-site-layout">
+      <AppHeader user={user} currentPath={currentPath} onNavigate={onNavigate} onLogout={onLogout} onOpenLogin={() => onNavigate('/login')} onOpenRegister={() => onNavigate('/register')} onContactInfoChange={setSiteContactInfo} />
+      <div id="main-content" className="public-main-content" tabIndex="-1"><div className="ui-page-shell">{children}</div></div>
+      <AppFooter contactInfo={siteContactInfo} />
+    </div>
+    <AIChatWidget user={user} onNavigate={onNavigate}/>
+  </>;
 }
 
 function getBrowseEventStatus(event) {
@@ -2060,7 +2177,7 @@ function EventsPage({ onNavigate, user, currentPath }) {
           : routeSort === 'popular' ? t('popularPageDescription')
             : ['newest', 'recent'].includes(routeSort) ? t('recentPageDescription')
               : t('pageDescription');
-  return <main className={`page-shell${isUpcomingView ? ' upcoming-events-page' : ''}${isFreeView ? ' free-events-page' : ''}`}><div className="content-stack"><section className="events-discovery-hero"><div className="section-header"><div><p className="eyebrow">EVENTHUB · EVENTS</p><h1>{pageTitle}</h1><p className="muted">{pageDescription}</p></div><div className="events-hero-actions">{user?.role === 'organizer' && <button className="button" type="button" onClick={() => onNavigate('/organizer/dashboard?view=events')}>{t('createEvent')}</button>}{!isUpcomingView && !isFreeView && <button className="button secondary" type="button" onClick={planEvent}>{t('planMyEvent')}</button>}</div></div><div className="events-discovery-stats">{category ? <div><strong>{selectedCategory?.total?.toLocaleString() || (loading ? '—' : '0')}</strong><span>published {categoryTitle} events</span></div> : isUpcomingView || isFreeView ? <div><strong>{upcomingTotal === null ? '—' : upcomingTotal.toLocaleString()}</strong><span>{isFreeView ? t('totalFreeEvents') : t('totalUpcomingEvents')}</span></div> : <><div><strong>{eventCategoryTotal.toLocaleString()}</strong><span>{t('eventsListedCount')}</span></div><div><strong>{categoryOptions.length.toLocaleString()}</strong><span>{t('eventCategoriesCount')}</span></div><div><strong>{featuredEventCount.toLocaleString()}</strong><span>{t('featuredEventsCount')}</span></div></>}</div>{!isUpcomingView && eventCategoryError && <p className="event-count-error" role="alert">{eventCategoryError}<button type="button" className="button secondary small" onClick={() => setReloadKey((current) => current + 1)}>{t('retry')}</button></p>}{(isUpcomingView || isFreeView) && upcomingTotalError && <p className="event-count-error" role="alert">{upcomingTotalError}<button type="button" className="button secondary small" onClick={() => setReloadKey((current) => current + 1)}>{t('retry')}</button></p>}</section>
+  return <main className={`page-shell${isUpcomingView ? ' upcoming-events-page' : ''}${isFreeView ? ' free-events-page' : ''}`}><div className="content-stack"><section className="events-discovery-hero"><div className="section-header"><div><p className="eyebrow">EVENTHUB · EVENTS</p><h1>{pageTitle}</h1><p className="muted">{pageDescription}</p></div><div className="events-hero-actions">{mainRoleForRole(user?.role) === 'provider' && user?.providerCapabilities?.events !== false && <button className="button" type="button" onClick={() => onNavigate('/provider/dashboard?workspace=events&view=events')}>{t('createEvent')}</button>}{!isUpcomingView && !isFreeView && <button className="button secondary" type="button" onClick={planEvent}>{t('planMyEvent')}</button>}</div></div><div className="events-discovery-stats">{category ? <div><strong>{selectedCategory?.total?.toLocaleString() || (loading ? '—' : '0')}</strong><span>published {categoryTitle} events</span></div> : isUpcomingView || isFreeView ? <div><strong>{upcomingTotal === null ? '—' : upcomingTotal.toLocaleString()}</strong><span>{isFreeView ? t('totalFreeEvents') : t('totalUpcomingEvents')}</span></div> : <><div><strong>{eventCategoryTotal.toLocaleString()}</strong><span>{t('eventsListedCount')}</span></div><div><strong>{categoryOptions.length.toLocaleString()}</strong><span>{t('eventCategoriesCount')}</span></div><div><strong>{featuredEventCount.toLocaleString()}</strong><span>{t('featuredEventsCount')}</span></div></>}</div>{!isUpcomingView && eventCategoryError && <p className="event-count-error" role="alert">{eventCategoryError}<button type="button" className="button secondary small" onClick={() => setReloadKey((current) => current + 1)}>{t('retry')}</button></p>}{(isUpcomingView || isFreeView) && upcomingTotalError && <p className="event-count-error" role="alert">{upcomingTotalError}<button type="button" className="button secondary small" onClick={() => setReloadKey((current) => current + 1)}>{t('retry')}</button></p>}</section>
 
     <form className="panel event-filter-panel event-listing-filters" role="search" onSubmit={(submitEvent) => submitEvent.preventDefault()}>
       <div className="event-filters-heading">
@@ -2284,7 +2401,7 @@ function QuoteRequestModal({ service, services = [service], vendorId = service?.
       onNavigate('/login');
       return;
     }
-    if (!['customer', 'organizer'].includes(user.role)) {
+    if (!['customer', 'provider'].includes(user.role)) {
       setError('Only customer and organizer accounts can request quotes.');
       return;
     }
@@ -3373,7 +3490,6 @@ function AboutPage({ onNavigate, currentPath }) {
   const audiences = [
     { title: 'aboutAudienceCustomersTitle', description: 'aboutWorkflowCustomersCopy', action: 'aboutAudienceCustomersAction', destination: '/events', icon: UserRound },
     { title: 'aboutAudienceOrganizersTitle', description: 'aboutWorkflowOrganizersCopy', action: 'aboutAudienceOrganizersAction', destination: '/register', icon: CalendarDays },
-    { title: 'aboutAudienceVendorsTitle', description: 'aboutWorkflowVendorsCopy', action: 'aboutAudienceVendorsAction', destination: '/vendor-application', icon: BriefcaseBusiness },
   ];
   const partners = Array.isArray(aboutData?.partners) ? aboutData.partners : [];
   const team = Array.isArray(aboutData?.team) ? aboutData.team : [];
@@ -3390,6 +3506,7 @@ function AboutPage({ onNavigate, currentPath }) {
     {pageKey === '' && <>
     <section className="about-hero">
       <div className="about-hero-copy">
+        <p className="about-eyebrow">{t('aboutPageEyebrow')}</p>
         <h1>{t('aboutPageTitle')}</h1>
         <p>{t('aboutPageIntro')}</p>
       </div>
@@ -3400,7 +3517,7 @@ function AboutPage({ onNavigate, currentPath }) {
     </section>
 
     <section className="about-purpose-section">
-      <div className="about-section-heading"><h2>{t('aboutPurposeHeading')}</h2></div>
+      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutPurposeEyebrow')}</p><h2>{t('aboutPurposeHeading')}</h2></div>
       <div className="about-purpose-grid">
         <article className="about-purpose-card">
           <div className="about-purpose-icon"><Target size={23} aria-hidden="true"/></div>
@@ -3418,35 +3535,28 @@ function AboutPage({ onNavigate, currentPath }) {
     </section>
 
     <section className="about-content-section">
-      <div className="about-section-heading"><h2>{t('aboutServicesTitle')}</h2></div>
+      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutServicesEyebrow')}</p><h2>{t('aboutServicesTitle')}</h2></div>
       <div className="about-feature-grid">{coreServices.map(({ title, description, icon: Icon }) => <article className="about-feature-card" key={title}>
-        <Icon size={20} aria-hidden="true"/><div><h3>{t(title)}</h3><p>{t(description)}</p></div>
+        <span className="about-feature-icon"><Icon size={20} aria-hidden="true"/></span><div><h3>{t(title)}</h3><p>{t(description)}</p></div>
       </article>)}</div>
     </section>
 
     <section className="about-content-section">
-      <div className="about-section-heading"><h2>{t('aboutAudienceTitle')}</h2></div>
+      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutAudienceEyebrow')}</p><h2>{t('aboutAudienceTitle')}</h2></div>
       <div className="about-audience-grid">{audiences.map(({ title, description, action, destination, icon: Icon }) => <article className="about-audience-card" key={title}>
         <div className="about-card-icon"><Icon size={21} aria-hidden="true"/></div><h3>{t(title)}</h3><p>{t(description)}</p><button className="about-text-link" type="button" onClick={() => onNavigate(destination)}>{t(action)}<ArrowRight size={15} aria-hidden="true"/></button>
       </article>)}</div>
     </section>
 
     <section className="about-content-section">
-      <div className="about-section-heading"><h2>{t('aboutProcessTitle')}</h2></div>
-      <div className="about-step-grid">{workSteps.map(({ title, description, icon: Icon }, index) => <article className="about-step-card" key={title}>
-        <div className="about-step-top"><span className="about-step-number">{String(index + 1).padStart(2, '0')}</span><Icon size={22} aria-hidden="true"/></div><h3>{t(title)}</h3><p>{t(description)}</p>
-      </article>)}</div>
-    </section>
-
-    <section className="about-content-section">
-      <div className="about-section-heading"><h2>{t('aboutWhyTitle')}</h2></div>
+      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutWhyEyebrow')}</p><h2>{t('aboutWhyTitle')}</h2></div>
       <div className="about-feature-grid">{platformFeatures.map(({ title, description, icon: Icon }) => <article className="about-feature-card" key={title}>
-        <Icon size={20} aria-hidden="true"/><div><h3>{t(title)}</h3><p>{t(description)}</p></div>
+        <span className="about-feature-icon"><Icon size={20} aria-hidden="true"/></span><div><h3>{t(title)}</h3><p>{t(description)}</p></div>
       </article>)}</div>
     </section>
 
     <section className="about-content-section">
-      <div className="about-section-heading"><h2>{t('aboutValuesTitle')}</h2></div>
+      <div className="about-section-heading"><p className="about-eyebrow">{t('aboutValuesEyebrow')}</p><h2>{t('aboutValuesTitle')}</h2></div>
       <div className="about-value-grid">{displayValues.map(({ title, description, icon: Icon }) => <article className="about-value-card" key={title}>
         <div className="about-card-icon"><Icon size={21} aria-hidden="true"/></div><h3>{title}</h3><p>{description}</p>
       </article>)}</div>
@@ -3542,7 +3652,7 @@ function AboutPage({ onNavigate, currentPath }) {
   </div></main>;
 }
 
-function ContactPage({ currentPath }) {
+function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const emptyForm = {
@@ -3553,8 +3663,6 @@ function ContactPage({ currentPath }) {
   };
   const [page, setPage] = useState({ contact: {} });
   const [officeLocation, setOfficeLocation] = useState(null);
-  const [officeLocationLoading, setOfficeLocationLoading] = useState(true);
-  const [officeLocationError, setOfficeLocationError] = useState('');
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(true);
@@ -3564,21 +3672,10 @@ function ContactPage({ currentPath }) {
   const [success, setSuccess] = useState('');
   const [successReference, setSuccessReference] = useState('');
   const [submitError, setSubmitError] = useState('');
-  const [contactDetailsOpen, setContactDetailsOpen] = useState(true);
   const [emailDeliveryWarning, setEmailDeliveryWarning] = useState('');
-  const [mapSearch, setMapSearch] = useState('');
-  const [mapSuggestions, setMapSuggestions] = useState([]);
-  const [mapSearchLoading, setMapSearchLoading] = useState(false);
-  const [mapSearchError, setMapSearchError] = useState('');
-  const [selectedMapLocation, setSelectedMapLocation] = useState(null);
-  const [directionsOpen, setDirectionsOpen] = useState(false);
-  const [routeOriginInput, setRouteOriginInput] = useState('');
-  const [routeOrigin, setRouteOrigin] = useState('');
-  const [travelMode, setTravelMode] = useState('driving');
-  const [routeError, setRouteError] = useState('');
-  const [routeLoading, setRouteLoading] = useState(false);
   const [fullMapOpen, setFullMapOpen] = useState(false);
   const submitLock = useRef(false);
+  const officeLocationConfigured = isValidOfficeCoordinates(officeLocation);
 
   useEffect(() => {
     let active = true;
@@ -3588,11 +3685,24 @@ function ContactPage({ currentPath }) {
       try {
         const response = await api('/contact');
         if (active) {
-          setPage(response?.data || { contact: {} });
+          const data = response?.data || { contact: {} };
+          const contact = data.contact || {};
+          const location = {
+            office_name: contact.officeName || '',
+            street_address: contact.address || '',
+            latitude: contact.officeLatitude,
+            longitude: contact.officeLongitude,
+            directions_url: contact.officeDirectionsUrl || '',
+          };
+          setPage(data);
+          setOfficeLocation(isValidOfficeCoordinates(location) ? location : null);
           setLoadError('');
         }
-      } catch (issue) {
-        if (active) setLoadError(t('contactLoadError'));
+      } catch {
+        if (active) {
+          setOfficeLocation(null);
+          setLoadError(t('contactLoadError'));
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -3601,74 +3711,6 @@ function ContactPage({ currentPath }) {
     loadContactPage();
     return () => { active = false; };
   }, [language, reloadKey]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setOfficeLocationLoading(true);
-    setOfficeLocationError('');
-
-    api('/contact/location', { signal: controller.signal }).then((response) => {
-      if (controller.signal.aborted) return;
-      const location = response?.data || null;
-      if (location && !isValidOfficeCoordinates(location)) {
-        setOfficeLocation(null);
-        setOfficeLocationError(t('contactLocationInvalid'));
-        return;
-      }
-      setOfficeLocation(location);
-    }).catch((issue) => {
-      if (issue.name !== 'AbortError' && !controller.signal.aborted) {
-        setOfficeLocation(null);
-        const errorMessage = issue.status >= 500
-          ? 'Location service is temporarily unavailable. Please try again later.'
-          : issue.status
-            ? t('contactLocationLoadError')
-            : t('contactLocationNetworkError');
-        setOfficeLocationError(errorMessage);
-      }
-    }).finally(() => {
-      if (!controller.signal.aborted) setOfficeLocationLoading(false);
-    });
-
-    return () => controller.abort();
-  }, [reloadKey]);
-
-  useEffect(() => {
-    if (!mapSearch.trim()) {
-      setMapSuggestions([]);
-      setMapSearchError('');
-      return undefined;
-    }
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setMapSearchLoading(true);
-      setMapSearchError('');
-      try {
-        const response = await api(
-          `/contact/location/search?q=${encodeURIComponent(mapSearch.trim())}`,
-          { signal: controller.signal },
-        );
-        const suggestions = Array.isArray(response?.data) ? response.data : [];
-        setMapSuggestions(suggestions);
-        if (!suggestions.length) setMapSearchError('No matching location was found.');
-      } catch (issue) {
-        if (issue.name !== 'AbortError') {
-          setMapSuggestions([]);
-          setMapSearchError(issue.status === 503
-            ? 'Location service is temporarily unavailable. Please try again later.'
-            : 'Location search is unavailable right now.');
-        }
-      } finally {
-        if (!controller.signal.aborted) setMapSearchLoading(false);
-      }
-    }, 450);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [mapSearch]);
 
   useEffect(() => {
     if (!fullMapOpen) return undefined;
@@ -3709,99 +3751,11 @@ function ContactPage({ currentPath }) {
     setEmailDeliveryWarning('');
   }
 
-  async function executeMapSearch(event) {
-    event?.preventDefault();
-    const query = mapSearch.trim();
-    if (!query) {
-      setMapSuggestions([]);
-      setMapSearchError('Enter a location to search.');
-      return;
-    }
-
-    setMapSearchLoading(true);
-    setMapSearchError('');
-    try {
-      const response = await api(`/contact/location/search?q=${encodeURIComponent(query)}`);
-      const suggestions = Array.isArray(response?.data) ? response.data : [];
-      setMapSuggestions(suggestions);
-      if (!suggestions.length) {
-        setSelectedMapLocation(null);
-        setMapSearchError('No matching location was found.');
-        return;
-      }
-      selectMapLocation(suggestions[0]);
-    } catch (issue) {
-      setMapSuggestions([]);
-      setSelectedMapLocation(null);
-      setMapSearchError(issue.status === 503
-        ? 'Location service is temporarily unavailable. Please try again later.'
-        : 'Location search is unavailable right now.');
-    } finally {
-      setMapSearchLoading(false);
-    }
-  }
-
-  function selectMapLocation(location) {
-    setMapSearch(location.address);
-    setSelectedMapLocation(location);
-    setMapSuggestions([]);
-    setMapSearchError('');
-  }
-
-  function useBrowserLocation() {
-    if (!navigator.geolocation) {
-      setRouteError('Browser geolocation is not available. Enter a starting location manually.');
-      return;
-    }
-    setRouteLoading(true);
-    setRouteError('');
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const origin = `${position.coords.latitude.toFixed(6)},${position.coords.longitude.toFixed(6)}`;
-        setRouteOriginInput(origin);
-        setRouteOrigin(origin);
-        setRouteLoading(false);
-      },
-      (issue) => {
-        setRouteLoading(false);
-        setRouteOrigin('');
-        setRouteError(issue.code === 1
-          ? 'Location permission was denied. Enter your starting location manually.'
-          : 'Your location could not be determined. Enter a starting location manually.');
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60_000 },
-    );
-  }
-
-  function calculateRoute(event) {
-    event?.preventDefault();
-    if (!officeLocation) {
-      setRouteError('Directions are unavailable because no office location is published.');
-      return;
-    }
-    const origin = routeOriginInput.trim();
-    if (!origin) {
-      setRouteError('Enter or choose a starting location.');
-      return;
-    }
-    setRouteError('');
-    setRouteOrigin(origin);
-  }
-
-  function clearRoute() {
-    setRouteOrigin('');
-    setRouteOriginInput('');
-    setRouteError('');
-  }
-
   async function submitContact(event) {
     event.preventDefault();
     if (submitLock.current) return;
 
-    const { normalized, errors: validationErrors } = validateContactForm({
-      ...form,
-      subject: 'Contact form submission',
-    }, language);
+    const { normalized, errors: validationErrors } = validateContactForm(form, language);
     if (Object.keys(validationErrors).length) {
       setErrors(validationErrors);
       return;
@@ -3812,18 +3766,26 @@ function ContactPage({ currentPath }) {
     setSubmitError('');
     setSuccess('');
     setSuccessReference('');
+    setEmailDeliveryWarning('');
     setErrors({});
 
     try {
       const response = await apiClient.post('/contact', normalized);
       const reference = getContactSubmissionReference(response);
       if (!reference) throw new Error(t('contactSubmitError'));
-      setSuccess(t('contactSuccessMessage'));
       setSuccessReference(reference);
-      const emailDelivery = response.data.data.email;
-      if (emailDelivery && (
-        emailDelivery.administrator !== 'sent' || emailDelivery.customer !== 'sent'
-      )) {
+      const emailStatus = getContactSubmissionEmailStatus(response);
+      if (emailStatus === 'sent') {
+        setSuccess(t('contactSuccessMessage'));
+        setEmailDeliveryWarning('');
+      } else if (emailStatus === 'not_configured') {
+        setSuccess(t('contactMessageSaved'));
+        setEmailDeliveryWarning(t('contactEmailNotConfiguredWarning'));
+      } else if (emailStatus === 'no_recipients') {
+        setSuccess(t('contactMessageSaved'));
+        setEmailDeliveryWarning(t('contactEmailNoRecipientsWarning'));
+      } else {
+        setSuccess(t('contactMessageSaved'));
         setEmailDeliveryWarning(t('contactEmailDeliveryWarning'));
       }
       setForm({ ...emptyForm });
@@ -3833,7 +3795,7 @@ function ContactPage({ currentPath }) {
       if (issue.status >= 500) {
         setSubmitError(t('contactSubmitError'));
       } else if (issue.status === 400 && Object.keys(serverFieldErrors).length) {
-        setSubmitError('');
+        setSubmitError(t('contactFixHighlightedFields'));
       } else {
         setSubmitError(issue.message || t('contactSubmitError'));
       }
@@ -3843,279 +3805,151 @@ function ContactPage({ currentPath }) {
     }
   }
 
-  const savedContactInfo = buildContactInfo(page.contact || {});
-  const contactInfo = {
-    ...savedContactInfo,
-    address: officeLocation ? formatOfficeAddress(officeLocation) : '',
-  };
-  const hasContactInfo = Boolean(contactInfo.email || contactInfo.phone || contactInfo.address || contactInfo.hours || contactInfo.socials.length);
+  const contactInfo = buildContactInfo(page.contact || {});
+  const phoneLink = contactInfo.phone.replace(/[^\d+]/g, '');
+  const officeDisplayName = officeLocationConfigured ? (officeLocation?.office_name || t('eventhubOfficeName')) : t('eventhubOfficeName');
+  const officeAddress = officeLocationConfigured ? formatOfficeAddress(officeLocation) : '';
+
   if (loading) {
-    return <main className="page-shell"><div className="content-stack"><div className="loading" role="status"><span className="spinner" />{t('loadingContactInfo')}</div></div></main>;
+    return <main className="contact-page" aria-busy="true"><div className="contact-shell"><div className="contact-loading" role="status"><span className="spinner" />{t('loadingContactInfo')}</div></div></main>;
   }
 
-  const phoneLink = contactInfo.phone.replace(/[^\d+]/g, '');
-  const mapsLinks = officeLocation ? getGoogleMapsLinks(officeLocation) : { view: '', directions: '' };
-  const mapUrl = mapsLinks.view;
-  const fallbackMapQuery = String(mapSearch || 'Ethiopia').trim();
-  const fallbackMapEmbedUrl = `https://www.google.com/maps?q=${encodeURIComponent(fallbackMapQuery)}&z=6&output=embed`;
-
-  return <main className="page-shell contact-page">
-    <div className="content-stack contact-content">
-      {loadError && <div className="alert error contact-load-error" role="alert">{loadError}<button type="button" className="button secondary small" onClick={() => setReloadKey((value) => value + 1)}>{t('retry')}</button></div>}
-
-      <section className="panel contact-card contact-location-card" aria-labelledby="contact-location-title">
-        <div className="contact-location-heading">
-          <span className="contact-location-heading-icon"><MapPin size={30} aria-hidden="true" /></span>
-          <div>
-            <h2 id="contact-location-title">{t('eventhubLocation')}</h2>
-            <p>{t('eventhubLocationDescription')}</p>
-          </div>
+  return <main className="contact-page">
+    <div className="contact-shell">
+      <header className="contact-hero">
+        <div className="contact-hero-copy">
+          <span className="contact-hero-eyebrow">{t('contactHeroEyebrow')}</span>
+          <h1>{t('eventhubLocation')}</h1>
+          <p>{t('eventhubLocationDescription')}</p>
         </div>
-        {!officeLocationLoading && !officeLocationError && <form className="contact-location-search" onSubmit={executeMapSearch} role="search">
-          <label htmlFor="eventhub-location-search">Find a location</label>
-          <div>
-            <input
-              id="eventhub-location-search"
-              type="search"
-              value={mapSearch}
-              maxLength="255"
-              placeholder="Search address or place"
-              autoComplete="off"
-              aria-expanded={mapSuggestions.length > 0}
-              aria-controls="eventhub-location-suggestions"
-              onChange={(event) => setMapSearch(event.target.value)}
-            />
-            <button className="button secondary" type="submit" disabled={mapSearchLoading}>
-              {mapSearchLoading ? <span className="spinner" aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
-              Search
-            </button>
-          </div>
-          {mapSuggestions.length > 0 && <ul className="contact-location-suggestions" id="eventhub-location-suggestions">
-            {mapSuggestions.map((suggestion) => <li key={`${suggestion.latitude}-${suggestion.longitude}-${suggestion.address}`}>
-              <button type="button" onClick={() => selectMapLocation(suggestion)}>
-                <strong>{suggestion.name || suggestion.address}</strong>
-                <span>{suggestion.address}</span>
-              </button>
-            </li>)}
-          </ul>}
-          {mapSearchError && <p className="contact-location-search-error" role="alert">{mapSearchError}</p>}
-        </form>}
-        {officeLocationLoading && <div className="contact-location-state" role="status"><span className="spinner" />{t('loadingContactLocation')}</div>}
-        {!officeLocationLoading && officeLocationError && <div className="contact-location-state contact-location-error" role="alert">
-          <p>{officeLocationError}</p>
-          <button type="button" className="button secondary small" onClick={() => setReloadKey((value) => value + 1)}>{t('retry')}</button>
-        </div>}
-        {!officeLocationLoading && !officeLocationError && !officeLocation && <div className="contact-location-online">
-          <div className="contact-location-fallback-map">
-            <GoogleOfficeMap
-              location={null}
-              searchOnly
-              searchQuery={selectedMapLocation
-                ? `${selectedMapLocation.latitude},${selectedMapLocation.longitude}`
-                : fallbackMapQuery}
-            />
-            <div className="contact-location-fallback-actions">
-              <button
-                className="button secondary"
-                type="button"
-                disabled
-                title="Configure an office location before requesting directions."
-              >
-                Get Directions
-              </button>
-              <button
-                className="button"
-                type="button"
-                onClick={() => setFullMapOpen(true)}
-              >
-                View Full Map <ExternalLink size={15} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-          {selectedMapLocation && <div className="contact-location-selected" role="status">
-            <strong>{selectedMapLocation.name || selectedMapLocation.address}</strong>
-            <span>{selectedMapLocation.address}</span>
-          </div>}
-        </div>}
-        {!officeLocationLoading && !officeLocationError && officeLocation && <GoogleOfficeMap
-          location={officeLocation}
-          routeOrigin={routeOrigin}
-          travelMode={travelMode}
-          searchQuery={selectedMapLocation
-            ? `${selectedMapLocation.latitude},${selectedMapLocation.longitude}`
-            : ''}
-        />}
-        {!officeLocationLoading && !officeLocationError && officeLocation && directionsOpen && <form className="contact-directions-panel" onSubmit={calculateRoute}>
-          <div className="contact-directions-heading">
-            <div>
-              <strong>Get Directions</strong>
-              <span>Destination: {formatOfficeAddress(officeLocation)}</span>
-            </div>
-            {routeOrigin && <span className="contact-route-active" role="status">Route active</span>}
-          </div>
-          <div className="contact-directions-fields">
-            <label htmlFor="eventhub-route-origin">
-              <span>Starting location</span>
-              <input
-                id="eventhub-route-origin"
-                type="text"
-                value={routeOriginInput}
-                maxLength="255"
-                placeholder="Enter address or place"
-                onChange={(event) => setRouteOriginInput(event.target.value)}
-              />
-            </label>
-            <label htmlFor="eventhub-travel-mode">
-              <span>Travel mode</span>
-              <select
-                id="eventhub-travel-mode"
-                value={travelMode}
-                onChange={(event) => setTravelMode(event.target.value)}
-              >
-                <option value="driving">Driving</option>
-                <option value="walking">Walking</option>
-                <option value="cycling">Cycling</option>
-              </select>
-            </label>
-          </div>
-          <div className="contact-directions-actions">
-            <button className="button secondary" type="button" onClick={useBrowserLocation} disabled={routeLoading}>
-              {routeLoading ? <span className="spinner" aria-hidden="true" /> : null}
-              Use My Location
-            </button>
-            <button className="button" type="submit">Calculate Route</button>
-            {routeOrigin && <button className="button secondary" type="button" onClick={clearRoute}>Clear Route</button>}
-          </div>
-          {routeError && <p className="contact-directions-error" role="alert">{routeError}</p>}
-        </form>}
-        {!officeLocationLoading && !officeLocationError && officeLocation && <div className="contact-location-details">
-          <div className="contact-location-info-group">
-            <span className="contact-location-office-icon"><Building2 size={25} aria-hidden="true" /></span>
-            <div className="contact-location-office-copy">
-              <span className="contact-location-group-label">{t('officeInformation')}</span>
-              {officeLocation
-                ? <>
-                  <h3>{officeLocation.office_name}</h3>
-                  <p><MapPin size={16} aria-hidden="true" />{formatOfficeAddress(officeLocation)}</p>
-                </>
-                : <p className="contact-location-address-needed">Office location has not been configured yet.</p>}
-            </div>
-          </div>
-          <div className="contact-location-contact">
-            <h4 className="contact-location-group-label">{t('contactInformation')}</h4>
-            <div className="contact-location-contact-items">
-              {contactInfo.phone && <a href={`tel:${phoneLink}`}><Phone size={18} aria-hidden="true" /><span><small>{t('phone')}</small>{contactInfo.phone}</span></a>}
-              {contactInfo.email && <a href={`mailto:${contactInfo.email}`}><Mail size={18} aria-hidden="true" /><span><small>{t('emailAddress')}</small>{contactInfo.email}</span></a>}
-              {!contactInfo.phone && !contactInfo.email && <p className="contact-location-contact-unavailable">{t('contactInfoUnavailable')}</p>}
-            </div>
-          </div>
-          {officeLocation && <div className="contact-location-actions">
-            <h4 className="contact-location-group-label">{t('mapActions')}</h4>
-            <div className="contact-location-action-buttons">
-              <button className="button contact-location-view-button" type="button" onClick={() => setFullMapOpen(true)}><MapPin size={18} aria-hidden="true" />View Full Map <ExternalLink size={14} aria-hidden="true" /></button>
-              <button className="button secondary contact-location-directions-button" type="button" onClick={() => setDirectionsOpen((open) => !open)}><Compass size={18} aria-hidden="true" />{t('getDirections')}</button>
-              {routeOrigin && <button className="button secondary" type="button" onClick={clearRoute}>Clear Route</button>}
-            </div>
-          </div>}
-        </div>}
-      </section>
+        <div className="contact-hero-art" aria-hidden="true">
+          <span className="contact-hero-orbit contact-hero-orbit-one" />
+          <span className="contact-hero-orbit contact-hero-orbit-two" />
+          <MapPin size={72} strokeWidth={1.4} />
+        </div>
+      </header>
 
-      {fullMapOpen && <div className="contact-full-map-overlay" role="dialog" aria-modal="true" aria-label="Full screen map">
-        <div className="contact-full-map-toolbar">
-          <div>
-            <strong>{officeLocation?.office_name || 'EventHub Location Map'}</strong>
-            {officeLocation && <span>{formatOfficeAddress(officeLocation)}</span>}
-          </div>
-          <button className="button secondary" type="button" onClick={() => setFullMapOpen(false)}>Close Map</button>
-        </div>
-        <div className="contact-full-map-canvas">
-          <GoogleOfficeMap
-            location={officeLocation}
-            searchOnly={!officeLocation}
-            routeOrigin={routeOrigin}
-            travelMode={travelMode}
-            searchQuery={selectedMapLocation
-              ? `${selectedMapLocation.latitude},${selectedMapLocation.longitude}`
-              : officeLocation
-                ? ''
-                : 'Ethiopia'}
-          />
-        </div>
+      {loadError && <div className="contact-inline-alert contact-inline-alert-error" role="alert">
+        <span>{loadError}</span>
+        <button type="button" className="button secondary small" onClick={() => setReloadKey((value) => value + 1)}>{t('retry')}</button>
       </div>}
 
-      <div className="contact-layout">
-        <div className="contact-information-stack">
-        <section className="panel contact-card contact-information" id="contact-information-section">
-          <h2 className="contact-details-heading">
-            <button type="button" id="contact-details-toggle" aria-expanded={contactDetailsOpen} aria-controls="contact-details-content" onClick={() => setContactDetailsOpen((open) => !open)}>
-              <span>{t('contactDetails')}</span><ChevronDown size={20} aria-hidden="true" />
-            </button>
-          </h2>
-          <div className={`contact-details-content ${contactDetailsOpen ? 'is-open' : ''}`} id="contact-details-content" role="region" aria-labelledby="contact-details-toggle" aria-hidden={!contactDetailsOpen}>
-            <div className="contact-details-inner">
-              {hasContactInfo ? <>
-                <div className="contact-methods">
-                  {contactInfo.email && <div className="contact-method">
-                    <span className="contact-method-icon"><Mail size={19} aria-hidden="true" /></span>
-                    <div><h3>{t('emailAddress')}</h3><a tabIndex={contactDetailsOpen ? 0 : -1} href={`mailto:${contactInfo.email}`}>{contactInfo.email}</a></div>
-                  </div>}
-                  {contactInfo.phone && <div className="contact-method">
-                    <span className="contact-method-icon"><Phone size={19} aria-hidden="true" /></span>
-                    <div><h3>{t('phone')}</h3><a tabIndex={contactDetailsOpen ? 0 : -1} href={`tel:${phoneLink}`}>{contactInfo.phone}</a></div>
-                  </div>}
-                  {contactInfo.address && <div className="contact-method">
-                    <span className="contact-method-icon"><MapPin size={19} aria-hidden="true" /></span>
-                    <div><h3>{t('office')}</h3><p>{contactInfo.address}</p>{mapUrl && <a tabIndex={contactDetailsOpen ? 0 : -1} className="contact-detail-link" href={mapUrl} target="_blank" rel="noopener noreferrer">{t('viewMap')} <ExternalLink size={13} aria-hidden="true" /></a>}</div>
-                  </div>}
-                  {contactInfo.hours && <div className="contact-method">
-                    <span className="contact-method-icon"><Clock3 size={19} aria-hidden="true" /></span>
-                    <div><h3>{t('supportHours')}</h3><p>{contactInfo.hours}</p></div>
-                  </div>}
-                </div>
-              </> : <p className="contact-info-empty">{t('contactInfoUnavailable')}</p>}
+      <section className="contact-panel contact-location-panel" aria-labelledby="office-location-heading">
+        <div className="contact-panel-head">
+          <div>
+            <p className="contact-panel-kicker">{t('contactOfficeLocationKicker')}</p>
+            <h2 id="office-location-heading">{t('eventhubOffice')}</h2>
+          </div>
+          <span className={`contact-status-chip ${officeLocationConfigured ? 'is-configured' : 'is-pending'}`}>
+            {officeLocationConfigured ? t('locationConfigured') : t('locationNotSet')}
+          </span>
+        </div>
+
+        <div className="contact-map-shell">
+          <GoogleOfficeMap
+            location={officeLocation}
+            searchEnabled
+            onViewFullMap={officeLocationConfigured ? () => setFullMapOpen(true) : undefined}
+            viewFullMapLabel={<><Maximize2 size={16} aria-hidden="true" />{t('viewFullMap')}</>}
+          />
+        </div>
+      </section>
+
+      <div className="contact-grid">
+        <section className="contact-panel contact-details-panel" id="contact-information-section" aria-labelledby="contact-details-title">
+          <div className="contact-panel-head">
+            <div>
+              <p className="contact-panel-kicker">{t('contactInformation')}</p>
+              <h2 id="contact-details-title">{t('contactDetails')}</h2>
             </div>
+          </div>
+
+          <div className="contact-details-body">
+            <dl className="contact-detail-list">
+              {contactInfo.email && <div className="contact-detail-item">
+                <dt><span className="contact-detail-icon"><Mail size={18} aria-hidden="true" /></span>{t('emailAddress')}</dt>
+                <dd><a href={`mailto:${contactInfo.email}`}>{contactInfo.email}</a></dd>
+              </div>}
+              {contactInfo.phone && <div className="contact-detail-item">
+                <dt><span className="contact-detail-icon"><Phone size={18} aria-hidden="true" /></span>{t('contactPhoneNumber')}</dt>
+                <dd><a href={`tel:${phoneLink}`}>{contactInfo.phone}</a></dd>
+              </div>}
+              {contactInfo.address && <div className="contact-detail-item">
+                <dt><span className="contact-detail-icon"><MapPin size={18} aria-hidden="true" /></span>{t('contactOfficeAddress')}</dt>
+                <dd>{contactInfo.address}</dd>
+              </div>}
+              {contactInfo.hours && <div className="contact-detail-item">
+                <dt><span className="contact-detail-icon"><Clock3 size={18} aria-hidden="true" /></span>{t('topBarWorkingHours')}</dt>
+                <dd>{contactInfo.hours}</dd>
+              </div>}
+            </dl>
+
+            {contactInfo.socials.length > 0 && <div className="contact-socials">
+              <p className="contact-socials-title">{t('followUs')}</p>
+              <div className="contact-socials-list">
+                {contactInfo.socials.map((social) => <a key={`${social.label}-${social.url}`} href={social.url} target="_blank" rel="noopener noreferrer" className="contact-social-link">{social.label}<ExternalLink size={13} aria-hidden="true" /></a>)}
+              </div>
+            </div>}
           </div>
         </section>
 
-        </div>
-
-        <section className="panel contact-card contact-form-card" id="contact-message-form" aria-labelledby="contact-form-title">
-          <div className="contact-card-heading">
-            <h2 id="contact-form-title">{t('sendMessage')}</h2>
+        <section className="contact-panel contact-form-panel" id="contact-message-form" aria-labelledby="contact-form-title">
+          <div className="contact-panel-head">
+            <div>
+              <p className="contact-panel-kicker">{t('sendMessage')}</p>
+              <h2 id="contact-form-title">{t('contactFormTitle')}</h2>
+              <p className="contact-panel-desc">{t('sendMessageDescription')}</p>
+            </div>
           </div>
-          {submitError && <div className="alert error" role="alert">{submitError}</div>}
-          {success && <div className="alert success" role="status">{success} {successReference && <span>{t('reference')}: {successReference}</span>}</div>}
-          {emailDeliveryWarning && <div className="alert error" role="status">{emailDeliveryWarning}</div>}
+
+          {submitError && <div className="contact-inline-alert contact-inline-alert-error" role="alert">{submitError}</div>}
+          {success && <div className="contact-inline-alert contact-inline-alert-success" role="status"><span>{success}{successReference ? ` ${t('reference')}: ${successReference}` : ''}</span></div>}
+          {emailDeliveryWarning && <div className="contact-inline-alert contact-inline-alert-warning" role="status">{emailDeliveryWarning}</div>}
+
           <form className="contact-form" onSubmit={submitContact} noValidate>
             <div className="contact-form-grid">
               <label className="contact-field">
-                <span>{t('fullName')} <b aria-hidden="true">*</b></span>
+                <span>{t('fullName')} <span className="contact-required" aria-hidden="true">*</span></span>
                 <input name="full_name" autoComplete="name" maxLength="160" placeholder={t('fullNamePlaceholder')} aria-invalid={Boolean(errors.full_name)} aria-describedby={errors.full_name ? 'contact-name-error' : undefined} value={form.full_name} onChange={(event) => updateValue('full_name', event.target.value)} required />
-                {errors.full_name && <small className="field-error" id="contact-name-error">{errors.full_name}</small>}
+                {errors.full_name && <small className="contact-field-error" id="contact-name-error">{errors.full_name}</small>}
               </label>
               <label className="contact-field">
-                <span>{t('emailAddress')} <b aria-hidden="true">*</b></span>
+                <span>{t('emailAddress')} <span className="contact-required" aria-hidden="true">*</span></span>
                 <input name="email" type="email" autoComplete="email" maxLength="254" placeholder={t('emailPlaceholder')} aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? 'contact-email-error' : undefined} value={form.email} onChange={(event) => updateValue('email', event.target.value)} required />
-                {errors.email && <small className="field-error" id="contact-email-error">{errors.email}</small>}
+                {errors.email && <small className="contact-field-error" id="contact-email-error">{errors.email}</small>}
               </label>
               <label className="contact-field">
                 <span>{t('phoneOptional')}</span>
                 <input name="phone" type="tel" autoComplete="tel" maxLength="40" placeholder={t('phonePlaceholder')} aria-invalid={Boolean(errors.phone)} aria-describedby={errors.phone ? 'contact-phone-error' : undefined} value={form.phone} onChange={(event) => updateValue('phone', event.target.value)} />
-                {errors.phone && <small className="field-error" id="contact-phone-error">{errors.phone}</small>}
+                {errors.phone && <small className="contact-field-error" id="contact-phone-error">{errors.phone}</small>}
               </label>
             </div>
             <label className="contact-field">
-              <span>{t('message')} <b aria-hidden="true">*</b></span>
+              <span>{t('message')} <span className="contact-required" aria-hidden="true">*</span></span>
               <textarea name="message" rows="6" minLength="20" maxLength="2500" placeholder={t('messagePlaceholder')} aria-invalid={Boolean(errors.message)} aria-describedby={errors.message ? 'contact-message-error' : undefined} value={form.message} onChange={(event) => updateValue('message', event.target.value)} required />
-              {errors.message && <small className="field-error" id="contact-message-error">{errors.message}</small>}
+              {errors.message && <small className="contact-field-error" id="contact-message-error">{errors.message}</small>}
             </label>
-            <button className="button contact-submit" type="submit" disabled={submitting}>
+            <button className="button contact-submit" type="submit" disabled={submitting} aria-busy={submitting}>
               {submitting ? <><span className="spinner" aria-hidden="true" />{t('sending')}</> : <>{t('sendMessageButton')} <Send size={16} aria-hidden="true" /></>}
             </button>
           </form>
         </section>
       </div>
 
+      {fullMapOpen && officeLocationConfigured && <div className="contact-full-map-overlay" role="dialog" aria-modal="true" aria-label={t('viewFullMap')} onClick={(event) => { if (event.target === event.currentTarget) setFullMapOpen(false); }}>
+        <div className="contact-full-map-dialog">
+          <div className="contact-full-map-toolbar">
+            <div>
+              <strong>{officeDisplayName}</strong>
+              <span>{officeAddress}</span>
+            </div>
+            <button className="button secondary small" type="button" onClick={() => setFullMapOpen(false)}>{t('closeMap')}</button>
+          </div>
+          <div className="contact-full-map-canvas">
+            <GoogleOfficeMap location={officeLocation} searchEnabled />
+          </div>
+        </div>
+      </div>}
     </div>
   </main>;
 }
@@ -4128,6 +3962,7 @@ function AuthHomeLink() {
 function LoginPage({
   onLogin,
   onOAuthLink,
+  onNavigate = navigateBrowserPath,
   showForgotPassword = true,
   administrator = false,
   oauthNotice = '',
@@ -4167,12 +4002,16 @@ function LoginPage({
     notification.setAttribute('aria-live', 'polite');
     notification.innerHTML = `<span>${t('loginSuccess')}</span>`;
     document.body.appendChild(notification);
-    setTimeout(() => {
-      document.body.removeChild(notification);
+    const timeout = setTimeout(() => {
+      notification.remove();
       const targetPath = loginContinuation || dashboardPathForRole(loginRole);
-      navigatePublic(targetPath);
+      onNavigate(targetPath);
     }, 3500);
-  }, [loginSuccessful, loginRole, loginContinuation]);
+    return () => {
+      clearTimeout(timeout);
+      notification.remove();
+    };
+  }, [loginSuccessful, loginRole, loginContinuation, onNavigate]);
   useEffect(() => {
     if (!callbackError) return;
     const currentUrl = new URL(window.location.href);
@@ -4328,6 +4167,7 @@ function RegisterPage({
   const [verificationCode, setVerificationCode] = useState('');
   const [verificationError, setVerificationError] = useState('');
   const [verificationNotice, setVerificationNotice] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [validationAttempted, setValidationAttempted] = useState(false);
   const [callbackError, setCallbackError] = useState(() => searchParams.get('oauth') === 'error'
     ? { reason: searchParams.get('reason') || '', provider: searchParams.get('provider') || '' }
@@ -4346,6 +4186,27 @@ function RegisterPage({
     return undefined;
   }, [callbackError]);
   const strength = getRegistrationPasswordValidation(form.password).strength;
+  const strengthLevel = strength >= 4 ? 'Strong' : strength === 3 ? 'Good' : strength === 2 ? 'Fair' : 'Weak';
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = window.setTimeout(() => setResendCooldown((seconds) => Math.max(0, seconds - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
+
+  function verificationIssueMessage(issue, fallbackKey) {
+    if (issue.code === 'EMAIL_VERIFICATION_UNAVAILABLE') {
+      const missingConfiguration = Array.isArray(issue.missingConfiguration)
+        ? issue.missingConfiguration.filter((name) => /^[A-Z0-9_]+$/.test(name))
+        : [];
+      return missingConfiguration.length
+        ? t('emailVerificationConfigurationMissing').replace('{variables}', missingConfiguration.join(', '))
+        : t('emailVerificationUnavailable');
+    }
+    if (issue.code === 'EMAIL_DELIVERY_FAILED') return t('emailVerificationDeliveryFailed');
+    if (issue.status >= 500 || !issue.status) return t('registrationServerError');
+    return issue.message || t(fallbackKey);
+  }
 
   function updateFormField(field, value) {
     const updatedForm = { ...form, [field]: value };
@@ -4353,7 +4214,13 @@ function RegisterPage({
     setServerError('');
     setFieldErrors((current) => {
       const updatedErrors = { ...current, [field]: '' };
-      if (field === 'password') updatedErrors.confirmPassword = '';
+      if (field === 'password' || field === 'confirmPassword') {
+        const confirmPassword = updatedForm.confirmPassword;
+        const confirmError = !confirmPassword
+          ? validationAttempted ? 'registrationConfirmPasswordRequired' : ''
+          : confirmPassword === updatedForm.password ? '' : 'passwordMismatch';
+        updatedErrors.confirmPassword = confirmError ? t(confirmError) : '';
+      }
       if (field === 'accountType' && validationAttempted) {
         const roleErrors = validateRegistrationForm(updatedForm);
         updatedErrors.fullName = roleErrors.fullName ? t(roleErrors.fullName) : '';
@@ -4364,6 +4231,7 @@ function RegisterPage({
   }
 
   async function submitRegistration() {
+    if (busy) return;
     setValidationAttempted(true);
     const validationErrors = validateRegistrationForm(form);
     const visibleErrors = Object.fromEntries(
@@ -4388,17 +4256,27 @@ function RegisterPage({
       if (result?.data?.verificationRequired) {
         setVerificationEmail(result.data.email || form.email.trim());
         setVerificationNotice(t('emailVerificationSent'));
+        setResendCooldown(60);
         return;
+      }
+      if (!result?.data?.user && !result?.demo) {
+        throw new Error(t('registrationServerError'));
       }
       onRegistrationComplete(result);
     } catch (issue) {
+      if (issue.code === 'EMAIL_DELIVERY_FAILED') {
+        setVerificationEmail(form.email.trim());
+        setVerificationError(verificationIssueMessage(issue, 'emailVerificationResendError'));
+        setResendCooldown(60);
+        return;
+      }
       const duplicateField = issue.field
         || (issue.status === 409 && /email/i.test(issue.message || '') ? 'email' : '')
         || (issue.status === 409 && /phone/i.test(issue.message || '') ? 'phone' : '');
       if (['fullName', 'email', 'phone', 'acceptedTerms', 'password', 'confirmPassword'].includes(duplicateField)) {
         setFieldErrors((current) => ({ ...current, [duplicateField]: issue.message }));
       } else {
-        setServerError(issue.message || t('registrationServerError'));
+        setServerError(verificationIssueMessage(issue, 'registrationServerError'));
       }
     } finally {
       setBusy(false);
@@ -4419,28 +4297,35 @@ function RegisterPage({
     setVerificationError('');
     try {
       const result = await onVerifyRegistration(verificationEmail, verificationCode);
+      if (!result?.data?.user) throw new Error(t('registrationServerError'));
       onRegistrationComplete(result);
     } catch (issue) {
-      setVerificationError(issue.message || t('emailVerificationInvalid'));
+      setVerificationError(verificationIssueMessage(issue, 'emailVerificationInvalid'));
     } finally {
       setBusy(false);
     }
   }
   async function resendVerification() {
+    if (busy || resendCooldown > 0) return;
     setBusy(true);
     setVerificationError('');
     setVerificationNotice('');
     try {
       await onResendVerification(verificationEmail);
       setVerificationNotice(t('emailVerificationResent'));
+      setResendCooldown(60);
     } catch (issue) {
-      setVerificationError(issue.message || t('emailVerificationResendError'));
+      setVerificationError(verificationIssueMessage(issue, 'emailVerificationResendError'));
     } finally {
       setBusy(false);
     }
   }
-  return <AuthLayout showBrandingContent={false}><AuthCard className="registration-card">
-    <h1>{t('createAccountHeading')}</h1>
+  return <AuthLayout className="registration-auth-layout" languageSelector={<LanguageSelector/>}><AuthCard className="registration-card">
+    <header className="registration-heading">
+      <p className="registration-eyebrow">{t('registrationEyebrow')}</p>
+      <h1>{t('createAccountHeading')}</h1>
+      <p>{t('registrationIntro')}</p>
+    </header>
     {!registrationEnabled && <div className="alert warning" role="status">{t('publicRegistrationDisabled')}</div>}
     {callbackError && <div className="oauth-callback-notice" role="alert">
       <span>{oauthNoticeFromPath(
@@ -4473,27 +4358,44 @@ function RegisterPage({
           {busy ? t('emailVerificationChecking') : t('emailVerificationConfirm')}
         </button>
       </form>
-      <button className="text-link" type="button" onClick={() => void resendVerification()} disabled={busy}>
-        {t('emailVerificationResend')}
+      <button className="text-link registration-resend" type="button" onClick={() => void resendVerification()} disabled={busy || resendCooldown > 0}>
+        {busy ? t('emailVerificationResending') : resendCooldown > 0
+          ? t('emailVerificationResendCooldown').replace('{seconds}', String(resendCooldown))
+          : t('emailVerificationResend')}
       </button>
     </section> : <form onSubmit={submit} noValidate>
-      <label className="field">
+      <label className="field registration-field registration-full-name">
         <span>{form.accountType === 'customer'
           ? <>{t('registrationFullName')} <b aria-hidden="true">*</b></>
           : t('registrationFullNameOptional')}</span>
         <input name="fullName" type="text" autoComplete="name" minLength="2" maxLength="160" value={form.fullName} onChange={(e) => updateFormField('fullName', e.target.value)} required={form.accountType === 'customer'} aria-invalid={Boolean(fieldErrors.fullName)} aria-describedby={fieldErrors.fullName ? 'registration-name-error' : undefined} />
         {fieldErrors.fullName && <small id="registration-name-error" className="field-error" role="alert">{fieldErrors.fullName}</small>}
       </label>
-      <label className="field">
+      <label className="field registration-field registration-email">
         <span>{t('registrationEmailAddress')} <b aria-hidden="true">*</b></span>
         <input name="email" type="email" autoComplete="email" maxLength="254" value={form.email} onChange={(e) => updateFormField('email', e.target.value)} required aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'registration-email-error' : undefined} />
         {fieldErrors.email && <small id="registration-email-error" className="field-error" role="alert">{fieldErrors.email}</small>}
       </label>
-      <label className="field">
+      <label className="field registration-field registration-phone">
         <span>{t('registrationPhoneLabel')} <b aria-hidden="true">*</b></span>
         <input name="phone" type="tel" autoComplete="tel" inputMode="tel" maxLength="24" placeholder={t('registrationPhonePlaceholder')} value={form.phone} onChange={(e) => updateFormField('phone', e.target.value)} required aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? 'registration-phone-error' : undefined} />
         {fieldErrors.phone && <small id="registration-phone-error" className="field-error" role="alert">{fieldErrors.phone}</small>}
       </label>
+      <fieldset className="registration-account-type">
+        <legend>{t('accountType')}</legend>
+        <div className="registration-account-options">
+          <label className="registration-account-option">
+            <input type="radio" name="accountType" value="customer" checked={form.accountType === 'customer'} onChange={(e) => updateFormField('accountType', e.target.value)} />
+            <UserRound size={18} aria-hidden="true"/>
+            <span>{t('customerRole')}</span>
+          </label>
+          <label className="registration-account-option">
+            <input type="radio" name="accountType" value="provider" checked={form.accountType === 'provider'} onChange={(e) => updateFormField('accountType', e.target.value)} />
+            <BriefcaseBusiness size={18} aria-hidden="true"/>
+            <span>{t('providerRole')}</span>
+          </label>
+        </div>
+      </fieldset>
       <div className="registration-password-field">
         <PasswordField
           name="password"
@@ -4509,7 +4411,14 @@ function RegisterPage({
           onChange={(e) => updateFormField('password', e.target.value)}
         />
         {fieldErrors.password && <p id="registration-password-error" className="field-error" role="alert">{fieldErrors.password}</p>}
-        {form.password && <div className="password-strength" aria-live="polite"><span>{t('passwordStrength')}</span><strong className={`strength-${strength === 6 ? 'strong' : strength >= 4 ? 'medium' : 'weak'}`}>{t(strength === 6 ? 'strengthStrong' : strength >= 4 ? 'strengthMedium' : 'strengthWeak')}</strong></div>}
+        <p className="registration-password-hint">{t('registrationPasswordHint')}</p>
+        {form.password && <div className={`password-strength registration-password-strength strength-${strengthLevel.toLowerCase()}`} role="meter" aria-label={t('passwordStrength')} aria-valuemin={0} aria-valuemax={5} aria-valuenow={strength} aria-valuetext={t(`strength${strengthLevel}`)}>
+          <span>{t('passwordStrength')}</span>
+          <span className="registration-strength-meter" aria-hidden="true">
+            {Array.from({ length: 5 }, (_, index) => <i key={index} className={index < strength ? 'active' : ''}/>)}
+          </span>
+          <strong>{t(`strength${strengthLevel}`)}</strong>
+        </div>}
       </div>
       <div className="registration-confirm-field">
         <PasswordField
@@ -4526,6 +4435,8 @@ function RegisterPage({
           onChange={(e) => updateFormField('confirmPassword', e.target.value)}
         />
         {fieldErrors.confirmPassword && <p id="registration-confirm-password-error" className="field-error" role="alert">{fieldErrors.confirmPassword}</p>}
+        {form.confirmPassword && form.confirmPassword === form.password && !fieldErrors.confirmPassword
+          && <p className="field-success" role="status"><Check size={14} aria-hidden="true"/>{t('passwordsMatch')}</p>}
       </div>
       <label className="registration-terms field">
         <input name="acceptedTerms" type="checkbox" checked={form.acceptedTerms} onChange={(e) => updateFormField('acceptedTerms', e.target.checked)} aria-invalid={Boolean(fieldErrors.acceptedTerms)} aria-describedby={fieldErrors.acceptedTerms ? 'registration-terms-error' : undefined} required />
@@ -4863,9 +4774,10 @@ function HelpPage() {
   return <main className="page-shell"><div className="content-stack"><div className="section-header"><div><p className="eyebrow">{translate('helpLabel', language)}</p><h2>{translate('helpHeading', language)}</h2></div></div><div className="info-card wide"><p>{translate('helpCopy', language)}</p></div></div></main>;
 }
 
-function AccessDeniedPage({ onNavigate }) {
+function AccessDeniedPage({ onNavigate, adminPermissionRequired = false }) {
   const language = useLanguage();
-  return <main className="page-shell"><div className="content-stack"><div className="info-card wide danger-card"><Logo size="md" variant="full"/><p className="eyebrow">403 · {translate('accessDenied', language)}</p><h2>{translate('accessDeniedTitle', language)}</h2><p>{translate('accessDeniedCopy', language)}</p><button className="button" onClick={() => onNavigate('/')}>{translate('backHome', language)}</button></div></div></main>;
+  const message = adminPermissionRequired ? 'adminPermissionDeniedCopy' : 'accessDeniedCopy';
+  return <main className="page-shell"><div className="content-stack"><div className="info-card wide danger-card"><Logo size="md" variant="full"/><p className="eyebrow">403 · {translate('accessDenied', language)}</p><h2>{translate('accessDeniedTitle', language)}</h2><p>{translate(message, language)}</p><button className="button" onClick={() => onNavigate('/')}>{translate('backHome', language)}</button></div></div></main>;
 }
 
 function Navigate({ to, replace = false }) {
@@ -4892,7 +4804,7 @@ function ProtectedRoute({ user, allowedRoles, onNavigate, children }) {
     }
     return <Navigate to={loginPath} replace />;
   }
-  if (!allowedRoles.includes(String(user.role || '').toLowerCase())) {
+  if (!allowedRoles.includes(mainRoleForRole(user.role))) {
     return <AccessDeniedPage onNavigate={onNavigate} />;
   }
   return children ?? null;
@@ -4903,15 +4815,11 @@ function NotFoundPage({ onNavigate }) {
   return <main className="page-shell"><div className="content-stack"><div className="info-card wide danger-card"><Logo size="md" variant="full"/><p className="eyebrow">404</p><h2>{translate('pageNotFound', language)}</h2><p>{translate('pageNotFoundCopy', language)}</p><button className="button" onClick={() => onNavigate('/')}>{translate('returnHome', language)}</button></div></div></main>;
 }
 
-function VendorDashboard({ user, onLogout, onUserChange }) {
+function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, onViewChange }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
-  const vendorMenu = [
-    ['overview', 'nav.dashboard.overview'], ['profile', 'nav.dashboard.businessProfile'], ['verification', 'nav.dashboard.vendorVerification'], ['services', 'nav.dashboard.myServices'], ['add-edit-services', 'nav.dashboard.addEditServices'], ['categories', 'nav.dashboard.serviceCategories'], ['pricing', 'nav.dashboard.pricingPackages'], ['availability', 'nav.dashboard.availabilityCalendar'], ['requests', 'nav.dashboard.bookingRequests'], ['confirmed', 'nav.dashboard.confirmedBookings'], ['history', 'nav.dashboard.bookingHistory'], ['coordination', 'nav.dashboard.eventCoordination'], ['quotations', 'nav.dashboard.quotations'], ['payments', 'nav.dashboard.paymentsEarnings'], ['messages', 'nav.dashboard.customerMessages'], ['reviews', 'nav.dashboard.reviewsRatings'], ['notifications', 'nav.dashboard.notifications'], ['reports', 'nav.dashboard.reports'], ['settings', 'nav.dashboard.businessSettings'], ['account', 'nav.dashboard.profile']
-  ];
-  const [slug, setSlug] = useState(() => new URLSearchParams(window.location.search).get('view') === 'account' ? 'account' : 'overview');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const slug = activeView;
+  const changeView = useCallback((view) => onViewChange('services', view), [onViewChange]);
   const [data, setData] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -4970,8 +4878,8 @@ function VendorDashboard({ user, onLogout, onUserChange }) {
         setLoading(true);
         setError('');
         setSecondaryError('');
-        const endpoints = getVendorDashboardEndpoints(slug);
-        const owner = user.id == null ? null : `vendor:${user.id}`;
+        const endpoints = getProviderServiceDashboardEndpoints(slug);
+        const owner = user.id == null ? null : `provider:${user.id}`;
         if (slug === 'overview') {
           const overviewResponse = await requestDashboardData(api, owner, '/vendor/overview', controller.signal);
           if (controller.signal.aborted) return;
@@ -5013,11 +4921,11 @@ function VendorDashboard({ user, onLogout, onUserChange }) {
   const renderSection = () => {
     if (loading) return <div className="loading"><span className="spinner"/>{t('loading')}</div>;
     if (error) return <section className="dashboard-error" role="alert"><div className="alert error">{error}</div><button className="button" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></section>;
-    if (slug !== 'verification') return <>{secondaryError && <div className="alert error" role="alert">{secondaryError} <button className="text-action" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></div>}<VendorWorkspace view={slug} data={data} api={api} user={user} onNavigate={setSlug} onUserChange={onUserChange} onRefresh={() => setRefreshKey((current) => current + 1)} /></>;
+    if (slug !== 'verification') return <>{secondaryError && <div className="alert error" role="alert">{secondaryError} <button className="text-action" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></div>}<ProviderServiceWorkspace view={slug} data={data} api={api} user={user} onNavigate={changeView} onUserChange={onUserChange} onRefresh={() => setRefreshKey((current) => current + 1)} /></>;
 
     switch (slug) {
       case 'overview':
-        return <div className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('vendorDashboard')}</p><h2>{t('businessOverview')}</h2><p className="muted">{t('monitorBusiness')}</p></div><button className="button secondary" onClick={onLogout}>{t('logout')}</button></div><div className="metric-grid"><article className="metric-card"><p>{t('totalListedServices')}</p><strong>{data.overview?.totalServices ?? 0}</strong><span>{data.overview?.activeServices ?? 0} {t('activeLabel')}</span></article><article className="metric-card"><p>{t('pendingRequests')}</p><strong>{data.overview?.pendingBookings ?? 0}</strong><span>{data.overview?.pendingQuotations ?? 0} {t('pendingQuotations')}</span></article><article className="metric-card"><p>{t('confirmedBookingsLabel')}</p><strong>{data.overview?.confirmedBookings ?? 0}</strong><span>{data.overview?.upcomingDates ?? 0} {t('upcomingDates')}</span></article><article className="metric-card"><p>{t('grossEarnings')}</p><strong>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(data.overview?.totalEarnings ?? 0)}</strong><span>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(data.overview?.pendingPayouts ?? 0)} {t('pendingPayouts')}</span></article></div><div className="two-column-layout"><article className="panel"><div className="panel-header"><h3>{t('recentBookingRequests')}</h3><button className="button secondary small">{t('openRequests')}</button></div><div className="list-stack">{(data['booking-requests'] || []).slice(0, 3).map((entry) => <div key={entry.id} className="list-card"><div><strong>{entry.customer}</strong><small>{entry.service} • {entry.date}</small></div><span className="pill pending">{translateText(entry.status, language)}</span></div>)}</div></article><article className="panel"><div className="panel-header"><h3>{t('topPerformers')}</h3></div><div className="list-stack">{(data.services || []).slice(0, 3).map((service) => <div key={service.id} className="list-card"><div><strong>{service.name}</strong><small>{service.category}</small></div><span className="pill active">{translateText(service.status, language)}</span></div>)}</div></article></div></div>;
+        return <div className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('providerDashboard')}</p><h2>{t('businessOverview')}</h2><p className="muted">{t('monitorBusiness')}</p></div><button className="button secondary" onClick={onLogout}>{t('logout')}</button></div><div className="metric-grid"><article className="metric-card"><p>{t('totalListedServices')}</p><strong>{data.overview?.totalServices ?? 0}</strong><span>{data.overview?.activeServices ?? 0} {t('activeLabel')}</span></article><article className="metric-card"><p>{t('pendingRequests')}</p><strong>{data.overview?.pendingBookings ?? 0}</strong><span>{data.overview?.pendingQuotations ?? 0} {t('pendingQuotations')}</span></article><article className="metric-card"><p>{t('confirmedBookingsLabel')}</p><strong>{data.overview?.confirmedBookings ?? 0}</strong><span>{data.overview?.upcomingDates ?? 0} {t('upcomingDates')}</span></article><article className="metric-card"><p>{t('grossEarnings')}</p><strong>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(data.overview?.totalEarnings ?? 0)}</strong><span>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(data.overview?.pendingPayouts ?? 0)} {t('pendingPayouts')}</span></article></div><div className="two-column-layout"><article className="panel"><div className="panel-header"><h3>{t('recentBookingRequests')}</h3><button className="button secondary small">{t('openRequests')}</button></div><div className="list-stack">{(data['booking-requests'] || []).slice(0, 3).map((entry) => <div key={entry.id} className="list-card"><div><strong>{entry.customer}</strong><small>{entry.service} • {entry.date}</small></div><span className="pill pending">{translateText(entry.status, language)}</span></div>)}</div></article><article className="panel"><div className="panel-header"><h3>{t('topPerformers')}</h3></div><div className="list-stack">{(data.services || []).slice(0, 3).map((service) => <div key={service.id} className="list-card"><div><strong>{service.name}</strong><small>{service.category}</small></div><span className="pill active">{translateText(service.status, language)}</span></div>)}</div></article></div></div>;
       case 'profile':
         return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">BUSINESS PROFILE</p><h2>Business information</h2><p className="muted">Manage your public-facing vendor identity and service coverage.</p></div><button className="button secondary">Preview public profile</button></div><div className="panel profile-panel"><div className="profile-avatar">{data.profile?.businessName?.slice(0,1) || 'G'}</div><div><h3>{data.profile?.businessName}</h3><p className="muted">{data.profile?.businessType}</p><p>{data.profile?.serviceLocation}</p></div></div><div className="panel" style={{padding:'20px'}}><div className="field"><span>Business name</span><input value={data.profile?.businessName || ''} readOnly /></div><div className="field"><span>Business description</span><textarea rows="4" value={data.profile?.description || ''} readOnly /></div><div className="field"><span>Website</span><input value={data.profile?.website || ''} readOnly /></div></div></div>;
       case 'verification':
@@ -5051,7 +4959,7 @@ function VendorDashboard({ user, onLogout, onUserChange }) {
       case 'reports':
         return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">REPORTS</p><h2>Business performance</h2><p className="muted">View real vendor-specific reports only for the data you own.</p></div></div><div className="panel" style={{padding:'20px'}}><div className="budget-stack"><div className="report-row"><span>Total listings</span><strong>{data.reports?.totalListings || 0}</strong></div><div className="report-row"><span>Popular service</span><strong>{(data.reports?.popularServices || [])[0] || '—'}</strong></div><div className="report-row"><span>Accepted bookings</span><strong>{data.reports?.bookingStatus?.accepted || 0}</strong></div></div></div></div>;
       case 'account':
-        return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">PROFILE</p><h2>Personal account</h2><p className="muted">Manage your login profile separately from your public business profile.</p></div></div><div className="panel profile-panel"><ProfilePhotoDisplay user={user}/><div><h3>{user.name || user.full_name}</h3><p className="muted">{user.email}</p><p>{user.role}</p></div></div><div className="panel" style={{padding:'20px'}}><div className="field"><span>Full name</span><input value={data.account?.fullName || ''} readOnly /></div><div className="field"><span>Email</span><input value={data.account?.email || ''} readOnly /></div><div className="field"><span>Role</span><input value={data.account?.role || ''} readOnly /></div></div></div>;
+        return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">PROFILE</p><h2>Personal account</h2><p className="muted">Manage your login profile separately from your public business profile.</p></div></div><div className="panel profile-panel"><ProfilePhotoDisplay user={user}/><div><h3>{user.name || user.full_name}</h3><p className="muted">{user.email}</p><p>{t('providerDashboard')}</p></div></div><div className="panel" style={{padding:'20px'}}><div className="field"><span>Full name</span><input value={data.account?.fullName || ''} readOnly /></div><div className="field"><span>Email</span><input value={data.account?.email || ''} readOnly /></div><div className="field"><span>Role</span><input value={t('providerDashboard')} readOnly /></div></div></div>;
       case 'logout':
         onLogout();
         return null;
@@ -5060,12 +4968,7 @@ function VendorDashboard({ user, onLogout, onUserChange }) {
     }
   };
 
-  function toggleSidebar() {
-    if (window.matchMedia('(max-width: 760px)').matches) setSidebarOpen((current) => !current);
-    else setSidebarCollapsed((current) => !current);
-  }
-
-  return <div className={`app-shell dashboard-role-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('vendorDashboard').toUpperCase()} groups={[{ id: 'vendor', label: 'nav.dashboard.groupBusinessArea', items: vendorMenu }]} activePage={slug} onNavigate={setSlug} onToggle={toggleSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language}/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isVendor onNavigate={(target) => setSlug(target === 'profile' ? 'account' : target)} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{renderSection()}</div><footer className="footer">{t('vendorPortal')} <span>•</span> {t('ownedRecordsOnly')}</footer></main></div>;
+  return renderSection();
 }
 
 function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
@@ -5237,7 +5140,7 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
       case 'notifications':
         return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">NOTIFICATIONS</p><h2>Important updates</h2><p className="muted">Stay current with booking changes, quotations, and payment updates.</p></div></div><div className="list-stack">{(data.notifications || []).map((notification) => <div key={notification.id} className="list-card"><div><strong>{notification.title}</strong><small>{notification.message}</small></div><span className="pill pending">{notification.read ? 'Read' : 'New'}</span></div>)}</div></section>;
       case 'profile':
-        return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">PROFILE</p><h2>Personal account</h2><p className="muted">Maintain your details and notification preferences securely.</p></div></div><div className="panel profile-panel"><ProfilePhotoDisplay user={user}/><div><h3>{user.name || user.full_name}</h3><p className="muted">{user.email}</p><p>{user.role}</p></div></div><div className="panel" style={{ padding: '20px' }}><div className="field"><span>Full name</span><input value={data.profile?.fullName || ''} readOnly /></div><div className="field"><span>Email</span><input value={data.profile?.email || ''} readOnly /></div><div className="field"><span>Phone</span><input value={data.profile?.phone || ''} readOnly /></div></div></section>;
+        return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">PROFILE</p><h2>Personal account</h2><p className="muted">Maintain your details and notification preferences securely.</p></div></div><div className="panel profile-panel"><ProfilePhotoDisplay user={user}/><div><h3>{user.name || user.full_name}</h3><p className="muted">{user.email}</p><p>{t('providerDashboard')}</p></div></div><div className="panel" style={{ padding: '20px' }}><div className="field"><span>Full name</span><input value={data.profile?.fullName || ''} readOnly /></div><div className="field"><span>Email</span><input value={data.profile?.email || ''} readOnly /></div><div className="field"><span>Phone</span><input value={data.profile?.phone || ''} readOnly /></div></div></section>;
       case 'logout':
         onLogout();
         return null;
@@ -5254,12 +5157,11 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   return <div className={`app-shell dashboard-role-shell customer-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('customerDashboard').toUpperCase()} groups={[{ id: 'customer', label: t('bookings'), items: customerMenu }]} activePage={slug} onNavigate={setSlug} onToggle={toggleSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} customerUser={user} onLogout={onLogout}/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isCustomer onNavigate={setSlug} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{renderSection()}</div><footer className="footer">{t('customerPortal')} <span>•</span> {t('personalRecordsOnly')}</footer></main></div>;
 }
 
-function OrganizerDashboard({ user, onLogout, onUserChange }) {
+function ProviderEventsWorkspace({ user, activeView, onViewChange }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
-  const [dashboardView, setDashboardView] = useState(() => new URLSearchParams(window.location.search).get('view') === 'profile' ? 'profile' : 'overview');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const dashboardView = activeView;
+  const setDashboardView = useCallback((view) => onViewChange('events', view), [onViewChange]);
   const [overview, setOverview] = useState(null);
   const [events, setEvents] = useState([]);
   const [vendors, setVendors] = useState([]);
@@ -5288,8 +5190,8 @@ function OrganizerDashboard({ user, onLogout, onUserChange }) {
         setEvents([]);
         setVendors([]);
         setBookings([]);
-        const owner = user.id == null ? null : `organizer:${user.id}`;
-        const overviewRequests = createOrganizerDashboardOverviewRequests(
+        const owner = user.id == null ? null : `provider:${user.id}`;
+        const overviewRequests = createProviderEventDashboardOverviewRequests(
           api,
           owner,
           controller.signal,
@@ -5323,34 +5225,23 @@ function OrganizerDashboard({ user, onLogout, onUserChange }) {
     return () => controller.abort();
   }, [retryCount, dashboardView, user.id]);
 
-  function toggleSidebar() {
-    if (window.matchMedia('(max-width: 760px)').matches) setSidebarOpen((current) => !current);
-    else setSidebarCollapsed((current) => !current);
-  }
   function renderDashboard(content) {
-    const organizerMenu = [
-      ['overview', 'nav.dashboard.overview'], ['events', 'nav.dashboard.myEvents'], ['calendar', 'nav.dashboard.eventCalendar'],
-      ['vendors', 'nav.dashboard.findVendors'], ['services', 'nav.dashboard.browseServices'], ['favorites', 'nav.dashboard.savedVendors'],
-      ['bookings', 'nav.dashboard.bookingManagement'], ['quotations', 'nav.dashboard.requestQuotations'], ['budget', 'nav.dashboard.budgetExpenses'],
-      ['coordination', 'nav.dashboard.vendorCoordination'], ['guests', 'Guests and RSVPs'], ['messages', 'nav.dashboard.messages'], ['notifications', 'nav.dashboard.notifications'],
-      ['reports', 'nav.dashboard.reports'], ['profile', 'nav.dashboard.profile'], ['settings', 'nav.dashboard.accountSettings'],
-    ];
-    return <div className={`app-shell dashboard-role-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={translate('organizerDashboard', language).toUpperCase()} groups={[{ id: 'organizer', label: 'nav.dashboard.groupWorkspace', items: organizerMenu }]} activePage={dashboardView} onNavigate={setDashboardView} onToggle={toggleSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language}/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isOrganizer onNavigate={setDashboardView} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{content}</div></main></div>;
+    return content;
   }
 
   if (dashboardView === 'overview' && error) return renderDashboard(<section className="dashboard-error" role="alert"><div className="alert error">{translateText(error, language)}</div><button className="button" type="button" onClick={() => setRetryCount((count) => count + 1)}>Retry dashboard</button></section>);
   if (dashboardView === 'overview' && (loading || !overview)) return renderDashboard(<div className="loading"><span className="spinner"/>{t('loading')}</div>);
 
   const profileContent = dashboardView === 'settings' ? <DashboardSettings user={user}/> : null;
-  const eventManagerContent = dashboardView === 'events' ? <OrganizerEventsManager api={api} /> : null;
+  const eventManagerContent = dashboardView === 'events' ? <ProviderEventsManager api={api} /> : null;
   const workspaceContent = dashboardView !== 'overview' && dashboardView !== 'events' && dashboardView !== 'settings'
-    ? <OrganizerWorkspace view={dashboardView} api={api} user={user} onNavigate={setDashboardView}/>
+    ? <ProviderEventWorkspace view={dashboardView} api={api} user={user} onNavigate={setDashboardView}/>
     : null;
   if (dashboardView !== 'overview') {
     return renderDashboard(profileContent || eventManagerContent || workspaceContent);
   }
 
-  const derivedSummary = summarizeOrganizerDashboard(events, bookings);
+  const derivedSummary = summarizeProviderEventDashboard(events, bookings);
   const summary = {
     totalEvents: overview.totalEvents ?? derivedSummary.totalEvents,
     upcomingCount: overview.upcomingEvents ?? derivedSummary.upcomingCount,
@@ -5360,7 +5251,7 @@ function OrganizerDashboard({ user, onLogout, onUserChange }) {
   const upcomingEvents = derivedSummary.upcomingEvents.slice(0, 3);
   const activeBookings = bookings.filter((booking) => ['pending', 'confirmed', 'accepted', 'under_review'].includes(String(booking.status).toLowerCase()));
 
-  return renderDashboard(profileContent || eventManagerContent || workspaceContent || <section className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('organizerDashboard')}</p><h2>{t('customerWelcome')}, {user.name || user.full_name || 'Organizer'}</h2><p className="muted">{t('secureOrganizerAccess')}</p></div></div>
+  return renderDashboard(profileContent || eventManagerContent || workspaceContent || <section className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('providerDashboard')}</p><h2>{t('customerWelcome')}, {user.name || user.full_name || 'Provider'}</h2><p className="muted">{t('secureProviderAccess')}</p></div></div>
     {detailsError && <div className="alert error" role="alert">{translateText(detailsError, language)} <button className="text-action" type="button" onClick={() => setRetryCount((count) => count + 1)}>Retry dashboard</button></div>}
     <div className="metric-grid">
       <article className="metric-card"><p>{t('activeEvents')}</p><strong>{summary.totalEvents}</strong><span>{summary.upcomingCount} {t('upcoming')} · {summary.ongoingCount} ongoing</span></article>
@@ -5402,8 +5293,150 @@ function OrganizerDashboard({ user, onLogout, onUserChange }) {
   </section>);
 }
 
-function Overview({ onNavigate }) {
-  return <AdminDashboardOverview onNavigate={onNavigate}/>;
+function ProviderDashboard({ user, onLogout, onUserChange }) {
+  const language = useLanguage();
+  const parameters = new URLSearchParams(window.location.search);
+  const requestedView = parameters.get('view');
+  const eventViews = useMemo(() => new Set([
+    'overview', 'events', 'calendar', 'vendors', 'services', 'favorites', 'bookings',
+    'saved-services', 'quotations', 'budget', 'coordination', 'guests', 'messages', 'notifications',
+    'reports', 'profile', 'settings',
+  ]), []);
+  const serviceViews = useMemo(() => new Set([
+    'overview', 'profile', 'verification', 'services', 'add-edit-services', 'categories',
+    'pricing', 'availability', 'requests', 'confirmed', 'history', 'coordination',
+    'quotations', 'payments', 'messages', 'reviews', 'notifications', 'reports', 'settings',
+    'account',
+  ]), []);
+  const hasEventCapability = Boolean(user.providerCapabilities?.events);
+  const hasServiceCapability = Boolean(user.providerCapabilities?.services);
+  const fallbackWorkspace = hasEventCapability ? 'events' : 'services';
+  const requestedWorkspace = parameters.get('workspace');
+  const initialWorkspace = requestedWorkspace === 'services' && hasServiceCapability
+    ? 'services'
+    : requestedWorkspace === 'events' && hasEventCapability
+      ? 'events'
+      : requestedView === 'account' && hasServiceCapability
+        ? 'services'
+        : fallbackWorkspace;
+  const requestedViews = initialWorkspace === 'services' ? serviceViews : eventViews;
+  const [selection, setSelection] = useState({
+    workspace: initialWorkspace,
+    view: requestedViews.has(requestedView) ? requestedView : 'overview',
+  });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const workspace = selection.workspace;
+  const view = selection.view;
+  const iconMap = {
+    LayoutDashboard, CalendarDays, CalendarRange, Search, Bookmark, Users,
+    Building2, BadgeCheck, BriefcaseBusiness, Tags, CalendarCheck, Inbox,
+    CircleCheck, History, FileText, WalletCards, Calculator, MessagesSquare,
+    Bell, Star, ChartNoAxesCombined, UserRoundCog, Settings,
+  };
+  const normalizePermission = (value) => String(value ?? '').trim().replace(/:/g, '.').replace(/\.+/g, '.');
+  const permissions = (Array.isArray(user.permissions) ? user.permissions : []).map(normalizePermission).filter(Boolean);
+  const hasPermission = (permission) => permissions.includes('*')
+    || permissions.includes('admin.*')
+    || permissions.includes(normalizePermission(permission));
+  const groups = providerNavigation.map((group) => ({
+    ...group,
+    label: group.labelKey,
+    items: group.items
+      .filter((item) => (!item.capability
+        || (item.capability === 'events' ? hasEventCapability : hasServiceCapability))
+        && hasPermission(item.permission))
+      .map((item) => [item.key, item.labelKey, iconMap[item.icon] || LayoutDashboard]),
+  })).filter((group) => group.items.length > 0);
+
+  const navigateProviderView = useCallback((nextWorkspace, nextView) => {
+    const allowedViews = nextWorkspace === 'events' ? eventViews : serviceViews;
+    if ((nextWorkspace === 'events' && !hasEventCapability)
+      || (nextWorkspace === 'services' && !hasServiceCapability)
+      || !allowedViews.has(nextView)) return;
+    setSelection({ workspace: nextWorkspace, view: nextView });
+    const item = providerNavigation.flatMap((group) => group.items).find((entry) =>
+      entry.workspace === nextWorkspace && entry.view === nextView);
+    const target = item?.route || `/provider/dashboard?workspace=${nextWorkspace}&view=${nextView}`;
+    window.history.replaceState({}, '', target);
+  }, [eventViews, hasEventCapability, serviceViews]);
+
+  function toggleSidebar() {
+    if (window.matchMedia('(max-width: 760px)').matches) setSidebarOpen((current) => !current);
+    else setSidebarCollapsed((current) => !current);
+  }
+
+  function handleSidebarNavigation(itemId) {
+    const item = providerNavigation.flatMap((group) => group.items).find((entry) => entry.key === itemId);
+    if (!item) return;
+    navigateProviderView(item.workspace, item.view);
+  }
+
+  function handleHeaderNavigation(nextView) {
+    const availableViews = workspace === 'events' ? eventViews : serviceViews;
+    const workspaceView = workspace === 'services'
+      ? nextView === 'profile' ? 'account' : nextView === 'bookings' ? 'requests' : nextView
+      : nextView;
+    if (availableViews.has(workspaceView)) {
+      navigateProviderView(workspace, workspaceView);
+      return;
+    }
+    if (hasEventCapability && eventViews.has(nextView)) navigateProviderView('events', nextView);
+    else if (hasServiceCapability && serviceViews.has(nextView)) navigateProviderView('services', nextView);
+  }
+
+  const content = !hasEventCapability && !hasServiceCapability
+    ? <div className="alert warning">{translate('providerNoCapabilities', language)}</div>
+    : workspace === 'services'
+      ? <ProviderServicesWorkspace
+        user={user}
+        onLogout={onLogout}
+        onUserChange={onUserChange}
+        activeView={view}
+        onViewChange={navigateProviderView}
+      />
+      : <ProviderEventsWorkspace
+        user={user}
+        activeView={view}
+        onViewChange={navigateProviderView}
+      />;
+  const activeItem = providerNavigation.flatMap((group) => group.items).find((item) =>
+    item.workspace === workspace && item.view === view);
+
+  return <div className={`app-shell dashboard-role-shell provider-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+    <DashboardSidebar
+      roleTitle="PROVIDER DASHBOARD"
+      groups={groups}
+      activePage={activeItem?.key || ''}
+      onNavigate={handleSidebarNavigation}
+      onToggle={toggleSidebar}
+      collapsed={sidebarCollapsed}
+      mobileOpen={sidebarOpen}
+      onCloseMobile={() => setSidebarOpen(false)}
+      language={language}
+      providerUser={user}
+      onLogout={onLogout}
+    />
+    <div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/>
+    <main className="main-area">
+      <DashboardHeader
+        user={user}
+        isProvider
+        providerWorkspace={workspace}
+        onNavigate={handleHeaderNavigation}
+        onLogout={onLogout}
+        onToggleSidebar={toggleSidebar}
+        onUserChange={onUserChange}
+        sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}
+      />
+      <div className="content">{content}</div>
+      <footer className="footer">{translate('providerDashboard', language)}</footer>
+    </main>
+  </div>;
+}
+
+function Overview({ onNavigate, authSessionState }) {
+  return <AdminDashboardOverview onNavigate={onNavigate} authSessionState={authSessionState}/>;
 }
 
 function AdminServiceCategories() {
@@ -6443,7 +6476,23 @@ function ApiSettingsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
+  const [officeCoordinateErrors, setOfficeCoordinateErrors] = useState({});
   const dirty = settings && JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  const officeSettingKeys = ['office_name', 'support_address', 'office_latitude', 'office_longitude', 'office_directions_url'];
+  const officeLocationDirty = Boolean(settings && savedSettings && officeSettingKeys.some(
+    (key) => JSON.stringify(settings[key]) !== JSON.stringify(savedSettings[key]),
+  ));
+  const savedOfficeCoordinates = {
+    latitude: savedSettings?.office_latitude,
+    longitude: savedSettings?.office_longitude,
+  };
+  const savedOfficeLocationConfigured = isValidOfficeCoordinates(savedOfficeCoordinates);
+  const savedOfficeCoordinateValuesPresent = [savedOfficeCoordinates.latitude, savedOfficeCoordinates.longitude]
+    .some((value) => String(value ?? '').trim() !== '');
+  const savedOfficeLocationInvalid = savedOfficeCoordinateValuesPresent && !savedOfficeLocationConfigured;
+  const savedOfficeLocationStatus = savedOfficeLocationConfigured
+    ? 'is-configured'
+    : savedOfficeLocationInvalid ? 'is-invalid' : 'is-unconfigured';
   const consequentialKeys = [
     'public_registration_enabled',
     'default_registration_role',
@@ -6484,8 +6533,18 @@ function ApiSettingsPage() {
     return () => controller.abort();
   }, [reloadToken]);
 
+  useEffect(() => {
+    if (loading) return;
+    const hash = window.location.hash.replace('#', '');
+    if (!hash) return;
+    document.getElementById(hash)?.scrollIntoView({ block: 'start' });
+  }, [loading]);
+
   function changeSetting(key, value) {
     setSettings((current) => ({ ...current, [key]: value }));
+    if (key === 'office_latitude' || key === 'office_longitude') {
+      setOfficeCoordinateErrors({});
+    }
     setNotice('');
     setError('');
   }
@@ -6506,9 +6565,48 @@ function ApiSettingsPage() {
     setError('');
   }
 
+  function validateOfficeCoordinates(requireCoordinates = false) {
+    const latitudeText = String(settings.office_latitude ?? '').trim();
+    const longitudeText = String(settings.office_longitude ?? '').trim();
+    const coordinateErrors = {};
+    if (Boolean(latitudeText) !== Boolean(longitudeText)
+      || (requireCoordinates && !latitudeText && !longitudeText)) {
+      coordinateErrors.office_latitude = t('officeCoordinatesBothRequired');
+      coordinateErrors.office_longitude = t('officeCoordinatesBothRequired');
+    }
+    if (latitudeText) {
+      const latitude = Number(latitudeText);
+      if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+        coordinateErrors.office_latitude = t('latitudeInvalid');
+      }
+    }
+    if (longitudeText) {
+      const longitude = Number(longitudeText);
+      if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+        coordinateErrors.office_longitude = t('longitudeInvalid');
+      }
+    }
+    setOfficeCoordinateErrors(coordinateErrors);
+    return {
+      latitudeText,
+      longitudeText,
+      valid: Object.keys(coordinateErrors).length === 0,
+    };
+  }
+
   async function saveSettings(event) {
     event.preventDefault();
     if (!dirty || saving) return;
+    const coordinates = validateOfficeCoordinates();
+    if (!coordinates.valid) return;
+    const officeHasDetails = Boolean(
+      String(settings.office_name ?? '').trim()
+      || String(settings.support_address ?? '').trim()
+      || String(settings.office_directions_url ?? '').trim(),
+    );
+    if (officeLocationDirty && officeHasDetails && !coordinates.latitudeText && !coordinates.longitudeText) {
+      if (!validateOfficeCoordinates(true).valid) return;
+    }
     const changedConsequential = consequentialKeys.filter((key) => JSON.stringify(settings[key]) !== JSON.stringify(savedSettings?.[key]));
     const confirmConsequential = changedConsequential.length > 0;
     if (confirmConsequential && !window.confirm(`Apply consequential settings changes (${changedConsequential.join(', ')})?`)) return;
@@ -6518,7 +6616,12 @@ function ApiSettingsPage() {
     try {
       const response = await api('/admin/settings', {
         method: 'PATCH',
-        body: JSON.stringify({ ...settings, confirmConsequential }),
+        body: JSON.stringify({
+          ...settings,
+          office_latitude: coordinates.latitudeText ? Number(coordinates.latitudeText) : '',
+          office_longitude: coordinates.longitudeText ? Number(coordinates.longitudeText) : '',
+          confirmConsequential,
+        }),
       });
       if (!response.data || typeof response.data !== 'object') {
         throw new Error('The settings response was invalid.');
@@ -6529,6 +6632,43 @@ function ApiSettingsPage() {
       window.dispatchEvent(new CustomEvent('eventflow-settings-updated', { detail: response.data }));
     } catch (issue) {
       setError(issue.message || 'The settings could not be saved.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveOfficeLocationSettings() {
+    if (!officeLocationDirty || saving) return;
+    const coordinates = validateOfficeCoordinates(true);
+    if (!coordinates.valid) return;
+
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await api('/admin/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          office_name: settings.office_name,
+          support_address: settings.support_address,
+          office_latitude: coordinates.latitudeText ? Number(coordinates.latitudeText) : '',
+          office_longitude: coordinates.longitudeText ? Number(coordinates.longitudeText) : '',
+          office_directions_url: settings.office_directions_url,
+          confirmConsequential: false,
+        }),
+      });
+      if (!response.data || typeof response.data !== 'object') {
+        throw new Error('The saved office location response was invalid.');
+      }
+      const savedOfficeSettings = Object.fromEntries(
+        officeSettingKeys.map((key) => [key, response.data[key]]),
+      );
+      setSettings((current) => ({ ...current, ...savedOfficeSettings }));
+      setSavedSettings(response.data);
+      setNotice(t('officeLocationSettingsSaved'));
+      window.dispatchEvent(new CustomEvent('eventflow-settings-updated', { detail: response.data }));
+    } catch (issue) {
+      setError(issue.message || t('failedToSaveSettings'));
     } finally {
       setSaving(false);
     }
@@ -6553,6 +6693,20 @@ function ApiSettingsPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  function clearOfficeLocation() {
+    setSettings((current) => ({
+      ...current,
+      office_name: '',
+      support_address: '',
+      office_latitude: '',
+      office_longitude: '',
+      office_directions_url: '',
+    }));
+    setOfficeCoordinateErrors({});
+    setError('');
+    setNotice('');
   }
 
   const textField = (key, label, options = {}) => (
@@ -6592,11 +6746,6 @@ function ApiSettingsPage() {
                   <span>{t('brandingLogoUrl')}</span>
                   <input type="url" pattern="https://.*" maxLength={500} placeholder="https://example.com/logo.png" value={settings.branding_logo_url || ''} disabled={saving} onChange={(event) => changeSetting('branding_logo_url', event.target.value)} />
                 </label>
-                {textField('support_email', 'supportEmail', { type: 'email', maxLength: 254 })}
-                {textField('support_phone', 'supportPhone', { type: 'tel', maxLength: 40 })}
-                {textField('support_address', 'supportAddress', { maxLength: 255 })}
-                {textField('support_hours', 'supportHours', { maxLength: 255 })}
-                {textField('social_links', 'socialLinks', { multiline: true, maxLength: 5000 })}
                 <label className="field">
                   <span>{t('platformLocale')}</span>
                   <select value={settings.platform_locale} disabled={saving} onChange={(event) => changeSetting('platform_locale', event.target.value)}>
@@ -6611,6 +6760,78 @@ function ApiSettingsPage() {
                   <span>{t('reportTimezone')}</span>
                   <input required maxLength={64} value={settings.report_timezone || 'Africa/Addis_Ababa'} disabled={saving} onChange={(event) => changeSetting('report_timezone', event.target.value)} />
                 </label>
+              </div>
+            </article>
+            <article className="panel system-settings-card" id="office-location" aria-labelledby="office-location-settings-title">
+              <h3 id="office-location-settings-title">{t('officeLocationTitle')}</h3>
+              <p className="settings-readonly-note">{t('officeLocationHelp')}</p>
+              <div className={`office-location-saved-status ${savedOfficeLocationStatus}`} role={savedOfficeLocationConfigured ? 'status' : 'alert'}>
+                <strong>{savedOfficeLocationConfigured ? t('officeLocationConfiguredStatus') : savedOfficeLocationInvalid ? t('officeLocationInvalidStatus') : t('officeLocationUnconfiguredStatus')}</strong>
+                <p>{savedOfficeLocationConfigured ? t('officeLocationStatusConfiguredHelp') : savedOfficeLocationInvalid ? t('officeLocationStatusInvalidHelp') : t('officeLocationStatusMissingHelp')}</p>
+                <h4>{t('currentOfficeLocation')}</h4>
+                <dl className="office-location-current-values">
+                  <div><dt>{t('officeAddress')}</dt><dd>{savedSettings?.support_address || t('notConfigured')}</dd></div>
+                  <div><dt>{t('latitude')}</dt><dd>{String(savedSettings?.office_latitude ?? '').trim() || t('notConfigured')}</dd></div>
+                  <div><dt>{t('longitude')}</dt><dd>{String(savedSettings?.office_longitude ?? '').trim() || t('notConfigured')}</dd></div>
+                </dl>
+              </div>
+              <div className="system-settings-fields office-location-fields">
+                {textField('office_name', 'officeName', { maxLength: 160 })}
+                {textField('support_address', 'officeAddress', { maxLength: 255 })}
+                <label className="field">
+                  <span>{t('officeDirectionsUrl')}</span>
+                  <input
+                    type="url"
+                    pattern="https://.*"
+                    maxLength="500"
+                    value={settings.office_directions_url || ''}
+                    disabled={saving}
+                    onChange={(event) => changeSetting('office_directions_url', event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>{t('latitude')}</span>
+                  <input
+                    type="number"
+                    min="-90"
+                    max="90"
+                    step="any"
+                    value={settings.office_latitude ?? ''}
+                    disabled={saving}
+                    onChange={(event) => changeSetting('office_latitude', event.target.value)}
+                    aria-invalid={Boolean(officeCoordinateErrors.office_latitude)}
+                    aria-describedby={officeCoordinateErrors.office_latitude ? 'office-latitude-error' : undefined}
+                  />
+                  {officeCoordinateErrors.office_latitude && <small id="office-latitude-error" className="field-error">{officeCoordinateErrors.office_latitude}</small>}
+                </label>
+                <label className="field">
+                  <span>{t('longitude')}</span>
+                  <input
+                    type="number"
+                    min="-180"
+                    max="180"
+                    step="any"
+                    value={settings.office_longitude ?? ''}
+                    disabled={saving}
+                    onChange={(event) => changeSetting('office_longitude', event.target.value)}
+                    aria-invalid={Boolean(officeCoordinateErrors.office_longitude)}
+                    aria-describedby={officeCoordinateErrors.office_longitude ? 'office-longitude-error' : undefined}
+                  />
+                  {officeCoordinateErrors.office_longitude && <small id="office-longitude-error" className="field-error">{officeCoordinateErrors.office_longitude}</small>}
+                </label>
+              </div>
+              <div className="system-settings-actions office-location-actions">
+                <button className="button" type="button" disabled={saving || !officeLocationDirty} onClick={saveOfficeLocationSettings}>{saving ? t('savingOfficeLocation') : t('saveOfficeLocation')}</button>
+                <button className="button secondary" type="button" disabled={saving} onClick={clearOfficeLocation}>{t('resetOfficeLocation')}</button>
+              </div>
+            </article>
+            <article className="panel system-settings-card" aria-labelledby="contact-settings-title">
+              <h3 id="contact-settings-title">{t('contactInformation')}</h3>
+              <div className="system-settings-fields">
+                {textField('support_email', 'supportEmail', { type: 'email', maxLength: 254 })}
+                {textField('support_phone', 'supportPhone', { type: 'tel', maxLength: 40 })}
+                {textField('support_hours', 'supportHours', { maxLength: 255 })}
+                {textField('social_links', 'socialLinks', { multiline: true, maxLength: 5000 })}
               </div>
             </article>
             <article className="panel system-settings-card">
@@ -6741,7 +6962,6 @@ function ApiSettingsPage() {
         </>
       )}
     </form>
-    <AdminOfficeLocationSettings api={api} />
     </>
   );
 }
@@ -6769,10 +6989,9 @@ export default function App(){
   const language = useLanguage();
   const authSessionState = useAuthSessionSnapshot();
   const [user,setUser]=useState(null);const [checking,setChecking]=useState(true);const [slug,setSlug]=useState('overview');const [sidebarOpen,setSidebarOpen]=useState(false);const [sidebarCollapsed,setSidebarCollapsed]=useState(false);const [globalError,setGlobalError]=useState('');const [showLogin,setShowLogin]=useState(false);const [portal,setPortal]=useState('admin');const [currentPath,setCurrentPath]=useState(() => `${window.location.pathname || '/'}${window.location.search || ''}`);const [platformAvailability,setPlatformAvailability]=useState(null);
-  const menuGroups = useMemo(() => staticAdminMenuGroups.map((group) => ({
-    ...group,
-    items: filterAdminMenuItems(group.items, user),
-  })), [user]);
+  const menuGroups = useMemo(() => staticAdminMenuGroups
+    .map((group) => ({ ...group, items: filterAdminMenuItems(group.items, user) }))
+    .filter((group) => group.items.length > 0), [user]);
 
   const normalizePath = useCallback((path) => {
     if (!path || path === '') return '/';
@@ -6863,11 +7082,11 @@ export default function App(){
     window.addEventListener('popstate',listener);
     if (DEMO_AUTH_ENABLED && !hasPlatformSessionHint() && !window.location.pathname.startsWith('/admin')) {
       try {
-        const demoProfile = readDemoSession();
+        const demoProfile = toDemoUser(readDemoSession());
         if (demoProfile) {
-          setUser(toDemoUser(demoProfile));
+          setUser(demoProfile);
           setPortal(demoProfile.role);
-          authSessionLoader.setAuthenticated(toDemoUser(demoProfile), demoProfile.role);
+          authSessionLoader.setAuthenticated(demoProfile, demoProfile.role);
         } else {
           authSessionLoader.setUnauthenticated();
         }
@@ -6953,7 +7172,7 @@ export default function App(){
     setPortal('admin');
     setGlobalError('');
     setShowLogin(false);
-    navigatePublic('/admin');
+    navigatePublic('/admin/dashboard');
   }
   async function linkAdministratorOAuth(email, password) {
     await api('/platform/oauth/admin-link', {
@@ -6975,7 +7194,7 @@ export default function App(){
     setPortal('admin');
     setGlobalError('');
     setShowLogin(false);
-    navigatePublic('/admin');
+    navigatePublic('/admin/dashboard');
   }
   async function linkPublicOAuth(email, password) {
     const response = await api('/platform/oauth/admin-link', {
@@ -6984,7 +7203,7 @@ export default function App(){
     });
     const linkedUser = response?.user;
     const role = String(linkedUser?.role || '').toLowerCase();
-    if (!linkedUser || !['admin', 'organizer', 'vendor', 'customer'].includes(role)) {
+    if (!linkedUser || !['admin', 'provider', 'customer'].includes(role)) {
       throw new Error('The account session could not be verified.');
     }
     authSessionLoader.setAuthenticated(linkedUser, role);
@@ -7001,7 +7220,7 @@ export default function App(){
       return;
     }
     const role = String(registeredUser.role || '').toLowerCase();
-    if (!['customer', 'organizer', 'vendor'].includes(role)) {
+    if (!['customer', 'provider'].includes(role)) {
       setGlobalError('The server did not confirm a valid account type. Please sign in.');
       navigatePublic('/login');
       return;
@@ -7086,7 +7305,7 @@ export default function App(){
     '/services': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServicesPage onNavigate={navigatePublic} user={user} currentPath={currentPath} /></PublicPageLayout>,
     '/service-categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>,
     '/categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CategoriesPage onNavigate={navigatePublic} /></PublicPageLayout>,
-    '/login': <LoginPage onLogin={loginPublic} demoMode={DEMO_AUTH_ENABLED} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
+    '/login': <LoginPage onLogin={loginPublic} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
     '/register': <RegisterPage onRegister={registerPublic} onVerifyRegistration={verifyRegistrationEmail} onResendVerification={resendRegistrationEmail} onRegistrationComplete={completeRegistration} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true} />,
     '/forgot-password': <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />,
     '/set-password': <SetPasswordPage onSubmit={setPassword} />,
@@ -7100,41 +7319,57 @@ export default function App(){
   const serviceRoute = routePath.match(/^\/services\/(\d+)$/);
   const vendorRoute = routePath.match(/^\/vendors\/(\d+)$/);
   const customerBookingRoute = routePath.match(/^\/customer\/bookings\/(\d+)$/);
-  const roleDashboardRoute = /^\/(customer|organizer|vendor)\/dashboard(?:\/|$)/.test(routePath);
+  const roleDashboardRoute = /^\/(customer|provider)\/dashboard(?:\/|$)/.test(routePath);
   const requiresSession = routePath.startsWith('/admin') || routePath === '/my-bookings' || routePath === '/my-favorites' || isAiChatRoute || roleDashboardRoute || Boolean(customerBookingRoute);
+  const oldProviderRedirects = {
+    '/organizer/dashboard': '/provider/dashboard?workspace=events&view=overview',
+    '/vendor/dashboard': '/provider/dashboard?workspace=services&view=overview',
+    '/provider/events': '/provider/dashboard?workspace=events&view=overview',
+    '/provider/services': '/provider/dashboard?workspace=services&view=overview',
+    '/provider/dashboard/events': '/provider/dashboard?workspace=events&view=overview',
+    '/provider/dashboard/services': '/provider/dashboard?workspace=services&view=overview',
+  };
+  if (oldProviderRedirects[routePath]) {
+    return <Navigate to={oldProviderRedirects[routePath]} replace />;
+  }
   if (checking && requiresSession) return <SplashScreen label="Checking your session…" />;
   if (requiresSession && !user && ['error', 'rate-limited', 'waking'].includes(authSessionState.status)) {
     return <SessionRecoveryPage sessionState={authSessionState}/>;
   }
   if (routePath === '/admin/login') {
     if (user) {
-      return String(user.role || '').toLowerCase() === 'admin'
-        ? <Navigate to="/admin" replace />
+      return mainRoleForRole(user.role) === 'admin'
+        ? <Navigate to="/admin/dashboard" replace />
         : <AccessDeniedPage onNavigate={navigatePublic} />;
     }
-    return <LoginPage onLogin={loginAdministrator} onOAuthLink={linkAdministratorOAuth} administrator />;
+    return <LoginPage onLogin={loginAdministrator} onOAuthLink={linkAdministratorOAuth} onNavigate={navigatePublic} administrator />;
   }
   if (routePath === '/account/connections') {
     if (!user || user.role === 'admin') {
-      return <ProtectedRoute user={user} allowedRoles={['customer', 'organizer', 'vendor']} onNavigate={navigatePublic} />;
+return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNavigate={navigatePublic} />;
     }
     return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}>
       <AccountConnections user={user} />
     </PublicPageLayout>;
   }
-  if (routePath.startsWith('/admin') && (!user || String(user.role || '').toLowerCase() !== 'admin')) {
+  if (routePath.startsWith('/admin') && (!user || mainRoleForRole(user.role) !== 'admin')) {
     return <ProtectedRoute user={user} allowedRoles={['admin']} onNavigate={navigatePublic} />;
   }
   if (routePath.startsWith('/admin') && user) {
     const requestedAdminSlug = adminSlugFromPath(routePath);
     const requiredPermission = adminPermissionForSlug(requestedAdminSlug);
     if (!hasAdminPermission(user, requiredPermission)) {
-      return <AccessDeniedPage onNavigate={navigatePublic} />;
+      if (requestedAdminSlug === 'overview') {
+        const landingSlug = firstAuthorizedAdminSlug(user, [...menu.map(([itemSlug]) => itemSlug), 'profile', 'account-settings']);
+        if (landingSlug) return <Navigate to={adminPathForSlug(landingSlug)} replace />;
+      }
+      return <AccessDeniedPage onNavigate={navigatePublic} adminPermissionRequired />;
     }
   }
   if (roleDashboardRoute) {
-    const requiredRole = routePath.split('/')[1];
-    if (!user || String(user.role || '').toLowerCase() !== requiredRole) {
+    const requestedRole = routePath.split('/')[1];
+    const requiredRole = requestedRole;
+    if (!user || mainRoleForRole(user.role) !== requiredRole) {
       return <ProtectedRoute user={user} allowedRoles={[requiredRole]} onNavigate={navigatePublic} />;
     }
   }
@@ -7149,7 +7384,9 @@ export default function App(){
     return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CustomerBookingDetailsPage bookingId={customerBookingRoute[1]} api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   }
   if (isAiChatRoute) {
-    if (!user || user.role === 'admin') return <ProtectedRoute user={user} allowedRoles={['customer', 'organizer', 'vendor']} onNavigate={navigatePublic} />;
+    if (!user || mainRoleForRole(user.role) === 'admin') {
+      return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNavigate={navigatePublic} />;
+    }
     if (DEMO_AUTH_ENABLED) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><main className="page-shell"><div className="info-card wide" role="alert">{translate('aiChatDemoUnavailable', language)}</div></main></PublicPageLayout>;
     return <AIChat user={user} currentPath={currentPath} onNavigate={navigatePublic}/>;
   }
@@ -7187,7 +7424,7 @@ export default function App(){
     '/about/success-stories',
     '/about/faqs',
   ].includes(routePath)) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><AboutPage onNavigate={navigatePublic} currentPath={currentPath} /></PublicPageLayout>;
-  if (routePath === '/contact') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ContactPage currentPath={currentPath} /></PublicPageLayout>;
+        if (routePath === '/contact') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ContactPage currentPath={currentPath} onNavigate={navigatePublic} canManageOfficeLocation={mainRoleForRole(user?.role) === 'admin' && hasAdminPermission(user, 'system.settings.manage')} /></PublicPageLayout>;
   if (routePath === '/privacy') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><PrivacyPage /></PublicPageLayout>;
   if (routePath === '/terms') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><TermsPage /></PublicPageLayout>;
   if (routePath === '/cookie-policy') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CookiePolicyPage /></PublicPageLayout>;
@@ -7209,7 +7446,7 @@ export default function App(){
     return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><MyEventBookingsPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   }
   if(!user){
-    if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
+    if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (routePath === '/register') return <><RegisterPage onRegister={registerPublic} onVerifyRegistration={verifyRegistrationEmail} onResendVerification={resendRegistrationEmail} onRegistrationComplete={completeRegistration} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}/><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (routePath === '/forgot-password') return <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />;
     if (routePath === '/set-password') return <><SetPasswordPage onSubmit={setPassword} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
@@ -7219,10 +7456,63 @@ export default function App(){
     return <NotFoundPage onNavigate={navigatePublic}/>;
   }
 
-  if (portal === 'customer') return <><CustomerDashboard user={user} onLogout={logout} onUserChange={setUser} onNavigatePublic={navigatePublic}/></>;
-  if (portal === 'organizer') return <><OrganizerDashboard user={user} onLogout={logout} onUserChange={setUser}/></>;
-  if (portal === 'vendor') return <><VendorDashboard user={user} onLogout={logout} onUserChange={setUser}/></>;
-  if (slug === 'posts') return <div className={`app-shell dashboard-admin-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={translate('adminDashboard', language).toUpperCase()} groups={menuGroups.map((group) => ({ ...group, flyoutWhenCollapsed: true }))} activePage={slug} onNavigate={(target) => navigate(target === 'settings' ? 'account-settings' : target)} onToggle={toggleAdminSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} className="admin-dashboard-sidebar"/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} onNavigate={(target) => navigate(target === 'settings' ? 'account-settings' : target)} onLogout={logout} onToggleSidebar={toggleAdminSidebar} onUserChange={setUser} isAdmin sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content"><AdminPosts/></div><footer className="footer">{translate('adminDashboard', language)} <span>•</span> {translateText('Operational data is server-backed', language)}</footer></main></div>;
-  return <><div className={`app-shell dashboard-admin-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}><DashboardSidebar roleTitle={translate('adminDashboard',language).toUpperCase()} groups={menuGroups.map((group) => ({ ...group, flyoutWhenCollapsed: true }))}  activePage={slug}  onNavigate={(target)=>navigate(target==='settings'?'account-settings':target)} onToggle={toggleAdminSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={()=>setSidebarOpen(false)} language={language} className="admin-dashboard-sidebar"/><div className={`mobile-scrim ${sidebarOpen?'visible':''}`} onClick={()=>setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} onNavigate={(target)=>navigate(target==='settings'?'account-settings':target)} onLogout={logout} onToggleSidebar={toggleAdminSidebar} onUserChange={setUser} isAdmin={!user.role || user.role === 'admin'} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{globalError&&<div className="alert error">{globalError}<button className="dismiss" onClick={()=>setGlobalError('')}>{translate('dismiss',language)}</button></div>}{slug==='account-settings'?<DashboardSettings user={user}/>:slug==='overview'?<Overview onNavigate={navigate}/>:slug==='homepage-content'?<AdminHomepageContent/>:slug==='users'?  <AdminUserManagement currentAdminId={user.id}/>:slug==='vendors'?<AdminVendorManagement/>:slug==='vendor-verification'?<AdminVendorVerification/>:slug==='events'?<AdminEventManagement/>:slug==='hero-images'?<AdminHeroImages/>:slug==='bookings'?<AdminBookingManagement/>:slug==='payments'?<AdminPaymentsManagement/>:slug==='refunds'?<AdminRefundManagement/>:slug==='notifications'?<AdminNotifications/>:slug==='audit-logs'?<AdminAuditLogs/>:slug==='profile'?(DEMO_AUTH_ENABLED?<DataPage slug="profile" user={user} onUserChange={setUser}/>:<AdminProfile user={user} onUserChange={setUser}/>):slug==='reports'?<Reports/>:slug==='settings'?<SettingsPage/>:<DataPage slug={slug} user={user} onUserChange={setUser}/>}</div><footer className="footer">{translate('adminDashboard',language)} <span>•</span> {translateText('Operational data is server-backed',language)}</footer></main></div></>;
-  return <><div className={`app-shell dashboard-admin-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}><DashboardSidebar roleTitle={translate('adminDashboard',language).toUpperCase()} groups={menuGroups.map((group) => ({ ...group, flyoutWhenCollapsed: true }))}  activePage={slug}  onNavigate={navigate} onToggle={toggleAdminSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={()=>setSidebarOpen(false)} language={language} className="admin-dashboard-sidebar"/><div className={`mobile-scrim ${sidebarOpen?'visible':''}`} onClick={()=>setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} onNavigate={navigate} onLogout={logout} onToggleSidebar={toggleAdminSidebar} onUserChange={setUser} isAdmin={!user.role || user.role === 'admin'} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{globalError&&<div className="alert error">{globalError}<button className="dismiss" onClick={()=>setGlobalError('')}>{translate('dismiss',language)}</button></div>}{slug==='account-settings'?<DashboardSettings user={user}/>:slug==='overview'?<Overview onNavigate={navigate}/>:slug==='homepage-content'?<AdminHomepageContent/>:slug==='users'?  <AdminUserManagement currentAdminId={user.id}/>:slug==='vendors'?<AdminVendorManagement/>:slug==='vendor-verification'?<AdminVendorVerification/>:slug==='events'?<AdminEventManagement/>:slug==='hero-images'?<AdminHeroImages/>:slug==='bookings'?<AdminBookingManagement/>:slug==='payments'?<AdminPaymentsManagement/>:slug==='refunds'?<AdminRefundManagement/>:slug==='notifications'?<AdminNotifications/>:slug==='audit-logs'?<AdminAuditLogs/>:slug==='profile'?(DEMO_AUTH_ENABLED?<DataPage slug="profile" user={user} onUserChange={setUser}/>:<AdminProfile user={user} onUserChange={setUser}/>):slug==='reports'?<Reports/>:slug==='settings'?<SettingsPage/>:<DataPage slug={slug} user={user} onUserChange={setUser}/>}</div><footer className="footer">{translate('adminDashboard',language)} <span>•</span> {translate('securePlatform',language)}</footer></main></div></>;
+  if (mainRoleForRole(portal) === 'customer') return <><CustomerDashboard user={user} onLogout={logout} onUserChange={setUser} onNavigatePublic={navigatePublic}/></>;
+  if (mainRoleForRole(portal) === 'provider') {
+    return <><ProviderDashboard user={user} onLogout={logout} onUserChange={setUser}/></>;
+  }
+  return (
+    <div className={`app-shell dashboard-admin-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <DashboardSidebar
+        roleTitle={translate('adminDashboard', language).toUpperCase()}
+        groups={menuGroups}
+        activePage={slug}
+        onNavigate={navigate}
+        onToggle={toggleAdminSidebar}
+        collapsed={sidebarCollapsed}
+        mobileOpen={sidebarOpen}
+        onCloseMobile={() => setSidebarOpen(false)}
+        language={language}
+        className="admin-dashboard-sidebar"
+        adminUser={user}
+        onLogout={logout}
+        showAllGroupsWhenCollapsed
+      />
+      <div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/>
+      <main className="main-area">
+        <DashboardHeader
+          user={user}
+          onNavigate={(target) => navigate(target === 'settings' ? 'account-settings' : target)}
+          onLogout={logout}
+          onToggleSidebar={toggleAdminSidebar}
+          onUserChange={setUser}
+          isAdmin={!user.role || user.role === 'admin'}
+          sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}
+        />
+        <div className="content">
+          {globalError && <div className="alert error">{globalError}<button className="dismiss" onClick={() => setGlobalError('')}>{translate('dismiss', language)}</button></div>}
+          {slug === 'posts' ? <AdminPosts/>
+            : slug === 'account-settings' ? <DashboardSettings user={user}/>
+            : slug === 'overview' ? <Overview onNavigate={navigate} authSessionState={authSessionState}/>
+              : slug === 'homepage-content' ? <AdminHomepageContent/>
+                : slug === 'users' ? <AdminUserManagement currentAdminId={user.id}/>
+                  : slug === 'vendors' ? <AdminVendorManagement/>
+                    : slug === 'vendor-verification' ? <AdminVendorVerification/>
+                      : slug === 'events' ? <AdminEventManagement/>
+                        : slug === 'hero-images' ? <AdminHeroImages/>
+                          : slug === 'bookings' ? <AdminBookingManagement/>
+                            : slug === 'payments' ? <AdminPaymentsManagement/>
+                              : slug === 'refunds' ? <AdminRefundManagement/>
+                                : slug === 'notifications' ? <AdminNotifications canManage={hasAdminPermission(user, 'notifications.manage')}/>
+                                  : slug === 'audit-logs' ? <AdminAuditLogs/>
+                                    : slug === 'profile' ? (DEMO_AUTH_ENABLED
+                                      ? <DataPage slug="profile" user={user} onUserChange={setUser}/>
+                                      : <AdminProfile user={user} onUserChange={setUser}/>)
+                                      : slug === 'reports' ? <Reports/>
+                                        : slug === 'settings' ? <SettingsPage/>
+                                          : <DataPage slug={slug} user={user} onUserChange={setUser}/>}
+        </div>
+        <footer className="footer">{translate('adminDashboard', language)} <span>•</span> {translate('securePlatform', language)}</footer>
+      </main>
+    </div>
+  );
 }

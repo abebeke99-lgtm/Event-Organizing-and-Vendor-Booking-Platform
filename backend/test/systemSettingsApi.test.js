@@ -3,8 +3,11 @@ import { after, before, test } from 'node:test';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'system-settings-test-session';
+const readOnlyToken = 'system-settings-read-only-session';
+const readOnlyPermissions = ADMIN_TEST_PERMISSION_KEYS.filter((permission) => permission !== 'system.settings.manage');
 const storedSettings = [
   { setting_key: 'platform_name', setting_value: 'Test EventHub' },
   { setting_key: 'support_email', setting_value: 'support@example.com' },
@@ -17,13 +20,17 @@ const auditRecords = [];
 const database = {
   async execute(statement, values = []) {
     if (statement.includes('FROM admin_sessions s')) {
-      return [values[0] === hashToken(adminToken) ? [{
+      const permissions = values[0] === hashToken(adminToken)
+        ? ADMIN_TEST_PERMISSION_KEYS
+        : values[0] === hashToken(readOnlyToken) ? readOnlyPermissions : null;
+      return [permissions ? [{
         id: 1,
         full_name: 'Settings Admin',
         email: 'admin@example.test',
         phone: null,
         status: 'active',
         roles: 'Admin',
+        permission_keys: permissions,
       }] : [], []];
     }
     if (statement.includes('FROM services') && statement.includes('UNION SELECT currency')) {
@@ -50,14 +57,18 @@ const database = {
   },
   async query(statement, values = []) {
     if (statement.includes('admin_sessions s')) {
+      const permissions = values[0] === hashToken(adminToken)
+        ? ADMIN_TEST_PERMISSION_KEYS
+        : values[0] === hashToken(readOnlyToken) ? readOnlyPermissions : null;
       return {
-        rows: values[0] === hashToken(adminToken) ? [{
+        rows: permissions ? [{
           id: 1,
           full_name: 'Settings Admin',
           email: 'admin@example.test',
           phone: null,
           status: 'active',
           roles: 'Admin',
+          permission_keys: permissions,
         }] : [],
       };
     }
@@ -109,7 +120,7 @@ test('public availability returns only non-sensitive system settings', async () 
       publicRegistrationEnabled: true,
       defaultRegistrationRole: 'customer',
       supportEmail: 'support@example.com',
-      supportPhone: '',
+      supportPhone: '+251986481821',
       brandingLogoUrl: '',
       platformLocale: 'en',
       platformCurrency: 'ETB',
@@ -135,6 +146,19 @@ test('settings reads and updates require administrator authentication', async ()
   }
 });
 
+test('settings reads and writes require system.settings.manage', async () => {
+  const headers = { Cookie: `admin_session=${readOnlyToken}`, 'Content-Type': 'application/json' };
+  const read = await fetch(`${baseUrl}/api/admin/settings`, { headers });
+  const write = await fetch(`${baseUrl}/api/admin/settings`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ platform_name: 'Not allowed' }),
+  });
+
+  assert.equal(read.status, 403);
+  assert.equal(write.status, 403);
+});
+
 test('administrator settings updates validate, persist, reload, and write an audit entry', async () => {
   const headers = { Cookie: `admin_session=${adminToken}`, 'Content-Type': 'application/json' };
   const unconfirmed = await fetch(`${baseUrl}/api/admin/settings`, {
@@ -154,12 +178,33 @@ test('administrator settings updates validate, persist, reload, and write an aud
   const saved = await fetch(`${baseUrl}/api/admin/settings`, {
     method: 'PATCH',
     headers,
-    body: JSON.stringify({ booking_cancellation_cutoff_hours: 36, confirmConsequential: true }),
+    body: JSON.stringify({
+      booking_cancellation_cutoff_hours: 36,
+      support_email: 'contact@example.test',
+      support_phone: '+1 555 0100',
+      support_hours: 'Weekdays',
+      social_links: JSON.stringify([{ label: 'Site', url: 'https://example.test' }]),
+      office_name: 'EventHub HQ',
+      office_latitude: 9.03,
+      office_longitude: 38.74,
+      confirmConsequential: true,
+    }),
   });
   assert.equal(saved.status, 200);
-  assert.equal((await saved.json()).data.booking_cancellation_cutoff_hours, 36);
+  const savedSettings = (await saved.json()).data;
+  assert.equal(savedSettings.booking_cancellation_cutoff_hours, 36);
+  assert.equal(savedSettings.office_name, 'EventHub HQ');
+  assert.equal(savedSettings.office_latitude, 9.03);
+  assert.equal(savedSettings.office_longitude, 38.74);
+  assert.equal(savedSettings.support_email, 'contact@example.test');
+  assert.equal(savedSettings.support_phone, '+1 555 0100');
+  assert.equal(savedSettings.support_hours, 'Weekdays');
+  assert.equal(JSON.parse(savedSettings.social_links)[0].label, 'Site');
   assert.equal(storedSettings.find((row) => row.setting_key === 'booking_cancellation_cutoff_hours').setting_value, '36');
+  assert.equal(storedSettings.find((row) => row.setting_key === 'office_latitude').setting_value, '9.03');
   assert.equal(auditRecords.length, 1);
+  assert.equal(auditRecords[0].values[1], 'settings.updated');
+  assert.ok(JSON.parse(auditRecords[0].values[4]).changes.some(({ key }) => key === 'office_latitude'));
 
   const reloaded = await fetch(`${baseUrl}/api/admin/settings`, { headers });
   assert.equal(reloaded.status, 200);

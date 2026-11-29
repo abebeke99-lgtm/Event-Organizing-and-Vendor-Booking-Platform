@@ -682,11 +682,11 @@ test('mounted protected API routes reach authorization instead of the 404 handle
   assert.deepEqual(await response.json(), { user: null });
 });
 
-test('anonymous administrator session checks do not consume sign-in rate limits', async () => {
+test('anonymous administrator session checks return an empty session without consuming sign-in rate limits', async () => {
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const response = await fetch(`${baseUrl}/api/auth/me`);
-    assert.equal(response.status, 401);
-    assert.deepEqual(await response.json(), { error: 'Authentication required.' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { user: null });
   }
 });
 
@@ -698,11 +698,11 @@ test('anonymous platform session checks do not consume sign-in rate limits', asy
   }
 });
 
-test('anonymous auth probes remain unauthorized without exhausting sign-in rate limits', async () => {
+test('anonymous auth probes remain signed out without exhausting sign-in rate limits', async () => {
   for (let attempt = 0; attempt < 65; attempt += 1) {
     const response = await fetch(`${baseUrl}/api/auth/me`);
-    assert.equal(response.status, 401);
-    assert.deepEqual(await response.json(), { error: 'Authentication required.' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { user: null });
   }
 });
 

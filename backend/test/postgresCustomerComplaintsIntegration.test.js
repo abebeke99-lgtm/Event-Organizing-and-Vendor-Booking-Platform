@@ -70,10 +70,10 @@ test('Neon customer complaints persist, enforce ownership, and store validated a
     await once(server, 'listening');
     const roles = await database.runtimeAdapter.query(
       `SELECT LOWER(name) AS name, id FROM roles
-       WHERE LOWER(name) IN ('customer', 'vendor') AND is_active = TRUE`,
+       WHERE LOWER(name) IN ('customer', 'provider') AND is_active = TRUE`,
     );
     const roleIds = new Map(roles.rows.map((row) => [row.name, row.id]));
-    assert.ok(roleIds.has('customer') && roleIds.has('vendor'), 'seeded customer and vendor roles must exist');
+    assert.ok(roleIds.has('customer') && roleIds.has('provider'), 'seeded Customer and Provider roles must exist');
     const complaintSetting = await database.runtimeAdapter.query(
       "SELECT setting_value FROM system_settings WHERE setting_key = 'notify_admin_complaints'",
     );
@@ -91,10 +91,11 @@ test('Neon customer complaints persist, enforce ownership, and store validated a
     for (const [email, role, token, name] of [
       [customerEmail, 'customer', customerToken, 'Neon complaint customer'],
       [otherCustomerEmail, 'customer', otherCustomerToken, 'Neon complaint other customer'],
-      [vendorEmail, 'vendor', vendorToken, 'Neon complaint vendor'],
+      [vendorEmail, 'provider', vendorToken, 'Neon complaint provider'],
     ]) {
       const user = await database.runtimeAdapter.query(
-        `INSERT INTO users (full_name, email, password_hash) VALUES ($1, $2, $3) RETURNING id`,
+        `INSERT INTO users (full_name, email, password_hash, email_verified)
+         VALUES ($1, $2, $3, TRUE) RETURNING id`,
         [name, email, 'integration-only-not-a-password'],
       );
       const userId = user.rows[0].id;

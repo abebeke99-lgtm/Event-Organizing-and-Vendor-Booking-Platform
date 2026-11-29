@@ -1,23 +1,66 @@
 import nodemailer from 'nodemailer';
 
-export function getPasswordResetEmailConfig(environment = process.env) {
+function isValidSenderAddress(value) {
+  const sender = String(value || '').trim();
+  if (!sender || /[\r\n]/.test(sender)) return false;
+  const match = sender.match(/^(?:[^<>]*<([^<>]+)>|([^<>]+))$/);
+  const address = (match?.[1] || match?.[2] || '').trim();
+  return /^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z]{2,63}$/i.test(address);
+}
+
+export function validateEmailVerificationConfiguration(environment = process.env) {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM, SMTP_SECURE } = environment;
-  const port = Number(SMTP_PORT);
+  const invalidVariables = new Set();
+  const port = /^\d+$/.test(String(SMTP_PORT || '')) ? Number(SMTP_PORT) : NaN;
+  const validPort = Number.isInteger(port) && port >= 1 && port <= 65535;
+  const validHost = typeof SMTP_HOST === 'string' && Boolean(SMTP_HOST.trim()) && !/[\s\r\n]/.test(SMTP_HOST);
+  const validUser = typeof SMTP_USER === 'string' && Boolean(SMTP_USER.trim()) && !/[\r\n]/.test(SMTP_USER);
+  const validPassword = typeof SMTP_PASSWORD === 'string' && Boolean(SMTP_PASSWORD);
+  const validFrom = isValidSenderAddress(SMTP_FROM);
+  const validSecure = SMTP_SECURE === undefined || SMTP_SECURE === ''
+    || SMTP_SECURE === 'true' || SMTP_SECURE === 'false';
   const secure = SMTP_SECURE === undefined || SMTP_SECURE === ''
     ? port === 465
     : SMTP_SECURE === 'true';
-  if (!SMTP_HOST?.trim() || /[\r\n]/.test(SMTP_HOST) || !Number.isInteger(port) || port < 1 || port > 65535
-    || !['', 'true', 'false', undefined].includes(SMTP_SECURE)
-    || !SMTP_USER?.trim() || !SMTP_PASSWORD || !SMTP_FROM?.trim() || /[\r\n]/.test(SMTP_FROM)) return null;
+  const portSecurityMatches = !validPort
+    || (port !== 465 || secure) && (port !== 587 || !secure);
 
-  return {
+  if (!validHost) invalidVariables.add('SMTP_HOST');
+  if (!validPort) invalidVariables.add('SMTP_PORT');
+  if (!validUser) invalidVariables.add('SMTP_USER');
+  if (!validPassword) invalidVariables.add('SMTP_PASSWORD');
+  if (!validFrom) invalidVariables.add('SMTP_FROM');
+  if (!validSecure || !portSecurityMatches) invalidVariables.add('SMTP_SECURE');
+
+  const smtpConfigured = ![...invalidVariables].some((name) => name.startsWith('SMTP_'));
+  const smtpConfiguration = smtpConfigured ? {
     host: SMTP_HOST.trim(),
     port,
     secure,
     user: SMTP_USER.trim(),
     password: SMTP_PASSWORD,
     from: SMTP_FROM.trim(),
+  } : null;
+
+  const otpHmacSecret = environment.OTP_HMAC_SECRET;
+  if (typeof otpHmacSecret !== 'string' || Buffer.byteLength(otpHmacSecret, 'utf8') < 32) {
+    invalidVariables.add('OTP_HMAC_SECRET');
+  }
+  const expiry = String(environment.OTP_EXPIRY_MINUTES || '');
+  if (!/^\d+$/.test(expiry) || Number(expiry) < 1 || Number(expiry) > 30) {
+    invalidVariables.add('OTP_EXPIRY_MINUTES');
+  }
+
+  const missingOrInvalidVariables = [...invalidVariables].sort();
+  return {
+    configured: missingOrInvalidVariables.length === 0,
+    missingOrInvalidVariables,
+    smtpConfiguration,
   };
+}
+
+export function getPasswordResetEmailConfig(environment = process.env) {
+  return validateEmailVerificationConfiguration(environment).smtpConfiguration;
 }
 
 export function createSmtpTransport(environment = process.env, transportFactory = nodemailer.createTransport) {

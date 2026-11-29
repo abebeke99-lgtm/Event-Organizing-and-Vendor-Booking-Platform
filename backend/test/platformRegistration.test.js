@@ -11,8 +11,8 @@ function createDatabase() {
   const roleAssignments = [];
   const audits = [];
   const vendorProfiles = [];
-  const roleIds = { customer: 3, organizer: 4, vendor: 5 };
-  const roleNames = { 3: 'customer', 4: 'organizer', 5: 'vendor' };
+  const roleIds = { customer: 3, provider: 4 };
+  const roleNames = { 3: 'customer', 4: 'provider' };
   let nextUserId = 10;
 
   async function execute(sql, values = []) {
@@ -152,10 +152,10 @@ test('public registration creates a persisted customer account and issues a sess
   assert.match(cookie, /^platform_session=/);
 });
 
-test('public organizer registration requires email verification and a valid phone', async () => {
+test('public provider registration requires email verification and a valid phone', async () => {
   const phone = '0986481830';
   const response = await register({
-    accountType: 'Organizer',
+    accountType: 'Provider',
     phone,
     password: 'StrongPass123!',
   }, { 'X-Forwarded-For': '198.51.100.40' });
@@ -183,18 +183,18 @@ test('public organizer registration requires email verification and a valid phon
   assert.equal(invalidEmail.status, 400);
 });
 
-test('public registration creates organizers and rejects unsupported roles and duplicate emails', async () => {
+test('public registration creates providers and rejects unsupported roles and duplicate emails', async () => {
   const previousAssignmentCount = database.roleAssignments.length;
   const response = await register({
-    fullName: 'Organizer Signup',
-    email: 'organizer-signup@example.test',
+    fullName: 'Provider Signup',
+    email: 'provider-signup@example.test',
     password: 'StrongPass123!',
-    accountType: 'Organizer',
+    accountType: 'Provider',
   }, { 'X-Forwarded-For': '198.51.100.10' });
   const body = await response.json();
   assert.equal(response.status, 201, JSON.stringify(body));
-  assert.equal(body.data.user.role, 'organizer');
-  assert.equal(database.roleAssignments.at(-1).roleId, database.roleIds.organizer);
+  assert.equal(body.data.user.role, 'provider');
+  assert.equal(database.roleAssignments.at(-1).roleId, database.roleIds.provider);
 
   const adminEmail = 'admin@example.test';
   const adminRole = await register({

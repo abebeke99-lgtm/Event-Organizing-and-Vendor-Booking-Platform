@@ -6,6 +6,7 @@ import {
   authenticateAdministrator,
   authenticatePlatformUser,
   dashboardPathForRole,
+  mainRoleForRole,
   getAdministratorSessionExpiredRedirect,
   getAdministratorRouteRedirect,
 } from '../src/adminAuthentication.js';
@@ -64,24 +65,63 @@ test('administrator login rejects a mismatched, missing, or non-admin authentica
   }
 });
 
-test('public sign-in accepts all supported account roles', async () => {
+test('public sign-in verifies the cookie session for all supported account roles', async () => {
   for (const role of ['admin', 'organizer', 'vendor', 'customer']) {
     const calls = [];
     const user = { id: 12, email: 'user@example.test', role };
+    const sessionUser = { ...user, name: 'Verified User' };
     const result = await authenticatePlatformUser(async (...args) => {
       calls.push(args);
-      return { user };
+      return args[0] === '/platform/login' ? { user } : { data: { user: sessionUser } };
     }, '  USER@Example.Test  ', 'synthetic-password');
 
-    assert.deepEqual(result, user);
-    assert.equal(calls.length, 1);
+    assert.deepEqual(result, { ...sessionUser, role: mainRoleForRole(role) });
+    assert.equal(calls.length, 2);
     assert.equal(calls[0][0], '/platform/login');
     assert.deepEqual(JSON.parse(calls[0][1].body), {
       email: 'user@example.test',
       password: 'synthetic-password',
       rememberMe: false,
     });
+    assert.equal(calls[1][0], '/platform/me');
   }
+});
+
+test('public sign-in clears a cookie when session verification fails or mismatches', async () => {
+  const loginUser = { id: 12, email: 'user@example.test', role: 'customer' };
+  for (const sessionResponse of [
+    { data: { user: null } },
+    { data: { user: { ...loginUser, id: 13 } } },
+    { data: { user: { ...loginUser, role: 'vendor' } } },
+  ]) {
+    const calls = [];
+    await assert.rejects(
+      authenticatePlatformUser(async (...args) => {
+        calls.push(args);
+        if (args[0] === '/platform/login') return { user: loginUser };
+        if (args[0] === '/platform/me') return sessionResponse;
+        return null;
+      }, loginUser.email, 'synthetic-password'),
+      /platform session could not be verified/,
+    );
+    assert.deepEqual(calls.map(([path]) => path), ['/platform/login', '/platform/me', '/platform/logout']);
+  }
+});
+
+test('public sign-in terminates a session if session verification cannot be reached', async () => {
+  const calls = [];
+  await assert.rejects(
+    authenticatePlatformUser(async (...args) => {
+      calls.push(args);
+      if (args[0] === '/platform/login') {
+        return { user: { id: 12, email: 'user@example.test', role: 'customer' } };
+      }
+      if (args[0] === '/platform/me') throw new Error('Session verification unavailable.');
+      return null;
+    }, 'user@example.test', 'synthetic-password'),
+    { message: 'Session verification unavailable.' },
+  );
+  assert.deepEqual(calls.map(([path]) => path), ['/platform/login', '/platform/me', '/platform/logout']);
 });
 
 test('administrator and platform login send the selected remember-me preference', async () => {
@@ -96,7 +136,10 @@ test('administrator and platform login send the selected remember-me preference'
   assert.equal(JSON.parse(calls[0][1].body).rememberMe, true);
 
   let platformBody;
-  await authenticatePlatformUser(async (_path, options) => {
+  await authenticatePlatformUser(async (path, options) => {
+    if (path === '/platform/me') {
+      return { data: { user: { id: 14, email: 'user@example.test', role: 'customer' } } };
+    }
     platformBody = JSON.parse(options.body);
     return { user: { id: 14, email: 'user@example.test', role: 'customer' } };
   }, 'user@example.test', 'synthetic-password', true);
@@ -105,7 +148,7 @@ test('administrator and platform login send the selected remember-me preference'
 
 test('login rejects unsupported or missing roles and preserves backend errors', async () => {
   await assert.rejects(
-    authenticatePlatformUser(async () => ({ user: { id: 1, role: 'visitor' } }), 'user@example.test', 'password'),
+    authenticatePlatformUser(async () => ({ user: { id: 1, role: 'unknown-role' } }), 'user@example.test', 'password'),
     /valid account and role/,
   );
   await assert.rejects(
@@ -115,16 +158,26 @@ test('login rejects unsupported or missing roles and preserves backend errors', 
 });
 
 test('login routes each role to its own dashboard', () => {
-  assert.equal(dashboardPathForRole('admin'), '/admin');
-  assert.equal(dashboardPathForRole('organizer'), '/organizer/dashboard');
-  assert.equal(dashboardPathForRole('vendor'), '/vendor/dashboard');
+  assert.equal(dashboardPathForRole('admin'), '/admin/dashboard');
+  assert.equal(dashboardPathForRole('super administrator'), '/admin/dashboard');
+  assert.equal(dashboardPathForRole('super-admin'), '/admin/dashboard');
+  assert.equal(dashboardPathForRole('administrator'), '/admin/dashboard');
+  assert.equal(dashboardPathForRole('organizer'), '/provider/dashboard');
+  assert.equal(dashboardPathForRole('event_organizer'), '/provider/dashboard');
+  assert.equal(dashboardPathForRole('vendor'), '/provider/dashboard');
+  assert.equal(dashboardPathForRole('provider'), '/provider/dashboard');
   assert.equal(dashboardPathForRole('customer'), '/customer/dashboard');
   assert.equal(dashboardPathForRole('unknown'), '/login');
+  assert.deepEqual(
+    ['super_administrator', 'administrator', 'organizer', 'vendor', 'customer', 'unknown']
+      .map(mainRoleForRole),
+    ['admin', 'admin', 'provider', 'provider', 'customer', null],
+  );
 });
 
 test('administrator routes preserve the dedicated login and protect the dashboard', () => {
   assert.equal(getAdministratorRouteRedirect('/admin/login'), null);
-  assert.equal(getAdministratorRouteRedirect('/admin/login', { role: 'admin' }), '/admin');
+  assert.equal(getAdministratorRouteRedirect('/admin/login', { role: 'admin' }), '/admin/dashboard');
   assert.equal(getAdministratorRouteRedirect('/admin', null), '/admin/login');
   assert.equal(getAdministratorRouteRedirect('/admin', { role: 'admin' }), null);
   assert.equal(getAdministratorRouteRedirect('/admin', { role: 'customer' }), null);
@@ -162,6 +215,9 @@ test('unified login includes localization without quick logins or developer cred
   assert.match(loginSource, /window\.history\.replaceState/);
   assert.match(loginSource, /oauth-callback-notice/);
   assert.match(loginSource, /setAccountNotFound\(issue\.status === 404/);
+  assert.match(loginSource, /onNavigate = navigateBrowserPath/);
+  assert.match(loginSource, /onNavigate\(targetPath\)/);
+  assert.match(loginSource, /clearTimeout\(timeout\)/);
   assert.doesNotMatch(loginSource, /oauth(Facebook|Apple)|Continue with Facebook|Continue with Apple/);
   assert.equal(translate('loginHeading', 'en'), 'Welcome back');
   assert.equal(translate('loginSubtitle', 'en'), 'Sign in to manage your events, guests, and bookings.');
@@ -174,7 +230,7 @@ test('unified login includes localization without quick logins or developer cred
   assert.equal(translate('hidePassword', 'en'), 'Hide password');
   assert.doesNotMatch(appSource, /function AdminLogin|function Login\(/);
   assert.match(appSource, /routePath === '\/admin\/login'/);
-  assert.match(appSource, /onLogin=\{loginAdministrator\} onOAuthLink=\{linkAdministratorOAuth\} administrator/);
+  assert.match(appSource, /onLogin=\{loginAdministrator\} onOAuthLink=\{linkAdministratorOAuth\} onNavigate=\{navigatePublic\} administrator/);
   assert.match(appSource, /onOAuthLink=\{linkPublicOAuth\}/);
   assert.match(appSource, /issue\?\.code === 'ADMIN_LOGIN_REQUIRED'[\s\S]*navigatePublic\('\/admin\/login'\)/);
   assert.match(oauthButtonsSource, /allowedProviders = \['google', 'microsoft'\]/);
@@ -188,8 +244,8 @@ test('unified login includes localization without quick logins or developer cred
 });
 
 test('registration uses the shared layout with public roles and secure password confirmation', () => {
-  assert.doesNotMatch(registerSource, /languageSelector=/);
-  assert.match(registerSource, /showBrandingContent=\{false\}/);
+  assert.match(registerSource, /languageSelector=\{<LanguageSelector\/>\}/);
+  assert.match(registerSource, /className="registration-auth-layout"/);
   assert.doesNotMatch(registerSource, /t\('registerAsRole'\)/);
   assert.match(registerSource, /noValidate/);
   assert.match(registrationValidationSource, /email: !email/);
@@ -199,7 +255,9 @@ test('registration uses the shared layout with public roles and secure password 
   assert.match(registrationValidationSource, /registrationPasswordRequired/);
   assert.match(registrationValidationSource, /registrationPasswordMinimum/);
   assert.match(registerSource, /accountType:\s*'customer'/);
-  assert.doesNotMatch(registerSource, /name="accountType"/);
+  assert.match(registerSource, /name="accountType" value="customer"/);
+  assert.match(registerSource, /name="accountType" value="provider"/);
+  assert.doesNotMatch(registerSource, /value="(?:organizer|vendor|admin)"/);
   assert.match(registerSource, /name="confirmPassword"/);
   assert.match(registrationValidationSource, /registrationConfirmPasswordRequired/);
   assert.doesNotMatch(registerSource, /<progress|<small className="muted">\{t\('registrationPasswordRequirements'\)\}/);

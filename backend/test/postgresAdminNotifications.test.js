@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import express from 'express';
 import { after, before, test } from 'node:test';
 import { createPostgresAdminNotificationsRouter } from '../src/routes/postgresAdminNotifications.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const statements = [];
 const database = {
@@ -18,8 +19,8 @@ const database = {
 const app = express();
 app.use((req, _res, next) => {
   req.admin = { id: 8 };
-  req.user = { role: 'admin', permissions: ['notifications.manage'] };
-  req.permissions = ['notifications.manage'];
+  req.user = { role: 'admin', permissions: ADMIN_TEST_PERMISSION_KEYS };
+  req.permissions = ADMIN_TEST_PERMISSION_KEYS;
   next();
 });
 app.use('/api/admin', createPostgresAdminNotificationsRouter({ database }));

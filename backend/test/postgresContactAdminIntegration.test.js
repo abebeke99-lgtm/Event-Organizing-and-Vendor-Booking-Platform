@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
+import { createAdminPermissionFixture } from './adminPermissionFixture.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 
@@ -21,14 +22,15 @@ test('Neon admin contact workflows enforce authorization and persist PostgreSQL 
   const reference = `EH-${randomUUID().replaceAll('-', '').slice(0, 24).toUpperCase()}`;
   const subject = `Support ${suffix}`;
   let userId;
+  let adminRoleId;
   let messageId;
   let server;
 
   try {
-    const adminRole = (await database.runtimeAdapter.query(
-      'SELECT id FROM roles WHERE is_admin = TRUE AND is_active = TRUE LIMIT 1',
-    )).rows[0];
-    assert.ok(adminRole, 'an active administrator role must exist');
+    adminRoleId = await createAdminPermissionFixture(database.runtimeAdapter, {
+      name: `pg-contact-admin-role-${suffix}`,
+      description: 'Temporary contact administration integration role',
+    });
 
     userId = (await database.runtimeAdapter.query(
       `INSERT INTO users (full_name, email, password_hash, status)
@@ -37,7 +39,7 @@ test('Neon admin contact workflows enforce authorization and persist PostgreSQL 
     )).rows[0].id;
     await database.runtimeAdapter.query(
       'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
-      [userId, adminRole.id],
+      [userId, adminRoleId],
     );
     await database.runtimeAdapter.query(
       `INSERT INTO admin_sessions (token_hash, user_id, expires_at)
@@ -140,6 +142,7 @@ test('Neon admin contact workflows enforce authorization and persist PostgreSQL 
         await database.runtimeAdapter.query('DELETE FROM user_roles WHERE user_id = $1', [userId]);
         await database.runtimeAdapter.query('DELETE FROM users WHERE id = $1', [userId]);
       }
+      if (adminRoleId) await database.runtimeAdapter.query('DELETE FROM roles WHERE id = $1', [adminRoleId]);
       await database.close();
     }
   }

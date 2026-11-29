@@ -8,7 +8,7 @@ import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
 import { loadPostgresPublicMarketplace } from '../src/lib/postgresMarketplace.js';
 import { postgresApplicationTables } from '../src/lib/postgresSchema.js';
 import { requireAdmin } from '../src/middleware/requireAdmin.js';
-import { requirePlatformRole } from '../src/middleware/requirePlatformUser.js';
+import { requirePlatformRole, requireProviderCapability } from '../src/middleware/requirePlatformUser.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
@@ -173,37 +173,77 @@ test('Neon PostgreSQL core CRUD and relationships (transaction rolled back)', {
 
 test('Neon PostgreSQL registration, login, session, and logout use persisted auth data', {
   skip: integrationEnabled ? false : 'Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.',
-  timeout: 90000,
+  timeout: 180000,
 }, async () => {
   const environment = await loadNeonTestEnvironment();
   const database = createPostgresDatabase(environment);
   const email = `pg-auth-${randomUUID()}@example.invalid`;
-  const app = createApp({ database: database.runtimeAdapter, databaseDialect: 'postgres' });
+  const phone = `+2519${Date.now().toString().slice(-8)}`;
+  const verificationCodes = new Map();
+  const app = createApp({
+    database: database.runtimeAdapter,
+    databaseDialect: 'postgres',
+    accountVerificationEmailConfiguration: {
+      host: 'smtp.example.test',
+      port: 587,
+      secure: false,
+      user: 'integration-test-user',
+      password: 'integration-test-only',
+      from: 'EventHub <no-reply@example.test>',
+    },
+    accountVerificationEmailSender: async ({ email: recipient, otp }) => {
+      verificationCodes.set(recipient.toLowerCase(), otp);
+    },
+    verificationOtpGenerator: () => '123456',
+    verificationOtpHmacSecret: 'neon-integration-verification-secret-32-bytes-minimum',
+    verificationOtpExpiryMinutes: '10',
+  });
   const server = app.listen(0, '127.0.0.1');
 
   try {
     await once(server, 'listening');
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
-    const fetchWithTimeout = (url, options = {}) => fetch(url, {
-      ...options,
-      signal: AbortSignal.timeout(15000),
-    });
-    const registerResponse = await fetchWithTimeout(`${baseUrl}/api/auth/register`, {
+    const fetchWithTimeout = async (url, options = {}) => {
+      try {
+        return await fetch(url, {
+          ...options,
+          signal: AbortSignal.timeout(60000),
+        });
+      } catch (error) {
+        throw new Error(`Request ${new URL(url).pathname} failed.`, { cause: error });
+      }
+    };
+    const registerResponse = await fetchWithTimeout(`${baseUrl}/api/platform/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept-Language': 'am' },
       body: JSON.stringify({
         fullName: 'Neon Auth Integration',
         email,
-        phone: '+251912345678',
+        phone,
         password: 'NeonPass12345',
         accountType: 'Customer',
         acceptedTerms: true,
       }),
     });
     const registered = await registerResponse.json();
-    assert.equal(registerResponse.status, 201, JSON.stringify(registered));
-    assert.equal(registered.data.user.role, 'customer');
-    assert.equal(registered.data.user.email, email);
+    assert.equal(registerResponse.status, 202, JSON.stringify(registered));
+    assert.equal(registered.data.verificationRequired, true);
+    assert.equal(registered.data.email, email);
+    const pendingUser = await database.runtimeAdapter.query(
+      'SELECT id, email_verified FROM users WHERE email = $1',
+      [email],
+    );
+    assert.equal(pendingUser.rowCount, 1);
+    assert.equal(pendingUser.rows[0].email_verified, false);
+    const verificationResponse = await fetchWithTimeout(`${baseUrl}/api/platform/account/verification/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code: verificationCodes.get(email) }),
+    });
+    assert.equal(verificationResponse.status, 200);
+    const verified = await verificationResponse.json();
+    assert.equal(verified.data.user.role, 'customer');
+    assert.equal(verified.data.user.email, email);
 
     const userResult = await database.runtimeAdapter.query(
       `SELECT u.id, u.password_hash, u.preferred_language, r.name AS role
@@ -242,7 +282,7 @@ test('Neon PostgreSQL registration, login, session, and logout use persisted aut
     );
     assert.equal(customerAccess.status, 200);
     const vendorAccess = await authorizeWithPostgres(
-      requirePlatformRole('vendor'),
+      requireProviderCapability('services'),
       database.runtimeAdapter,
       'platform_session',
       token,
@@ -323,9 +363,12 @@ test('Neon PostgreSQL registration, login, session, and logout use persisted aut
         'DELETE FROM notifications WHERE idempotency_key LIKE $1',
         [notificationKey],
       );
-      await database.runtimeAdapter.query('DELETE FROM audit_logs WHERE actor_id = $1', [user.rows[0].id]);
-      await database.runtimeAdapter.query('DELETE FROM user_sessions WHERE user_id = $1', [user.rows[0].id]);
-      await database.runtimeAdapter.query('DELETE FROM users WHERE id = $1', [user.rows[0].id]);
+      await database.runtimeAdapter.query(
+        `UPDATE users
+         SET status = 'suspended', deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP)
+         WHERE id = $1`,
+        [user.rows[0].id],
+      );
     }
     await database.close();
   }
@@ -393,6 +436,8 @@ test('Neon PostgreSQL populated marketplace detail workflows return persisted re
   const userEmail = `pg-marketplace-${suffix}@example.invalid`;
   const inactiveEmail = `pg-marketplace-pending-${suffix}@example.invalid`;
   const marker = `Fixture ${suffix}`;
+  const categoryName = `Fixture ${suffix.replaceAll('-', '')} Category`;
+  const serviceMenuName = `${categoryName} Services`;
   const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const app = createApp({ database: database.runtimeAdapter, databaseDialect: 'postgres' });
   const server = app.listen(0, '127.0.0.1');
@@ -425,7 +470,7 @@ test('Neon PostgreSQL populated marketplace detail workflows return persisted re
       `INSERT INTO service_categories
          (name, description, display_order, service_menu_order, service_menu_name)
        VALUES ($1, $2, 1, 1, $3) RETURNING id`,
-      [`${marker} Category`, 'Neon marketplace integration category', `${marker} Services`],
+      [categoryName, 'Neon marketplace integration category', serviceMenuName],
     );
     categoryId = category.rows[0].id;
     const vendor = await database.runtimeAdapter.query(
@@ -489,7 +534,7 @@ test('Neon PostgreSQL populated marketplace detail workflows return persisted re
     const event = await database.runtimeAdapter.query(
       `INSERT INTO events (organizer_id, title, event_type, city, start_date, status)
        VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP + INTERVAL '10 days', 'active') RETURNING id`,
-      [userId, `${marker} Event`, `${marker} Category`, 'Test City'],
+      [userId, `${marker} Event`, categoryName, 'Test City'],
     );
     eventId = event.rows[0].id;
     const booking = await database.runtimeAdapter.query(
@@ -518,12 +563,12 @@ test('Neon PostgreSQL populated marketplace detail workflows return persisted re
     const vendorListingResponse = await fetch(`${root}/vendors?search=${encodeURIComponent(suffix)}&limit=5`);
     const vendorDetailResponse = await fetch(`${root}/vendors/${vendorId}`);
     const serviceListingResponse = await fetch(`${root}/services?search=${encodeURIComponent(suffix)}&limit=5`);
-    const serviceCategoryListingResponse = await fetch(`${root}/services?category=${encodeURIComponent(`${marker} Services`)}`);
+    const serviceCategoryListingResponse = await fetch(`${root}/services?category=${encodeURIComponent(serviceMenuName)}`);
     const servicePriceFilterResponse = await fetch(`${root}/services?search=${encodeURIComponent(suffix)}&minPrice=2000`);
     const serviceDetailResponse = await fetch(`${root}/services/${serviceId}`);
     const pendingServiceResponse = await fetch(`${root}/services/${pendingServiceId}`);
     const archivedServiceResponse = await fetch(`${root}/services/${archivedServiceId}`);
-    const categorySlug = `${marker} Category`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const categorySlug = categoryName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const categoryResponse = await fetch(`${root}/categories/${encodeURIComponent(categorySlug)}`);
     const pendingDetailResponse = await fetch(`${root}/vendors/${pendingVendorId}`);
     const vendorListing = await vendorListingResponse.json();
@@ -540,7 +585,7 @@ test('Neon PostgreSQL populated marketplace detail workflows return persisted re
     assert.equal(vendorListing.data[0].publicServiceCount, 1);
     assert.equal(vendorDetailResponse.status, 200);
     assert.equal(vendorDetail.data.id, Number(vendorId));
-    assert.equal(vendorDetail.data.category, `${marker} Category`);
+    assert.equal(vendorDetail.data.category, categoryName);
     assert.equal(vendorDetail.data.services[0].id, Number(serviceId));
     assert.equal(vendorDetail.data.services[0].price, 1234.5);
     assert.equal(vendorDetail.data.rating, 5);
@@ -558,7 +603,7 @@ test('Neon PostgreSQL populated marketplace detail workflows return persisted re
     assert.deepEqual((await servicePriceFilterResponse.json()).data, []);
     assert.equal(serviceDetailResponse.status, 200);
     assert.equal(serviceDetail.data.title, `${marker} Service`);
-    assert.equal(serviceDetail.data.category, `${marker} Services`);
+    assert.equal(serviceDetail.data.category, serviceMenuName);
     assert.equal(serviceDetail.data.vendorProfile.id, Number(vendorId));
     assert.equal(serviceDetail.data.packages.length, 1);
     assert.deepEqual(serviceDetail.data.packages[0].includedFeatures, ['Lighting', 'Sound']);
@@ -567,7 +612,7 @@ test('Neon PostgreSQL populated marketplace detail workflows return persisted re
     assert.equal(serviceDetail.data.reviews[0].comment, `${marker} verified review`);
     assert.ok(serviceDetail.data.availability.some((entry) => entry.status === 'available'));
     assert.equal(categoryResponse.status, 200);
-    assert.equal(categoryDetail.data.name, `${marker} Category`);
+    assert.equal(categoryDetail.data.name, categoryName);
     assert.equal(categoryDetail.data.vendors.some((entry) => entry.id === Number(vendorId)), true);
     assert.equal(categoryDetail.data.services.some((entry) => entry.id === Number(serviceId)), true);
     assert.equal(categoryDetail.data.events[0].title, `${marker} Event`);

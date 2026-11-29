@@ -16,22 +16,27 @@ export function normalizePhoneNumber(value) {
   return compact;
 }
 
+const isValidPhoneNumber = (phone) =>
+  /^\+(?:251[79]\d{8}|(?!251)[1-9]\d{7,14})$/.test(phone);
+
 export const phoneSchema = z.string()
   .trim()
+  .max(40)
   .transform(normalizePhoneNumber)
+  .refine((phone) => !phone || isValidPhoneNumber(phone), 'Enter a valid phone number.')
   .optional();
 
 export const registrationPhoneSchema = z.string()
   .trim()
   .max(24)
   .transform(normalizePhoneNumber)
-  .refine((phone) => /^\+2519\d{8}$/.test(phone), 'Enter a valid Ethiopian phone number.');
+  .refine((phone) => /^\+251[79]\d{8}$/.test(phone), 'Enter a valid Ethiopian phone number.');
 
 const loginPhoneSchema = z.string()
   .trim()
   .max(24)
   .transform(normalizePhoneNumber)
-  .refine((phone) => /^\+(?:251[79]\d{8}|(?!251)[1-9]\d{7,14})$/.test(phone), 'Enter a valid phone number.');
+  .refine(isValidPhoneNumber, 'Enter a valid phone number.');
 
 export const emailSchema = z.string()
   .trim()
@@ -83,9 +88,9 @@ const publicRegistrationRoleSchema = z.preprocess(
   (value) => {
     if (typeof value !== 'string') return value;
     const role = value.trim().toLowerCase();
-    return role === 'event_organizer' ? 'organizer' : role;
+    return role;
   },
-  z.enum(['customer', 'organizer']).default('customer'),
+  z.enum(['customer', 'provider']).default('customer'),
 );
 
 export const publicRegistrationSchema = z.object({

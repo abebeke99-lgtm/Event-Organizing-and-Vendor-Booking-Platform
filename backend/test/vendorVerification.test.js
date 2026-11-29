@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/security.js';
 import { validateVendorVerificationDocument } from '../src/lib/vendorVerificationDocuments.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const adminToken = 'vendor-verification-admin-session';
 const platformToken = 'vendor-verification-platform-session';
@@ -70,6 +71,7 @@ function createDatabase() {
         phone: null,
         status: 'active',
         roles: 'Admin',
+        permission_keys: ADMIN_TEST_PERMISSION_KEYS,
       }] : [], []];
     }
     if (sql.includes('FROM user_sessions s')) {

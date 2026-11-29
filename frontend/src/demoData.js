@@ -96,7 +96,7 @@ function writeData(storage, data) {
 
 function eventList(data, session) {
   return data.events.filter((event) => event.status === 'published'
-    || ['customer', 'organizer'].includes(session?.role) && event.organizer_id === 3);
+    || ['customer', 'provider'].includes(session?.role) && event.organizer_id === 3);
 }
 
 function rowsForRoute(route, data, session) {
@@ -258,7 +258,7 @@ function rowsForRoute(route, data, session) {
   }
   if (route === '/about' || route === '/contact') return {};
   if (route === '/vendor/media') return data.media;
-  if (route === '/admin/users') return [{ id: 1, full_name: 'Demo Administrator', email: 'admin@demo.eventhub', roles: ['admin'], status: 'active' }, { id: 3, full_name: 'Demo Organizer', email: 'organizer@demo.eventhub', roles: ['organizer'], status: 'active' }, { id: 4, full_name: 'Demo Vendor', email: 'vendor@demo.eventhub', roles: ['vendor'], status: 'active' }, { id: 2, full_name: 'Demo Customer', email: 'customer@demo.eventhub', roles: ['customer'], status: 'active' }];
+  if (route === '/admin/users') return [{ id: 1, full_name: 'Demo Administrator', email: 'admin@demo.eventhub', roles: ['admin'], status: 'active' }, { id: 3, full_name: 'Demo Provider', email: 'provider@demo.eventhub', roles: ['provider'], status: 'active' }, { id: 4, full_name: 'Demo Vendor', email: 'vendor@demo.eventhub', roles: ['provider'], status: 'active' }, { id: 2, full_name: 'Demo Customer', email: 'customer@demo.eventhub', roles: ['customer'], status: 'active' }];
   if (route === '/admin/vendors') return data.vendors;
   if (route === '/admin/events') return data.events;
   if (route === '/admin/bookings') return data.bookings;

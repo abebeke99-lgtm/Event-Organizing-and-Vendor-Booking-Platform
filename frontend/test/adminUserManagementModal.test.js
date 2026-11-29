@@ -20,15 +20,17 @@ test('create-user form includes credentials and optional FID without username or
   assert.match(createForm, /adminUserServiceCategory/);
   assert.match(createForm, /adminUserBusinessName/);
   assert.match(createForm, /adminUserCancel/);
+  assert.match(createForm, /maxLength: 160/);
+  assert.match(createForm, /maxLength: 254/);
 });
 
-test('create-user form offers customer, organizer, and vendor roles but never administrator', () => {
+test('create-user form offers customer and provider roles but never administrator', () => {
   const createForm = componentSource.slice(
     componentSource.indexOf('function UserModal'),
     componentSource.indexOf('function ActionModal'),
   );
   assert.match(createForm, /roles\.map\(\(role\)/);
-  assert.match(componentSource, /\['customer', 'organizer', 'vendor'\]\.includes/);
+  assert.match(componentSource, /\['customer', 'provider'\]\.includes/);
   assert.match(componentSource, /roles\.map\(\(role\) => role\.id\)/);
   assert.doesNotMatch(createForm, /adminUserRoleadmin/);
 });

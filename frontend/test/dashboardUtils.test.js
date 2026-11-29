@@ -1,6 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getDashboardDateRange } from '../src/dashboardUtils.js';
+import {
+  formatUpcomingEventDate,
+  getDashboardDateRange,
+  parseDashboardDate,
+} from '../src/dashboardUtils.js';
+
+test('upcoming event dates accept timestamps and date-only values with a missing-date fallback', () => {
+  const timestamp = formatUpcomingEventDate('2026-11-30T05:49:57.319Z');
+  assert.ok(timestamp);
+  assert.doesNotMatch(timestamp, /Invalid Date/i);
+  assert.equal(
+    formatUpcomingEventDate('2026-11-30'),
+    new Date(2026, 10, 30).toLocaleDateString(),
+  );
+  assert.equal(formatUpcomingEventDate(null), null);
+  assert.equal(formatUpcomingEventDate('not-a-date'), null);
+});
+
+test('dashboard dates reject missing and invalid timestamps without changing date-only calendar days', () => {
+  assert.equal(parseDashboardDate('2026-11-30T05:49:57.319Z').toISOString(), '2026-11-30T05:49:57.319Z');
+  const dateOnly = parseDashboardDate('2026-11-30');
+  assert.equal(
+    dateOnly.toLocaleDateString(),
+    new Date(2026, 10, 30).toLocaleDateString(),
+  );
+  assert.equal(parseDashboardDate(null), null);
+  assert.equal(parseDashboardDate(undefined), null);
+  assert.equal(parseDashboardDate(''), null);
+  assert.equal(parseDashboardDate('not-a-date'), null);
+});
 
 test('dashboard preset ranges use inclusive local calendar days', () => {
   const now = new Date(2026, 9, 30, 13, 0, 0);

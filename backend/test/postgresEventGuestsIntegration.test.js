@@ -64,24 +64,24 @@ test('Neon guest invitations and RSVP persist with owner isolation and history',
 
     const roles = await database.runtimeAdapter.query(
       `SELECT LOWER(name) AS name, id FROM roles
-       WHERE LOWER(name) IN ('organizer', 'customer') AND is_active = TRUE AND is_admin = FALSE`,
+       WHERE LOWER(name) IN ('provider', 'customer') AND is_active = TRUE AND is_admin = FALSE`,
     );
     const roleIds = new Map(roles.rows.map((row) => [row.name, row.id]));
-    assert.ok(roleIds.has('organizer'), 'an active organizer role must exist');
+    assert.ok(roleIds.has('provider'), 'an active Provider role must exist');
     assert.ok(roleIds.has('customer'), 'an active customer role must exist');
     const owner = await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash, status)
-       VALUES ($1, $2, $3, 'active') RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, status, email_verified)
+       VALUES ($1, $2, $3, 'active', TRUE) RETURNING id`,
       ['Neon Guest Test Owner', ownerEmail, 'integration-only-not-a-login-hash'],
     );
     ownerId = owner.rows[0].id;
     const other = await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash, status)
-       VALUES ($1, $2, $3, 'active') RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, status, email_verified)
+       VALUES ($1, $2, $3, 'active', TRUE) RETURNING id`,
       ['Neon Guest Test Other', otherEmail, 'integration-only-not-a-login-hash'],
     );
     otherId = other.rows[0].id;
-    for (const [userId, role] of [[ownerId, 'organizer'], [otherId, 'customer']]) {
+    for (const [userId, role] of [[ownerId, 'provider'], [otherId, 'customer']]) {
       await database.runtimeAdapter.query(
         'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
         [userId, roleIds.get(role)],

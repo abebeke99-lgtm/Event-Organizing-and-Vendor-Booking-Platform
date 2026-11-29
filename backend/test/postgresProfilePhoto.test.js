@@ -15,6 +15,8 @@ const database = {
 const app = express();
 app.use((req, _res, next) => {
   req.admin = { id: 17 };
+  req.user = { permissions: ['profile.view'] };
+  req.permissions = ['profile.view'];
   next();
 });
 app.use('/api/admin/profile/photo', createPostgresProfilePhotoRouter({

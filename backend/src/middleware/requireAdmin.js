@@ -2,7 +2,6 @@ import { pool } from '../db.js';
 import { normalizePermissionKeys, requireAdminRequestPermission } from '../lib/rbac.js';
 import { hashToken } from '../lib/security.js';
 import { getCookieOptions } from '../lib/cookieOptions.js';
-import { isTransientPostgresError } from '../lib/postgresRetry.js';
 
 function clearAdminCookie(res) {
   res.clearCookie('admin_session', getCookieOptions());
@@ -29,23 +28,23 @@ async function findAdministrator(req) {
   if (!clauses.length) return null;
 
   const database = req.app?.locals?.database || pool;
-  if (isPostgres) {
+if (isPostgres) {
     const result = await database.query(
       `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status,
-         STRING_AGG(DISTINCT r.name, ', ' ORDER BY r.name) AS roles,
-         BOOL_OR(r.is_super_admin) AS is_super_admin,
-         ARRAY_REMOVE(ARRAY_AGG(DISTINCT p.permission_key), NULL) AS permission_keys
-       FROM users u
-       JOIN user_roles ur ON ur.user_id = u.id
-       JOIN roles r ON r.id = ur.role_id
-       LEFT JOIN role_permissions rp ON rp.role_id = r.id
-       LEFT JOIN permissions p ON p.id = rp.permission_id
-       WHERE u.status = 'active'
-         AND r.is_admin = TRUE
-         AND r.is_active = TRUE
-         AND (${clauses.join(' OR ')})
-       GROUP BY u.id
-       LIMIT 1`,
+          STRING_AGG(DISTINCT r.name, ', ' ORDER BY r.name) AS roles,
+          BOOL_OR(r.is_super_admin) AS is_super_admin,
+          ARRAY_REMOVE(ARRAY_AGG(DISTINCT p.permission_key), NULL) AS permission_keys
+        FROM users u
+        JOIN user_roles ur ON ur.user_id = u.id
+        JOIN roles r ON r.id = ur.role_id
+        LEFT JOIN role_permissions rp ON rp.role_id = r.id
+        LEFT JOIN permissions p ON p.id = rp.permission_id
+        WHERE u.status = 'active'
+          AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
+          AND r.is_active = TRUE
+          AND (${clauses.join(' OR ')})
+        GROUP BY u.id
+        LIMIT 1`,
       values,
     );
     const rows = Array.isArray(result) ? (result[0] || []) : (result?.rows || []);
@@ -102,7 +101,9 @@ function attachAdministrator(req, administrator) {
   const permissions = isSuperAdmin
     ? ['*']
     : Array.isArray(administrator.permission_keys)
-      ? normalizePermissionKeys(administrator.permission_keys).filter((permission) => permission !== 'admin:*')
+      ? normalizePermissionKeys(administrator.permission_keys).filter(
+          (permission) => !['admin.*', 'admin:*', '*'].includes(permission),
+        )
       : [];
   req.admin = { ...administrator, is_super_admin: isSuperAdmin, permissions, role: 'admin' };
   req.user = {
@@ -155,12 +156,6 @@ export async function requireAdmin(req, res, next) {
     attachAdministrator(req, administrator);
     return requireAdminRequestPermission(req, res, next);
   } catch (error) {
-    if (isTransientPostgresError(error)) return next(error);
-    if (req.cookies?.admin_session) clearAdminCookie(res);
-    if (req.cookies?.platform_session) clearPlatformCookie(res);
-    if (req.cookies?.admin_session || req.cookies?.platform_session) {
-      return res.status(401).json({ error: 'Authentication required.' });
-    }
     return next(error);
   }
 }
@@ -191,9 +186,6 @@ export function optionalAdmin(req, res, next) {
       });
     })
     .catch((error) => {
-      if (isTransientPostgresError(error)) return next(error);
-      if (req.cookies.admin_session) clearAdminCookie(res);
-      if (req.cookies.platform_session) clearPlatformCookie(res);
-      return res.status(401).json({ error: 'Authentication required.' });
+      return next(error);
     });
 }

@@ -1,0 +1,194 @@
+.map-section {
+  padding: var(--section-padding, 4rem 2rem);
+  background-color: var(--section-background, #f8f9fa);
+  position: relative;
+}
+
+.map-section-header {
+  text-align: center;
+  margin-bottom: var(--section-spacing, 2rem);
+}
+
+.map-section-header h2 {
+  font-size: var(--heading-2-size, 2rem);
+  font-weight: var(--heading-2-weight, 600);
+  margin-bottom: var(--section-spacing-small, 0.5rem);
+  color: var(--heading-color, var(--text-color));
+}
+
+.map-section-subtitle {
+  color: var(--muted-color, #6c757d);
+  font-size: var(--text-small-size, 0.875rem);
+}
+
+.map-section-content {
+  display: grid;
+  gap: var(--grid-gap, 1.5rem);
+}
+
+.map-section-event {
+  background-color: var(--card-background, #ffffff);
+  border-radius: var(--border-radius, 8px);
+  overflow: hidden;
+  transition: var(--transition-fast, 0.2s ease);
+  box-shadow: var(--card-shadow, 0 2px 4px rgba(0, 0, 0, 0.05));
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.map-section-event.selected {
+  border: 2px solid var(--primary-color, #0066cc);
+  box-shadow: var(--card-selected-shadow, 0 0 0 2px rgba(0, 102, 204, 0.15));
+}
+
+.map-section-event:hover:not(.selected) {
+  transform: translateY(-2px);
+  box-shadow: var(--card-hover-shadow, 0 4px 8px rgba(0, 0, 0, 0.1));
+}
+
+.map-event-image {
+  width: 100%;
+  height: 180px;
+  overflow: hidden;
+  position: relative;
+}
+
+.map-event-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--transition-normal, 0.3s ease);
+}
+
+.map-event-image img:hover {
+  transform: scale(1.05);
+}
+
+.map-event-image .event-placeholder {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-color, #6c757d);
+}
+
+.map-event-info {
+  padding: var(--spacing, 1rem);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.event-title {
+  font-size: var(--text-medium-size, 1rem);
+  font-weight: var(--text-medium-weight, 500);
+  margin-bottom: var(--spacing-smol, 0.25rem);
+  color: var(--text-color, var(--primary-text));
+}
+
+.event-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs, 0.25rem);
+  font-size: var(--text-small-size, 0.8125rem);
+  color: var(--muted-color, #6c757d);
+}
+
+.event-meta span {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xxs, 0.125rem);
+}
+
+.map-event-location {
+  padding: var(--spacing, 1rem);
+  background-color: var(--map-location-bg, #f0f4f8);
+  border-top: 1px solid var(--border-color, #dee2e6);
+}
+
+.map-event-actions {
+  padding: var(--spacing, 1rem);
+  border-top: 1px solid var(--border-color, #dee2e6);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--text-small-size, 0.8125rem);
+  color: var(--muted-color, #6c757d);
+}
+
+.map-event-actions a {
+  color: var(--primary-color, #0066cc);
+  text-decoration: none;
+  transition: var(--transition-fast, 0.2s ease);
+}
+
+.map-event-actions a:hover {
+  text-decoration: underline;
+}
+
+.map-event-separator {
+  margin: 0 var(--spacing-xs, 0.25rem);
+  color: var(--muted-color, #6c757d);
+}
+
+@media (max-width: 768px) {
+  .map-section {
+    padding: 2rem 1rem;
+  }
+
+  .map-section-event {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .map-event-image {
+    height: 150px;
+  }
+
+  .map-event-info {
+    padding: 0.75rem;
+  }
+
+  .map-event-actions {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .map-event-actions a {
+    width: 100%;
+    text-align: center;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1024px) {
+  .map-section-event {
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+  }
+
+  .map-event-image {
+    height: 200px;
+  }
+}
+
+@media (min-width: 1025px) {
+  .map-section {
+    padding: 5rem 2rem;
+  }
+
+  .map-section-content {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 2rem;
+  }
+
+  .map-section-event {
+    height: 350px;
+  }
+
+  .map-event-image {
+    height: 250px;
+  }
+}

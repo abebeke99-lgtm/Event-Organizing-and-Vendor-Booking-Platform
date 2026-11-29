@@ -17,10 +17,12 @@ import { getCookieOptions } from '../lib/cookieOptions.js';
 import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { requireAdmin } from '../middleware/requireAdmin.js';
+import { phoneSchema } from '../lib/accountValidation.js';
 
 const profilePatchSchema = z.object({
   full_name: z.string().trim().min(1).max(160).optional(),
-  phone: z.string().max(40).nullable().optional(),
+  phone: phoneSchema.nullable().optional()
+    .transform((value) => typeof value === 'string' && !value ? null : value),
 }).strict();
 const languageSchema = z.object({ language: z.enum(['en', 'am']) }).strict();
 
@@ -119,6 +121,13 @@ export function createPostgresAdminProfileRouter({ database }) {
         if (!current) throw statusError('Administrator account not found.', 404);
         const fields = Object.keys(parsed.data).filter((field) => current[field] !== parsed.data[field]);
         if (!fields.length) return;
+        if (parsed.data.phone) {
+          const duplicatePhone = await transaction.query(
+            'SELECT id FROM users WHERE phone = $1 AND id <> $2 LIMIT 1',
+            [parsed.data.phone, req.admin.id],
+          );
+          if (duplicatePhone.rows.length) throw statusError('That phone number is already in use.', 409);
+        }
         const values = fields.map((field) => parsed.data[field]);
         values.push(req.admin.id);
         await transaction.query(
@@ -138,6 +147,9 @@ export function createPostgresAdminProfileRouter({ database }) {
       return res.json({ user });
     } catch (error) {
       if (error.status) return res.status(error.status).json({ error: error.message });
+      if (error.code === '23505' && error.constraint === 'uq_users_phone') {
+        return res.status(409).json({ error: 'That phone number is already in use.' });
+      }
       throw error;
     }
   }));

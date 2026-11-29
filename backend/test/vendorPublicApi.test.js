@@ -183,7 +183,8 @@ test('PostgreSQL public marketplace preserves vendor, category, and service work
   const suffix = randomUUID();
   const email = `marketplace-${suffix}@example.invalid`;
   const businessName = `Fixture ${suffix} Vendor`;
-  const categoryName = `Fixture ${suffix} Category`;
+  const categoryName = `Fixture ${suffix.replaceAll('-', '')} Category`;
+  const serviceMenuName = `${categoryName} Services`;
   const serviceTitle = `Fixture ${suffix} Service`;
   const city = `Fixture ${suffix} City`;
   let availableDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
@@ -244,10 +245,10 @@ test('PostgreSQL public marketplace preserves vendor, category, and service work
         `INSERT INTO service_categories
            (name, description, display_order, service_menu_order, service_menu_name,
             is_active, image, image_mime)
-         VALUES ($1, 'Temporary marketplace test category', 990, 990, $1,
-                 TRUE, $2, 'image/png')
+         VALUES ($1, 'Temporary marketplace test category', 990, 990, $2,
+                 TRUE, $3, 'image/png')
          RETURNING id`,
-        [categoryName, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
+        [categoryName, serviceMenuName, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
       );
       categoryId = Number(category.rows[0].id);
       const vendor = await transaction.query(
@@ -376,11 +377,14 @@ test('PostgreSQL public marketplace preserves vendor, category, and service work
       const body = await response.json();
       assert.ok(body.data.some((vendor) => vendor.id === vendorId));
       assert.ok(body.data.every((vendor) => vendor.category === categoryName));
+      const serviceMenuResponse = await get(`/api/platform/vendors?category=${encodeURIComponent(serviceMenuName.toLowerCase().replaceAll(' ', '-'))}&page=1&limit=12`);
+      assert.equal(serviceMenuResponse.status, 200);
+      assert.ok((await serviceMenuResponse.json()).data.some((vendor) => vendor.id === vendorId));
     });
 
     await context.test('public categories only expose images uploaded to the database', async () => {
       const rows = await database.runtimeAdapter.query(
-        'SELECT id, image_mime FROM service_categories WHERE is_active',
+        'SELECT id, image, image_mime FROM service_categories WHERE is_active',
       );
       const response = await get('/api/platform/categories');
       assert.equal(response.status, 200);
@@ -391,7 +395,10 @@ test('PostgreSQL public marketplace preserves vendor, category, and service work
       assert.ok(category);
       const record = rows.rows.find((row) => Number(row.id) === category.id);
       assert.ok(record);
-      assert.equal(category.image, `/api/platform/categories/${categoryId}/image`);
+      assert.equal(
+        category.image,
+        record.image_mime && record.image?.length ? `/api/platform/categories/${categoryId}/image` : null,
+      );
       assert.equal(category.icon, category.image);
       assert.equal(category.vendor_count, category.vendorCount);
       assert.ok(Number.isInteger(category.vendor_count));

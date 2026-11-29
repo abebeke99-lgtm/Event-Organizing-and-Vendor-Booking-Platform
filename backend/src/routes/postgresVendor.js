@@ -7,6 +7,7 @@ import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { hashToken } from '../lib/security.js';
 import { isStrongPassword } from '../lib/authFlow.js';
+import { phoneSchema } from '../lib/accountValidation.js';
 import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
 import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
 import {
@@ -31,7 +32,7 @@ const profilePatchSchema = z.object({
   city: z.string().trim().max(120).optional(),
   address: z.string().trim().max(255).nullable().optional(),
   description: z.string().trim().max(10000).optional(),
-  phone: z.string().trim().max(40).nullable().optional(),
+  phone: phoneSchema.nullable().optional(),
   serviceAreas: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
   operatingHours: z.record(z.string(), z.string().trim().max(80)).optional(),
   website: z.string().trim().url().max(255).nullable().optional(),
@@ -175,7 +176,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
 
   router.use(requirePlatformUser);
   router.use(async (req, res, next) => {
-    if (req.platformUser.role !== 'vendor') return res.status(403).json({ error: 'Vendor access is required.' });
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     try {
       const vendor = await loadVendor(database, req.platformUser.id);
       if (!vendor) return res.status(404).json({ error: 'Vendor profile not found.' });
@@ -321,20 +322,35 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       );
       if (!category.rows.length) return res.status(400).json({ error: 'Select an active service category.' });
     }
-    await database.inTransaction(async (tx) => {
-      if (selected.length) {
-        const values = selected.map((key) => fields[key][1] ? JSON.stringify(parsed.data[key]) : parsed.data[key]);
-        const assignments = selected.map((key, index) => `${fields[key][0]} = $${index + 1}${fields[key][1] ? '::jsonb' : ''}`);
-        values.push(req.platformUser.id);
-        await tx.query(
-          `UPDATE vendor_profiles SET ${assignments.join(', ')} WHERE user_id = $${values.length}`,
-          values,
-        );
+    const phone = parsed.data.phone || null;
+    try {
+      await database.inTransaction(async (tx) => {
+        if (phone) {
+          const duplicate = await tx.query(
+            'SELECT id FROM users WHERE phone = $1 AND id <> $2 LIMIT 1',
+            [phone, req.platformUser.id],
+          );
+          if (duplicate.rows.length) throw httpError('That phone number is already in use.', 409);
+        }
+        if (selected.length) {
+          const values = selected.map((key) => fields[key][1] ? JSON.stringify(parsed.data[key]) : parsed.data[key]);
+          const assignments = selected.map((key, index) => `${fields[key][0]} = $${index + 1}${fields[key][1] ? '::jsonb' : ''}`);
+          values.push(req.platformUser.id);
+          await tx.query(
+            `UPDATE vendor_profiles SET ${assignments.join(', ')} WHERE user_id = $${values.length}`,
+            values,
+          );
+        }
+        if (parsed.data.phone !== undefined) {
+          await tx.query('UPDATE users SET phone = $1 WHERE id = $2', [phone, req.platformUser.id]);
+        }
+      });
+    } catch (error) {
+      if (error.code === '23505' && error.constraint === 'uq_users_phone') {
+        throw httpError('That phone number is already in use.', 409);
       }
-      if (parsed.data.phone !== undefined) {
-        await tx.query('UPDATE users SET phone = $1 WHERE id = $2', [parsed.data.phone, req.platformUser.id]);
-      }
-    });
+      throw error;
+    }
     const vendor = await loadVendor(database, req.platformUser.id);
     return respond(res, profileResponse(vendor));
   });
@@ -1171,22 +1187,37 @@ export function createPostgresVendorRouter({ database, storage = null }) {
   router.patch('/account', async (req, res) => {
     const parsed = z.object({
       fullName: z.string().trim().min(2).max(160),
-      phone: z.string().trim().max(40).optional().default(''),
+      phone: phoneSchema.default(''),
     }).strict().safeParse(req.body || {});
     if (!parsed.success) return validationError(res, parsed.error);
-    await database.inTransaction(async (tx) => {
-      await tx.query(
-        'UPDATE users SET full_name = $1, phone = $2 WHERE id = $3',
-        [parsed.data.fullName, parsed.data.phone || null, req.platformUser.id],
-      );
-      await writeAudit(tx, req, {
-        actorId: req.platformUser.id, action: 'vendor.account_updated', entityType: 'user',
-        entityId: req.platformUser.id, details: { fields: ['full_name', 'phone'] },
+    const phone = parsed.data.phone || null;
+    try {
+      await database.inTransaction(async (tx) => {
+        if (phone) {
+          const duplicate = await tx.query(
+            'SELECT id FROM users WHERE phone = $1 AND id <> $2 LIMIT 1',
+            [phone, req.platformUser.id],
+          );
+          if (duplicate.rows.length) throw httpError('That phone number is already in use.', 409);
+        }
+        await tx.query(
+          'UPDATE users SET full_name = $1, phone = $2 WHERE id = $3',
+          [parsed.data.fullName, phone, req.platformUser.id],
+        );
+        await writeAudit(tx, req, {
+          actorId: req.platformUser.id, action: 'vendor.account_updated', entityType: 'user',
+          entityId: req.platformUser.id, details: { fields: ['full_name', 'phone'] },
+        });
       });
-    });
+    } catch (error) {
+      if (error.code === '23505' && error.constraint === 'uq_users_phone') {
+        throw httpError('That phone number is already in use.', 409);
+      }
+      throw error;
+    }
     return res.json({ data: {
       fullName: parsed.data.fullName, email: req.platformUser.email,
-      phone: parsed.data.phone || null, role: 'Vendor',
+      phone, role: 'Vendor',
     } });
   });
 

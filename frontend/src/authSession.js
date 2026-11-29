@@ -54,7 +54,6 @@ export function clearPlatformSessionHint() {
 export function createAuthSessionLoader({
   getAdminSession,
   getPlatformSession,
-  hasPlatformSession = () => true,
   clearPlatformSession = () => {},
   now = Date.now,
   sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
@@ -84,7 +83,7 @@ export function createAuthSessionLoader({
   async function resolveSession() {
     const [adminResult, platformResult] = await Promise.allSettled([
       getSessionWithRetry(getAdminSession),
-      hasPlatformSession() ? getSessionWithRetry(getPlatformSession) : Promise.resolve({ user: null }),
+      getSessionWithRetry(getPlatformSession),
     ]);
     const adminResponse = adminResult.status === 'fulfilled' ? adminResult.value : null;
     const platformResponse = platformResult.status === 'fulfilled' ? platformResult.value : null;

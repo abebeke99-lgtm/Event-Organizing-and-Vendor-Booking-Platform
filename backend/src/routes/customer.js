@@ -123,7 +123,7 @@ function parseCatalogQuery(req, res, schema) {
 
 router.use(requirePlatformUser);
 router.use((req, res, next) => {
-  if (!['customer', 'organizer'].includes(req.platformUser.role)) {
+  if (!['customer', 'provider'].includes(req.platformUser.role)) {
     return res.status(403).json({ error: 'Customer access is required.' });
   }
   next();

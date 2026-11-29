@@ -34,6 +34,7 @@ try {
   const appliedMigrations = await database.runtimeAdapter.query(
     'SELECT migration_name FROM schema_migrations ORDER BY migration_name',
   );
+  console.log(`Applied Neon test migrations: ${appliedMigrations.rows.map((row) => row.migration_name).join(', ') || '(none)'}.`);
   const identityColumns = await database.runtimeAdapter.query(
     `SELECT column_name, is_nullable
      FROM information_schema.columns
@@ -70,6 +71,52 @@ try {
          'idx_event_media_event_created'
        )`,
   );
+  const postsMigrationApplied = appliedMigrations.rows.some(
+    (row) => row.migration_name === '040_posts_archive_view_count.sql',
+  );
+  const adminPermissionMigrationApplied = appliedMigrations.rows.some(
+    (row) => row.migration_name === '041_remove_legacy_admin_wildcard_grants.sql',
+  );
+  const postsSchema = await database.runtimeAdapter.query(
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'posts'
+           AND column_name = 'view_count' AND data_type = 'bigint'
+           AND is_nullable = 'NO' AND column_default LIKE '%0%'
+       ) AS has_view_count,
+       EXISTS (
+         SELECT 1 FROM pg_constraint
+         WHERE connamespace = 'public'::regnamespace
+           AND conrelid = 'public.posts'::regclass
+           AND conname = 'posts_view_count_nonnegative'
+           AND pg_get_constraintdef(oid) ILIKE '%view_count >= 0%'
+       ) AS has_nonnegative_view_count,
+       EXISTS (
+         SELECT 1 FROM pg_constraint
+         WHERE connamespace = 'public'::regnamespace
+           AND conrelid = 'public.posts'::regclass
+           AND conname = 'posts_status_check'
+           AND pg_get_constraintdef(oid) ILIKE '%archived%'
+       ) AS supports_archived_posts,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public' AND indexname = 'idx_posts_recommended'
+       ) AS has_recommended_index`,
+  );
+  const postsSchemaValid = postsMigrationApplied
+    && postsSchema.rows[0]?.has_view_count
+    && postsSchema.rows[0]?.has_nonnegative_view_count
+    && postsSchema.rows[0]?.supports_archived_posts
+    && postsSchema.rows[0]?.has_recommended_index;
+  console.log(`Neon test posts schema: migration 040 ${postsSchemaValid ? 'PASS' : 'INCOMPLETE'}.`);
+  if (!postsSchemaValid) {
+    const error = new Error(
+      'The isolated Neon posts schema is missing migration 040, its view-count constraint, archive status, or recommendation index.',
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
   const notificationDelivery = await database.runtimeAdapter.query(
     `SELECT
        EXISTS (
@@ -89,7 +136,7 @@ try {
            AND function_row.proname = 'notify_eventhub_notification_insert'
        ) AS has_function`,
   );
-  const rbacIntegrity = await database.runtimeAdapter.query(
+  const rbacSchema = await database.runtimeAdapter.query(
     `SELECT
        EXISTS (
          SELECT 1 FROM information_schema.columns
@@ -100,15 +147,43 @@ try {
          SELECT 1 FROM pg_indexes
          WHERE schemaname = 'public' AND indexname = 'uq_roles_single_super_admin'
        ) AS has_super_admin_index,
-       (SELECT COUNT(*)::integer FROM roles WHERE is_super_admin = TRUE) AS super_admin_roles,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public' AND indexname = 'idx_user_roles_role_user'
+       ) AS has_user_role_reverse_index,
        (SELECT COUNT(*)::integer FROM permissions
         WHERE permission_key IN (
           'dashboard.view', 'users.create', 'events.approve', 'bookings.export',
           'vendors.manage', 'payments.approve', 'posts.view', 'reports.export',
           'notifications.manage', 'settings.manage', 'audit_logs.view',
           'contact.view', 'roles.manage', 'profile.edit'
-        )) AS seeded_admin_permissions`,
+        )) AS seeded_admin_permissions,
+       (SELECT COUNT(*)::integer FROM permissions
+        WHERE permission_key = 'dashboard.view') AS dashboard_view_permissions,
+       (SELECT COUNT(*)::integer FROM role_permissions rp
+        JOIN roles r ON r.id = rp.role_id
+        JOIN permissions p ON p.id = rp.permission_id
+        WHERE r.is_admin = TRUE AND r.is_super_admin = FALSE
+          AND LOWER(r.name) IN ('admin', 'administrator')
+          AND p.permission_key = 'dashboard.view') AS admin_dashboard_grants`,
   );
+  const rbacRoleIntegrity = rbacSchema.rows[0].has_super_admin_column
+    ? await database.runtimeAdapter.query(
+      `SELECT
+          (SELECT COUNT(*)::integer FROM roles WHERE is_super_admin = TRUE) AS super_admin_roles,
+          (SELECT COUNT(*)::integer FROM roles
+           WHERE is_admin = TRUE AND LOWER(name) IN ('admin', 'administrator')
+             AND is_super_admin = TRUE) AS unsafe_admin_roles,
+          (SELECT COUNT(*)::integer FROM role_permissions rp
+           JOIN roles r ON r.id = rp.role_id
+           JOIN permissions p ON p.id = rp.permission_id
+           WHERE r.is_super_admin = FALSE
+             AND p.permission_key IN ('admin:*', 'admin.*', '*')) AS non_super_admin_wildcard_grants`,
+    )
+    : { rows: [{ super_admin_roles: 0, unsafe_admin_roles: 0 }] };
+  const rbacIntegrity = {
+    rows: [{ ...rbacSchema.rows[0], ...rbacRoleIntegrity.rows[0] }],
+  };
   const identityIntegrity = await database.runtimeAdapter.query(
     `SELECT
        (SELECT COUNT(*)::integer FROM users
@@ -133,20 +208,6 @@ try {
        ) AS has_unique_phone`,
   );
   const actualTables = new Set(tables.rows.map((row) => row.tablename));
-  const missingTables = postgresApplicationTables.filter((tableName) => !actualTables.has(tableName));
-  console.log(
-    `Neon test schema: ${postgresApplicationTables.length - missingTables.length} of `
-      + `${postgresApplicationTables.length} application tables present; `
-      + `${schema.rows[0].table_count} public tables, ${schema.rows[0].foreign_key_count} foreign keys, `
-      + `${schema.rows[0].index_count} indexes.`,
-  );
-  if (missingTables.length) {
-    const error = new Error(
-      `The isolated Neon test database is missing application tables: ${missingTables.join(', ')}.`,
-    );
-    error.code = 'DB_SCHEMA_INCOMPLETE';
-    throw error;
-  }
   const identityNullability = new Map(
     identityColumns.rows.map((column) => [column.column_name, column.is_nullable]),
   );
@@ -162,6 +223,113 @@ try {
     error.code = 'DB_SCHEMA_INCOMPLETE';
     throw error;
   }
+  const providerMigrationsApplied = [
+    '043_merge_organizer_vendor_to_provider.sql',
+    '044_main_role_mapping.sql',
+    '046_provider_oauth_role.sql',
+  ]
+    .every((migrationName) => appliedMigrations.rows.some((row) => row.migration_name === migrationName));
+  if (!providerMigrationsApplied
+    || !actualTables.has('provider_role_migration_history')
+    || !actualTables.has('oauth_registration_role_migration_history')) {
+    const error = new Error(
+      'Provider role consolidation migrations 043, 044, and 046 have not been verified on isolated Neon.',
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
+  const oauthRoleIntegrity = await database.runtimeAdapter.query(
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM pg_constraint
+         WHERE connamespace = 'public'::regnamespace
+           AND conrelid = 'public.oauth_login_states'::regclass
+           AND conname = 'oauth_login_states_registration_role_check'
+           AND convalidated = TRUE
+           AND pg_get_constraintdef(oid) ILIKE '%customer%'
+           AND pg_get_constraintdef(oid) ILIKE '%provider%'
+           AND pg_get_constraintdef(oid) NOT ILIKE '%organizer%'
+           AND pg_get_constraintdef(oid) NOT ILIKE '%vendor%'
+       ) AS has_canonical_registration_role_check,
+       (SELECT COUNT(*)::integer FROM oauth_login_states
+        WHERE registration_role IN ('organizer', 'vendor')) AS legacy_registration_roles`,
+  );
+  if (!oauthRoleIntegrity.rows[0]?.has_canonical_registration_role_check
+    || oauthRoleIntegrity.rows[0].legacy_registration_roles !== 0) {
+    const error = new Error(
+      'Provider OAuth migration 046 left a legacy registration role or an invalid role constraint.',
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
+  const providerRoleIntegrity = await database.runtimeAdapter.query(
+    `SELECT
+       (SELECT COUNT(*)::integer FROM roles
+        WHERE LOWER(TRIM(name)) = 'provider' AND is_active = TRUE AND main_role = 'provider') AS provider_roles,
+       (SELECT COUNT(*)::integer FROM user_roles ur
+        JOIN roles r ON r.id = ur.role_id
+        WHERE LOWER(TRIM(r.name)) IN (
+          'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor'
+        )) AS legacy_assignments,
+       (SELECT COUNT(*)::integer FROM provider_role_migration_history h
+        LEFT JOIN user_roles ur ON ur.user_id = h.user_id AND ur.role_id = h.provider_role_id
+        WHERE ur.user_id IS NULL) AS missing_provider_assignments,
+       (SELECT COUNT(DISTINCT p.permission_key)::integer
+        FROM role_permissions rp
+        JOIN roles r ON r.id = rp.role_id
+        JOIN permissions p ON p.id = rp.permission_id
+        WHERE LOWER(TRIM(r.name)) = 'provider'
+          AND p.permission_key IN (
+            'dashboard.view', 'dashboard.analytics', 'dashboard.reports',
+            'events.view', 'events.create', 'events.edit', 'events.publish',
+            'events.unpublish', 'events.manage_own', 'events.view_own',
+            'bookings.create', 'bookings.view_own', 'bookings.cancel_own',
+            'bookings.manage_status', 'bookings.accept_own',
+            'vendors.view', 'vendors.view_own', 'vendors.manage_own', 'vendors.edit',
+            'services.view', 'services.create', 'services.edit', 'services.publish',
+            'services.manage_own', 'quotes.manage_own', 'payments.view_own',
+            'reviews.view_own', 'notifications.view_own', 'messages.view', 'messages.send'
+          )) AS provider_permissions,
+       (SELECT COUNT(*)::integer
+        FROM role_permissions rp
+        JOIN roles r ON r.id = rp.role_id
+        JOIN permissions p ON p.id = rp.permission_id
+        WHERE LOWER(TRIM(r.name)) = 'provider'
+          AND (p.permission_key IN ('admin:*', 'admin.*', '*')
+            OR p.permission_key LIKE 'system.%'
+            OR p.permission_key LIKE 'roles.%'
+            OR p.permission_key LIKE 'users.%'
+            OR p.permission_key IN ('payments.refund', 'bookings.export', 'reports.export'))) AS admin_permissions,
+       (SELECT COUNT(DISTINCT main_role)::integer FROM roles
+        WHERE is_active = TRUE AND main_role IN ('admin', 'provider', 'customer')) AS main_roles`,
+  );
+  const roleIntegrity = providerRoleIntegrity.rows[0];
+  if (roleIntegrity.provider_roles !== 1
+    || roleIntegrity.legacy_assignments !== 0
+    || roleIntegrity.missing_provider_assignments !== 0
+    || roleIntegrity.provider_permissions !== 30
+    || roleIntegrity.admin_permissions !== 0
+    || roleIntegrity.main_roles !== 3) {
+    const error = new Error(
+      'The Provider role mapping is incomplete, retains legacy assignments, or grants administrative permissions.',
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
+  const missingTables = postgresApplicationTables.filter((tableName) => !actualTables.has(tableName));
+  console.log(
+    `Neon test schema: ${postgresApplicationTables.length - missingTables.length} of `
+      + `${postgresApplicationTables.length} application tables present; `
+      + `${schema.rows[0].table_count} public tables, ${schema.rows[0].foreign_key_count} foreign keys, `
+      + `${schema.rows[0].index_count} indexes.`,
+  );
+  if (missingTables.length) {
+    const error = new Error(
+      `The isolated Neon test database is missing application tables: ${missingTables.join(', ')}.`,
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
   if (identityNullability.get('digital_id') !== 'NO'
     || identityNullability.get('fid_number') !== 'YES'
     || identityNullability.get('username') !== 'YES'
@@ -173,12 +341,20 @@ try {
     || !identityIntegrity.rows[0].has_unique_username
     || !appliedMigrations.rows.some((row) => row.migration_name === '018_user_digital_and_fid_ids.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '019_usernames_and_terms_acceptance.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '022_add_user_indexes.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '031_optional_registration_details.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '033_account_email_verification.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '034_r2_file_metadata.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '035_notification_socket_delivery.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '037_eventhub_office_location.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '038_dynamic_admin_rbac.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '039_safe_super_admin_bootstrap.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '042_assign_admin_dashboard_view.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '043_merge_organizer_vendor_to_provider.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '044_main_role_mapping.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '046_provider_oauth_role.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '048_eventhub_support_contact_defaults.sql')
+    || !adminPermissionMigrationApplied
     || !actualTables.has('account_verification_otps')
     || !actualTables.has('event_media')
     || !verificationColumns.rows.some((column) => (
@@ -200,8 +376,12 @@ try {
     || !notificationDelivery.rows[0]?.has_function
     || !rbacIntegrity.rows[0]?.has_super_admin_column
     || !rbacIntegrity.rows[0]?.has_super_admin_index
+    || !rbacIntegrity.rows[0]?.has_user_role_reverse_index
     || rbacIntegrity.rows[0]?.super_admin_roles !== 1
-    || rbacIntegrity.rows[0]?.seeded_admin_permissions !== 14) {
+    || rbacIntegrity.rows[0]?.unsafe_admin_roles !== 0
+    || rbacIntegrity.rows[0]?.non_super_admin_wildcard_grants !== 0
+    || rbacIntegrity.rows[0]?.seeded_admin_permissions !== 14
+    || rbacIntegrity.rows[0]?.dashboard_view_permissions !== 1) {
     const error = new Error(
       'The isolated Neon user identity or authentication schema is missing required columns, values, or uniqueness.',
     );
@@ -209,8 +389,11 @@ try {
     throw error;
   }
   console.log('Neon test user/auth schema: digital IDs, usernames, and phones are unique; optional identity fields are nullable (PASS).');
-  console.log('Neon test RBAC schema: one protected Super Administrator role and seeded admin permissions (PASS).');
-  console.log(`Applied Neon test migrations: ${appliedMigrations.rows.map((row) => row.migration_name).join(', ')}.`);
+  console.log(
+    `Neon test RBAC schema: dedicated Super Administrator role, dashboard.view seeded, `
+      + `${rbacIntegrity.rows[0].admin_dashboard_grants} explicit Admin role assignment(s), `
+      + 'non-super admin wildcard grants removed (PASS).',
+  );
 } catch (error) {
   const isIncompleteSchema = error.code === 'DB_SCHEMA_INCOMPLETE';
   const failureCode = isIncompleteSchema ? error.code : getPostgresFailureCode(error);

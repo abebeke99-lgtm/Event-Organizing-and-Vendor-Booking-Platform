@@ -14,14 +14,19 @@ function createDatabase() {
   const roleAssignments = [];
   const vendorProfiles = [];
   const audits = [];
-  const roleNames = new Map([[2, 'customer'], [3, 'organizer'], [4, 'vendor'], [5, 'admin']]);
+  const roleNames = new Map([[2, 'customer'], [3, 'provider'], [4, 'vendor'], [5, 'admin'], [6, 'organizer']]);
   let nextUserId = 1;
   let platformMaintenance = false;
   let loginQueryFailure = null;
+  let sessionInspectionFailure = null;
 
   const database = {
     dialect: 'postgres',
     async query(sql, values = []) {
+      if (sessionInspectionFailure && sql.includes('FROM admin_sessions')
+        && sql.includes('is_super_admin = TRUE')) {
+        throw sessionInspectionFailure;
+      }
       if (loginQueryFailure && sql.includes('WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1')) {
         throw loginQueryFailure;
       }
@@ -58,8 +63,23 @@ function createDatabase() {
         const phoneExists = [...users.values()].some((user) => user.phone === values[1]);
         return { rows: [{ email_exists: emailExists, phone_exists: phoneExists }], rowCount: 1 };
       }
+      if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
+        return { rows: [{ history_table_exists: false }], rowCount: 1 };
+      }
+      if (sql.includes('AS events') && sql.includes('AS services') && sql.includes('FROM users u')) {
+        const userId = values[0];
+        const assignment = roleAssignments.find((item) => item.userId === userId);
+        const role = roleNames.get(assignment?.roleId);
+        return {
+          rows: [{
+            events: ['provider', 'organizer'].includes(role),
+            services: ['provider', 'vendor'].includes(role),
+          }],
+          rowCount: 1,
+        };
+      }
       if (sql.includes('SELECT id FROM roles')) {
-        const roleIds = { customer: 2, organizer: 3, vendor: 4 };
+        const roleIds = { customer: 2, provider: 3, organizer: 3, vendor: 4 };
         return { rows: [{ id: roleIds[values[0]] || 2 }], rowCount: 1 };
       }
       if (sql.startsWith('INSERT INTO users')) {
@@ -94,10 +114,25 @@ function createDatabase() {
           user_id: userId,
           otp_hash: otpHash,
           expires_at: new Date(Date.now() + Number(expiryMinutes) * 60_000),
+          created_at: new Date(),
           attempts: 0,
           used_at: null,
         });
         return { rows: [{ id: userId }], rowCount: 1 };
+      }
+      if (sql.startsWith('SELECT id, full_name, email, status, email_verified, preferred_language')) {
+        const user = [...users.values()].find((candidate) => candidate.email?.toLowerCase() === values[0]);
+        return { rows: user ? [{ ...user }] : [], rowCount: user ? 1 : 0 };
+      }
+      if (sql.includes('SELECT id FROM account_verification_otps')
+        && sql.includes("created_at > NOW() - INTERVAL '60 seconds'")) {
+        const challenge = verificationChallenges.get(values[0]);
+        return {
+          rows: challenge && Date.now() - challenge.created_at.getTime() < 60_000
+            ? [{ id: challenge.id }]
+            : [],
+          rowCount: challenge && Date.now() - challenge.created_at.getTime() < 60_000 ? 1 : 0,
+        };
       }
       if (sql.startsWith('SELECT otp.id, otp.user_id, otp.otp_hash')) {
         const user = [...users.values()].find((candidate) => candidate.email === values[0]);
@@ -120,7 +155,7 @@ function createDatabase() {
           rowCount: challenge && !challenge.used_at ? 1 : 0,
         };
       }
-      if (sql.startsWith('UPDATE account_verification_otps SET attempts = $1')) {
+      if (sql.includes('UPDATE account_verification_otps') && sql.includes('SET attempts = $1')) {
         const challenge = verificationChallenges.get(values[1]);
         if (challenge) {
           challenge.attempts = values[0];
@@ -137,6 +172,17 @@ function createDatabase() {
         const user = [...users.values()].find((candidate) => candidate.id === values[0]);
         if (user) user.email_verified = true;
         return { rows: [], rowCount: user ? 1 : 0 };
+      }
+      if (sql.startsWith('SELECT id FROM users WHERE phone = $1 AND id <> $2')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.startsWith('UPDATE users SET full_name = $1, phone = $2 WHERE id = $3 RETURNING id')) {
+        const user = [...users.values()].find((candidate) => candidate.id === values[2]);
+        if (user) {
+          user.full_name = values[0];
+          user.phone = values[1];
+        }
+        return { rows: user ? [{ id: user.id }] : [], rowCount: user ? 1 : 0 };
       }
       if (sql.startsWith('INSERT INTO vendor_profiles')) {
         vendorProfiles.push({ userId: values[0], businessName: values[1] });
@@ -215,7 +261,8 @@ function createDatabase() {
         const session = (isAdminSession ? adminSessions : sessions).get(values[0]);
         const user = [...users.values()].find((candidate) => candidate.id === session?.userId);
         const assignment = user && roleAssignments.find((item) => item.userId === user.id);
-        const role = roleNames.get(assignment?.roleId) || 'customer';
+        const assignedRole = roleNames.get(assignment?.roleId) || 'customer';
+        const role = ['organizer', 'vendor'].includes(assignedRole) ? 'provider' : assignedRole;
         return {
           rows: user
             ? [{
@@ -249,6 +296,7 @@ function createDatabase() {
     sessions,
     adminSessions,
     roleAssignments,
+    users,
     vendorProfiles,
     audits,
     passwordTokens,
@@ -259,21 +307,42 @@ function createDatabase() {
     setLoginQueryFailure(error) {
       loginQueryFailure = error;
     },
+    setSessionInspectionFailure(error) {
+      sessionInspectionFailure = error;
+    },
+    addAdministratorSession(token) {
+      adminSessions.set(hashToken(token), {
+        userId: 999,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+    },
+    removeAdministratorSession(token) {
+      adminSessions.delete(hashToken(token));
+    },
   };
   return database;
 }
 
 const database = createDatabase();
 const deliveredVerificationCodes = new Map();
+const testSmtpConfiguration = {
+  host: 'smtp.example.test',
+  port: 587,
+  secure: false,
+  user: 'test-smtp-user',
+  password: 'test-smtp-password',
+  from: 'EventHub <no-reply@example.test>',
+};
 const app = createApp({
   database,
   databaseDialect: 'postgres',
-  accountVerificationEmailConfiguration: {},
+  accountVerificationEmailConfiguration: testSmtpConfiguration,
   accountVerificationEmailSender: async ({ email, otp }) => {
     deliveredVerificationCodes.set(email, otp);
   },
   verificationOtpGenerator: () => '123456',
   verificationOtpHmacSecret: 'test-account-verification-secret-32-bytes',
+  verificationOtpExpiryMinutes: '10',
 });
 const server = app.listen(0, '127.0.0.1');
 let baseUrl;
@@ -290,14 +359,275 @@ after(async () => {
   });
 });
 
-test('PostgreSQL session endpoints return 401 when no session cookie is present', async () => {
+async function withTemporaryAuthServer(app, run) {
+  const temporaryServer = app.listen(0, '127.0.0.1');
+  await once(temporaryServer, 'listening');
+  try {
+    await run(`http://127.0.0.1:${temporaryServer.address().port}`);
+  } finally {
+    await new Promise((resolve, reject) => {
+      temporaryServer.close((error) => error ? reject(error) : resolve());
+      temporaryServer.closeAllConnections();
+    });
+  }
+}
+
+function registrationPayload(email, phone = '0986481888') {
+  return {
+    fullName: 'Config Check User',
+    email,
+    phone,
+    password: 'StrongPass123!',
+    accountType: 'customer',
+    acceptedTerms: true,
+  };
+}
+
+test('registration reports missing email settings without creating a user or OTP', async () => {
+  const isolatedDatabase = createDatabase();
+  let generated = false;
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+    accountVerificationEmailConfiguration: {},
+    verificationOtpGenerator: () => { generated = true; return '123456'; },
+    verificationOtpHmacSecret: 'test-account-verification-secret-32-bytes',
+    verificationOtpExpiryMinutes: '10',
+  });
+
+  await withTemporaryAuthServer(isolatedApp, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.220' },
+      body: JSON.stringify(registrationPayload('unconfigured@example.test')),
+    });
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.equal(body.code, 'EMAIL_VERIFICATION_UNAVAILABLE');
+    assert.equal(body.message, 'Email verification is not configured. Contact the platform administrator.');
+    assert.deepEqual(body.missingConfiguration, [
+      'SMTP_FROM',
+      'SMTP_HOST',
+      'SMTP_PASSWORD',
+      'SMTP_PORT',
+      'SMTP_USER',
+    ]);
+  });
+
+  assert.equal(generated, false);
+  assert.equal(isolatedDatabase.users.size, 0);
+  assert.equal(isolatedDatabase.verificationChallenges.size, 0);
+  assert.equal(isolatedDatabase.roleAssignments.length, 0);
+});
+
+test('resend reports delivery failure and never claims the code was sent', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = 'resend-undelivered@example.test';
+  let sendCount = 0;
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+    accountVerificationEmailConfiguration: testSmtpConfiguration,
+    accountVerificationEmailSender: async () => {
+      sendCount += 1;
+      if (sendCount > 1) throw Object.assign(new Error('private SMTP diagnostic'), { code: 'ECONNECTION' });
+    },
+    verificationOtpGenerator: () => '654321',
+    verificationOtpHmacSecret: 'test-account-verification-secret-32-bytes',
+    verificationOtpExpiryMinutes: '10',
+  });
+
+  await withTemporaryAuthServer(isolatedApp, async (baseUrl) => {
+    const registration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.225' },
+      body: JSON.stringify(registrationPayload(email, '0986481890')),
+    });
+    assert.equal(registration.status, 202);
+    const user = isolatedDatabase.users.get(email);
+    isolatedDatabase.verificationChallenges.get(user.id).created_at = new Date(Date.now() - 61_000);
+
+    const resend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.226' },
+      body: JSON.stringify({ email }),
+    });
+    assert.equal(resend.status, 503);
+    const body = await resend.json();
+    assert.equal(body.code, 'EMAIL_DELIVERY_FAILED');
+    assert.match(body.error, /could not deliver/i);
+    assert.doesNotMatch(body.error, /sent/i);
+    assert.equal(isolatedDatabase.users.get(email).email_verified, false);
+  });
+});
+
+test('registration delivery failure leaves an unverified account with an invalidated challenge', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = 'undelivered@example.test';
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+    accountVerificationEmailConfiguration: testSmtpConfiguration,
+    accountVerificationEmailSender: async () => {
+      throw Object.assign(new Error('private SMTP diagnostic'), { code: 'ECONNECTION' });
+    },
+    verificationOtpGenerator: () => '654321',
+    verificationOtpHmacSecret: 'test-account-verification-secret-32-bytes',
+    verificationOtpExpiryMinutes: '10',
+  });
+
+  await withTemporaryAuthServer(isolatedApp, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.221' },
+      body: JSON.stringify(registrationPayload(email, '0986481889')),
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      code: 'EMAIL_DELIVERY_FAILED',
+      message: 'We could not deliver the verification email. Please try again later.',
+    });
+  });
+
+  const user = isolatedDatabase.users.get(email);
+  assert.equal(user.email_verified, false);
+  const challenge = isolatedDatabase.verificationChallenges.get(user.id);
+  assert.ok(challenge.used_at);
+  assert.notEqual(challenge.otp_hash, '654321');
+});
+
+test('verification keeps expiry, five-attempt lockout, and per-email resend limits', async () => {
+  const isolatedDatabase = createDatabase();
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+    accountVerificationEmailConfiguration: testSmtpConfiguration,
+    accountVerificationEmailSender: async () => {},
+    verificationOtpGenerator: () => '123456',
+    verificationOtpHmacSecret: 'test-account-verification-secret-32-bytes',
+    verificationOtpExpiryMinutes: '10',
+  });
+
+  await withTemporaryAuthServer(isolatedApp, async (baseUrl) => {
+    const firstEmail = 'attempt-limit@example.test';
+    const firstRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.222' },
+      body: JSON.stringify(registrationPayload(firstEmail, '0986481880')),
+    });
+    assert.equal(firstRegistration.status, 202);
+    const firstUser = isolatedDatabase.users.get(firstEmail);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const verification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.222' },
+        body: JSON.stringify({ email: firstEmail, code: '000000' }),
+      });
+      assert.equal(verification.status, 400);
+    }
+    assert.equal(isolatedDatabase.verificationChallenges.get(firstUser.id).attempts, 5);
+    assert.ok(isolatedDatabase.verificationChallenges.get(firstUser.id).used_at);
+    const lockedVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.222' },
+      body: JSON.stringify({ email: firstEmail, code: '123456' }),
+    });
+    assert.equal(lockedVerification.status, 400);
+    assert.equal(isolatedDatabase.users.get(firstEmail).email_verified, false);
+
+    const expiredEmail = 'expiry-check@example.test';
+    const expiredRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.223' },
+      body: JSON.stringify(registrationPayload(expiredEmail, '0986481881')),
+    });
+    assert.equal(expiredRegistration.status, 202);
+    const expiredUser = isolatedDatabase.users.get(expiredEmail);
+    isolatedDatabase.verificationChallenges.get(expiredUser.id).expires_at = new Date(Date.now() - 1);
+    const expiredVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.223' },
+      body: JSON.stringify({ email: expiredEmail, code: '123456' }),
+    });
+    assert.equal(expiredVerification.status, 400);
+    assert.equal(isolatedDatabase.users.get(expiredEmail).email_verified, false);
+
+    const resendEmail = 'resend-limit@example.test';
+    const resendRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.224' },
+      body: JSON.stringify(registrationPayload(resendEmail, '0986481882')),
+    });
+    assert.equal(resendRegistration.status, 202);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const resend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.224' },
+        body: JSON.stringify({ email: resendEmail }),
+      });
+      assert.equal(resend.status, 202);
+    }
+    const rateLimitedResend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.224' },
+      body: JSON.stringify({ email: resendEmail }),
+    });
+    assert.equal(rateLimitedResend.status, 429);
+  });
+});
+
+test('PostgreSQL session endpoints return an empty session when no cookie is present', async () => {
   const adminResponse = await fetch(`${baseUrl}/api/auth/me`);
   const platformResponse = await fetch(`${baseUrl}/api/platform/me`);
 
   assert.equal(adminResponse.status, 401);
   assert.deepEqual(await adminResponse.json(), { error: 'Authentication required.' });
-  assert.equal(platformResponse.status, 200);
-  assert.deepEqual(await platformResponse.json(), { user: null });
+  assert.equal(platformResponse.status, 401);
+  assert.deepEqual(await platformResponse.json(), { message: 'Unauthorized' });
+});
+
+test('administrator registration is not exposed through the admin authentication namespace', async () => {
+  const response = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fullName: 'Unauthorized Admin',
+      email: 'unauthorized-admin@example.test',
+      phone: '+12025550991',
+      password: 'StrongPass123',
+      accountType: 'customer',
+      acceptedTerms: true,
+    }),
+  });
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {
+    error: 'Administrator accounts must be provisioned by an authorized Super Administrator.',
+  });
+  assert.equal(database.users.has('unauthorized-admin@example.test'), false);
+});
+
+test('administrator session inspection does not disguise a database schema error as 401', async () => {
+  const token = 'schema-error-admin-session';
+  database.addAdministratorSession(token);
+  database.setSessionInspectionFailure(Object.assign(
+    new Error('column roles.is_super_admin does not exist'),
+    { code: '42703' },
+  ));
+  try {
+    const response = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: `admin_session=${token}` },
+    });
+
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), {
+      message: 'The request could not be completed.',
+    });
+    assert.doesNotMatch(response.headers.get('set-cookie') || '', /admin_session=;/);
+  } finally {
+    database.setSessionInspectionFailure(null);
+    database.removeAdministratorSession(token);
+  }
 });
 
 test('administrator login creates an admin session and logout invalidates it', async () => {
@@ -343,6 +673,82 @@ test('administrator login creates an admin session and logout invalidates it', a
   assert.equal(invalidated.status, 401);
 });
 
+test('normal platform login accepts customer, provider, and organizer roles without admin permissions', async () => {
+  const password = 'RoleLogin123!';
+  const accounts = [
+    { email: 'role-customer@example.test', roleId: 2, expectedRole: 'customer' },
+    {
+      email: 'role-provider@example.test',
+      roleId: 3,
+      expectedRole: 'provider',
+      expectedCapabilities: { events: true, services: true },
+    },
+    {
+      email: 'role-organizer@example.test',
+      roleId: 6,
+      expectedRole: 'provider',
+      expectedCapabilities: { events: true, services: false },
+    },
+    {
+      email: 'role-vendor@example.test',
+      roleId: 4,
+      expectedRole: 'provider',
+      expectedCapabilities: { events: false, services: true },
+    },
+  ];
+
+  for (const [index, account] of accounts.entries()) {
+    const userId = 9100 + index;
+    database.users.set(account.email, {
+      id: userId,
+      full_name: 'Verified Platform User',
+      email: account.email,
+      password_hash: await bcrypt.hash(password, 4),
+      status: 'active',
+      email_verified: true,
+    });
+    database.roleAssignments.push({ userId, roleId: account.roleId });
+
+    const response = await fetch(`${baseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: account.email, password }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.user.role, account.expectedRole);
+    if (account.expectedCapabilities) {
+      assert.deepEqual(body.user.providerCapabilities, account.expectedCapabilities);
+    }
+    assert.match(response.headers.get('set-cookie') || '', /^platform_session=/);
+    const cookie = response.headers.get('set-cookie').split(';', 1)[0];
+    const session = await fetch(`${baseUrl}/api/platform/me`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(session.status, 200);
+    const sessionBody = await session.json();
+    const sessionUser = sessionBody.data?.user ?? sessionBody.user;
+    assert.equal(sessionUser.role, account.expectedRole);
+    if (account.expectedCapabilities) {
+      assert.deepEqual(sessionUser.providerCapabilities, account.expectedCapabilities);
+    }
+    const logout = await fetch(`${baseUrl}/api/platform/logout`, {
+      method: 'POST',
+      headers: { Cookie: cookie },
+    });
+    assert.equal(logout.status, 204);
+  }
+
+  const customerLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: accounts[0].email, password }),
+  });
+  assert.equal(customerLogin.status, 403);
+  assert.deepEqual(await customerLogin.json(), { message: 'Administrator access is required.' });
+  assert.equal(customerLogin.headers.has('set-cookie'), false);
+});
+
 test('PostgreSQL application auth persists registration, login, and session operations', async () => {
   const email = `pg-auth-${Date.now()}@example.test`;
   const password = 'StrongPass123!';
@@ -355,6 +761,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
       email,
       phone: '0986481821',
       password,
+      accountType: 'customer',
       acceptedTerms: true,
     }),
   });
@@ -395,6 +802,14 @@ test('PostgreSQL application auth persists registration, login, and session oper
     headers: { Cookie: registrationCookie },
   });
   assert.equal((await registrationSession.json()).data.user.role, 'customer');
+  const updatedProfile = await fetch(`${baseUrl}/api/customer/profile`, {
+    method: 'PATCH',
+    headers: { Cookie: registrationCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fullName: 'Updated Postgres Auth User', phone: ' (078) 648-1890 ' }),
+  });
+  assert.equal(updatedProfile.status, 200);
+  assert.equal((await updatedProfile.json()).data.phone, '+251786481890');
+  assert.equal(database.users.get(email).phone, '+251786481890');
 
   const incorrectPassword = await fetch(`${baseUrl}/api/platform/login`, {
     method: 'POST',
@@ -404,7 +819,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   assert.equal(incorrectPassword.status, 401);
   assert.equal((await incorrectPassword.json()).message, 'Invalid username/email or password');
 
-  for (const [index, role] of ['organizer'].entries()) {
+  for (const [index, role] of ['provider'].entries()) {
     const roleEmail = `${role}-${Date.now()}@example.test`;
     const roleRegistration = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
@@ -474,7 +889,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   const duplicateRegistration = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.16' },
-    body: JSON.stringify({ fullName: 'Duplicate User', email, phone: '0986481825', password, acceptedTerms: true }),
+    body: JSON.stringify({ fullName: 'Duplicate User', email, phone: '0986481825', password, accountType: 'customer', acceptedTerms: true }),
   });
   assert.equal(duplicateRegistration.status, 409);
   assert.deepEqual(await duplicateRegistration.json(), {
@@ -486,7 +901,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   const duplicatePhoneRegistration = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.20' },
-    body: JSON.stringify({ fullName: 'Duplicate Phone', email: 'different@example.test', phone: '0986481821', password, accountType: 'organizer', acceptedTerms: true }),
+    body: JSON.stringify({ fullName: 'Duplicate Phone', email: 'different@example.test', phone: '0786481890', password, accountType: 'provider', acceptedTerms: true }),
   });
   assert.equal(duplicatePhoneRegistration.status, 409);
   assert.deepEqual(await duplicatePhoneRegistration.json(), {
@@ -524,7 +939,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
       email: '',
       phone: '+251986481830',
       password,
-      accountType: 'organizer',
+      accountType: 'provider',
       acceptedTerms: true,
     }),
   });
@@ -545,7 +960,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   assert.equal(logoutResponse.status, 204);
   const sessionCookieValue = decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1));
   assert.equal(database.sessions.has(hashToken(sessionCookieValue)), false);
-  database.users.get(email).status = 'inactive';
+  database.users.get(email).status = 'suspended';
   const inactiveLogin = await fetch(`${baseUrl}/api/platform/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

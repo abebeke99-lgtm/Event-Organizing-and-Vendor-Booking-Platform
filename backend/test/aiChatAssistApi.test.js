@@ -22,6 +22,9 @@ let requestSequence = 0;
 
 const database = {
   async execute(sql, values = []) {
+    if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
+      return [[{ history_table_exists: false }], []];
+    }
     if (sql.includes('FROM user_sessions s')) {
       return [values[0] === hashToken(sessionToken) ? [customer] : [], []];
     }

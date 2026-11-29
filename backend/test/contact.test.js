@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { publicContactSchema } from '../src/routes/contact.js';
+import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
 const validContactMessage = {
   full_name: 'Ada Lovelace',
   email: 'ada@example.com',
   phone: '',
-  subject: 'Event support',
   message: 'Please help me with my event booking.',
 };
 
@@ -16,6 +16,14 @@ test('public contact submissions default an omitted inquiry type', () => {
   const parsed = publicContactSchema.parse(validContactMessage);
 
   assert.equal(parsed.inquiry_type, 'general_inquiry');
+  assert.equal('subject' in parsed, false);
+});
+
+test('public contact submissions accept legacy subject input without validating or storing it', () => {
+  const parsed = publicContactSchema.parse({ ...validContactMessage, subject: '' });
+
+  assert.equal('subject' in parsed, false);
+  assert.equal(parsed.message, validContactMessage.message);
 });
 
 test('public contact submissions continue accepting explicit inquiry types', () => {
@@ -77,7 +85,14 @@ function createContactDatabase({ admins = [], messages = [], settings = [] } = {
         return [{ insertId: saved.id, affectedRows: 1 }, []];
       }
       if (statement.includes('FROM admin_sessions')) {
-        return [[{ id: 8, full_name: 'Admin', email: 'admin@example.com', status: 'active', roles: 'admin' }], []];
+        return [[{
+          id: 8,
+          full_name: 'Admin',
+          email: 'admin@example.com',
+          status: 'active',
+          roles: 'admin',
+          permission_keys: ADMIN_TEST_PERMISSION_KEYS,
+        }], []];
       }
       if (statement.includes('SELECT DISTINCT u.email')) return [admins.map((email) => ({ email })), []];
       if (statement.startsWith('SELECT COUNT(*) AS total FROM contact_messages')) {
@@ -158,11 +173,15 @@ test('native PostgreSQL contact routes read settings and accept parameterized su
     const contactResponse = await fetch(`${baseUrl}/api/contact`);
     assert.equal(contactResponse.status, 200);
     assert.deepEqual((await contactResponse.json()).data.contact, {
-      email: '',
-      phone: '',
+      email: 'bekelea906@gmail.com',
+      phone: '+251986481821',
       address: '',
       hours: '',
       socials: [],
+      officeName: '',
+      officeLatitude: null,
+      officeLongitude: null,
+      officeDirectionsUrl: '',
     });
 
     const submissionResponse = await fetch(`${baseUrl}/api/contact`, {
@@ -179,7 +198,7 @@ test('native PostgreSQL contact routes read settings and accept parameterized su
       validContactMessage.full_name,
       validContactMessage.email,
       null,
-      validContactMessage.subject,
+      'Contact message',
       'general_inquiry',
       validContactMessage.message,
       'new',
@@ -193,8 +212,168 @@ test('native PostgreSQL contact routes read settings and accept parameterized su
     'support_address',
     'support_hours',
     'social_links',
+    'office_name',
+    'office_latitude',
+    'office_longitude',
+    'office_directions_url',
   ]]);
   assert.ok(statements.some((statement) => statement.includes('VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8)')));
+});
+
+test('contact location search validates queries and returns localized real-location results', async () => {
+  const database = createContactDatabase();
+  const app = createContactApp(database);
+  const searches = [];
+  app.locals.locationSearch = async (query, language) => {
+    searches.push({ query, language });
+    return [{
+      name: 'Addis Ababa',
+      address: 'Addis Ababa, Ethiopia',
+      latitude: 9.03,
+      longitude: 38.74,
+      zoom: 11,
+      type: 'city',
+    }];
+  };
+
+  await withContactServer(app, async (baseUrl) => {
+    const emptyResponse = await fetch(`${baseUrl}/api/contact/locations/search?q=%20`);
+    assert.equal(emptyResponse.status, 400);
+
+    const response = await fetch(`${baseUrl}/api/contact/locations/search?q=${encodeURIComponent('Addis Ababa')}`, {
+      headers: { 'accept-language': 'am' },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).data.results, [{
+      name: 'Addis Ababa',
+      address: 'Addis Ababa, Ethiopia',
+      latitude: 9.03,
+      longitude: 38.74,
+      zoom: 11,
+      type: 'city',
+    }]);
+
+    const defaultLanguageResponse = await fetch(`${baseUrl}/api/contact/locations/search?q=${encodeURIComponent('Gondar')}`);
+    assert.equal(defaultLanguageResponse.status, 200);
+  });
+
+  assert.deepEqual(searches, [
+    { query: 'Addis Ababa', language: 'am' },
+    { query: 'Gondar', language: 'en' },
+  ]);
+});
+
+test('contact directions validates route requests and returns calculated route details', async () => {
+  const officeSettings = [
+    { setting_key: 'office_latitude', setting_value: '9.03' },
+    { setting_key: 'office_longitude', setting_value: '38.74' },
+  ];
+  const app = createContactApp(createContactDatabase({ settings: officeSettings }));
+  const requests = [];
+  app.locals.locationRouting = async (request) => {
+    requests.push(request);
+    return {
+      distanceMeters: 12_500,
+      durationSeconds: 1_800,
+      coordinates: [[8.99, 38.78], [9.03, 38.74]],
+    };
+  };
+  const request = {
+    origin: { latitude: 8.99, longitude: 38.78 },
+    mode: 'cycling',
+  };
+
+  await withContactServer(app, async (baseUrl) => {
+    const invalidResponse = await fetch(`${baseUrl}/api/contact/directions/route`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...request, origin: { latitude: 91, longitude: 38.78 } }),
+    });
+    assert.equal(invalidResponse.status, 400);
+
+    const response = await fetch(`${baseUrl}/api/contact/directions/route`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).data.route, {
+      distanceMeters: 12_500,
+      durationSeconds: 1_800,
+      coordinates: [[8.99, 38.78], [9.03, 38.74]],
+    });
+  });
+
+  assert.deepEqual(requests, [{
+    ...request,
+    destination: { latitude: 9.03, longitude: 38.74 },
+  }]);
+});
+
+test('contact directions reports when the routing service cannot find a route', async () => {
+  const app = createContactApp(createContactDatabase({
+    settings: [
+      { setting_key: 'office_latitude', setting_value: '9.03' },
+      { setting_key: 'office_longitude', setting_value: '38.74' },
+    ],
+  }));
+  app.locals.locationRouting = async () => {
+    const error = new Error('No route');
+    error.code = 'NO_ROUTE';
+    throw error;
+  };
+
+  await withContactServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/contact/directions/route`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        origin: { latitude: 8.99, longitude: 38.78 },
+        mode: 'driving',
+      }),
+    });
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      code: 'NO_ROUTE',
+      error: 'No route was found for these locations.',
+    });
+  });
+});
+
+test('contact directions refuses to invent an office destination when settings are unconfigured', async () => {
+  const app = createContactApp(createContactDatabase());
+  app.locals.locationRouting = async () => {
+    throw new Error('Routing should not run without an office destination.');
+  };
+
+  await withContactServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/contact/directions/route`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        origin: { latitude: 8.99, longitude: 38.78 },
+        mode: 'driving',
+      }),
+    });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      code: 'OFFICE_LOCATION_UNCONFIGURED',
+      error: 'Directions are unavailable until an office location is configured.',
+    });
+  });
+});
+
+test('contact API serves configured support defaults when no support settings exist', async () => {
+  const database = createContactDatabase();
+  await withContactServer(createContactApp(database), async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/contact`);
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    assert.equal(data.contact.phone, '+251986481821');
+    assert.equal(data.contact.email, 'bekelea906@gmail.com');
+  });
 });
 
 test('contact API persists a valid message and reports unconfigured email delivery', async (context) => {
@@ -222,6 +401,7 @@ test('contact API persists a valid message and reports unconfigured email delive
         assert.equal(response.status, 201);
         assert.deepEqual((await response.json()).data.email, { administrator: 'sent', customer: 'sent' });
         assert.deepEqual(sentEmails.map(({ email }) => email), ['admin@example.com', 'ada@example.com']);
+        assert.doesNotMatch(sentEmails[0].message, /Subject:/);
         assert.match(sentEmails[0].message, /Please help me with my event booking/);
       });
     });
@@ -234,6 +414,10 @@ test('contact API persists a valid message and reports unconfigured email delive
           { setting_key: 'support_address', setting_value: '' },
           { setting_key: 'support_hours', setting_value: '' },
           { setting_key: 'social_links', setting_value: '[{"label":"Profile","url":"https://social.example/profile"}]' },
+          { setting_key: 'office_name', setting_value: 'EventHub HQ' },
+          { setting_key: 'office_latitude', setting_value: '9.03' },
+          { setting_key: 'office_longitude', setting_value: '38.74' },
+          { setting_key: 'office_directions_url', setting_value: 'https://maps.example.test/eventhub' },
         ],
       });
       await withContactServer(createContactApp(database), async (baseUrl) => {
@@ -246,6 +430,10 @@ test('contact API persists a valid message and reports unconfigured email delive
           address: '',
           hours: '',
           socials: [{ label: 'Profile', url: 'https://social.example/profile' }],
+          officeName: 'EventHub HQ',
+          officeLatitude: 9.03,
+          officeLongitude: 38.74,
+          officeDirectionsUrl: 'https://maps.example.test/eventhub',
         });
       });
     });
@@ -297,7 +485,7 @@ test('contact API rejects missing required fields and messages over the database
   const database = createContactDatabase();
   await withContactServer(createContactApp(database), async (baseUrl) => {
     const invalidSubmissions = [
-      { ...validContactMessage, full_name: '', email: '', subject: '', message: '' },
+      { ...validContactMessage, full_name: '', email: '', message: '' },
       { ...validContactMessage, message: 'x'.repeat(2501) },
     ];
 
