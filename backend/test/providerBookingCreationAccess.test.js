@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import express from 'express';
 import { test } from 'node:test';
-import { requirePlatformUser } from '../src/middleware/requirePlatformUser.js';
+import { requirePlatformUser, requireProviderCapability } from '../src/middleware/requirePlatformUser.js';
 import { createPostgresBookingRouters } from '../src/routes/postgresBookings.js';
 import legacyPlatformRouter from '../src/routes/platform.js';
 
@@ -81,6 +81,58 @@ test('an unauthenticated booking request remains rejected', async (context) => {
   }));
   const response = await fetch(`http://127.0.0.1:${server.address().port}/bookings`, { method: 'POST' });
   assert.equal(response.status, 401);
+});
+
+test('a direct Provider role grants the same capabilities as the platform session', async (context) => {
+  const queries = [];
+  const app = express();
+  app.locals.databaseDialect = 'postgres';
+  app.locals.database = {
+    async query(sql) {
+      queries.push(sql);
+      if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
+        return { rows: [{ history_table_exists: true }] };
+      }
+      if (sql.includes('FROM user_sessions s')) {
+        const includesDirectProviderCapability = sql.includes(
+          "LOWER(provider_assignment_role.name) = 'provider'",
+        ) && sql.includes('history.provider_assignment_preexisting = TRUE');
+        return {
+          rows: [{
+            id: 8,
+            full_name: 'Benchmark Provider',
+            email: 'provider@example.test',
+            role: 'provider',
+            status: 'active',
+            email_verified: true,
+            permission_keys: [],
+            is_vendor: includesDirectProviderCapability,
+            is_organizer: includesDirectProviderCapability,
+          }],
+        };
+      }
+      throw new Error('Unexpected database query.');
+    },
+  };
+  app.use((req, _res, next) => {
+    req.cookies = { platform_session: 'provider-session' };
+    next();
+  });
+  app.get('/events', requireProviderCapability('events'), (_req, res) => res.sendStatus(200));
+  app.get('/services', requireProviderCapability('services'), (_req, res) => res.sendStatus(200));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(() => new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+    server.closeAllConnections();
+  }));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  assert.equal((await fetch(`${baseUrl}/events`)).status, 200);
+  assert.equal((await fetch(`${baseUrl}/services`)).status, 200);
+  assert.ok(queries.some((sql) => sql.includes(
+    "LOWER(provider_assignment_role.name) = 'provider'",
+  )));
 });
 
 test('unexpected platform database failures reach the error handler instead of becoming 401', () => {

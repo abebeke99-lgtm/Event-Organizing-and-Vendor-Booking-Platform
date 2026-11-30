@@ -210,6 +210,9 @@ const database = createDatabase();
 const deliveredResetMessages = [];
 const app = createApp({
   database,
+  accountVerificationEmailConfiguration: {},
+  verificationOtpHmacSecret: 'user-management-test-verification-secret',
+  verificationOtpExpiryMinutes: 10,
   emailConfigured: () => true,
   emailSender: async (message) => { deliveredResetMessages.push(message); },
   otpGenerator: () => '123456',
@@ -265,98 +268,82 @@ test('user management endpoints require an authenticated administrator', async (
   assert.equal(platformUser.status, 401);
 });
 
-test('public registration permits customers and providers but rejects Admin and Vendor roles', async () => {
-  const customerResponse = await fetch(`${baseUrl}/api/platform/register`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Forwarded-For': '198.51.100.30',
-    },
-    body: JSON.stringify({
-      fullName: 'New Customer',
-      email: 'customer@example.test',
-      phone: '0986481834',
-      password: 'StrongPass123!',
-      accountType: 'Customer',
-      acceptedTerms: true,
-    }),
-  });
-  const customerBody = await customerResponse.json();
-  assert.equal(customerResponse.status, 201, JSON.stringify(customerBody));
-  assert.equal(customerBody.data.user.role, 'customer');
+test('public registration requires SMTP for customers and providers and rejects Admin and Vendor roles', async () => {
+  const initialRegistrationWriteCount = database.statements.filter(({ sql }) => (
+    sql.startsWith('INSERT INTO users') || sql.startsWith('INSERT INTO user_roles')
+  )).length;
+  for (const [accountType, email, phone, ip] of [
+    ['Customer', 'customer@example.test', '0986481834', '198.51.100.30'],
+    ['Provider', 'provider@example.test', '0986481835', '198.51.100.31'],
+  ]) {
+    const response = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
+      body: JSON.stringify({
+        fullName: `New ${accountType}`,
+        email,
+        phone,
+        password: 'StrongPass123!',
+        accountType,
+        acceptedTerms: true,
+      }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 503, JSON.stringify(body));
+    assert.equal(body.code, 'EMAIL_VERIFICATION_UNAVAILABLE');
+    assert.ok(body.missingConfiguration.includes('SMTP_HOST'));
+    assert.equal(response.headers.get('set-cookie'), null);
+  }
 
-  const providerResponse = await fetch(`${baseUrl}/api/platform/register`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Forwarded-For': '198.51.100.31',
-    },
-    body: JSON.stringify({
-      fullName: 'New Provider',
-      email: 'provider@example.test',
-      phone: '0986481835',
-      password: 'StrongPass123!',
-      accountType: 'Provider',
-      acceptedTerms: true,
-    }),
-  });
-  const providerBody = await providerResponse.json();
-  assert.equal(providerResponse.status, 201, JSON.stringify(providerBody));
-  assert.equal(providerBody.data.user.role, 'provider');
-
-  const administrator = await fetch(`${baseUrl}/api/platform/register`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Forwarded-For': '198.51.100.32',
-    },
-    body: JSON.stringify({
-      fullName: 'Self Registered Admin',
-      email: 'self-admin@example.test',
-      phone: '0986481836',
-      password: 'StrongPass123!',
-      accountType: 'Admin',
-      acceptedTerms: true,
-    }),
-  });
-  assert.equal(administrator.status, 400);
-
-  const vendor = await fetch(`${baseUrl}/api/platform/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.32' },
-    body: JSON.stringify({
-      fullName: 'Self Registered Vendor',
-      email: 'vendor@example.test',
-      phone: '0986481837',
-      password: 'StrongPass123!',
-      accountType: 'Vendor',
-      acceptedTerms: true,
-    }),
-  });
-  assert.equal(vendor.status, 400);
+  for (const [accountType, email, phone, ip] of [
+    ['Admin', 'self-admin@example.test', '0986481836', '198.51.100.32'],
+    ['Vendor', 'vendor@example.test', '0986481837', '198.51.100.33'],
+  ]) {
+    const response = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
+      body: JSON.stringify({
+        fullName: `Self Registered ${accountType}`,
+        email,
+        phone,
+        password: 'StrongPass123!',
+        accountType,
+        acceptedTerms: true,
+      }),
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(database.statements.filter(({ sql }) => (
+    sql.startsWith('INSERT INTO users') || sql.startsWith('INSERT INTO user_roles')
+  )).length, initialRegistrationWriteCount);
 });
 
-test('public registration creates an authenticated customer account by default', async () => {
+test('public registration never creates an authenticated customer account before email verification', async () => {
+  const initialRegistrationWriteCount = database.statements.filter(({ sql }) => (
+    sql.startsWith('INSERT INTO users') || sql.startsWith('INSERT INTO user_roles')
+  )).length;
   const response = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Forwarded-For': '198.51.100.33',
+      'X-Forwarded-For': '198.51.100.34',
     },
     body: JSON.stringify({
       fullName: 'Public Customer',
-      email: 'public-customer@example.test',
-      phone: '0986481837',
+      email: 'public-customer-unverified@example.test',
+      phone: '0986481838',
       password: 'StrongPass123!',
       accountType: 'Customer',
       acceptedTerms: true,
     }),
   });
-  assert.equal(response.status, 201);
   const body = await response.json();
-  assert.equal(body.data.user.role, 'customer');
-  assert.equal(response.headers.get('set-cookie')?.includes('platform_session='), true);
-  assert.equal(database.statements.some(({ sql, values }) => sql.startsWith('INSERT INTO user_roles') && values[1] === 3), true);
+  assert.equal(response.status, 503);
+  assert.equal(body.code, 'EMAIL_VERIFICATION_UNAVAILABLE');
+  assert.equal(response.headers.get('set-cookie'), null);
+  assert.equal(database.statements.filter(({ sql }) => (
+    sql.startsWith('INSERT INTO users') || sql.startsWith('INSERT INTO user_roles')
+  )).length, initialRegistrationWriteCount);
 });
 
 test('user listing applies database filters, sorting, and pagination without exposing hashes', async () => {

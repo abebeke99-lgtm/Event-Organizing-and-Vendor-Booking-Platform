@@ -4,10 +4,6 @@
   --ai-ink: #172b4d;
   --ai-muted: #60738b;
   --ai-line: #dce5f0;
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 1100;
   color: var(--ai-ink);
   font-family: 'DM Sans', system-ui, sans-serif;
 }
@@ -613,11 +609,6 @@ html[data-theme="dark"] .ai-widget-composer button:disabled {
 }
 
 @media (max-width: 640px) {
-  .ai-chat-widget {
-    right: max(12px, env(safe-area-inset-right));
-    bottom: max(12px, env(safe-area-inset-bottom));
-  }
-
   .ai-widget-launcher {
     width: 56px;
     height: 56px;

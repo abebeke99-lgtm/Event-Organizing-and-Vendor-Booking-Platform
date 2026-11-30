@@ -225,7 +225,7 @@ export default function AIChatWidget({ user, onNavigate }) {
 
   const statusText = status === 'checking' ? text.checking : status === 'online' ? text.online : text.offline;
 
-  return <div className="ai-chat-widget">
+  return <div className="ai-chat-widget fixed bottom-6 right-6 z-50">
     {open && <section id="ai-widget-panel" className={`ai-widget-panel ${minimized ? 'is-minimized' : ''}`} role="dialog" aria-modal="false" aria-label={text.title}>
       <header className="ai-widget-header">
         <div className="ai-widget-brand">

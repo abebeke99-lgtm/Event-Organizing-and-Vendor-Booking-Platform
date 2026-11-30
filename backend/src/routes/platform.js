@@ -27,7 +27,7 @@ import { getPublicVendorById, listPublicVendors } from '../lib/vendorCatalog.js'
 import { createEventSchema, dateTimeSchema, toMysqlDateTime } from '../lib/eventInput.js';
 import { partialEventSchema } from '../lib/eventInput.js';
 import { isEventOpenForBookings } from '../lib/adminEvents.js';
-import { parseLoginIdentifier, parseLoginPhoneIdentifier, publicRegistrationSchema } from '../lib/accountValidation.js';
+import { parseLoginIdentifier, parseLoginPhoneIdentifier } from '../lib/accountValidation.js';
 import {
   checkBookingDateAvailability,
   lockBookingVendor,
@@ -36,7 +36,6 @@ import {
 } from '../lib/bookingAvailability.js';
 import {
   categorySlug,
-  ensureVendorProfile as ensureVendorProfileRecord,
   loadVendorProfileForUser as loadExistingVendorProfile,
   loadPublicMarketplace,
   mapBookingRecord,
@@ -98,11 +97,6 @@ const sessionCheckLimiter = createAuthRateLimiter({
   limit: 60,
   skipSuccessfulRequests: true,
   message: 'Too many session checks. Please try again later.',
-});
-const registrationLimiter = createAuthRateLimiter({
-  windowMs: 60 * 60 * 1000,
-  limit: 5,
-  message: 'Too many registration attempts. Please try again later.',
 });
 export const platformLoginLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -2210,116 +2204,6 @@ router.patch('/quotations/:id/respond', requirePlatformUser, asyncHandler(async 
   return res.json({ data: result });
 }));
 
-router.post('/register', registrationLimiter, asyncHandler(async (req, res) => {
-  const parsed = publicRegistrationSchema.safeParse(req.body || {});
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    return res.status(400).json({
-      error: issue?.message || 'Invalid registration.',
-      ...(typeof issue?.path[0] === 'string' ? { field: issue.path[0] } : {}),
-    });
-  }
-
-  if (!parsed.data.acceptedTerms) {
-    return res.status(400).json({ error: 'You must accept the terms and privacy policy.' });
-  }
-
-  const database = databaseFor(req);
-  const systemSettings = await loadSystemSettings(database, ['public_registration_enabled']);
-  if (!systemSettings.public_registration_enabled) {
-    return res.status(403).json({ error: 'Public registration is currently disabled.' });
-  }
-  const normalizedEmail = parsed.data.email;
-  const { phone } = parsed.data;
-  const roleName = parsed.data.accountType;
-  const preferredLanguage = req.language === 'am' ? 'am' : 'en';
-  let created;
-  try {
-    if (normalizedEmail) {
-      const [[existingEmail]] = await database.execute(
-        'SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1',
-        [normalizedEmail],
-      );
-      if (existingEmail) return res.status(409).json({
-        error: 'That email address is already in use.',
-        field: 'email',
-      });
-    }
-    const [[existingPhone]] = await database.execute(
-      'SELECT id FROM users WHERE phone = ? LIMIT 1',
-      [phone],
-    );
-    if (existingPhone) return res.status(409).json({
-      error: 'That phone number is already in use.',
-      field: 'phone',
-    });
-
-    const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-    created = await inDatabaseTransaction(database, async (connection) => {
-      const [[role]] = await connection.execute(
-        'SELECT id FROM roles WHERE LOWER(name) = ? AND is_active = TRUE AND is_admin = FALSE LIMIT 1',
-        [roleName],
-      );
-      if (!role) throw Object.assign(new Error('The selected account type is unavailable.'), { status: 503 });
-
-      const [result] = await connection.execute(
-        `INSERT INTO users
-           (full_name, email, phone, password_hash, status, preferred_language, terms_accepted_at)
-         VALUES (?, ?, ?, ?, 'active', ?, CURRENT_TIMESTAMP)`,
-        [parsed.data.fullName, normalizedEmail, phone, passwordHash, preferredLanguage],
-      );
-      await connection.execute('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [result.insertId, role.id]);
-      if (roleName === 'provider') {
-        await ensureVendorProfileRecord(result.insertId, parsed.data.fullName || 'Vendor', connection);
-      }
-      const { token } = await createUserSession(connection, result.insertId);
-      await writeAudit(connection, {
-        actorId: result.insertId,
-        action: 'auth.register',
-        entityType: 'user',
-        entityId: result.insertId,
-        details: { role: roleName },
-        ip: req.ip,
-      });
-      await notifyAdministrators(connection, {
-        title: 'New user registration',
-        message: `${parsed.data.fullName || phone} registered with the ${roleName} role.`,
-        type: 'user_registration',
-        relatedType: 'user',
-        relatedId: result.insertId,
-        idempotencyKey: `user-registration:${result.insertId}`,
-        actorId: result.insertId,
-      });
-      return { id: result.insertId, token };
-    });
-  } catch (error) {
-    if (error.status) return res.status(error.status).json({ error: error.message });
-    if (error.code === 'ER_DUP_ENTRY' || error.code === '23505') {
-      const field = /phone/i.test(`${error.constraint || ''} ${error.message || ''}`) ? 'phone' : 'email';
-      return res.status(409).json({
-        error: field === 'phone' ? 'That phone number is already in use.' : 'That email address is already in use.',
-        field,
-      });
-    }
-    throw error;
-  }
-
-  setPlatformCookie(res, created.token);
-  return res.status(201).json({
-    data: {
-      user: {
-        id: created.id,
-        name: parsed.data.fullName,
-        full_name: parsed.data.fullName,
-        email: normalizedEmail,
-        phone,
-        role: roleName,
-        preferred_language: preferredLanguage,
-      },
-    },
-  });
-}));
-
 export const platformLoginHandler = asyncHandler(async (req, res) => {
   const schema = z.object({
     email: z.string().trim().min(1).max(254),
@@ -2399,7 +2283,10 @@ CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 
       },
     });
   } catch (error) {
-    console.error('Platform login failed:', error);
+    console.error('Platform login failed.', {
+      requestId: req.requestId || null,
+      errorCode: typeof error?.code === 'string' ? error.code : error?.name || 'UNCLASSIFIED',
+    });
     return res.status(500).json({ message: 'Sign-in is temporarily unavailable. Please try again.' });
   }
 });

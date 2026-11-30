@@ -3,8 +3,9 @@ import bcrypt from 'bcryptjs';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
+import { appLogger } from '../lib/appLogger.js';
 import { buildRoleRedirect, hashToken } from '../lib/authFlow.js';
-import { getMainRoleName } from '../lib/rbac.js';
+import { getMainRoleName, getRolePermissionPolicy, getSystemLockState, isCriticalPermission } from '../lib/rbac.js';
 import {
   emailSchema,
   parseLoginIdentifier,
@@ -19,7 +20,6 @@ import {
   setSessionCookie,
 } from '../lib/sessionCookie.js';
 import { DEFAULT_SYSTEM_SETTINGS, mergeSystemSettings } from '../lib/systemSettings.js';
-import { getSystemLockState } from '../lib/rbac.js';
 import { newSessionToken } from '../lib/security.js';
 import { isTransientPostgresError } from '../lib/postgresRetry.js';
 import { normalizeDatabaseAdapter } from '../db.js';
@@ -27,6 +27,8 @@ import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import {
   getPasswordResetEmailConfig,
   getSmtpDiagnostic,
+  isStrongOtpEmailSecret,
+  resolveOtpEmailSecret,
   sendAccountVerificationOtpEmail,
   sendPasswordChangedEmail,
   sendPasswordResetOtpEmail,
@@ -39,6 +41,7 @@ import {
   verifyPasswordResetCode,
 } from '../lib/passwordResetSecurity.js';
 
+const activeRegistrations = new Set();
 const registrationLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 5,
@@ -114,7 +117,7 @@ function setAdminSessionCookie(res, token, rememberMe = false) {
 }
 
 function logRegistrationStep(req, step, startedAt, outcome = 'ok') {
-  console.info('[auth.register]', {
+  appLogger.debug('auth.register.step', {
     requestId: req.requestId || null,
     step,
     outcome,
@@ -142,6 +145,16 @@ function query(database, sql, values = []) {
     throw new TypeError('PostgreSQL database adapter is unavailable.');
   }
   return database.query(sql, values);
+}
+
+function safePlatformPermissions(permissionKeys, role) {
+  const allowed = new Set(getRolePermissionPolicy(getMainRoleName(role) || role));
+  const values = Array.isArray(permissionKeys)
+    ? permissionKeys
+    : typeof permissionKeys === 'string' ? permissionKeys.split(',') : [];
+  return [...new Set(values
+    .map((key) => String(key ?? '').trim())
+    .filter((key) => key && allowed.has(key) && !isCriticalPermission(key)))];
 }
 
 const providerRoleHistoryTableCache = new WeakMap();
@@ -316,7 +329,7 @@ export async function createRegistrationNotifications(executor, {
 export function createPostgresAuthRouter({
   database,
   adminNamespace = false,
-  otpHmacSecret = process.env.OTP_HMAC_SECRET,
+  otpHmacSecret = resolveOtpEmailSecret(),
   otpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES,
   verificationOtpGenerator = createPasswordResetCode,
   accountVerificationEmailSender = sendAccountVerificationOtpEmail,
@@ -332,6 +345,7 @@ export function createPostgresAuthRouter({
   const getVerificationConfiguration = () => {
     const environment = {
       ...process.env,
+      OTP_EMAIL_SECRET: otpHmacSecret,
       OTP_HMAC_SECRET: otpHmacSecret,
       OTP_EXPIRY_MINUTES: String(otpExpiryMinutes ?? ''),
     };
@@ -441,6 +455,7 @@ export function createPostgresAuthRouter({
       });
     }
 
+    let registrationKey = null;
     try {
       activeStep = 'registration-settings';
       let stepStartedAt = performance.now();
@@ -466,6 +481,14 @@ export function createPostgresAuthRouter({
       }
       const normalizedEmail = parsed.data.email;
       const { phone } = parsed.data;
+      registrationKey = `${normalizedEmail.toLowerCase()}|${phone}`;
+      if (activeRegistrations.has(registrationKey)) {
+        return res.status(409).json({
+          code: 'REGISTRATION_IN_PROGRESS',
+          error: 'A registration for this email or phone number is already in progress.',
+        });
+      }
+      activeRegistrations.add(registrationKey);
       const roleName = parsed.data.accountType;
       const verificationCode = verificationOtpGenerator();
       if (!/^\d{6}$/.test(String(verificationCode))) {
@@ -609,13 +632,15 @@ export function createPostgresAuthRouter({
         return res.status(409).json({ error: 'That phone number is already in use.', field: 'phone' });
       }
       return res.status(500).json({ error: 'Registration is temporarily unavailable. Please try again.' });
+    } finally {
+      if (registrationKey) activeRegistrations.delete(registrationKey);
     }
   });
 
   {
     const verificationCryptographyReady = () => {
       const expiry = Number(otpExpiryMinutes);
-      return typeof otpHmacSecret === 'string' && Buffer.byteLength(otpHmacSecret, 'utf8') >= 32
+      return isStrongOtpEmailSecret(otpHmacSecret)
         && Number.isInteger(expiry) && expiry >= 1 && expiry <= 30;
     };
     const verificationRequestSchema = z.object({ email: emailSchema }).strict();
@@ -841,7 +866,7 @@ export function createPostgresAuthRouter({
   if (!adminNamespace) {
     const resetCryptographyReady = () => {
       const expiry = Number(otpExpiryMinutes);
-      return typeof otpHmacSecret === 'string' && Buffer.byteLength(otpHmacSecret, 'utf8') >= 32
+      return isStrongOtpEmailSecret(otpHmacSecret)
         && Number.isInteger(expiry) && expiry >= 1 && expiry <= 30;
     };
     const resetEmailReady = () => Boolean(emailConfiguration);
@@ -1120,7 +1145,16 @@ export function createPostgresAuthRouter({
         database,
         `SELECT u.id, u.full_name, u.email, u.phone, u.password_hash, u.digital_id, u.fid_number, u.status,
                 u.email_verified,
-                LOWER(r.name) AS role, r.is_admin, r.is_active AS role_is_active
+                LOWER(r.name) AS role, r.is_admin, r.is_active AS role_is_active,
+                ARRAY(
+                  SELECT DISTINCT p.permission_key
+                  FROM user_roles permission_ur
+                  JOIN roles permission_r ON permission_r.id = permission_ur.role_id
+                  JOIN role_permissions permission_rp ON permission_rp.role_id = permission_r.id
+                  JOIN permissions p ON p.id = permission_rp.permission_id
+                  WHERE permission_ur.user_id = u.id AND permission_r.is_active = TRUE
+                  ORDER BY p.permission_key
+                ) AS permission_keys
          FROM users u
          JOIN user_roles ur ON ur.user_id = u.id
          JOIN roles r ON r.id = ur.role_id
@@ -1191,6 +1225,7 @@ export function createPostgresAuthRouter({
           email: user.email,
           phone: user.phone,
           role,
+          permissions: safePlatformPermissions(user.permission_keys, role),
           ...(providerCapabilities ? { providerCapabilities } : {}),
           digital_id: user.digital_id,
           fid_number: user.fid_number,
@@ -1282,10 +1317,6 @@ export function createPostgresAuthRouter({
                   JOIN role_permissions permission_rp ON permission_rp.role_id = permission_r.id
                   JOIN permissions p ON p.id = permission_rp.permission_id
                   WHERE permission_ur.user_id = u.id
-                    AND (
-                      permission_r.is_admin = TRUE
-                      OR LOWER(permission_r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
-                    )
                     AND permission_r.is_active = TRUE
                     AND p.permission_key NOT IN ('admin:*', 'admin.*', '*')
                   ORDER BY p.permission_key
@@ -1364,6 +1395,7 @@ export function createPostgresAuthRouter({
             fid_number: user.fid_number,
             role: user.role,
             preferred_language: user.preferred_language,
+            permissions: safePlatformPermissions(user.permission_keys, user.role),
             ...(providerCapabilities ? { providerCapabilities } : {}),
             ...(user.role === 'provider' && user.vendor_profile_id
               ? {

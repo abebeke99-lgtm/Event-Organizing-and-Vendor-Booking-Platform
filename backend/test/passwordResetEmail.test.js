@@ -1,15 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import {
   buildPasswordResetOtpEmail,
   buildPasswordChangedEmail,
+  createSmtpTransportPool,
   createSmtpTransport,
   getPasswordResetEmailConfig,
   getSmtpDiagnostic,
+  getSmtpFailureStage,
+  isStrongOtpEmailSecret,
+  resolveOtpEmailSecret,
   sendPasswordResetOtpEmail,
   validateEmailVerificationConfiguration,
   verifySmtpConnection,
 } from '../src/lib/passwordResetEmail.js';
+import { createAppLogger, resolveLogLevel } from '../src/lib/appLogger.js';
+import { sendNotificationEmail } from '../src/lib/notificationService.js';
 
 const smtpEnvironment = {
   NODE_ENV: 'test',
@@ -21,7 +28,7 @@ const smtpEnvironment = {
 };
 const verificationEnvironment = {
   ...smtpEnvironment,
-  OTP_HMAC_SECRET: 'test-otp-secret-with-at-least-32-bytes',
+  OTP_EMAIL_SECRET: randomBytes(48).toString('base64'),
   OTP_EXPIRY_MINUTES: '10',
 };
 
@@ -83,13 +90,41 @@ test('email verification validation reports names only and requires a strong sec
   const invalid = validateEmailVerificationConfiguration({
     ...verificationEnvironment,
     SMTP_FROM: 'not-an-email',
-    OTP_HMAC_SECRET: 'short',
+    OTP_EMAIL_SECRET: 'short',
     OTP_EXPIRY_MINUTES: '0',
   });
   assert.equal(invalid.configured, false);
-  assert.deepEqual(invalid.missingOrInvalidVariables, ['OTP_EXPIRY_MINUTES', 'OTP_HMAC_SECRET', 'SMTP_FROM']);
+  assert.deepEqual(invalid.missingOrInvalidVariables, ['OTP_EMAIL_SECRET', 'OTP_EXPIRY_MINUTES', 'SMTP_FROM']);
   assert.equal(JSON.stringify(invalid).includes('short'), false);
   assert.equal(JSON.stringify(invalid).includes('not-an-email'), false);
+});
+
+test('OTP email secret accepts a matching legacy alias but rejects conflicts and placeholders', () => {
+  const secret = randomBytes(48).toString('base64');
+  assert.equal(resolveOtpEmailSecret({ OTP_EMAIL_SECRET: secret }), secret);
+  assert.equal(resolveOtpEmailSecret({ OTP_HMAC_SECRET: secret }), secret);
+  assert.equal(resolveOtpEmailSecret({ OTP_EMAIL_SECRET: secret, OTP_HMAC_SECRET: secret }), secret);
+  assert.equal(resolveOtpEmailSecret({
+    OTP_EMAIL_SECRET: secret,
+    OTP_HMAC_SECRET: randomBytes(48).toString('base64'),
+  }), null);
+  assert.equal(isStrongOtpEmailSecret('replace-with-a-long-random-value'), false);
+  assert.equal(isStrongOtpEmailSecret('test-otp-secret-with-at-least-32-bytes'), false);
+  assert.equal(isStrongOtpEmailSecret('a'.repeat(48)), false);
+  assert.equal(isStrongOtpEmailSecret(secret), true);
+
+  const missing = validateEmailVerificationConfiguration({
+    ...smtpEnvironment,
+    OTP_EXPIRY_MINUTES: '10',
+  });
+  assert.ok(missing.missingOrInvalidVariables.includes('OTP_EMAIL_SECRET'));
+
+  const conflicting = validateEmailVerificationConfiguration({
+    ...verificationEnvironment,
+    OTP_HMAC_SECRET: randomBytes(48).toString('base64'),
+  });
+  assert.deepEqual(conflicting.missingOrInvalidVariables, ['OTP_EMAIL_SECRET', 'OTP_HMAC_SECRET']);
+  assert.equal(JSON.stringify(conflicting).includes(secret), false);
 });
 
 test('email verification validation applies implicit TLS and STARTTLS port rules', () => {
@@ -161,11 +196,100 @@ test('SMTP connection verification closes the transport on success and failure',
   assert.equal(closed, true);
 });
 
+test('SMTP connection verification can check STARTTLS without attempting authentication', async () => {
+  let transportOptions;
+  await verifySmtpConnection({
+    SMTP_HOST: 'smtp.example.test',
+    SMTP_PORT: '587',
+    SMTP_SECURE: 'false',
+  }, (options) => {
+    transportOptions = options;
+    return { async verify() {}, close() {} };
+  }, { authenticate: false });
+
+  assert.equal(transportOptions.requireTLS, true);
+  assert.equal(transportOptions.auth, undefined);
+  assert.equal(transportOptions.connectionTimeout, 10_000);
+  assert.equal(transportOptions.greetingTimeout, 10_000);
+  assert.equal(transportOptions.socketTimeout, 30_000);
+});
+
+test('SMTP transport pool reuses connections and rotates on credential changes', () => {
+  const transports = [];
+  const pool = createSmtpTransportPool((options) => {
+    const transport = { options, closeCount: 0, close() { this.closeCount += 1; } };
+    transports.push(transport);
+    return transport;
+  });
+
+  const first = pool.get(smtpEnvironment);
+  assert.strictEqual(pool.get(smtpEnvironment), first);
+  assert.equal(first.options.pool, true);
+  assert.equal(first.options.maxConnections, 2);
+  assert.equal(first.options.maxMessages, 50);
+
+  const rotated = pool.get({ ...smtpEnvironment, SMTP_PASSWORD: 'rotated-test-password' });
+  assert.notStrictEqual(rotated, first);
+  assert.equal(first.closeCount, 1);
+  pool.close();
+  assert.equal(rotated.closeCount, 1);
+  assert.equal(transports.length, 2);
+});
+
+test('SMTP delivery retries one explicit temporary rejection with a stable Resend idempotency key', async () => {
+  const resendEnvironment = {
+    ...smtpEnvironment,
+    SMTP_HOST: 'smtp.resend.com',
+  };
+  const messages = [];
+  let attempts = 0;
+  await sendPasswordResetOtpEmail({
+    email: 'ada@example.test',
+    name: 'Ada',
+    otp: '123456',
+  }, resendEnvironment, () => ({
+    async sendMail(message) {
+      messages.push(message);
+      attempts += 1;
+      if (attempts === 1) {
+        throw Object.assign(new Error('temporary rejection'), { responseCode: 451, command: 'DATA' });
+      }
+      return { accepted: ['ada@example.test'], rejected: [] };
+    },
+    close() {},
+  }));
+
+  assert.equal(attempts, 2);
+  assert.match(messages[0].headers['Resend-Idempotency-Key'], /^[\da-f-]{36}$/i);
+  assert.equal(
+    messages[1].headers['Resend-Idempotency-Key'],
+    messages[0].headers['Resend-Idempotency-Key'],
+  );
+});
+
+test('SMTP authentication failures are permanent and are not retried', async () => {
+  let attempts = 0;
+  await assert.rejects(sendPasswordResetOtpEmail({
+    email: 'ada@example.test',
+    name: 'Ada',
+    otp: '123456',
+  }, smtpEnvironment, () => ({
+    async sendMail() {
+      attempts += 1;
+      throw Object.assign(new Error('private SMTP details'), { code: 'EAUTH', responseCode: 535 });
+    },
+    close() {},
+  })), /private SMTP details/);
+  assert.equal(attempts, 1);
+});
+
 test('SMTP diagnostics do not reveal provider error details', () => {
   const error = Object.assign(new Error('smtp-password leaked'), { code: 'EAUTH' });
   const diagnostic = getSmtpDiagnostic(error);
   assert.equal(diagnostic, 'SMTP authentication failed (EAUTH).');
   assert.doesNotMatch(diagnostic, /smtp-password|leaked/);
+  assert.equal(getSmtpFailureStage(error), 'authentication');
+  assert.equal(getSmtpFailureStage(Object.assign(new Error('DNS failed'), { code: 'ENOTFOUND' })), 'dns');
 });
 
 test('SMTP transport uses the configured TLS mode and verifies peer certificates', () => {
@@ -184,4 +308,63 @@ test('SMTP transport uses the configured TLS mode and verifies peer certificates
   });
   assert.equal(options.secure, false);
   assert.equal(options.requireTLS, true);
+  assert.equal(options.connectionTimeout, 10_000);
+  assert.equal(options.greetingTimeout, 10_000);
+  assert.equal(options.socketTimeout, 30_000);
+});
+
+test('debug logging is opt-in and emits structured records without secrets', () => {
+  assert.equal(resolveLogLevel({ NODE_ENV: 'production' }), 'info');
+  assert.equal(resolveLogLevel({ NODE_ENV: 'test' }), 'info');
+  assert.equal(resolveLogLevel({ NODE_ENV: 'development' }), 'info');
+  assert.equal(resolveLogLevel({ LOG_LEVEL: 'debug' }), 'debug');
+
+  const records = [];
+  const sink = {
+    debug: (value) => records.push(value),
+    info: (value) => records.push(value),
+    warn: (value) => records.push(value),
+    error: (value) => records.push(value),
+  };
+  createAppLogger({ LOG_LEVEL: 'debug' }, sink).debug('smtp.send.retry', {
+    attempt: 1,
+    stage: 'network',
+  });
+  createAppLogger({ NODE_ENV: 'production' }, sink).debug('auth.register.step', {
+    password: 'private-value',
+  });
+
+  assert.equal(records.length, 1);
+  const record = JSON.parse(records[0]);
+  assert.equal(record.level, 'debug');
+  assert.equal(record.event, 'smtp.send.retry');
+  assert.equal(record.stage, 'network');
+  assert.doesNotMatch(records[0], /private-value/);
+});
+
+test('notification email uses the same bounded SMTP delivery policy', async () => {
+  let transportOptions;
+  let sentMessage;
+  const result = await sendNotificationEmail({
+    email: 'ada@example.test',
+    title: 'EventHub notice',
+    message: 'Your booking was updated.',
+  }, smtpEnvironment, (options) => {
+    transportOptions = options;
+    return {
+      async sendMail(message) {
+        sentMessage = message;
+        return { messageId: 'message-1', accepted: ['ada@example.test'], rejected: [] };
+      },
+      close() {},
+    };
+  });
+
+  assert.equal(transportOptions.connectionTimeout, 10_000);
+  assert.equal(transportOptions.greetingTimeout, 10_000);
+  assert.equal(transportOptions.socketTimeout, 30_000);
+  assert.equal(transportOptions.requireTLS, true);
+  assert.equal(transportOptions.tls.rejectUnauthorized, true);
+  assert.equal(sentMessage.subject, 'EventHub notice');
+  assert.equal(result.messageId, 'message-1');
 });

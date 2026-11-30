@@ -32,7 +32,7 @@ These settings are **optional**:
   - Both providers use OIDC state, nonce, and PKCE, and credentials remain on the backend. `GET /api/platform/oauth/providers` reports configuration status; this does not prove a complete provider flow. Public registration uses the selected Customer or Provider role, respects `public_registration_enabled`, and cannot assign Admin. Existing matching accounts must confirm their password before provider linking. Password sessions last 8 hours, or 30 days when Remember me is selected.
   - Instagram is not offered as a general consumer authentication provider.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURE`: configure valid SMTP delivery for password-reset and password-change emails. Keep credentials private.
-- `OTP_HMAC_SECRET`: required private random secret of at least 32 bytes used to HMAC reset codes. Set it in Render's secret environment settings and local `backend/.env`; never commit it or put it in a `VITE_*` setting.
+- `OTP_EMAIL_SECRET`: required private random secret of at least 32 bytes used to HMAC reset and verification codes. Set it in Render's secret environment settings and local `backend/.env`; never commit it or put it in a `VITE_*` setting. `OTP_HMAC_SECRET` is accepted only as a legacy alias and must match when both are set.
 - `OTP_EXPIRY_MINUTES=10`: OTP lifetime (the backend accepts 1–30 minutes); the reset-session token always expires after 10 minutes.
 - `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_CHAT_MODELS`: configure only when enabling the AI assistant. `OPENAI_API_KEY` is a backend secret.
 - `PAYMENT_PROVIDER_ADAPTER`: optional server-side payment adapter module; do not set it unless a real provider adapter is configured.

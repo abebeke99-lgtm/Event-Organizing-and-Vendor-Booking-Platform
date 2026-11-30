@@ -13,8 +13,10 @@ import {
   validateContactForm,
 } from './contactUtils.js';
 import GoogleOfficeMap from './components/GoogleOfficeMap.jsx';
+import OfficeDirections from './components/OfficeDirections.jsx';
 import {
   formatOfficeAddress,
+  getGoogleMapsLinks,
   isValidOfficeCoordinates,
 } from './officeLocationUtils.js';
 import { formatEventBudget, formatEventDate, formatEventDateOnly, formatEventTime } from './eventUtils.js';
@@ -24,7 +26,10 @@ import { summarizeProviderEventDashboard } from './providerEventDashboardUtils.j
 import {
   clearPlatformSessionHint,
   createAuthSessionLoader,
+  getAuthSessionMode,
   hasPlatformSessionHint,
+  isSessionRequiredPath,
+  shouldProbeAuthSession,
   setPlatformSessionHint,
 } from './authSession.js';
 import {
@@ -71,7 +76,8 @@ import { getComparedServiceIds, getComparedVendorIds, toggleComparedService, tog
 import { clearDemoSession, isValidDemoPassword, normalizeDemoProfile, readDemoProfile, readDemoSession, saveDemoAccount, saveDemoProfile, saveDemoSession } from './utils/demoAuth.js';
 import { readDemoProfilePhoto, removeDemoProfilePhoto, saveDemoProfilePhoto } from './utils/demoProfileStorage.js';
 import { buildOAuthStartUrl, getConfiguredOAuthProviders } from './oauthProviders.js';
-import { getRegistrationPasswordValidation, isValidRegistrationPhone, validateRegistrationForm } from './registrationValidation.js';
+import { isValidRegistrationPhone, validateRegistrationForm } from './registrationValidation.js';
+import { FormField, PasswordInput, RegistrationInput, RoleRadio } from './components/RegistrationFormFields.jsx';
 const pageModules = () => import('./pages/index.jsx');
 const EventCountdown = React.lazy(() => pageModules().then(({ EventCountdown }) => ({ default: EventCountdown })));
 const EventDetailsPage = React.lazy(() => pageModules().then(({ EventDetailsPage }) => ({ default: EventDetailsPage })));
@@ -660,7 +666,7 @@ const ROUTE_LABELS = {
   '/help': 'Help Center',
 };
 
-function SessionStatusNotice({ sessionState }) {
+function SessionStatusNotice({ sessionState, sessionMode }) {
   const [retryReady, setRetryReady] = useState(() => !sessionState.retryAt || sessionState.retryAt <= Date.now());
 
   useEffect(() => {
@@ -680,11 +686,11 @@ function SessionStatusNotice({ sessionState }) {
 
   return <div className={`auth-session-notice alert ${sessionState.status === 'rate-limited' ? 'warning' : 'error'}`} role="alert">
     <span>{sessionState.message}</span>
-    <button className="text-link" type="button" disabled={!retryReady} onClick={() => { void authSessionLoader.load({ force: true }); }}>Retry session check</button>
+    <button className="text-link" type="button" disabled={!retryReady} onClick={() => { void authSessionLoader.load({ force: true, mode: sessionMode }); }}>Retry session check</button>
   </div>;
 }
 
-function SessionRecoveryPage({ sessionState }) {
+function SessionRecoveryPage({ sessionState, sessionMode }) {
   const waking = sessionState.status === 'waking';
   return <main className="login-wrap"><section className="login-card">
     <AuthBrand />
@@ -692,7 +698,7 @@ function SessionRecoveryPage({ sessionState }) {
     <p className="muted">{waking
       ? 'The database is starting after inactivity. Your session has not been cleared; wait a moment and retry.'
       : 'We could not verify your account. Your public browsing remains available; retry before opening a protected workspace.'}</p>
-    <SessionStatusNotice sessionState={sessionState}/>
+    <SessionStatusNotice sessionState={sessionState} sessionMode={sessionMode}/>
     <a className="auth-home-link" href="/">Back to Home</a>
   </section></main>;
 }
@@ -3674,8 +3680,10 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
   const [submitError, setSubmitError] = useState('');
   const [emailDeliveryWarning, setEmailDeliveryWarning] = useState('');
   const [fullMapOpen, setFullMapOpen] = useState(false);
+  const [directionsRoute, setDirectionsRoute] = useState(null);
   const submitLock = useRef(false);
   const officeLocationConfigured = isValidOfficeCoordinates(officeLocation);
+  const handleDirectionsRouteChange = useCallback((route) => setDirectionsRoute(route), []);
 
   useEffect(() => {
     let active = true;
@@ -3807,6 +3815,9 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
 
   const contactInfo = buildContactInfo(page.contact || {});
   const phoneLink = contactInfo.phone.replace(/[^\d+]/g, '');
+  const mapsLinks = officeLocationConfigured
+    ? getGoogleMapsLinks(officeLocation)
+    : { view: '', directions: '' };
   const officeDisplayName = officeLocationConfigured ? (officeLocation?.office_name || t('eventhubOfficeName')) : t('eventhubOfficeName');
   const officeAddress = officeLocationConfigured ? formatOfficeAddress(officeLocation) : '';
 
@@ -3848,11 +3859,42 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
         <div className="contact-map-shell">
           <GoogleOfficeMap
             location={officeLocation}
+            route={directionsRoute}
             searchEnabled
             onViewFullMap={officeLocationConfigured ? () => setFullMapOpen(true) : undefined}
             viewFullMapLabel={<><Maximize2 size={16} aria-hidden="true" />{t('viewFullMap')}</>}
           />
         </div>
+        <div className="contact-location-office-bar">
+          <span className="contact-location-office-icon"><Building2 size={22} aria-hidden="true" /></span>
+          <div className="contact-location-office-copy">
+            <div className="contact-location-office-title-row">
+              <span className="contact-location-group-label">{t('eventhubOffice')}</span>
+              <span className="contact-location-status-chip">
+                {officeLocationConfigured ? t('locationConfigured') : t('locationNotSet')}
+              </span>
+            </div>
+            <h2>{officeDisplayName}</h2>
+            <p>{officeAddress || t('officeLocationNotConfiguredYet')}</p>
+            {canManageOfficeLocation && <p className="contact-location-admin-link">
+              <a href={`${adminPathForSlug('settings')}#office-location`}>
+                <Settings size={15} aria-hidden="true" />{t('configureOfficeLocation')}
+              </a>
+            </p>}
+          </div>
+          {mapsLinks.directions && <div className="contact-location-office-actions">
+            <a className="contact-location-directions-button" href={mapsLinks.directions} target="_blank" rel="noopener noreferrer">
+              <Compass size={16} aria-hidden="true" />{t('getDirections')}
+            </a>
+          </div>}
+        </div>
+        {officeLocationConfigured
+          ? <OfficeDirections
+              officeLocation={officeLocation}
+              route={directionsRoute}
+              onRouteChange={handleDirectionsRouteChange}
+            />
+          : <p className="contact-directions-unavailable">{t('contactLocationAdminNotice')}</p>}
       </section>
 
       <div className="contact-grid">
@@ -4051,7 +4093,7 @@ function LoginPage({
       if (pendingLink && onOAuthLink) await onOAuthLink(email, password);
       else {
         const result = await onLogin(email, password, rememberMe);
-        if (result && result.user) {
+        if (result && result.user && !result.redirected) {
           setLoginSuccessful(true);
           setLoginRole(result.role);
           setLoginContinuation(result.continuation || '');
@@ -4163,6 +4205,7 @@ function RegisterPage({
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const [touchedFields, setTouchedFields] = useState({});
   const [verificationEmail, setVerificationEmail] = useState('');
   const [verificationCode, setVerificationCode] = useState('');
   const [verificationError, setVerificationError] = useState('');
@@ -4185,8 +4228,13 @@ function RegisterPage({
     );
     return undefined;
   }, [callbackError]);
-  const strength = getRegistrationPasswordValidation(form.password).strength;
-  const strengthLevel = strength >= 4 ? 'Strong' : strength === 3 ? 'Good' : strength === 2 ? 'Fair' : 'Weak';
+  const registrationValid = Object.values(validateRegistrationForm(form)).every((errorKey) => !errorKey);
+  const passwordRules = [
+    [form.password.length >= 8, t('registrationPasswordRuleLength')],
+    [/[A-Z]/.test(form.password), t('registrationPasswordRuleUppercase')],
+    [/[a-z]/.test(form.password), t('registrationPasswordRuleLowercase')],
+    [/\d/.test(form.password), t('registrationPasswordRuleNumber')],
+  ];
 
   useEffect(() => {
     if (resendCooldown <= 0) return undefined;
@@ -4213,21 +4261,26 @@ function RegisterPage({
     setForm(updatedForm);
     setServerError('');
     setFieldErrors((current) => {
-      const updatedErrors = { ...current, [field]: '' };
-      if (field === 'password' || field === 'confirmPassword') {
-        const confirmPassword = updatedForm.confirmPassword;
-        const confirmError = !confirmPassword
-          ? validationAttempted ? 'registrationConfirmPasswordRequired' : ''
-          : confirmPassword === updatedForm.password ? '' : 'passwordMismatch';
-        updatedErrors.confirmPassword = confirmError ? t(confirmError) : '';
-      }
-      if (field === 'accountType' && validationAttempted) {
-        const roleErrors = validateRegistrationForm(updatedForm);
-        updatedErrors.fullName = roleErrors.fullName ? t(roleErrors.fullName) : '';
-        updatedErrors.email = roleErrors.email ? t(roleErrors.email) : '';
+      const updatedErrors = { ...current };
+      const fieldsToValidate = field === 'password'
+        ? ['password', 'confirmPassword']
+        : field === 'accountType' ? ['accountType', 'fullName'] : [field];
+      const validationErrors = validateRegistrationForm(updatedForm);
+      for (const candidate of fieldsToValidate) {
+        if (touchedFields[candidate] || validationAttempted) {
+          updatedErrors[candidate] = validationErrors[candidate] ? t(validationErrors[candidate]) : '';
+        } else {
+          updatedErrors[candidate] = '';
+        }
       }
       return updatedErrors;
     });
+  }
+
+  function validateField(field) {
+    setTouchedFields((current) => ({ ...current, [field]: true }));
+    const errorKey = validateRegistrationForm(form)[field];
+    setFieldErrors((current) => ({ ...current, [field]: errorKey ? t(errorKey) : '' }));
   }
 
   async function submitRegistration() {
@@ -4320,11 +4373,11 @@ function RegisterPage({
       setBusy(false);
     }
   }
-  return <AuthLayout className="registration-auth-layout" languageSelector={<LanguageSelector/>}><AuthCard className="registration-card">
+  return <AuthLayout className="registration-auth-layout min-h-screen overflow-y-auto px-4 py-8 pb-28 dark:!bg-slate-950 sm:px-6 sm:py-12 sm:pb-16" languageSelector={<LanguageSelector/>}><AuthCard className="registration-card dark:!border-slate-700 dark:!bg-slate-900 dark:!text-slate-100">
     <header className="registration-heading">
       <p className="registration-eyebrow">{t('registrationEyebrow')}</p>
-      <h1>{t('createAccountHeading')}</h1>
-      <p>{t('registrationIntro')}</p>
+      <h1 className="dark:!text-slate-100">{t('createAccountHeading')}</h1>
+      <p className="dark:!text-slate-300">{t('registrationIntro')}</p>
     </header>
     {!registrationEnabled && <div className="alert warning" role="status">{t('publicRegistrationDisabled')}</div>}
     {callbackError && <div className="oauth-callback-notice" role="alert">
@@ -4332,24 +4385,18 @@ function RegisterPage({
         `?oauth=error&reason=${encodeURIComponent(callbackError.reason)}&provider=${encodeURIComponent(callbackError.provider)}`,
         language,
       )}</span>
-      <button type="button" aria-label={t('dismiss')} onClick={() => setCallbackError(null)}>
+      <button className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="button" aria-label={t('dismiss')} onClick={() => setCallbackError(null)}>
         <X size={16} aria-hidden="true" />
       </button>
     </div>}
     {!callbackError && oauthNoticeFromPath(window.location.search, language)
       && <div className="alert error" role="alert">{oauthNoticeFromPath(window.location.search, language)}</div>}
-    {serverError && <div className="alert error registration-server-error" role="alert">
-      <span>{serverError}</span>
-      <button type="button" className="registration-retry" onClick={() => void submitRegistration()} disabled={busy}>
-        {t('tryAgain')}
-      </button>
-    </div>}
     {verificationEmail ? <section className="email-verification-panel">
       <h2>{t('emailVerificationHeading')}</h2>
       <p>{t('emailVerificationSentTo').replace('{email}', verificationEmail)}</p>
       {verificationNotice && <div className="alert success" role="status">{verificationNotice}</div>}
       {verificationError && <div className="alert error" role="alert">{verificationError}</div>}
-      <form onSubmit={submitVerification}>
+      <form onSubmit={submitVerification} className="grid gap-4">
         <label className="field">
           <span>{t('emailVerificationCode')}</span>
           <input name="verificationCode" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))} aria-label={t('emailVerificationCode')} required />
@@ -4358,97 +4405,180 @@ function RegisterPage({
           {busy ? t('emailVerificationChecking') : t('emailVerificationConfirm')}
         </button>
       </form>
-      <button className="text-link registration-resend" type="button" onClick={() => void resendVerification()} disabled={busy || resendCooldown > 0}>
+      <button className="text-link registration-resend min-h-11 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="button" onClick={() => void resendVerification()} disabled={busy || resendCooldown > 0}>
         {busy ? t('emailVerificationResending') : resendCooldown > 0
           ? t('emailVerificationResendCooldown').replace('{seconds}', String(resendCooldown))
           : t('emailVerificationResend')}
       </button>
-    </section> : <form onSubmit={submit} noValidate>
-      <label className="field registration-field registration-full-name">
-        <span>{form.accountType === 'customer'
-          ? <>{t('registrationFullName')} <b aria-hidden="true">*</b></>
-          : t('registrationFullNameOptional')}</span>
-        <input name="fullName" type="text" autoComplete="name" minLength="2" maxLength="160" value={form.fullName} onChange={(e) => updateFormField('fullName', e.target.value)} required={form.accountType === 'customer'} aria-invalid={Boolean(fieldErrors.fullName)} aria-describedby={fieldErrors.fullName ? 'registration-name-error' : undefined} />
-        {fieldErrors.fullName && <small id="registration-name-error" className="field-error" role="alert">{fieldErrors.fullName}</small>}
-      </label>
-      <label className="field registration-field registration-email">
-        <span>{t('registrationEmailAddress')} <b aria-hidden="true">*</b></span>
-        <input name="email" type="email" autoComplete="email" maxLength="254" value={form.email} onChange={(e) => updateFormField('email', e.target.value)} required aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'registration-email-error' : undefined} />
-        {fieldErrors.email && <small id="registration-email-error" className="field-error" role="alert">{fieldErrors.email}</small>}
-      </label>
-      <label className="field registration-field registration-phone">
-        <span>{t('registrationPhoneLabel')} <b aria-hidden="true">*</b></span>
-        <input name="phone" type="tel" autoComplete="tel" inputMode="tel" maxLength="24" placeholder={t('registrationPhonePlaceholder')} value={form.phone} onChange={(e) => updateFormField('phone', e.target.value)} required aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? 'registration-phone-error' : undefined} />
-        {fieldErrors.phone && <small id="registration-phone-error" className="field-error" role="alert">{fieldErrors.phone}</small>}
-      </label>
-      <fieldset className="registration-account-type">
-        <legend>{t('accountType')}</legend>
-        <div className="registration-account-options">
-          <label className="registration-account-option">
-            <input type="radio" name="accountType" value="customer" checked={form.accountType === 'customer'} onChange={(e) => updateFormField('accountType', e.target.value)} />
-            <UserRound size={18} aria-hidden="true"/>
-            <span>{t('customerRole')}</span>
-          </label>
-          <label className="registration-account-option">
-            <input type="radio" name="accountType" value="provider" checked={form.accountType === 'provider'} onChange={(e) => updateFormField('accountType', e.target.value)} />
-            <BriefcaseBusiness size={18} aria-hidden="true"/>
-            <span>{t('providerRole')}</span>
-          </label>
+    </section> : <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <FormField
+        id="registration-full-name"
+        label={form.accountType === 'customer' ? t('registrationFullName') : t('registrationFullNameOptional')}
+        required={form.accountType === 'customer'}
+        error={fieldErrors.fullName}
+      >
+        <RegistrationInput
+          id="registration-full-name"
+          name="fullName"
+          type="text"
+          autoComplete="name"
+          minLength={2}
+          maxLength={160}
+          value={form.fullName}
+          onChange={(event) => updateFormField('fullName', event.target.value)}
+          onBlur={() => validateField('fullName')}
+          required={form.accountType === 'customer'}
+          error={fieldErrors.fullName}
+        />
+      </FormField>
+      <FormField
+        id="registration-email"
+        label={t('registrationEmailAddress')}
+        required
+        error={fieldErrors.email}
+      >
+        <RegistrationInput
+          id="registration-email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          maxLength={254}
+          value={form.email}
+          onChange={(event) => updateFormField('email', event.target.value)}
+          onBlur={() => validateField('email')}
+          required
+          error={fieldErrors.email}
+        />
+      </FormField>
+      <FormField
+        id="registration-phone"
+        label={t('registrationPhoneLabel')}
+        required
+        error={fieldErrors.phone}
+        className="sm:col-span-2"
+      >
+        <RegistrationInput
+          id="registration-phone"
+          name="phone"
+          type="tel"
+          autoComplete="tel"
+          inputMode="tel"
+          maxLength={24}
+          placeholder={t('registrationPhonePlaceholder')}
+          value={form.phone}
+          onChange={(event) => updateFormField('phone', event.target.value)}
+          onBlur={() => validateField('phone')}
+          required
+          error={fieldErrors.phone}
+        />
+      </FormField>
+      <fieldset className="min-w-0 sm:col-span-2">
+        <legend className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">{t('accountType')}</legend>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <RoleRadio
+            id="registration-role-customer"
+            name="accountType"
+            value="customer"
+            checked={form.accountType === 'customer'}
+            onChange={(event) => updateFormField('accountType', event.target.value)}
+            label={t('customerRole')}
+            Icon={UserRound}
+          />
+          <RoleRadio
+            id="registration-role-provider"
+            name="accountType"
+            value="provider"
+            checked={form.accountType === 'provider'}
+            onChange={(event) => updateFormField('accountType', event.target.value)}
+            label={t('providerRole')}
+            Icon={BriefcaseBusiness}
+          />
         </div>
       </fieldset>
-      <div className="registration-password-field">
-        <PasswordField
+      <FormField
+        id="registration-password"
+        label={t('password')}
+        required
+        error={fieldErrors.password}
+      >
+        <PasswordInput
+          id="registration-password"
           name="password"
-          label={t('password')}
           value={form.password}
           autoComplete="new-password"
-          language={language}
           placeholder={t('passwordPlaceholder')}
-          minLength={8}
-          maxLength={72}
-          describedBy={fieldErrors.password ? 'registration-password-error' : undefined}
-          invalid={Boolean(fieldErrors.password)}
-          onChange={(e) => updateFormField('password', e.target.value)}
+          error={fieldErrors.password}
+          showLabel={t('showPassword')}
+          hideLabel={t('hidePassword')}
+          onChange={(event) => updateFormField('password', event.target.value)}
+          onBlur={() => validateField('password')}
         />
-        {fieldErrors.password && <p id="registration-password-error" className="field-error" role="alert">{fieldErrors.password}</p>}
-        <p className="registration-password-hint">{t('registrationPasswordHint')}</p>
-        {form.password && <div className={`password-strength registration-password-strength strength-${strengthLevel.toLowerCase()}`} role="meter" aria-label={t('passwordStrength')} aria-valuemin={0} aria-valuemax={5} aria-valuenow={strength} aria-valuetext={t(`strength${strengthLevel}`)}>
-          <span>{t('passwordStrength')}</span>
-          <span className="registration-strength-meter" aria-hidden="true">
-            {Array.from({ length: 5 }, (_, index) => <i key={index} className={index < strength ? 'active' : ''}/>)}
-          </span>
-          <strong>{t(`strength${strengthLevel}`)}</strong>
-        </div>}
-      </div>
-      <div className="registration-confirm-field">
-        <PasswordField
+        <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">{t('registrationPasswordHint')}</p>
+        <ul className="mt-2 grid gap-1 text-xs" aria-label={t('passwordStrength')}>
+          {passwordRules.map(([passed, label]) => (
+            <li key={label} className={passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-600 dark:text-gray-300'}>
+              <span className="mr-2 font-bold" aria-hidden="true">{passed ? '✓' : '○'}</span>{label}
+            </li>
+          ))}
+        </ul>
+      </FormField>
+      <FormField
+        id="registration-confirm-password"
+        label={t('confirmPassword')}
+        required
+        error={fieldErrors.confirmPassword}
+      >
+        <PasswordInput
+          id="registration-confirm-password"
           name="confirmPassword"
-          label={t('confirmPassword')}
           value={form.confirmPassword}
           autoComplete="new-password"
-          language={language}
           placeholder={t('confirmPassword')}
-          minLength={8}
-          maxLength={72}
-          describedBy={fieldErrors.confirmPassword ? 'registration-confirm-password-error' : undefined}
-          invalid={Boolean(fieldErrors.confirmPassword)}
-          onChange={(e) => updateFormField('confirmPassword', e.target.value)}
+          error={fieldErrors.confirmPassword}
+          showLabel={t('showPassword')}
+          hideLabel={t('hidePassword')}
+          onChange={(event) => updateFormField('confirmPassword', event.target.value)}
+          onBlur={() => validateField('confirmPassword')}
         />
-        {fieldErrors.confirmPassword && <p id="registration-confirm-password-error" className="field-error" role="alert">{fieldErrors.confirmPassword}</p>}
         {form.confirmPassword && form.confirmPassword === form.password && !fieldErrors.confirmPassword
-          && <p className="field-success" role="status"><Check size={14} aria-hidden="true"/>{t('passwordsMatch')}</p>}
+          && <p className="mt-1 flex items-center gap-1 text-sm text-emerald-700 dark:text-emerald-400" role="status"><Check size={14} aria-hidden="true"/>{t('passwordsMatch')}</p>}
+      </FormField>
+      <div className="sm:col-span-2">
+        <label htmlFor="registration-terms" className="flex min-h-11 items-start gap-3 text-sm leading-6 text-slate-700 dark:text-slate-200">
+          <input
+            id="registration-terms"
+            name="acceptedTerms"
+            type="checkbox"
+            checked={form.acceptedTerms}
+            onChange={(event) => updateFormField('acceptedTerms', event.target.checked)}
+            onBlur={() => validateField('acceptedTerms')}
+            aria-invalid={Boolean(fieldErrors.acceptedTerms)}
+            aria-describedby={fieldErrors.acceptedTerms ? 'registration-terms-error' : undefined}
+            required
+            className="mt-1 h-5 w-5 shrink-0 rounded accent-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          />
+          <span>
+            {t('termsAcceptancePrefix')}
+            <a href="/terms" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-indigo-700 underline decoration-indigo-400 underline-offset-2 hover:text-indigo-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-300 dark:hover:text-indigo-200">
+              {t('termsConditions')}
+            </a>
+            {t('termsAcceptanceSuffix')}
+          </span>
+        </label>
+        {fieldErrors.acceptedTerms && <p id="registration-terms-error" className="mt-1 text-sm text-red-600 dark:text-red-400" role="alert">{fieldErrors.acceptedTerms}</p>}
       </div>
-      <label className="registration-terms field">
-        <input name="acceptedTerms" type="checkbox" checked={form.acceptedTerms} onChange={(e) => updateFormField('acceptedTerms', e.target.checked)} aria-invalid={Boolean(fieldErrors.acceptedTerms)} aria-describedby={fieldErrors.acceptedTerms ? 'registration-terms-error' : undefined} required />
-        <span className="registration-terms-copy">{t('acceptTerms')}</span>
-        {fieldErrors.acceptedTerms && <small id="registration-terms-error" className="field-error" role="alert">{fieldErrors.acceptedTerms}</small>}
-      </label>
-      <button className="button login-button" type="submit" disabled={busy || !registrationEnabled}>
+      {serverError && <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between" role="alert">
+        <span>{serverError}</span>
+        <button type="button" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-current px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" onClick={() => void submitRegistration()} disabled={busy}>
+          {t('tryAgain')}
+        </button>
+      </div>}
+      <button className="button login-button min-h-12 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:col-span-2" type="submit" disabled={busy || !registrationEnabled || !registrationValid} aria-busy={busy}>
         {busy && <span className="registration-spinner" aria-hidden="true" />}
         {busy ? t('creatingAccount') : t('registerNow')}
       </button>
     </form>}
-    <div className="registration-login-link"><span>{t('alreadyHaveAccount')}</span><button type="button" onClick={() => navigateBrowserPath('/login')}>{t('loginHere')}</button></div>
+    <div className="registration-login-link"><span>{t('alreadyHaveAccount')}</span><button className="inline-flex min-h-11 items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="button" onClick={() => navigateBrowserPath('/login')}>{t('loginHere')}</button></div>
     <div className="auth-home-footer"><AuthHomeLink /></div>
   </AuthCard></AuthLayout>;
 }
@@ -7072,7 +7202,10 @@ export default function App(){
     const params = new URLSearchParams(currentPath.split('?')[1] || '');
     if (params.get('oauth') === 'success') {
       setPlatformSessionHint();
-      void authSessionLoader.load({ force: true });
+      void authSessionLoader.load({
+        force: true,
+        mode: getAuthSessionMode(window.location.pathname),
+      });
     }
   }, [currentPath]);
 
@@ -7096,11 +7229,30 @@ export default function App(){
       } finally {
         setChecking(false);
       }
+    } else if (!shouldProbeAuthSession(window.location.pathname, hasPlatformSessionHint())
+      && new URLSearchParams(window.location.search).get('oauth') !== 'success') {
+      if (authSessionLoader.getSnapshot().status === 'loading') {
+        authSessionLoader.setUnauthenticated();
+      }
+      setChecking(false);
     } else {
-      void authSessionLoader.load();
+      void authSessionLoader.load({
+        mode: getAuthSessionMode(window.location.pathname),
+      });
     }
     return()=>window.removeEventListener('popstate',listener);
   },[resolve]);
+
+  useEffect(() => {
+    const routePath = currentPath.split('?')[0];
+    if (!shouldProbeAuthSession(routePath, hasPlatformSessionHint())) return;
+    if (authSessionLoader.getSnapshot().status === 'authenticated') return;
+    if (isSessionRequiredPath(routePath)) setChecking(true);
+    void authSessionLoader.load({
+      force: true,
+      mode: getAuthSessionMode(routePath),
+    });
+  }, [currentPath]);
 
   useEffect(() => {
     if ((DEMO_AUTH_ENABLED && !hasPlatformSessionHint() && !currentPath.split('?')[0].startsWith('/admin'))
@@ -7163,7 +7315,8 @@ export default function App(){
     setUser(platformUser);setPortal(role);setGlobalError('');setShowLogin(false);
     const continuation = sessionStorage.getItem('eventhub_after_login');
     sessionStorage.removeItem('eventhub_after_login');
-    return { user: platformUser, role, continuation };
+    navigatePublic(continuation || dashboardPathForRole(role));
+    return { user: platformUser, role, continuation, redirected: true };
   }
   async function loginAdministrator(email, password, rememberMe=false) {
     const administrator = await authenticateAdministrator(api, email, password, rememberMe);
@@ -7320,7 +7473,7 @@ export default function App(){
   const vendorRoute = routePath.match(/^\/vendors\/(\d+)$/);
   const customerBookingRoute = routePath.match(/^\/customer\/bookings\/(\d+)$/);
   const roleDashboardRoute = /^\/(customer|provider)\/dashboard(?:\/|$)/.test(routePath);
-  const requiresSession = routePath.startsWith('/admin') || routePath === '/my-bookings' || routePath === '/my-favorites' || isAiChatRoute || roleDashboardRoute || Boolean(customerBookingRoute);
+  const requiresSession = isSessionRequiredPath(routePath);
   const oldProviderRedirects = {
     '/organizer/dashboard': '/provider/dashboard?workspace=events&view=overview',
     '/vendor/dashboard': '/provider/dashboard?workspace=services&view=overview',
@@ -7334,7 +7487,10 @@ export default function App(){
   }
   if (checking && requiresSession) return <SplashScreen label="Checking your session…" />;
   if (requiresSession && !user && ['error', 'rate-limited', 'waking'].includes(authSessionState.status)) {
-    return <SessionRecoveryPage sessionState={authSessionState}/>;
+    return <SessionRecoveryPage
+      sessionState={authSessionState}
+      sessionMode={getAuthSessionMode(routePath)}
+    />;
   }
   if (routePath === '/admin/login') {
     if (user) {

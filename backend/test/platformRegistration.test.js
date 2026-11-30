@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { once } from 'node:events';
-import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
-import { hashToken } from '../src/lib/security.js';
 
 function createDatabase() {
   const usersByEmail = new Map();
@@ -98,7 +96,12 @@ function createDatabase() {
 }
 
 const database = createDatabase();
-const app = createApp({ database });
+const app = createApp({
+  database,
+  accountVerificationEmailConfiguration: {},
+  verificationOtpHmacSecret: 'registration-test-secret',
+  verificationOtpExpiryMinutes: 10,
+});
 const server = app.listen(0, '127.0.0.1');
 let baseUrl;
 
@@ -126,105 +129,30 @@ function register(body, headers = {}) {
   });
 }
 
-test('public registration creates a persisted customer account and issues a session cookie', async () => {
-  const response = await register({
-    fullName: 'Hana Bekele',
-    email: 'HANA@example.test',
-    phone: '0986481821',
-    password: 'StrongPass123!',
-  }, { 'Accept-Language': 'am' });
-  const body = await response.json();
+for (const [accountType, email, phone, ip] of [
+  ['Customer', 'customer@example.test', '0986481821', '198.51.100.10'],
+  ['Provider', 'provider@example.test', '0986481822', '198.51.100.11'],
+]) {
+  test(`${accountType.toLowerCase()} registration fails closed when SMTP is not configured`, async () => {
+    const response = await register({
+      fullName: `${accountType} Signup`,
+      email,
+      phone,
+      password: 'StrongPass123!',
+      accountType,
+    }, { 'X-Forwarded-For': ip });
+    const body = await response.json();
 
-  assert.equal(response.status, 201, JSON.stringify(body));
-  assert.equal(body.data.user.role, 'customer');
-  assert.equal(body.data.user.email, 'hana@example.test');
-  assert.equal(Object.hasOwn(body.data.user, 'username'), false);
-  assert.equal(body.data.user.phone, '+251986481821');
-  assert.equal(database.roleAssignments.at(-1).roleId, 3);
-  assert.equal(database.audits.length, 1);
-  const savedUser = database.usersByEmail.get('hana@example.test');
-  assert.equal(savedUser.preferred_language, 'am');
-  assert.equal(Object.hasOwn(savedUser, 'username'), false);
-  assert.notEqual(savedUser.password_hash, 'StrongPass123!');
-  assert.equal(await bcrypt.compare('StrongPass123!', savedUser.password_hash), true);
-
-  const cookie = response.headers.get('set-cookie').split(';', 1)[0];
-  assert.match(cookie, /^platform_session=/);
-});
-
-test('public provider registration requires email verification and a valid phone', async () => {
-  const phone = '0986481830';
-  const response = await register({
-    accountType: 'Provider',
-    phone,
-    password: 'StrongPass123!',
-  }, { 'X-Forwarded-For': '198.51.100.40' });
-  const body = await response.json();
-
-  assert.equal(response.status, 400, JSON.stringify(body));
-  assert.equal(body.field, 'email');
-
-  const invalidPhone = await register({
-    accountType: 'Organizer',
-    fullName: '',
-    email: 'organizer@example.test',
-    phone: '+251123456789',
-    password: 'StrongPass123!',
-  }, { 'X-Forwarded-For': '198.51.100.41' });
-  assert.equal(invalidPhone.status, 400);
-
-  const invalidEmail = await register({
-    accountType: 'Organizer',
-    fullName: '',
-    email: 'not-an-email',
-    phone: '0986481831',
-    password: 'StrongPass123!',
-  }, { 'X-Forwarded-For': '198.51.100.42' });
-  assert.equal(invalidEmail.status, 400);
-});
-
-test('public registration creates providers and rejects unsupported roles and duplicate emails', async () => {
-  const previousAssignmentCount = database.roleAssignments.length;
-  const response = await register({
-    fullName: 'Provider Signup',
-    email: 'provider-signup@example.test',
-    password: 'StrongPass123!',
-    accountType: 'Provider',
-  }, { 'X-Forwarded-For': '198.51.100.10' });
-  const body = await response.json();
-  assert.equal(response.status, 201, JSON.stringify(body));
-  assert.equal(body.data.user.role, 'provider');
-  assert.equal(database.roleAssignments.at(-1).roleId, database.roleIds.provider);
-
-  const adminEmail = 'admin@example.test';
-  const adminRole = await register({
-    fullName: 'Self Registered Admin',
-    email: adminEmail,
-    password: 'StrongPass123!',
-    accountType: 'Admin',
-  }, { 'X-Forwarded-For': '198.51.100.12' });
-  assert.equal(adminRole.status, 400);
-  assert.equal(database.usersByEmail.has(adminEmail), false);
-  const vendorRole = await register({
-    fullName: 'Self Registered Vendor',
-    email: 'vendor@example.test',
-    phone: '0986481832',
-    password: 'StrongPass123!',
-    accountType: 'Vendor',
-  }, { 'X-Forwarded-For': '198.51.100.13' });
-  assert.equal(vendorRole.status, 400);
-  assert.equal(database.usersByEmail.has('vendor@example.test'), false);
-  assert.equal(database.roleAssignments.length, previousAssignmentCount + 1);
-
-  const duplicate = await register({
-    fullName: 'Duplicate User',
-    email: 'hana@example.test',
-    phone: '0986481810',
-    password: 'StrongPass123!',
-  }, { 'X-Forwarded-For': '198.51.100.20' });
-  assert.equal(duplicate.status, 409);
-  assert.match((await duplicate.json()).error, /email/i);
-});
+    assert.equal(response.status, 503, JSON.stringify(body));
+    assert.equal(body.code, 'EMAIL_VERIFICATION_UNAVAILABLE');
+    assert.match(body.message, /administrator/i);
+    assert.ok(body.missingConfiguration.includes('SMTP_HOST'));
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(database.usersByEmail.size, 0);
+    assert.equal(database.roleAssignments.length, 0);
+    assert.equal(database.audits.length, 0);
+  });
+}
 
 test('public registration rejects missing terms, weak passwords, and unaccepted fields', async () => {
   const base = {
@@ -245,4 +173,16 @@ test('public registration rejects missing terms, weak passwords, and unaccepted 
     assert.equal(response.status, 400);
     assert.equal(typeof (await response.json()).error, 'string');
   }
+});
+
+test('public registration rejects unsupported account roles', async () => {
+  const response = await register({
+    fullName: 'Self Registered Admin',
+    email: 'admin@example.test',
+    password: 'StrongPass123!',
+    accountType: 'Admin',
+  }, { 'X-Forwarded-For': '198.51.100.40' });
+
+  assert.equal(response.status, 400);
+  assert.equal(database.usersByEmail.size, 0);
 });

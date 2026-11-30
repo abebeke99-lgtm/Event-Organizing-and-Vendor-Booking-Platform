@@ -65,7 +65,7 @@ export function createPostgresAdminSettingsRouter({
   }
   const router = Router();
 
-  router.get('/email-verification-status', requirePermission('system.settings.manage'), (_req, res) => {
+  router.get('/settings/email-verification-status', requirePermission('system.settings.manage'), (_req, res) => {
     const configuration = emailVerificationConfiguration();
     return res.json({ emailVerificationConfigured: configuration.configured });
   });

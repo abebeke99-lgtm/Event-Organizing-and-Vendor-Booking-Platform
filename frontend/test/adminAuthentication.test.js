@@ -26,6 +26,7 @@ const registerSource = appSource.slice(
   appSource.indexOf('function ForgotPasswordPage('),
 );
 const registrationValidationSource = await readFile(new URL('../src/registrationValidation.js', import.meta.url), 'utf8');
+const registrationComponentsSource = await readFile(new URL('../src/components/RegistrationFormFields.jsx', import.meta.url), 'utf8');
 const forgotPasswordSource = appSource.slice(
   appSource.indexOf('function ForgotPasswordPage('),
   appSource.indexOf('function SetPasswordPage('),
@@ -245,18 +246,18 @@ test('unified login includes localization without quick logins or developer cred
 
 test('registration uses the shared layout with public roles and secure password confirmation', () => {
   assert.match(registerSource, /languageSelector=\{<LanguageSelector\/>\}/);
-  assert.match(registerSource, /className="registration-auth-layout"/);
+  assert.match(registerSource, /className="registration-auth-layout\s/);
   assert.doesNotMatch(registerSource, /t\('registerAsRole'\)/);
   assert.match(registerSource, /noValidate/);
   assert.match(registrationValidationSource, /email: !email/);
   assert.match(registrationValidationSource, /validEmailRequired/);
-  assert.match(registerSource, /minLength=\{8\}/);
-  assert.match(registerSource, /maxLength=\{72\}/);
+  assert.match(registrationComponentsSource, /minLength = 8/);
+  assert.match(registrationComponentsSource, /maxLength = 72/);
   assert.match(registrationValidationSource, /registrationPasswordRequired/);
   assert.match(registrationValidationSource, /registrationPasswordMinimum/);
   assert.match(registerSource, /accountType:\s*'customer'/);
-  assert.match(registerSource, /name="accountType" value="customer"/);
-  assert.match(registerSource, /name="accountType" value="provider"/);
+  assert.match(registerSource, /name="accountType"[\s\S]*value="customer"/);
+  assert.match(registerSource, /name="accountType"[\s\S]*value="provider"/);
   assert.doesNotMatch(registerSource, /value="(?:organizer|vendor|admin)"/);
   assert.match(registerSource, /name="confirmPassword"/);
   assert.match(registrationValidationSource, /registrationConfirmPasswordRequired/);
@@ -265,7 +266,7 @@ test('registration uses the shared layout with public roles and secure password 
   assert.match(registrationValidationSource, /registrationPasswordMinimum/);
   assert.match(registrationValidationSource, /registrationPasswordTooLong/);
   assert.doesNotMatch(registerSource, /\/\[\^A-Za-z0-9\]\//);
-  assert.match(registerSource, /disabled=\{busy \|\| !registrationEnabled\}/);
+  assert.match(registerSource, /disabled=\{busy \|\| !registrationEnabled \|\| !registrationValid\}/);
   assert.match(registerSource, /registration-login-link/);
 });
 

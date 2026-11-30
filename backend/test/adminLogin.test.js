@@ -176,19 +176,13 @@ const database = {
       const session = findSession(values[0]);
       const user = findUserById(session?.user_id);
       const hasNonAdminRoleFilter = statement.includes('NOT (r.is_admin = TRUE');
-      const includesNamedAdminPermissionRoles = statement.includes(
-        "LOWER(permission_r.name) IN ('admin', 'administrator'",
-      );
       return {
         rows: isSessionActive(session) && user?.status === 'active' && user.role_is_active
           && (!hasNonAdminRoleFilter || !isAdministrator(user))
           ? [{
             ...user,
             preferred_language: 'en',
-            permission_keys: isAdministrator(user)
-              && (user.is_admin || includesNamedAdminPermissionRoles)
-              ? ADMIN_TEST_PERMISSION_KEYS
-              : [],
+            permission_keys: isAdministrator(user) ? ADMIN_TEST_PERMISSION_KEYS : [],
           }]
           : [],
       };

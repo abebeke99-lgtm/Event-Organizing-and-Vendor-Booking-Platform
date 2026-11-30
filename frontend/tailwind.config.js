@@ -1,5 +1,6 @@
 ﻿/** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: ['selector', '[data-theme="dark"]'],
   corePlugins: { preflight: false },
   content: ['./index.html', './src/**/*.{js,jsx,ts,tsx}'],
   safelist: [

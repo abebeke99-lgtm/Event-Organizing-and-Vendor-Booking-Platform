@@ -102,28 +102,31 @@ test('registration is responsive and completes the email verification workflow',
   const languageSelector = page.locator('.auth-layout-language select');
   await languageSelector.selectOption('am');
   await expect(page.locator('.registration-heading .registration-eyebrow')).not.toHaveText('JOIN EVENTHUB');
-  await expect(page.locator('.registration-card .registration-terms-copy')).not.toHaveText('I agree to the Terms and Conditions.');
+  await expect(page.locator('label[for="registration-terms"]')).toHaveText('በውሎች እና ሁኔታዎች እስማማለሁ።');
   await languageSelector.selectOption('en');
 
   const password = page.getByRole('textbox', { name: 'Password', exact: true });
+  const passwordLengthRule = page.getByRole('list', { name: 'Password strength' }).getByText('At least 8 characters');
   await password.fill('a');
-  await expect(page.getByRole('meter', { name: 'Password strength' })).toHaveAttribute('aria-valuetext', 'Weak');
+  await expect(passwordLengthRule).toHaveClass(/text-gray-600/);
   await password.fill('Abcd1234');
-  await expect(page.getByRole('meter', { name: 'Password strength' })).toHaveAttribute('aria-valuetext', 'Good');
+  await expect(passwordLengthRule).toHaveClass(/text-emerald-700/);
   await page.getByRole('button', { name: 'Show password' }).first().click();
   await expect(password).toHaveAttribute('type', 'text');
   await page.getByRole('button', { name: 'Hide password' }).first().click();
   await expect(password).toHaveAttribute('type', 'password');
 
-  await page.getByLabel('Provider', { exact: true }).check();
+  await page.locator('label[for="registration-role-provider"]').click();
   await page.getByLabel('Email Address').fill('new-user@example.test');
   await page.getByLabel('Phone Number').fill('0986481999');
   await password.fill('StrongPass123!');
-  await page.getByRole('textbox', { name: 'Confirm password', exact: true }).fill('StrongPass123');
-  await page.getByRole('button', { name: 'Register Now' }).click();
+  const confirmPassword = page.getByRole('textbox', { name: 'Confirm password', exact: true });
+  await confirmPassword.fill('StrongPass123');
+  await confirmPassword.blur();
   await expect(page.getByText('Passwords do not match.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Register Now' })).toBeDisabled();
   await expect(page.locator('.email-verification-panel')).toHaveCount(0);
-  await page.getByRole('textbox', { name: 'Confirm password', exact: true }).fill('StrongPass123!');
+  await confirmPassword.fill('StrongPass123!');
   await page.getByLabel('I agree to the Terms and Conditions.').check();
   await page.getByRole('button', { name: 'Register Now' }).click();
 

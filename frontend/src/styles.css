@@ -146,7 +146,6 @@ html,body{overflow-x:clip}
 .login-account-links .text-link:hover{color:#184d7a;text-decoration:underline}
 .login-account-links .text-link:focus-visible{outline:3px solid rgba(32,99,155,.18);outline-offset:3px;border-radius:3px}
 .login-card .auth-brand-logo{width:min(170px,100%);height:92px}
-.registration-card form{display:grid;gap:16px}
 .registration-card .email-verification-panel{display:grid;gap:14px}
 .registration-card .email-verification-panel h2,.registration-card .email-verification-panel p{margin:0}
 .registration-card .email-verification-panel .login-button{width:100%}
@@ -159,17 +158,6 @@ html,body{overflow-x:clip}
 .registration-card .field input,.registration-card .field select,.registration-card .password-input-wrap{min-width:0}
 .registration-password-field{display:grid;gap:8px;min-width:0}
 .registration-password-field .field{margin:0}
-.registration-card .registration-terms.field{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.registration-card .registration-terms input[type="checkbox"]{flex:0 0 16px;width:16px;min-height:16px;margin:0;accent-color:#20639b}
-.registration-card .registration-terms-copy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.registration-card .registration-terms a{color:#20639b}
-.registration-card .registration-terms>.field-error{flex:1 0 100%}
-.registration-card .password-strength{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:18px;margin:0;color:#52637b;font-size:12px;line-height:1.4;white-space:nowrap}
-.registration-card .password-strength strong{text-align:right}
-.registration-card .password-strength progress{width:76px;height:7px}
-.registration-card .registration-server-error{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.registration-card .registration-retry{flex:0 0 auto;padding:4px 8px;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;font-size:12px;font-weight:700}
-.registration-card .registration-retry:disabled{opacity:.6;cursor:not-allowed}
 .registration-spinner{display:inline-block;width:15px;height:15px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:registration-spinner-rotate .7s linear infinite;vertical-align:-3px}
 @keyframes registration-spinner-rotate{to{transform:rotate(360deg)}}
 .registration-card .registration-confirm-field .password-visibility{top:50%;transform:translateY(-50%)}
@@ -3096,22 +3084,6 @@ html[data-theme="dark"] .skip-to-content{background:#142238;color:#e4ebf6}
 .registration-heading .registration-eyebrow{margin:0 0 6px;color:#4f46c7;font-size:10px;font-weight:800;letter-spacing:.14em}
 .registration-heading h1{margin:0 0 7px!important;color:#12213a!important;font-size:clamp(25px,2.1vw,31px)!important;letter-spacing:-.04em}
 .registration-heading>p:last-child{max-width:420px;margin:0 auto!important;color:#63728a!important;font-size:13px!important;line-height:1.55!important}
-.registration-auth-layout .registration-card>form{
-  display:grid;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  align-items:start;
-  gap:14px 16px;
-}
-.registration-auth-layout .registration-card .registration-full-name,
-.registration-auth-layout .registration-card .registration-email{
-  grid-column:span 1;
-}
-.registration-auth-layout .registration-card .registration-phone,
-.registration-auth-layout .registration-card .registration-account-type,
-.registration-auth-layout .registration-card .registration-terms,
-.registration-auth-layout .registration-card>form>.login-button{
-  grid-column:1/-1;
-}
 .registration-auth-layout .registration-card .registration-field{gap:6px}
 .registration-auth-layout .registration-card .field>span,
 .registration-auth-layout .registration-card .registration-account-type legend{
@@ -3134,71 +3106,7 @@ html[data-theme="dark"] .skip-to-content{background:#142238;color:#e4ebf6}
   background:#fff;
   box-shadow:0 0 0 3px rgba(79,102,216,.14);
 }
-.registration-account-type{min-width:0;margin:0;padding:0;border:0}
-.registration-account-type legend{margin:0 0 7px;padding:0}
-.registration-account-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.registration-account-option{
-  position:relative;
-  display:flex;
-  min-width:0;
-  min-height:48px;
-  align-items:center;
-  gap:10px;
-  padding:10px 12px;
-  border:1px solid #dbe3ef;
-  border-radius:11px;
-  background:#fff;
-  color:#41516a;
-  font-size:12px;
-  font-weight:700;
-  cursor:pointer;
-  transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease;
-}
-.registration-account-option:hover{border-color:#9cacee;background:#f8f8ff}
-.registration-account-option:has(input:checked){border-color:#5965d8;background:#f2f3ff;color:#353e9c;box-shadow:0 0 0 2px rgba(89,101,216,.09)}
-.registration-account-option input{width:16px;height:16px;flex:0 0 16px;margin:0;accent-color:#514bd0}
-.registration-account-option svg{flex:0 0 auto;color:#514bd0}
-.registration-account-option span{min-width:0;overflow-wrap:anywhere}
 .registration-password-field,.registration-confirm-field{align-content:start;gap:6px}
-.registration-password-hint{margin:0;color:#6b7890;font-size:10px;line-height:1.45}
-.registration-password-strength{
-  display:grid!important;
-  grid-template-columns:minmax(0,1fr) auto auto;
-  align-items:center;
-  gap:10px!important;
-  min-height:22px!important;
-  color:#52637b!important;
-  font-size:11px!important;
-  white-space:normal!important;
-}
-.registration-password-strength strong{font-size:11px}
-.registration-strength-meter{display:flex;gap:3px}
-.registration-strength-meter i{width:17px;height:5px;border-radius:999px;background:#dce3ee}
-.registration-password-strength.strength-weak strong{color:#b42318}
-.registration-password-strength.strength-fair strong{color:#9a5b00}
-.registration-password-strength.strength-good strong{color:#215ea8}
-.registration-password-strength.strength-strong strong{color:#147044}
-.registration-password-strength.strength-weak .registration-strength-meter i.active{background:#c43d43}
-.registration-password-strength.strength-fair .registration-strength-meter i.active{background:#bd7800}
-.registration-password-strength.strength-good .registration-strength-meter i.active{background:#3474c3}
-.registration-password-strength.strength-strong .registration-strength-meter i.active{background:#198754}
-.registration-auth-layout .registration-card .registration-terms.field{
-  align-items:flex-start;
-  gap:9px;
-  margin:0;
-  color:#43536b;
-  font-size:12px;
-  line-height:1.5;
-}
-.registration-auth-layout .registration-card .registration-terms input[type="checkbox"]{
-  width:17px;
-  height:17px;
-  flex:0 0 17px;
-  margin:1px 0 0;
-  accent-color:#4e4bc6;
-}
-.registration-auth-layout .registration-card .registration-terms-copy{display:block;min-width:0}
-.registration-auth-layout .registration-card .registration-terms>.field-error{flex-basis:100%}
 .registration-auth-layout .registration-card .login-button{
   min-height:50px;
   margin:0;
@@ -3213,7 +3121,6 @@ html[data-theme="dark"] .skip-to-content{background:#142238;color:#e4ebf6}
 .registration-auth-layout .registration-card .login-button:focus-visible{outline:3px solid rgba(79,102,216,.35);outline-offset:3px}
 .registration-auth-layout .registration-resend{justify-self:center}
 .registration-auth-layout .registration-resend:disabled{cursor:not-allowed;opacity:.6}
-.registration-auth-layout .registration-server-error{align-items:flex-start}
 .registration-auth-layout .registration-login-link{margin-top:16px}
 .registration-auth-layout .auth-home-footer{margin-top:16px}
 .registration-auth-layout .email-verification-panel .registration-resend{margin:0}
@@ -3224,7 +3131,6 @@ html[data-theme="dark"] .skip-to-content{background:#142238;color:#e4ebf6}
     justify-content:center;
     min-height:100vh;
     min-height:100svh;
-    padding:28px 20px;
   }
   .registration-auth-layout .auth-layout-panel{
     position:fixed;
@@ -3236,7 +3142,7 @@ html[data-theme="dark"] .skip-to-content{background:#142238;color:#e4ebf6}
   .registration-auth-layout .auth-panel-logo,
   .registration-auth-layout .auth-panel-copy,
   .registration-auth-layout .auth-trust-card{display:none}
-  .registration-auth-layout .auth-layout-content{position:relative;width:min(620px,100%);padding:48px 0 0}
+  .registration-auth-layout .auth-layout-content{position:relative;width:min(620px,100%)}
   .registration-auth-layout .registration-card{max-width:620px}
 }
 @media(max-width:760px){
@@ -3247,30 +3153,20 @@ html[data-theme="dark"] .skip-to-content{background:#142238;color:#e4ebf6}
     gap:0;
     min-height:100vh;
     min-height:100svh;
-    padding:18px 14px 28px;
     overflow-y:auto;
   }
   .registration-auth-layout .auth-layout-panel{display:none}
-  .registration-auth-layout .auth-layout-content{width:min(560px,100%);margin:auto;padding:48px 0 0}
+  .registration-auth-layout .auth-layout-content{width:min(560px,100%);margin:auto}
   .registration-auth-layout .registration-card{padding:25px 22px;border-radius:20px}
-  .registration-auth-layout .registration-card>form{grid-template-columns:minmax(0,1fr)}
-  .registration-auth-layout .registration-card>form>*{grid-column:1}
-  .registration-auth-layout .registration-account-options{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:420px){
-  .registration-auth-layout{padding:12px 10px 22px}
   .registration-auth-layout .registration-card{padding:22px 17px;border-radius:18px}
   .registration-heading{margin-bottom:17px}
   .registration-heading .registration-eyebrow{font-size:9px}
   .registration-heading>p:last-child{font-size:12px!important}
-  .registration-auth-layout .registration-account-options{grid-template-columns:minmax(0,1fr)}
-  .registration-auth-layout .registration-account-option{min-height:44px}
-  .registration-strength-meter i{width:13px}
-  .registration-auth-layout .registration-server-error{flex-direction:column}
-  .registration-auth-layout .registration-retry{align-self:flex-end}
 }
 @media(prefers-reduced-motion:reduce){
-  .registration-account-option,.registration-auth-layout .registration-card .field input,
+  .registration-auth-layout .registration-card .field input,
   .registration-auth-layout .registration-card .login-button{transition:none}
 }
 

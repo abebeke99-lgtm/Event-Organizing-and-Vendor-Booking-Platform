@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAuthSessionLoader, getRetryAfterMilliseconds } from '../src/authSession.js';
+import {
+  createAuthSessionLoader,
+  getAuthSessionMode,
+  getRetryAfterMilliseconds,
+  isPublicAuthRoute,
+  isSessionRequiredPath,
+  shouldProbeAuthSession,
+} from '../src/authSession.js';
 import { getAdministratorRouteRedirect } from '../src/adminAuthentication.js';
 
 function httpError(status, properties = {}) {
@@ -54,6 +61,44 @@ test('a refreshed verified administrator session keeps the protected dashboard o
   assert.equal(getAdministratorRouteRedirect('/admin', result.user, result.role), null);
 });
 
+test('administrator session checks skip the platform authentication endpoint', async () => {
+  let platformCalls = 0;
+  const loader = createAuthSessionLoader({
+    async getAdminSession() {
+      return { user: { id: 8, role: 'admin' } };
+    },
+    async getPlatformSession() {
+      platformCalls += 1;
+      throw new Error('The unrelated platform session endpoint must not be called.');
+    },
+  });
+
+  const result = await loader.load({ mode: 'admin' });
+
+  assert.equal(result.status, 'authenticated');
+  assert.equal(result.role, 'admin');
+  assert.equal(platformCalls, 0);
+});
+
+test('platform session checks skip the administrator authentication endpoint', async () => {
+  let adminCalls = 0;
+  const loader = createAuthSessionLoader({
+    async getAdminSession() {
+      adminCalls += 1;
+      throw new Error('The unrelated administrator session endpoint must not be called.');
+    },
+    async getPlatformSession() {
+      return { data: { user: { id: 22, role: 'customer' } } };
+    },
+  });
+
+  const result = await loader.load({ mode: 'platform' });
+
+  assert.equal(result.status, 'authenticated');
+  assert.equal(result.role, 'customer');
+  assert.equal(adminCalls, 0);
+});
+
 test('an unauthenticated administrator 401 resolves to signed-out when no platform cookie exists', async () => {
   let adminCalls = 0;
   let platformCalls = 0;
@@ -73,6 +118,44 @@ test('an unauthenticated administrator 401 resolves to signed-out when no platfo
   assert.deepEqual(result, { status: 'unauthenticated', user: null, role: null });
   assert.equal(adminCalls, 1);
   assert.equal(platformCalls, 1);
+});
+
+test('both expected session probe 401s resolve to a signed-out user without throwing', async () => {
+  const loader = createAuthSessionLoader({
+    async getAdminSession() {
+      throw httpError(401);
+    },
+    async getPlatformSession() {
+      throw httpError(401);
+    },
+  });
+
+  assert.deepEqual(await loader.load(), { status: 'unauthenticated', user: null, role: null });
+});
+
+test('login and registration routes can skip initial session probes', () => {
+  assert.equal(isPublicAuthRoute('/register'), true);
+  assert.equal(isPublicAuthRoute('/login?next=%2Fregister'), true);
+  assert.equal(isPublicAuthRoute('/register/'), true);
+  assert.equal(isPublicAuthRoute('/'), false);
+  assert.equal(isPublicAuthRoute('/admin/login'), true);
+});
+
+test('guest visits only probe sessions on protected routes', () => {
+  assert.equal(shouldProbeAuthSession('/', false), false);
+  assert.equal(shouldProbeAuthSession('/register', false), false);
+  assert.equal(shouldProbeAuthSession('/register', true), false);
+  assert.equal(shouldProbeAuthSession('/login', true), false);
+  assert.equal(shouldProbeAuthSession('/about', false), false);
+  assert.equal(shouldProbeAuthSession('/customer/dashboard', false), true);
+  assert.equal(shouldProbeAuthSession('/admin/login', false), false);
+  assert.equal(shouldProbeAuthSession('/', true), true);
+  assert.equal(isSessionRequiredPath('/my-bookings'), true);
+  assert.equal(isSessionRequiredPath('/admin/login'), false);
+  assert.equal(isSessionRequiredPath('/terms'), false);
+  assert.equal(getAuthSessionMode('/admin/dashboard'), 'admin');
+  assert.equal(getAuthSessionMode('/admin/login'), 'admin');
+  assert.equal(getAuthSessionMode('/customer/dashboard'), 'platform');
 });
 
 test('guest bootstrap confirms there is no platform session when no local hint exists', async () => {

@@ -112,7 +112,8 @@ test('contact directions use configured coordinates and are absent when no offic
     appSource.indexOf('function ContactPage'),
     appSource.indexOf('function AuthHomeLink'),
   );
-  assert.ok(contactPageSource.includes('officeLocationConfigured ? getGoogleMapsLinks(officeLocation)'));
+  assert.ok(contactPageSource.includes('getGoogleMapsLinks(officeLocation)'));
+  assert.ok(contactPageSource.includes("directions: ''"));
   assert.ok(contactPageSource.includes('href={mapsLinks.directions}'));
   assert.ok(contactPageSource.includes('mapsLinks.directions &&'));
   assert.ok(contactPageSource.includes('<OfficeDirections') && contactPageSource.includes('officeLocation={officeLocation}') && contactPageSource.includes('route={directionsRoute}'));

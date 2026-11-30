@@ -1,5 +1,6 @@
 import './lib/environment.js';
 import express from 'express';
+import { resolveOtpEmailSecret } from './lib/passwordResetEmail.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
@@ -102,7 +103,7 @@ export function createApp({
   accountVerificationEmailSender,
   accountVerificationEmailConfiguration,
   verificationOtpGenerator,
-  verificationOtpHmacSecret = process.env.OTP_HMAC_SECRET,
+  verificationOtpHmacSecret = resolveOtpEmailSecret(),
   verificationOtpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES,
   paymentProvider = null,
   paymentProviders = null,
@@ -350,8 +351,15 @@ export function createApp({
       : formatDatabaseError(error);
     const rootError = databaseDialect === 'postgres' ? getPostgresErrorCause(error) : error;
     const databaseErrorCode = typeof rootError?.code === 'string' ? ` [${rootError.code}]` : '';
-    console.error(`Request failed: ${req.method} ${req.originalUrl}${databaseErrorCode}: ${formattedError}`);
-    if (status >= 500) console.error(error.stack || error);
+    const safePath = String(req.path || req.originalUrl || '').split('?')[0];
+    console.error(`Request failed: ${req.method} ${safePath}${databaseErrorCode}: ${formattedError}`);
+    if (status >= 500) {
+      if (process.env.NODE_ENV === 'production') {
+        console.error(`Unhandled request error [${error.code || error.name || 'ERROR'}]`);
+      } else {
+        console.error(error.stack || error);
+      }
+    }
     if (databaseUnavailable) {
       return res.status(503).json({ message: 'Database is waking up, please retry' });
     }

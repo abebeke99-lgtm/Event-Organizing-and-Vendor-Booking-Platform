@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { getAiProviderConfiguration } from './services/aiProvider.js';
 import { getDatabaseDialect, getStartupConfigurationErrors } from './lib/startupConfig.js';
-import { validateEmailVerificationConfiguration } from './lib/passwordResetEmail.js';
+import { closeSmtpTransports, validateEmailVerificationConfiguration } from './lib/passwordResetEmail.js';
 import { inspectExistingEventHubServer } from './lib/devServerGuard.js';
 import { createSocketServer, listenForPostgresNotifications } from './lib/socketServer.js';
 import { createR2Storage } from './lib/r2Storage.js';
@@ -86,6 +86,7 @@ if (errors.length) {
             });
             await stopNotificationListener();
           } finally {
+            closeSmtpTransports();
             storage?.close();
             await pool.end();
           }

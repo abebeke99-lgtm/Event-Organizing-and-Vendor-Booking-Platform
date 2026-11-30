@@ -1,4 +1,30 @@
 import nodemailer from 'nodemailer';
+import { randomUUID } from 'node:crypto';
+import { appLogger } from './appLogger.js';
+
+const SMTP_CONNECTION_TIMEOUT_MS = 10_000;
+const SMTP_GREETING_TIMEOUT_MS = 10_000;
+const SMTP_SOCKET_TIMEOUT_MS = 30_000;
+const SMTP_MAX_SEND_ATTEMPTS = 2;
+const SMTP_RETRY_BASE_DELAY_MS = 200;
+const SMTP_RETRY_MAX_DELAY_MS = 1_000;
+const OTP_SECRET_MIN_BYTES = 32;
+const OTP_SECRET_PLACEHOLDER_PATTERN = /^(?:replace(?:[-_ ]?with)?(?:[-_ ].*)?|your[-_ ].*|placeholder.*|example.*|sample.*|dummy.*|changeme|change[-_ ]?me|test[-_ ]?(?:otp|secret).*|otp[-_ ]?secret[-_ ]?with[-_ ]?at[-_ ]?least.*|x{4,})$/i;
+
+export function isStrongOtpEmailSecret(secret) {
+  const value = typeof secret === 'string' ? secret.trim() : '';
+  if (!value || Buffer.byteLength(value, 'utf8') < OTP_SECRET_MIN_BYTES) return false;
+  if (OTP_SECRET_PLACEHOLDER_PATTERN.test(value)) return false;
+  return new Set(value).size >= 8;
+}
+
+export function resolveOtpEmailSecret(environment = process.env) {
+  const canonical = typeof environment.OTP_EMAIL_SECRET === 'string' ? environment.OTP_EMAIL_SECRET.trim() : '';
+  const legacy = typeof environment.OTP_HMAC_SECRET === 'string' ? environment.OTP_HMAC_SECRET.trim() : '';
+  if (canonical && legacy && canonical !== legacy) return null;
+  const secret = canonical || legacy;
+  return isStrongOtpEmailSecret(secret) ? secret : null;
+}
 
 function isValidSenderAddress(value) {
   const sender = String(value || '').trim();
@@ -32,18 +58,25 @@ export function validateEmailVerificationConfiguration(environment = process.env
   if (!validFrom) invalidVariables.add('SMTP_FROM');
   if (!validSecure || !portSecurityMatches) invalidVariables.add('SMTP_SECURE');
 
-  const smtpConfigured = ![...invalidVariables].some((name) => name.startsWith('SMTP_'));
-  const smtpConfiguration = smtpConfigured ? {
+  const smtpConnectionConfiguration = validHost && validPort && validSecure && portSecurityMatches ? {
     host: SMTP_HOST.trim(),
     port,
     secure,
+  } : null;
+  const smtpAuthenticationConfiguration = smtpConnectionConfiguration && validUser && validPassword ? {
+    ...smtpConnectionConfiguration,
     user: SMTP_USER.trim(),
     password: SMTP_PASSWORD,
+  } : null;
+  const smtpConfiguration = smtpAuthenticationConfiguration && validFrom ? {
+    ...smtpAuthenticationConfiguration,
     from: SMTP_FROM.trim(),
   } : null;
 
-  const otpHmacSecret = environment.OTP_HMAC_SECRET;
-  if (typeof otpHmacSecret !== 'string' || Buffer.byteLength(otpHmacSecret, 'utf8') < 32) {
+  const canonicalOtpSecret = typeof environment.OTP_EMAIL_SECRET === 'string' ? environment.OTP_EMAIL_SECRET.trim() : '';
+  const legacyOtpSecret = typeof environment.OTP_HMAC_SECRET === 'string' ? environment.OTP_HMAC_SECRET.trim() : '';
+  if (!resolveOtpEmailSecret(environment)) invalidVariables.add('OTP_EMAIL_SECRET');
+  if (canonicalOtpSecret && legacyOtpSecret && canonicalOtpSecret !== legacyOtpSecret) {
     invalidVariables.add('OTP_HMAC_SECRET');
   }
   const expiry = String(environment.OTP_EXPIRY_MINUTES || '');
@@ -55,6 +88,8 @@ export function validateEmailVerificationConfiguration(environment = process.env
   return {
     configured: missingOrInvalidVariables.length === 0,
     missingOrInvalidVariables,
+    smtpConnectionConfiguration,
+    smtpAuthenticationConfiguration,
     smtpConfiguration,
   };
 }
@@ -63,21 +98,46 @@ export function getPasswordResetEmailConfig(environment = process.env) {
   return validateEmailVerificationConfiguration(environment).smtpConfiguration;
 }
 
-export function createSmtpTransport(environment = process.env, transportFactory = nodemailer.createTransport) {
-  const config = getPasswordResetEmailConfig(environment);
-  if (!config) throw new Error('SMTP configuration is incomplete or invalid.');
-  return transportFactory({
+function buildSmtpTransportOptions(config, { pool = false, authenticate = true } = {}) {
+  return {
     host: config.host,
     port: config.port,
     secure: config.secure,
     requireTLS: !config.secure,
-    auth: { user: config.user, pass: config.password },
+    ...(authenticate ? { auth: { user: config.user, pass: config.password } } : {}),
     tls: { rejectUnauthorized: true },
-  });
+    connectionTimeout: SMTP_CONNECTION_TIMEOUT_MS,
+    greetingTimeout: SMTP_GREETING_TIMEOUT_MS,
+    socketTimeout: SMTP_SOCKET_TIMEOUT_MS,
+    ...(pool ? { pool: true, maxConnections: 2, maxMessages: 50 } : {}),
+  };
 }
 
-export async function verifySmtpConnection(environment = process.env, transportFactory = nodemailer.createTransport) {
-  const transporter = createSmtpTransport(environment, transportFactory);
+export function createSmtpTransport(
+  environment = process.env,
+  transportFactory = nodemailer.createTransport,
+  { pool = false } = {},
+) {
+  const config = getPasswordResetEmailConfig(environment);
+  if (!config) throw new Error('SMTP configuration is incomplete or invalid.');
+  return transportFactory(buildSmtpTransportOptions(config, { pool }));
+}
+
+export async function verifySmtpConnection(
+  environment = process.env,
+  transportFactory = nodemailer.createTransport,
+  { authenticate = true } = {},
+) {
+  const validation = validateEmailVerificationConfiguration(environment);
+  const config = authenticate
+    ? validation.smtpAuthenticationConfiguration
+    : validation.smtpConnectionConfiguration;
+  if (!config) {
+    throw new Error(authenticate
+      ? 'SMTP connection or authentication configuration is incomplete or invalid.'
+      : 'SMTP host, port, or TLS configuration is incomplete or invalid.');
+  }
+  const transporter = transportFactory(buildSmtpTransportOptions(config, { authenticate }));
   try {
     await transporter.verify();
   } finally {
@@ -85,10 +145,65 @@ export async function verifySmtpConnection(environment = process.env, transportF
   }
 }
 
+function sameSmtpConfiguration(left, right) {
+  return Boolean(left && right)
+    && left.host === right.host
+    && left.port === right.port
+    && left.secure === right.secure
+    && left.user === right.user
+    && left.password === right.password
+    && left.from === right.from;
+}
+
+export function createSmtpTransportPool(transportFactory = nodemailer.createTransport) {
+  let transporter = null;
+  let activeConfiguration = null;
+
+  return {
+    get(environment = process.env) {
+      const configuration = getPasswordResetEmailConfig(environment);
+      if (!configuration) throw new Error('SMTP configuration is incomplete or invalid.');
+      if (!sameSmtpConfiguration(activeConfiguration, configuration)) {
+        transporter?.close();
+        transporter = createSmtpTransport(environment, transportFactory, { pool: true });
+        activeConfiguration = configuration;
+      }
+      return transporter;
+    },
+    close() {
+      transporter?.close();
+      transporter = null;
+      activeConfiguration = null;
+    },
+  };
+}
+
+const sharedSmtpTransportPool = createSmtpTransportPool();
+
+export function closeSmtpTransports() {
+  sharedSmtpTransportPool.close();
+}
+
+export function getSmtpFailureStage(error) {
+  const code = typeof error?.code === 'string' ? error.code : '';
+  if (code === 'EAUTH') return 'authentication';
+  if (['ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL'].includes(code)) return 'dns';
+  if (['ETLS', 'ESOCKET', 'EPROTO', 'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'].includes(code)) {
+    return 'tls';
+  }
+  if (['ECONNECTION', 'ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH'].includes(code)) {
+    return 'network';
+  }
+  return 'unknown';
+}
+
 export function getSmtpDiagnostic(error) {
   const code = typeof error?.code === 'string' ? error.code : '';
   if (code === 'EAUTH') return 'SMTP authentication failed (EAUTH).';
-  if (['ETLS', 'ESOCKET', 'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'].includes(code)) {
+  if (['ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL'].includes(code)) {
+    return 'SMTP host DNS resolution failed.';
+  }
+  if (['ETLS', 'ESOCKET', 'EPROTO', 'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'].includes(code)) {
     return 'SMTP TLS or network negotiation failed.';
   }
   if (['ECONNECTION', 'ETIMEDOUT', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENOTFOUND'].includes(code)) {
@@ -270,23 +385,98 @@ export function buildPasswordSetupEmail({ email, name, setupUrl }, environment =
   };
 }
 
+function isRetryableSmtpError(error) {
+  if (error?.code === 'EAUTH') return false;
+  const responseCode = Number(error?.responseCode);
+  if (responseCode === 421) return true;
+  if (responseCode >= 450 && responseCode < 500) return true;
+
+  const retryableCodes = new Set([
+    'ECONNECTION',
+    'ETIMEDOUT',
+    'ECONNRESET',
+    'EHOSTUNREACH',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+  ]);
+  const retryableCommands = ['CONN', 'EHLO', 'STARTTLS', 'AUTH', 'MAIL FROM', 'RCPT TO'];
+  const command = String(error?.command || '').toUpperCase();
+  return retryableCodes.has(error?.code)
+    && retryableCommands.some((candidate) => command.startsWith(candidate));
+}
+
+function getTransportForSend(environment, transportFactory) {
+  if (transportFactory === nodemailer.createTransport) {
+    return { transporter: sharedSmtpTransportPool.get(environment), closeAfterSend: false };
+  }
+  return {
+    transporter: createSmtpTransport(environment, transportFactory),
+    closeAfterSend: true,
+  };
+}
+
+function addProviderIdempotencyHeader(message, configuration) {
+  if (configuration.host.toLowerCase() !== 'smtp.resend.com') return message;
+  return {
+    ...message,
+    headers: {
+      ...message.headers,
+      'Resend-Idempotency-Key': randomUUID(),
+    },
+  };
+}
+
+export async function sendSmtpMessage(message, recipient, environment, transportFactory) {
+  const configuration = getPasswordResetEmailConfig(environment);
+  if (!configuration) throw new Error('SMTP configuration is incomplete or invalid.');
+  const idempotentMessage = addProviderIdempotencyHeader(message, configuration);
+  const { transporter, closeAfterSend } = getTransportForSend(environment, transportFactory);
+  try {
+    let result;
+    for (let attempt = 1; attempt <= SMTP_MAX_SEND_ATTEMPTS; attempt += 1) {
+      try {
+        result = await transporter.sendMail(idempotentMessage);
+        break;
+      } catch (error) {
+        if (attempt === SMTP_MAX_SEND_ATTEMPTS || !isRetryableSmtpError(error)) throw error;
+        const delayMs = Math.min(
+          SMTP_RETRY_BASE_DELAY_MS * (2 ** (attempt - 1)),
+          SMTP_RETRY_MAX_DELAY_MS,
+        );
+        appLogger.debug('smtp.send.retry', {
+          attempt,
+          nextAttempt: attempt + 1,
+          delayMs,
+          stage: getSmtpFailureStage(error),
+        });
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+
+    const accepted = (result?.accepted || []).some((address) => {
+      const value = typeof address === 'string' ? address : address.address;
+      return String(value || '').toLowerCase() === recipient.toLowerCase();
+    });
+    if (!accepted || result.rejected?.length) {
+      throw new Error('SMTP provider did not accept the recipient.');
+    }
+    return { messageId: result.messageId || null };
+  } finally {
+    if (closeAfterSend) transporter.close?.();
+  }
+}
+
 export async function sendPasswordResetOtpEmail(
   message,
   environment = process.env,
   transportFactory = nodemailer.createTransport
 ) {
-  const transporter = createSmtpTransport(environment, transportFactory);
-  let result;
-  try {
-    result = await transporter.sendMail(buildPasswordResetOtpEmail(message, environment));
-  } finally {
-    transporter.close?.();
-  }
-  const accepted = (result.accepted || []).some((address) => {
-    const value = typeof address === 'string' ? address : address.address;
-    return String(value || '').toLowerCase() === message.email.toLowerCase();
-  });
-  if (!accepted || result.rejected?.length) throw new Error('SMTP provider did not accept the reset email.');
+  await sendSmtpMessage(
+    buildPasswordResetOtpEmail(message, environment),
+    message.email,
+    environment,
+    transportFactory,
+  );
 }
 
 export async function sendAccountVerificationOtpEmail(
@@ -294,18 +484,12 @@ export async function sendAccountVerificationOtpEmail(
   environment = process.env,
   transportFactory = nodemailer.createTransport
 ) {
-  const transporter = createSmtpTransport(environment, transportFactory);
-  let result;
-  try {
-    result = await transporter.sendMail(buildAccountVerificationOtpEmail(message, environment));
-  } finally {
-    transporter.close?.();
-  }
-  const accepted = (result.accepted || []).some((address) => {
-    const value = typeof address === 'string' ? address : address.address;
-    return String(value || '').toLowerCase() === message.email.toLowerCase();
-  });
-  if (!accepted || result.rejected?.length) throw new Error('SMTP provider did not accept the verification email.');
+  await sendSmtpMessage(
+    buildAccountVerificationOtpEmail(message, environment),
+    message.email,
+    environment,
+    transportFactory,
+  );
 }
 
 export async function sendPasswordChangedEmail(
@@ -313,18 +497,12 @@ export async function sendPasswordChangedEmail(
   environment = process.env,
   transportFactory = nodemailer.createTransport
 ) {
-  const transporter = createSmtpTransport(environment, transportFactory);
-  let result;
-  try {
-    result = await transporter.sendMail(buildPasswordChangedEmail(message, environment));
-  } finally {
-    transporter.close?.();
-  }
-  const accepted = (result.accepted || []).some((address) => {
-    const value = typeof address === 'string' ? address : address.address;
-    return String(value || '').toLowerCase() === message.email.toLowerCase();
-  });
-  if (!accepted || result.rejected?.length) throw new Error('SMTP provider did not accept the password-change email.');
+  await sendSmtpMessage(
+    buildPasswordChangedEmail(message, environment),
+    message.email,
+    environment,
+    transportFactory,
+  );
 }
 
 export async function sendPasswordSetupEmail(
@@ -332,16 +510,10 @@ export async function sendPasswordSetupEmail(
   environment = process.env,
   transportFactory = nodemailer.createTransport
 ) {
-  const transporter = createSmtpTransport(environment, transportFactory);
-  let result;
-  try {
-    result = await transporter.sendMail(buildPasswordSetupEmail(message, environment));
-  } finally {
-    transporter.close?.();
-  }
-  const accepted = (result.accepted || []).some((address) => {
-    const value = typeof address === 'string' ? address : address.address;
-    return String(value || '').toLowerCase() === message.email.toLowerCase();
-  });
-  if (!accepted || result.rejected?.length) throw new Error('SMTP provider did not accept the password setup email.');
+  await sendSmtpMessage(
+    buildPasswordSetupEmail(message, environment),
+    message.email,
+    environment,
+    transportFactory,
+  );
 }

@@ -11,6 +11,7 @@
     "dev:api": "npm --workspace backend run dev",
     "dev:web": "npm --workspace frontend run dev",
     "test:e2e:provider": "playwright test --config frontend/playwright.config.js",
+    "test:e2e:dashboards": "node frontend/scripts/runDashboardTestReport.js",
     "start": "npm --workspace backend start",
     "build": "npm --workspace frontend run build",
     "test": "npm --workspace backend test && npm --workspace frontend test",

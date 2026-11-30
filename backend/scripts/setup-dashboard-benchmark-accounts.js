@@ -50,6 +50,13 @@ try {
   if (!roleIds.has('provider') || !roleIds.has('customer')) {
     throw new Error('Active Provider and Customer roles are required before account setup.');
   }
+  const serviceCategoryResult = await database.runtimeAdapter.query(
+    'SELECT id FROM service_categories WHERE is_active = TRUE ORDER BY id LIMIT 1',
+  );
+  const providerCategoryId = serviceCategoryResult.rows[0]?.id;
+  if (!providerCategoryId) {
+    throw new Error('An active service category is required to provision the Provider benchmark account.');
+  }
 
   const admin = accountByRole.get('admin');
   await provisionAdministrator(database.runtimeAdapter, {
@@ -76,12 +83,17 @@ try {
 
   for (const role of ['provider', 'customer']) {
     const account = accountByRole.get(role);
-    await postJson(baseUrl, '/api/admin/users', {
+    const user = {
       full_name: account.name,
       email: account.email,
       password: account.password,
       role_id: roleIds.get(role),
-    }, adminCookie);
+    };
+    if (role === 'provider') {
+      user.business_name = `${account.name} Test Services`.slice(0, 160);
+      user.category_id = providerCategoryId;
+    }
+    await postJson(baseUrl, '/api/admin/users', user, adminCookie);
   }
 
   for (const account of accounts) {

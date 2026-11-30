@@ -87,11 +87,21 @@ test('Edge opens the login page and redirects unauthenticated dashboard access',
     expect(adminSession.status()).toBe(401);
     expect(platformSession.status()).toBe(401);
 
+    await page.goto('/admin/login');
+    await expect(page.locator('#login-email')).toBeVisible();
+    expect(diagnostics.apiResponses.some((entry) => entry.includes('/api/auth/me')
+      || entry.includes('/api/platform/me'))).toBe(false);
+
+    const beforeProviderRoute = diagnostics.apiResponses.length;
     await page.goto('/provider/dashboard');
     await expect(page.locator('#login-email')).toBeVisible();
     await expect(page).toHaveURL(/\/login(?:\?|$)/);
     await expect(page.locator('.login-form')).toBeVisible();
+    const providerRouteResponses = diagnostics.apiResponses.slice(beforeProviderRoute);
+    expect(providerRouteResponses.some((entry) => entry.includes('/api/platform/me'))).toBe(true);
+    expect(providerRouteResponses.some((entry) => entry.includes('/api/auth/me'))).toBe(false);
 
+    const beforeAdminRoute = diagnostics.apiResponses.length;
     for (const path of ['/api/vendor/services', '/api/platform/organizer/events', '/api/admin/users']) {
       const response = await page.request.get(path);
       diagnostics.apiResponses.push(`${response.status()} ${path}`);
@@ -101,6 +111,9 @@ test('Edge opens the login page and redirects unauthenticated dashboard access',
     await page.goto('/admin/dashboard');
     await expect(page).toHaveURL(/\/admin\/login(?:\?|$)/);
     await expect(page.locator('#login-email')).toBeVisible();
+    const adminRouteResponses = diagnostics.apiResponses.slice(beforeAdminRoute);
+    expect(adminRouteResponses.some((entry) => entry.includes('/api/auth/me'))).toBe(true);
+    expect(adminRouteResponses.some((entry) => entry.includes('/api/platform/me'))).toBe(false);
 
     expect(diagnostics.pageErrors).toEqual([]);
     expect(diagnostics.serverErrors).toEqual([]);
@@ -144,13 +157,15 @@ test('Provider authenticates, retains the session, and logs out', async ({ page,
 
   for (const [capability, path] of [
     ['services', '/api/vendor/services'],
-    ['events', '/api/platform/organizer/events'],
+    ['events', '/api/platform/events/mine'],
+    ['events', '/api/platform/organizer/overview'],
   ]) {
-    if (!sessionUser.providerCapabilities?.[capability]) {
-      const response = await page.request.get(path);
-      diagnostics.apiResponses.push(`${response.status()} ${path}`);
-      expect(response.status(), `Provider without ${capability} capability`).toBe(403);
-    }
+    const response = await page.request.get(path);
+    diagnostics.apiResponses.push(`${response.status()} ${path}`);
+    expect(
+      response.status(),
+      `Provider ${capability} API should reflect the authenticated session capability`,
+    ).toBe(sessionUser.providerCapabilities?.[capability] ? 200 : 403);
   }
 
   const refreshSessionPromise = page.waitForResponse(
@@ -172,7 +187,7 @@ test('Provider authenticates, retains the session, and logs out', async ({ page,
   diagnostics.apiResponses.push(`${adminApiResponse.status()} /api/admin/users`);
   expect(adminApiResponse.status()).toBe(403);
   await page.goto('/admin/dashboard');
-  await expect(page.locator('.danger-card')).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/login(?:\?|$)/);
   await page.goto('/provider/dashboard');
   await expect(page.locator('.provider-dashboard-shell')).toBeVisible();
 
@@ -252,6 +267,7 @@ test('Customer authenticates, retains the session, and cannot access Provider or
   const logoutResponsePromise = page.waitForResponse(
     (response) => isApiResponse(response, '/platform/logout', 'POST'),
   );
+  page.once('dialog', (dialog) => dialog.accept());
   await page.locator('.dashboard-logout').click();
   expect((await logoutResponsePromise).ok()).toBeTruthy();
   await expect(page.locator('#login-email')).toBeVisible();
@@ -302,6 +318,7 @@ test('Admin authenticates, retains the session, and logs out', async ({ page, co
   const logoutResponsePromise = page.waitForResponse(
     (response) => isApiResponse(response, '/auth/logout', 'POST'),
   );
+  page.once('dialog', (dialog) => dialog.accept());
   await page.locator('.admin-sidebar-logout').click();
   expect((await logoutResponsePromise).ok()).toBeTruthy();
   await expect(page.locator('#login-email')).toBeVisible();

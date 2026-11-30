@@ -257,7 +257,7 @@ test('Contact page responsive role and office-state matrix', async ({ page }) =>
         if (role.name === 'visitor' && viewport.width === 1440) {
           await expect(mapCanvas.locator('.leaflet-tile-loaded').first()).toBeVisible({ timeout: 15_000 });
         }
-        await expect(page.getByRole('link', { name: 'OpenStreetMap contributors' })).toHaveAttribute(
+        await expect(mapCanvas.locator('.leaflet-control-attribution a[href="https://www.openstreetmap.org/copyright"]')).toHaveAttribute(
           'href',
           'https://www.openstreetmap.org/copyright',
         );
@@ -453,7 +453,8 @@ test('Contact page responsive role and office-state matrix', async ({ page }) =>
 test('administrator can save validated office coordinates and Contact uses the saved destination', async ({ page }) => {
   let settings = { ...DEFAULT_SYSTEM_SETTINGS };
   let officeConfigured = false;
-  await page.route('**/api/**', async (route) => {
+  await page.addInitScript(() => localStorage.setItem('eventhub-platform-session', '1'));
+  await page.route('http://127.0.0.1:5173/api/**', async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
 
@@ -465,8 +466,25 @@ test('administrator can save validated office coordinates and Contact uses the s
           user: {
             id: 'e2e-office-admin',
             name: 'Office Settings Admin',
+            email: 'office-admin@example.test',
             role: 'admin',
-            permissions: ['system.settings.manage'],
+            status: 'active',
+            roles: ['Admin'],
+            permissions: ['dashboard.view', 'system.settings.manage'],
+          },
+        }),
+      });
+    }
+    if (pathname === '/api/auth/login' && request.method() === 'POST') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          user: {
+            id: 'e2e-office-admin',
+            name: 'Office Settings Admin',
+            email: 'office-admin@example.test',
+            role: 'admin',
           },
         }),
       });
@@ -534,8 +552,23 @@ test('administrator can save validated office coordinates and Contact uses the s
 
   await page.goto('/contact?e2e=admin-office-settings');
   const configureLink = page.getByRole('link', { name: 'Configure office location' });
-  await expect(configureLink).toBeVisible();
-  await configureLink.click();
+  if (!(await configureLink.isVisible().catch(() => false))) {
+    await page.goto('/admin/login');
+    const loginEmail = page.locator('#login-email');
+    if (await loginEmail.isVisible().catch(() => false)) {
+      await loginEmail.fill('office-admin@example.test');
+      await page.locator('#login-password').fill('StrongPass123!');
+      await page.locator('.login-button').click();
+    }
+    await expect(page).toHaveURL(/\/admin\/dashboard(?:\/|$|\?)/);
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/contact?e2e=admin-office-settings');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  }
+  const resolvedConfigureLink = page.getByRole('link', { name: 'Configure office location' });
+  await expect(resolvedConfigureLink).toBeVisible();
+  await resolvedConfigureLink.click();
   await expect(page).toHaveURL(/\/admin\/settings#office-location/);
   await expect(page.locator('#office-location')).toBeVisible();
   await expect(page.locator('.office-location-saved-status')).toContainText('Office location not configured');

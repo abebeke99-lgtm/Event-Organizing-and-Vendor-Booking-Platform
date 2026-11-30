@@ -90,7 +90,6 @@ export default function GoogleOfficeMap({
     setError('');
     const map = L.map(mapElement.current, {
       zoomControl: false,
-      attributionControl: false,
       scrollWheelZoom: true,
       zoomAnimation: true,
       markerZoomAnimation: true,

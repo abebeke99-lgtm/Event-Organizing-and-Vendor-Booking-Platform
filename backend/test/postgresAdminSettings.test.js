@@ -97,11 +97,12 @@ test('email verification status is permission-protected and exposes only a boole
     ));
   });
 
-  const response = await fetch(`${allowed.baseUrl}/email-verification-status`);
+  const response = await fetch(`${allowed.baseUrl}/settings/email-verification-status`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { emailVerificationConfigured: false });
-  assert.equal((await fetch(`${denied.baseUrl}/email-verification-status`)).status, 403);
-  assert.equal((await fetch(`${unauthenticated.baseUrl}/email-verification-status`)).status, 403);
+  assert.equal((await fetch(`${denied.baseUrl}/settings/email-verification-status`)).status, 403);
+  assert.equal((await fetch(`${unauthenticated.baseUrl}/settings/email-verification-status`)).status, 403);
+  assert.equal((await fetch(`${allowed.baseUrl}/email-verification-status`)).status, 404);
 });
 
 test('PostgreSQL admin settings read defaults and configuration with filtered currencies', async (context) => {

@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { getPasswordResetEmailConfig } from './passwordResetEmail.js';
+import { getPasswordResetEmailConfig, sendSmtpMessage } from './passwordResetEmail.js';
 import { loadSystemSettings } from './systemSettings.js';
 
 function buildPlaceholders(count) {
@@ -103,27 +103,18 @@ export function isNotificationEmailConfigured(environment = process.env) {
   return Boolean(getPasswordResetEmailConfig(environment));
 }
 
-export async function sendNotificationEmail({ email, title, message }, environment = process.env) {
+export async function sendNotificationEmail(
+  { email, title, message },
+  environment = process.env,
+  transportFactory = nodemailer.createTransport,
+) {
   const config = getPasswordResetEmailConfig(environment);
   if (!config) throw new Error('Notification email is not configured.');
 
-  const transporter = nodemailer.createTransport({
-    host: config.host,
-    port: config.port,
-    secure: config.secure,
-    requireTLS: !config.secure,
-    auth: { user: config.user, pass: config.password },
-  });
-  const result = await transporter.sendMail({
+  return sendSmtpMessage({
     from: config.from,
     to: email,
     subject: title,
     text: message,
-  });
-  const accepted = (result.accepted || []).some((address) => {
-    const value = typeof address === 'string' ? address : address.address;
-    return String(value || '').toLowerCase() === email.toLowerCase();
-  });
-  if (!accepted || result.rejected?.length) throw new Error('Email provider did not accept the notification.');
-  return { messageId: result.messageId || null };
+  }, email, environment, transportFactory);
 }

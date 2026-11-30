@@ -5,6 +5,7 @@ import { translate } from '../src/language.js';
 
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const languageSource = await readFile(new URL('../src/language.js', import.meta.url), 'utf8');
+const registrationComponentsSource = await readFile(new URL('../src/components/RegistrationFormFields.jsx', import.meta.url), 'utf8');
 const registrationStart = appSource.indexOf('function RegisterPage');
 const registrationEnd = appSource.indexOf('function ForgotPasswordPage', registrationStart);
 const registrationSource = appSource.slice(registrationStart, registrationEnd);
@@ -24,33 +25,43 @@ test('public registration defaults to customer and limits account choices to cus
   assert.deepEqual(fields, ['fullName', 'email', 'phone', 'accountType', 'accountType', 'password', 'acceptedTerms']);
   assert.match(registrationSource, /form\.accountType === 'customer'[\s\S]*registrationFullName/);
   assert.match(registrationSource, /registrationFullNameOptional/);
-  assert.match(registrationSource, /name="fullName" type="text"[\s\S]*required=\{form\.accountType === 'customer'\}/);
+  assert.match(registrationSource, /name="fullName"[\s\S]*type="text"[\s\S]*required=\{form\.accountType === 'customer'\}/);
   assert.match(registrationSource, /form\.accountType === 'customer'[\s\S]*registrationEmailAddress/);
   assert.doesNotMatch(registrationSource, /registrationEmailOptional/);
-  assert.match(registrationSource, /name="email" type="email"[\s\S]*?required/);
+  assert.match(registrationSource, /name="email"[\s\S]*type="email"[\s\S]*?required/);
   assert.match(registrationSource, /registrationPhoneLabel/);
   assert.match(registrationSource, /registrationPhonePlaceholder/);
-  assert.match(registrationSource, /name="phone" type="tel"[\s\S]*?required/);
-  assert.match(registrationSource, /name="acceptedTerms" type="checkbox"[\s\S]*?required/);
+  assert.match(registrationSource, /name="phone"[\s\S]*type="tel"[\s\S]*?required/);
+  assert.match(registrationSource, /name="acceptedTerms"[\s\S]*type="checkbox"[\s\S]*?required/);
   assert.match(registrationSource, /accountType:\s*'customer'/);
-  assert.match(registrationSource, /name="accountType" value="customer"/);
-  assert.match(registrationSource, /name="accountType" value="provider"/);
+  assert.match(registrationSource, /name="accountType"[\s\S]*value="customer"/);
+  assert.match(registrationSource, /name="accountType"[\s\S]*value="provider"/);
   assert.doesNotMatch(registrationSource, /value="(?:organizer|vendor|admin)"/);
   assert.match(registrationSource, /name="confirmPassword"/);
   assert.doesNotMatch(registrationSource, /value="vendor"/);
   assert.match(registrationSource, /acceptedTerms: false/);
   assert.match(registrationSource, /registerNow/);
   assert.match(registrationSource, /alreadyHaveAccount/);
-  assert.match(registrationSource, /<PasswordField[\s\S]*name="password"/);
-  assert.match(registrationSource, /form\.password && <div className=\{`password-strength registration-password-strength/);
-  assert.match(registrationSource, /registration-terms-copy">\{t\('acceptTerms'\)\}<\/span>/);
-  assert.doesNotMatch(registrationSource, /href="\/terms"|t\('termsConditions'\)/);
-  assert.match(registrationSource, /registration-retry/);
+  assert.match(registrationSource, /<PasswordInput[\s\S]*name="password"/);
+  assert.match(registrationSource, /passwordRules\.map/);
+  assert.match(registrationSource, /className="grid grid-cols-1 gap-4 sm:grid-cols-2"/);
+  assert.match(registrationSource, /className="flex min-h-11 items-start gap-3/);
+  assert.match(registrationSource, /href="\/terms" target="_blank" rel="noopener noreferrer"/);
+  assert.match(registrationSource, /disabled=\{busy \|\| !registrationEnabled \|\| !registrationValid\}/);
+  assert.match(registrationSource, /role="alert"/);
+  assert.match(registrationSource, /submitRegistration\(\)\} disabled=\{busy\}/);
   assert.match(registrationSource, /registration-terms-error/);
   assert.match(registrationSource, /issue\.code === 'EMAIL_VERIFICATION_UNAVAILABLE'[\s\S]*?emailVerificationConfigurationMissing/);
   assert.match(registrationSource, /issue\.code === 'EMAIL_DELIVERY_FAILED'[\s\S]*?emailVerificationDeliveryFailed/);
   assert.match(registrationSource, /finally\s*\{\s*setBusy\(false\);\s*\}/);
   assert.doesNotMatch(registrationSource, /OAuthButtons|oauth-divider|oauthSignUp/);
+  assert.match(registrationComponentsSource, /export function FormField/);
+  assert.match(registrationComponentsSource, /export function PasswordInput/);
+  assert.match(registrationComponentsSource, /type="button"[\s\S]*aria-label=\{visible \? hideLabel : showLabel\}/);
+  assert.match(registrationComponentsSource, /setVisible\(\(current\) => !current\)/);
+  assert.match(registrationComponentsSource, /export function RoleRadio/);
+  assert.match(registrationComponentsSource, /className="peer sr-only"/);
+  assert.match(registrationComponentsSource, /peer-checked:border-indigo-600/);
 });
 
 test('public registration submits its default customer role and requires the same server role', () => {
@@ -96,7 +107,7 @@ test('Provider accounts use one capability-aware dashboard with a consolidated s
 });
 
 test('signup and account-created labels are translated in English and Amharic', () => {
-  for (const key of ['createAccountHeading', 'fullName', 'emailAddress', 'registrationFullName', 'registrationEmailAddress', 'registrationFullNameRequired', 'registrationEmailRequired', 'registrationFullNameOptional', 'registrationEmailOptional', 'registrationPhoneLabel', 'registrationPhonePlaceholder', 'phoneNumber', 'accountType', 'customerRole', 'providerRole', 'confirmPassword', 'acceptTerms', 'termsAcceptanceRequired', 'password', 'registerNow', 'tryAgain', 'registrationServerError', 'emailVerificationUnavailable', 'emailVerificationAdminWarning', 'emailVerificationStatusError', 'configureEmailVerification', 'alreadyHaveAccount', 'registrationSuccess', 'registrationDuplicateAccount']) {
+  for (const key of ['createAccountHeading', 'fullName', 'emailAddress', 'registrationFullName', 'registrationEmailAddress', 'registrationFullNameRequired', 'registrationEmailRequired', 'registrationFullNameOptional', 'registrationEmailOptional', 'registrationPhoneLabel', 'registrationPhonePlaceholder', 'phoneNumber', 'accountType', 'customerRole', 'providerRole', 'confirmPassword', 'acceptTerms', 'termsAcceptancePrefix', 'termsAcceptanceSuffix', 'termsAcceptanceRequired', 'password', 'registerNow', 'tryAgain', 'registrationServerError', 'emailVerificationUnavailable', 'emailVerificationAdminWarning', 'emailVerificationStatusError', 'configureEmailVerification', 'alreadyHaveAccount', 'registrationSuccess', 'registrationDuplicateAccount']) {
     assert.ok(translate(key, 'en'), `missing English ${key}`);
     assert.ok(translate(key, 'am'), `missing Amharic ${key}`);
   }
@@ -118,6 +129,10 @@ test('signup and account-created labels are translated in English and Amharic', 
     'acceptTerms',
     'termsAcceptanceRequired',
     'registrationPasswordHint',
+    'registrationPasswordRuleLength',
+    'registrationPasswordRuleUppercase',
+    'registrationPasswordRuleLowercase',
+    'registrationPasswordRuleNumber',
     'emailVerificationConfigurationMissing',
     'emailVerificationDeliveryFailed',
     'emailVerificationHeading',

@@ -44,6 +44,32 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
              AND LOWER(legacy.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer')
          )`
       : '';
+    const directProviderCapability = historyTableExists
+      ? `OR EXISTS (
+           SELECT 1
+           FROM user_roles assignment
+           JOIN roles provider_assignment_role ON provider_assignment_role.id = assignment.role_id
+           WHERE assignment.user_id = u.id
+             AND LOWER(provider_assignment_role.name) = 'provider'
+             AND (
+               NOT EXISTS (
+                 SELECT 1 FROM provider_role_migration_history history
+                 WHERE history.user_id = u.id
+               )
+               OR EXISTS (
+                 SELECT 1 FROM provider_role_migration_history history
+                 WHERE history.user_id = u.id
+                   AND history.provider_assignment_preexisting = TRUE
+               )
+             )
+         )`
+      : `OR EXISTS (
+           SELECT 1
+           FROM user_roles assignment
+           JOIN roles provider_assignment_role ON provider_assignment_role.id = assignment.role_id
+           WHERE assignment.user_id = u.id
+             AND LOWER(provider_assignment_role.name) = 'provider'
+         )`;
     const adminRoleFilter = includeAdmins ? '' : 'AND r.is_admin = FALSE';
     const result = await database.query(
       `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, u.email_verified,
@@ -65,6 +91,7 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
              WHERE legacy_assignment.user_id = u.id AND LOWER(legacy.name) = 'vendor'
            )
             ${vendorRoleHistory}
+              ${directProviderCapability}
           ) AS is_vendor,
          (
            EXISTS (SELECT 1 FROM events e WHERE e.organizer_id = u.id)
@@ -75,6 +102,7 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
                AND LOWER(legacy.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer')
            )
             ${organizerRoleHistory}
+            ${directProviderCapability}
           ) AS is_organizer
        FROM user_sessions s
        JOIN users u ON u.id = s.user_id

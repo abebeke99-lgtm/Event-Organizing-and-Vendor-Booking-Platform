@@ -15,6 +15,11 @@ function createDatabase() {
   const vendorProfiles = [];
   const audits = [];
   const roleNames = new Map([[2, 'customer'], [3, 'provider'], [4, 'vendor'], [5, 'admin'], [6, 'organizer']]);
+  const permissionsByRole = {
+    admin: ['dashboard.view', 'users.manage', 'system.settings.manage'],
+    customer: ['dashboard.view', 'bookings.view_own', 'users.manage'],
+    provider: ['dashboard.view', 'events.view_own', 'services.view', 'system.settings.manage', 'users.manage'],
+  };
   let nextUserId = 1;
   let platformMaintenance = false;
   let loginQueryFailure = null;
@@ -248,6 +253,7 @@ function createDatabase() {
                 role,
                 is_admin: role === 'admin',
                 role_is_active: true,
+                permission_keys: permissionsByRole[role] || [],
               }]
             : [],
           rowCount: user ? 1 : 0,
@@ -270,6 +276,7 @@ function createDatabase() {
                 role,
                 is_admin: role === 'admin',
                 roles: role === 'admin' ? 'Admin' : role,
+                permission_keys: permissionsByRole[assignedRole] || [],
                 vendor_profile_id: null,
                 business_name: null,
                 category_name: null,
@@ -574,6 +581,42 @@ test('verification keeps expiry, five-attempt lockout, and per-email resend limi
     });
     assert.equal(rateLimitedResend.status, 429);
   });
+});
+
+test('account verification codes cannot be reused after successful verification', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = 'single-use-verification@example.test';
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+    accountVerificationEmailConfiguration: testSmtpConfiguration,
+    accountVerificationEmailSender: async () => {},
+    verificationOtpGenerator: () => '123456',
+    verificationOtpHmacSecret: 'test-account-verification-secret-32-bytes',
+    verificationOtpExpiryMinutes: '10',
+  });
+
+  await withTemporaryAuthServer(isolatedApp, async (baseUrl) => {
+    const registration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.227' },
+      body: JSON.stringify(registrationPayload(email, '0986481883')),
+    });
+    assert.equal(registration.status, 202);
+
+    const verification = () => fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.227' },
+      body: JSON.stringify({ email, code: '123456' }),
+    });
+    assert.equal((await verification()).status, 200);
+    assert.equal((await verification()).status, 400);
+  });
+
+  assert.equal(isolatedDatabase.users.get(email).email_verified, true);
+  assert.ok(isolatedDatabase.verificationChallenges.get(
+    isolatedDatabase.users.get(email).id,
+  ).used_at);
 });
 
 test('PostgreSQL session endpoints return an empty session when no cookie is present', async () => {
@@ -1131,4 +1174,55 @@ test('PostgreSQL platform maintenance blocks auth operations but keeps availabil
   } finally {
     database.setPlatformMaintenance(false);
   }
+});
+
+test('provider sessions expose navigation permissions without critical grants', async () => {
+  const isolatedDatabase = createDatabase();
+  const password = 'StrongPass123!';
+  const email = 'provider-permissions@example.test';
+  const provider = {
+    id: 42,
+    full_name: 'Provider Permissions',
+    email,
+    phone: '0986481999',
+    password_hash: await bcrypt.hash(password, 4),
+    digital_id: null,
+    fid_number: null,
+    preferred_language: 'en',
+    status: 'active',
+    email_verified: true,
+  };
+  isolatedDatabase.users.set(email, provider);
+  isolatedDatabase.roleAssignments.push({ userId: provider.id, roleId: 3 });
+  const sessionToken = 'provider-navigation-session';
+  isolatedDatabase.sessions.set(hashToken(sessionToken), {
+    userId: provider.id,
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+  });
+
+  await withTemporaryAuthServer(isolatedApp, async (baseUrl) => {
+    const login = await fetch(`${baseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.240' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(login.status, 200);
+    assert.deepEqual((await login.json()).user.permissions, [
+      'dashboard.view', 'events.view_own', 'services.view',
+    ]);
+
+    const me = await fetch(`${baseUrl}/api/platform/me`, {
+      headers: { Cookie: `platform_session=${sessionToken}` },
+    });
+    assert.equal(me.status, 200);
+    const user = (await me.json()).data.user;
+    assert.equal(user.role, 'provider');
+    assert.deepEqual(user.permissions, [
+      'dashboard.view', 'events.view_own', 'services.view',
+    ]);
+  });
 });

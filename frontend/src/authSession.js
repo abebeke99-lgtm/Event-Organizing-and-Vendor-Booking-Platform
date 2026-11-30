@@ -27,6 +27,30 @@ export function getRetryAfterMilliseconds(value, now = Date.now()) {
 
 export const PLATFORM_SESSION_HINT_KEY = 'eventhub-platform-session';
 
+export function isPublicAuthRoute(path) {
+  const routePath = String(path || '').split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
+  return ['/login', '/register', '/admin/login'].includes(routePath);
+}
+
+export function getAuthSessionMode(path) {
+  const routePath = String(path || '').split(/[?#]/, 1)[0];
+  return routePath.startsWith('/admin') ? 'admin' : 'platform';
+}
+
+export function isSessionRequiredPath(path) {
+  const routePath = String(path || '').split('?')[0];
+  return (routePath.startsWith('/admin') && routePath !== '/admin/login')
+    || ['/my-bookings', '/my-favorites'].includes(routePath)
+    || routePath === '/ai-chat'
+    || /^\/ai-chat\/\d+$/.test(routePath)
+    || /^\/(customer|provider)\/dashboard(?:\/|$)/.test(routePath)
+    || /^\/customer\/bookings\/\d+$/.test(routePath);
+}
+
+export function shouldProbeAuthSession(path, hasSessionHint) {
+  return isSessionRequiredPath(path) || (!isPublicAuthRoute(path) && Boolean(hasSessionHint));
+}
+
 export function hasPlatformSessionHint() {
   try {
     return globalThis.localStorage?.getItem(PLATFORM_SESSION_HINT_KEY) === '1';
@@ -61,7 +85,9 @@ export function createAuthSessionLoader({
 }) {
   let snapshot = { status: 'loading' };
   let inFlight = null;
+  let inFlightMode = null;
   let generation = 0;
+  let loadSequence = 0;
   const listeners = new Set();
 
   function publish(nextSnapshot) {
@@ -80,10 +106,18 @@ export function createAuthSessionLoader({
     }
   }
 
-  async function resolveSession() {
-    const [adminResult, platformResult] = await Promise.allSettled([
-      getSessionWithRetry(getAdminSession),
-      getSessionWithRetry(getPlatformSession),
+  async function settleSessionRequest(getSession) {
+    try {
+      return { status: 'fulfilled', value: await getSessionWithRetry(getSession) };
+    } catch (reason) {
+      return { status: 'rejected', reason };
+    }
+  }
+
+  async function resolveSession(mode) {
+    const [adminResult, platformResult] = await Promise.all([
+      mode === 'platform' ? { status: 'skipped' } : settleSessionRequest(getAdminSession),
+      mode === 'admin' ? { status: 'skipped' } : settleSessionRequest(getPlatformSession),
     ]);
     const adminResponse = adminResult.status === 'fulfilled' ? adminResult.value : null;
     const platformResponse = platformResult.status === 'fulfilled' ? platformResult.value : null;
@@ -124,8 +158,11 @@ export function createAuthSessionLoader({
     return { status: 'unauthenticated', user: null, role: null };
   }
 
-  function load({ force = false } = {}) {
-    if (inFlight) return inFlight;
+  function load({ force = false, mode = 'both' } = {}) {
+    if (!['admin', 'platform', 'both'].includes(mode)) {
+      throw new TypeError('Session mode must be admin, platform, or both.');
+    }
+    if (inFlight && inFlightMode === mode) return inFlight;
     if (snapshot.status === 'rate-limited' && now() < snapshot.retryAt) {
       return Promise.resolve(snapshot);
     }
@@ -134,28 +171,35 @@ export function createAuthSessionLoader({
     }
 
     const currentGeneration = generation;
+    const currentLoadSequence = ++loadSequence;
     publish({ status: 'loading' });
-    const request = resolveSession()
+    const request = resolveSession(mode)
       .then((result) => {
-        if (generation === currentGeneration) publish(result);
+        if (generation === currentGeneration && loadSequence === currentLoadSequence) publish(result);
         return result;
       })
       .finally(() => {
-        if (inFlight === request) inFlight = null;
+        if (inFlight === request) {
+          inFlight = null;
+          inFlightMode = null;
+        }
       });
     inFlight = request;
+    inFlightMode = mode;
     return request;
   }
 
   function setAuthenticated(user, role = user?.role || 'customer') {
     generation += 1;
     inFlight = null;
+    inFlightMode = null;
     publish({ status: 'authenticated', user, role });
   }
 
   function setUnauthenticated() {
     generation += 1;
     inFlight = null;
+    inFlightMode = null;
     publish({ status: 'unauthenticated', user: null, role: null });
   }
 
