@@ -422,6 +422,7 @@ export function createPostgresAuthRouter({
           maintenanceMessage: settings.maintenance_message,
           publicRegistrationEnabled: settings.public_registration_enabled,
           defaultRegistrationRole: settings.default_registration_role,
+          emailVerificationConfigured: getVerificationConfiguration().configured,
           supportEmail: settings.support_email,
           supportPhone: settings.support_phone,
           brandingLogoUrl: settings.branding_logo_url,
@@ -1130,12 +1131,14 @@ export function createPostgresAuthRouter({
       if (!user) {
         return res.status(401).json({ message: 'Invalid username/email or password' });
       }
-      if (user.status !== 'active') {
-        const registrationPendingApproval = user.status === 'pending'
-          && user.registration_review_status === 'pending';
+      const registrationPendingApproval = user.registration_review_status === 'pending'
+        || (user.status === 'pending' && user.registration_review_status == null);
+      if (user.status !== 'active'
+        || registrationPendingApproval
+        || user.registration_review_status === 'rejected') {
         const message = user.registration_review_status === 'rejected'
           ? 'This registration was not approved.'
-          : user.status === 'pending'
+          : registrationPendingApproval
             ? 'This account is pending administrator approval.'
           : 'This account is inactive. Contact support for assistance.';
         return res.status(403).json({
@@ -1304,6 +1307,7 @@ export function createPostgresAuthRouter({
          LEFT JOIN vendor_profiles vp ON vp.user_id = u.id
          LEFT JOIN service_categories sc ON sc.id = vp.category_id
          WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.status = 'active'
+           AND (u.registration_review_status IS NULL OR u.registration_review_status = 'approved')
            AND r.is_active = TRUE
            AND (${adminSession ? 'TRUE' : "(u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))"})
          ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
@@ -1387,9 +1391,11 @@ export function createPostgresAuthRouter({
         `SELECT LOWER(r.name) AS role, r.is_admin
          FROM user_sessions s
          JOIN users u ON u.id = s.user_id AND u.status = 'active'
+           AND (u.registration_review_status IS NULL OR u.registration_review_status = 'approved')
          JOIN user_roles ur ON ur.user_id = u.id
          JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
          WHERE s.token_hash = $1 AND s.expires_at > NOW()
+           AND (u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
          ORDER BY r.is_admin DESC, r.id
          LIMIT 1`,
         [hashToken(token)],

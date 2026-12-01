@@ -8,6 +8,7 @@ export async function inspectExistingEventHubServer({
   port,
   fetchImpl = globalThis.fetch,
   timeoutMs = 10_000,
+  expectedDatabaseMode = 'neon-test',
 } = {}) {
   try {
     const rootResponse = await request(fetchImpl, `http://127.0.0.1:${port}/`, timeoutMs);
@@ -30,9 +31,12 @@ export async function inspectExistingEventHubServer({
     } catch {
       return { state: 'unhealthy' };
     }
-    return health?.status === 'ok' && health?.database === 'connected'
+    if (health?.status !== 'ok' || health?.database !== 'connected') {
+      return { state: 'unhealthy' };
+    }
+    return health.databaseMode === expectedDatabaseMode
       ? { state: 'running' }
-      : { state: 'unhealthy' };
+      : { state: 'unverified' };
   } catch (error) {
     if (error?.cause?.code === 'ECONNREFUSED' || error?.code === 'ECONNREFUSED') {
       return { state: 'available' };

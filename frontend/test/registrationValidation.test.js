@@ -50,34 +50,19 @@ test('registration permits only customer and provider roles', () => {
   assert.equal(validateRegistrationForm({ ...validForm, accountType: 'admin' }).accountType, 'accountTypeRequired');
 });
 
-test('customers and organizers require email for account verification', () => {
-  const missingCustomerDetails = validateRegistrationForm({
-    ...validForm,
-    fullName: '',
-    email: '',
-  });
-  assert.equal(missingCustomerDetails.fullName, 'registrationFullNameRequired');
-  assert.equal(missingCustomerDetails.email, 'registrationEmailRequired');
-
-  const organizerWithoutDetails = validateRegistrationForm({
-    ...validForm,
-    accountType: 'organizer',
-    fullName: '',
-    email: '',
-  });
-  assert.equal(organizerWithoutDetails.fullName, '');
-  assert.equal(organizerWithoutDetails.email, 'registrationEmailRequired');
-
-  const errors = validateRegistrationForm({
-    ...validForm,
-    accountType: 'organizer',
-    fullName: ' ',
-    email: ' ',
-  });
-  assert.equal(errors.fullName, '');
-  assert.equal(errors.email, 'registrationEmailRequired');
-  assert.equal(validateRegistrationForm({ ...validForm, accountType: 'organizer', fullName: 'A' }).fullName, 'fullNameMinimum');
-  assert.equal(validateRegistrationForm({ ...validForm, accountType: 'organizer', email: 'invalid' }).email, 'validEmailRequired');
+test('customers and providers require a full name and email', () => {
+  for (const accountType of ['customer', 'provider']) {
+    const errors = validateRegistrationForm({
+      ...validForm,
+      accountType,
+      fullName: '',
+      email: '',
+    });
+    assert.equal(errors.fullName, 'registrationFullNameRequired');
+    assert.equal(errors.email, 'registrationEmailRequired');
+    assert.equal(validateRegistrationForm({ ...validForm, accountType, fullName: 'A' }).fullName, 'fullNameMinimum');
+    assert.equal(validateRegistrationForm({ ...validForm, accountType, email: 'invalid' }).email, 'validEmailRequired');
+  }
 });
 
 test('phone validation accepts only local or international Ethiopian mobile formats', () => {

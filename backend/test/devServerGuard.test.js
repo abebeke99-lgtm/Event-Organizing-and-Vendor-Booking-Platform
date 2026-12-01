@@ -18,13 +18,26 @@ test('dev server guard identifies an already healthy EventHub backend', async ()
     async fetchImpl(url) {
       calls.push(url);
       return url.endsWith('/api/health')
-        ? response({ status: 'ok', database: 'connected' })
+        ? response({ status: 'ok', database: 'connected', databaseMode: 'neon-test' })
         : response({ service: 'event-organizing-and-vendor-booking-api' });
     },
   });
 
   assert.deepEqual(result, { state: 'running' });
   assert.deepEqual(calls, ['http://127.0.0.1:4000/', 'http://127.0.0.1:4000/api/health']);
+});
+
+test('dev server guard refuses to reuse a healthy EventHub backend with an unverified database mode', async () => {
+  const result = await inspectExistingEventHubServer({
+    port: 4000,
+    async fetchImpl(url) {
+      return url.endsWith('/api/health')
+        ? response({ status: 'ok', database: 'connected', databaseMode: 'production' })
+        : response({ service: 'event-organizing-and-vendor-booking-api' });
+    },
+  });
+
+  assert.deepEqual(result, { state: 'unverified' });
 });
 
 test('dev server guard distinguishes an unrelated listener without stopping it', async () => {

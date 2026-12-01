@@ -41,11 +41,10 @@ export function validateRegistrationForm(form) {
   const email = typeof form.email === 'string' ? form.email.trim() : '';
   const fullName = typeof form.fullName === 'string' ? form.fullName.trim() : '';
   const accountType = typeof form.accountType === 'string' ? form.accountType.trim().toLowerCase() : '';
-  const isCustomer = accountType === 'customer';
 
   return {
     fullName: !fullName
-      ? isCustomer ? 'registrationFullNameRequired' : ''
+      ? 'registrationFullNameRequired'
       : fullName.length >= 2 ? '' : 'fullNameMinimum',
     email: !email
       ? 'registrationEmailRequired'

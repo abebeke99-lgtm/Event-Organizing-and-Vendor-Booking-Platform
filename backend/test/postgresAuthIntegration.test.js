@@ -421,6 +421,25 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
       from: 'pending',
       to: 'active',
     });
+    const adminSearchUsername = `pgauth${shortSuffix}`;
+    await database.runtimeAdapter.query(
+      'UPDATE users SET username = $1 WHERE id = $2',
+      [adminSearchUsername, userId],
+    );
+    const listedUsersResponse = await fetch(
+      `${baseUrl}/api/admin/users?q=${encodeURIComponent(adminSearchUsername)}&role=customer&status=active&registrationReviewStatus=approved`,
+      { headers: { Cookie: reviewAdminCookie } },
+    );
+    assert.equal(listedUsersResponse.status, 200);
+    const listedUsers = (await listedUsersResponse.json()).data;
+    assert.ok(listedUsers.some((listedUser) => String(listedUser.id) === String(userId)));
+    const userDetailsResponse = await fetch(`${baseUrl}/api/admin/users/${userId}`, {
+      headers: { Cookie: reviewAdminCookie },
+    });
+    assert.equal(userDetailsResponse.status, 200);
+    const userDetails = (await userDetailsResponse.json()).data;
+    assert.equal(userDetails.registration_review_status, 'approved');
+    assert.equal(String(userDetails.registration_reviewed_by), String(admin.rows[0].id));
     const approvedUnverifiedLogin = await fetch(`${baseUrl}/api/platform/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

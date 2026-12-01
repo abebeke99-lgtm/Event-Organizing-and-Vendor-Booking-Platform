@@ -1321,20 +1321,27 @@ router.get('/users', async (req, res, next) => {
   const conditions = [];
   const values = [];
   if (q) {
-    conditions.push('(u.full_name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone, \'\') LIKE ? OR CAST(u.id AS CHAR) = ?)');
-    values.push(`%${q}%`, `%${q}%`, `%${q}%`, q);
+    conditions.push('(u.full_name LIKE ? OR u.email LIKE ? OR COALESCE(u.username, \'\') LIKE ? OR COALESCE(u.phone, \'\') LIKE ? OR CAST(u.id AS CHAR) = ?)');
+    values.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, q);
   }
   if (status) {
     conditions.push('u.status = ?');
     values.push(status);
   }
   if (role) {
+    const normalizedRole = role.toLowerCase();
+    const canonicalRoleNames = {
+      admin: ['admin', 'administrator', 'super administrator', 'super_admin', 'super-admin'],
+      provider: ['provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor'],
+      customer: ['customer', 'visitor', 'guest'],
+    };
+    const roleNames = canonicalRoleNames[normalizedRole] || [normalizedRole];
     conditions.push(`EXISTS (
       SELECT 1 FROM user_roles filter_ur
       JOIN roles filter_r ON filter_r.id = filter_ur.role_id
-      WHERE filter_ur.user_id = u.id AND LOWER(filter_r.name) = LOWER(?)
+      WHERE filter_ur.user_id = u.id AND LOWER(filter_r.name) IN (${roleNames.map(() => '?').join(', ')})
     )`);
-    values.push(role);
+    values.push(...roleNames);
   }
   if (dateFrom) {
     conditions.push('u.created_at >= ?');

@@ -1,0 +1,28 @@
+const providerMenuItems = [
+  { id: 'provider-overview', label: 'Dashboard Overview' },
+  { id: 'provider-my-events', label: 'My Events' },
+  { id: 'provider-event-calendar', label: 'Event Calendar' },
+  { id: 'provider-find-services', label: 'Find Vendors' },
+  { id: 'provider-saved-services', label: 'Saved Vendors' },
+  { id: 'provider-guest-management', label: 'Guests & RSVPs' },
+  { id: 'provider-business-profile', label: 'Business Profile' },
+  { id: 'provider-vendor-verification', label: 'Vendor Verification' },
+  { id: 'provider-my-services', label: 'My Services' },
+  { id: 'provider-posts', label: 'Posts' },
+  { id: 'provider-pricing-packages', label: 'Pricing Packages' },
+  { id: 'provider-availability-calendar', label: 'Availability Calendar' },
+  { id: 'provider-booking-requests', label: 'Booking Requests' },
+  { id: 'provider-confirmed-bookings', label: 'Confirmed Bookings' },
+  { id: 'provider-booking-history', label: 'Booking History' },
+  { id: 'provider-manage-quotations', label: 'Manage Quotations' },
+  { id: 'provider-payments-earnings', label: 'Payments & Earnings' },
+  { id: 'provider-budget-expenses', label: 'Budget & Expenses' },
+  { id: 'provider-messages', label: 'Messages' },
+  { id: 'provider-notifications', label: 'Notifications' },
+  { id: 'provider-reviews-ratings', label: 'Reviews & Ratings' },
+  { id: 'provider-business-reports', label: 'Business Reports' },
+  { id: 'provider-profile-settings', label: 'Profile Settings' },
+  { id: 'provider-account-settings', label: 'Account Settings' },
+];
+
+export default providerMenuItems;

@@ -9,7 +9,10 @@ import { createR2Storage } from './lib/r2Storage.js';
 const configuredDialect = process.env.DB_DIALECT?.trim();
 if (process.env.NODE_ENV !== 'production' && !configuredDialect) {
   const { loadNeonTestEnvironment } = await import('./lib/neonTestEnvironment.js');
-  Object.assign(process.env, await loadNeonTestEnvironment(), { DB_DIALECT: 'postgres' });
+  Object.assign(process.env, await loadNeonTestEnvironment(), {
+    DB_DIALECT: 'postgres',
+    EVENTHUB_DEV_DATABASE_MODE: 'neon-test',
+  });
 }
 
 if (configuredDialect === 'mysql') {
@@ -97,16 +100,22 @@ if (errors.length) {
 
     server.on('error', async (error) => {
       if (error.code === 'EADDRINUSE') {
-        const existingServer = await inspectExistingEventHubServer({ port: PORT });
+        const expectedDatabaseMode = process.env.NODE_ENV === 'production' ? 'production' : 'neon-test';
+        const existingServer = await inspectExistingEventHubServer({
+          port: PORT,
+          expectedDatabaseMode,
+        });
         if (existingServer.state === 'running') {
           console.log(`EventHub API is already healthy on port ${PORT}; duplicate startup is exiting.`);
           process.exitCode = 0;
         } else {
           const message = existingServer.state === 'unhealthy'
             ? `An EventHub API already owns port ${PORT}, but its database health check failed.`
-            : existingServer.state === 'occupied'
-              ? `Port ${PORT} is occupied by a service that is not EventHub.`
-              : `Port ${PORT} is already in use, but its service could not be verified.`;
+            : existingServer.state === 'unverified'
+              ? `An EventHub API already owns port ${PORT}, but its database mode could not be verified.`
+              : existingServer.state === 'occupied'
+                ? `Port ${PORT} is occupied by a service that is not EventHub.`
+                : `Port ${PORT} is already in use, but its service could not be verified.`;
           console.error(`${message} No process was stopped.`);
           console.error(`Inspect its owner with: netstat -ano | findstr :${PORT}`);
           process.exitCode = 1;

@@ -306,12 +306,22 @@ test('user listing applies database filters, sorting, and pagination without exp
   assert.equal(JSON.stringify(body).includes('password_hash'), false);
   const countQuery = database.statements.find(({ sql }) => sql.startsWith('SELECT COUNT(*) AS total FROM users u'));
   const listQuery = database.statements.find(({ sql }) => sql.includes('ORDER BY u.email ASC'));
-  assert.match(countQuery.sql, /u\.full_name LIKE \? OR u\.email LIKE \? OR COALESCE\(u\.phone, ''\) LIKE \? OR CAST\(u\.id AS CHAR\) = \?/);
-  assert.match(countQuery.sql, /filter_r\.name\) = LOWER\(\?\)/);
+  assert.match(countQuery.sql, /u\.deleted_at IS NULL/);
+  assert.match(countQuery.sql, /u\.full_name LIKE \? OR u\.email LIKE \? OR COALESCE\(u\.username, ''\) LIKE \? OR COALESCE\(u\.phone, ''\) LIKE \? OR CAST\(u\.id AS CHAR\) = \?/);
+  assert.match(countQuery.sql, /LOWER\(filter_r\.name\) IN \(/);
   assert.match(countQuery.sql, /u\.created_at >= \?/);
   assert.match(countQuery.sql, /u\.created_at < DATE_ADD\(\?, INTERVAL 1 DAY\)/);
   assert.match(listQuery.sql, /ORDER BY u\.email ASC/);
   assert.deepEqual(listQuery.values.slice(-2), [10, 10]);
+
+  const providerFilter = await adminRequest('/api/admin/users?role=provider');
+  assert.equal(providerFilter.status, 200);
+  const providerCountQuery = database.statements
+    .filter(({ sql }) => sql.startsWith('SELECT COUNT(*) AS total FROM users u'))
+    .at(-1);
+  assert.match(providerCountQuery.sql, /LOWER\(filter_r\.name\) IN \(/);
+  assert.ok(providerCountQuery.values.includes('organizer'));
+  assert.ok(providerCountQuery.values.includes('vendor'));
 });
 
 test('user listing rejects invalid registration dates and invalid pagination', async () => {

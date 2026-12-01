@@ -13,12 +13,13 @@ import './adminUserManagement.css';
 
 const emptyForm = {
   full_name: '',
+  username: '',
   email: '',
   phone: '',
-  password: '',
-  confirm_password: '',
   role_id: '',
   fid_number: '',
+  password: '',
+  confirm_password: '',
 };
 const statusOptions = ['active', 'suspended'];
 const userFilterStatusOptions = ['pending', ...statusOptions];
@@ -34,11 +35,12 @@ function displayDateTime(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
 
-function statusLabel(status, registrationReviewStatus) {
+function statusLabel(status, registrationReviewStatus, emailVerified = true) {
   if (registrationReviewStatus === 'pending') return translate('adminUserRegistrationPendingReview');
   if (registrationReviewStatus === 'approved') return translate('adminUserRegistrationApproved');
   if (registrationReviewStatus === 'rejected') return translate('adminUserRegistrationRejected');
   if (status === 'pending') return translate('adminUserStatusInvited');
+  if (status === 'active' && emailVerified === false) return translate('adminUserEmailVerificationRequired');
   return translate(`adminUserStatus${status.charAt(0).toUpperCase()}${status.slice(1)}`);
 }
 
@@ -265,7 +267,19 @@ function UserDetailsModal({
         React.createElement('div', null,
           React.createElement('span', null, translate('adminUserAccountStatus')),
           React.createElement('strong', null, user?.status
-            ? statusLabel(user.status, user.registration_review_status)
+            ? statusLabel(user.status, user.registration_review_status, user.email_verified)
+            : '—')),
+        React.createElement('div', null,
+          React.createElement('span', null, translate('adminUserEmailVerification')),
+          React.createElement('strong', null, user?.email_verified === true
+            ? translate('adminUserEmailVerified')
+            : user?.email_verified === false
+              ? translate('adminUserEmailVerificationRequired')
+              : '—')),
+        React.createElement('div', null,
+          React.createElement('span', null, translate('adminUserRegistrationReviewFilter')),
+          React.createElement('strong', null, user?.registration_review_status
+            ? translate(`adminUserRegistration${user.registration_review_status.charAt(0).toUpperCase()}${user.registration_review_status.slice(1)}`)
             : '—')),
         React.createElement('div', null,
           React.createElement('span', null, translate('adminUserRegistered')),
@@ -578,6 +592,14 @@ function UserModal({
           autoComplete: 'name',
           placeholder: translate('adminUserFullNamePlaceholder'),
         }),
+        isCreate && formField('username', translate('adminUserUsername'), {
+          required: true,
+          minLength: 3,
+          maxLength: 32,
+          autoComplete: 'username',
+          placeholder: translate('adminUserUsernamePlaceholder'),
+          pattern: '[A-Za-z0-9_]+',
+        }),
         formField('email', translate('adminUserEmailAddress'), {
           required: true,
           maxLength: 254,
@@ -586,8 +608,7 @@ function UserModal({
           disabled: !isCreate,
           placeholder: translate('adminUserEmailPlaceholder'),
         }),
-        formField('phone', translate('adminUserPhoneNumber'), {
-          required: true,
+        formField('phone', `${translate('adminUserPhoneNumber')} (${translate('adminUserOptional')})`, {
           maxLength: 40,
           type: 'tel',
           autoComplete: 'tel',
@@ -595,66 +616,63 @@ function UserModal({
         }),
         isCreate && React.createElement(React.Fragment, null,
           React.createElement('div', { className: 'um-form-section-title' }, translate('adminUserAccountInformation')),
-          React.createElement('label', { className: 'um-form-field' },
-            React.createElement('span', null, translate('adminUserPassword')),
-            React.createElement('span', { className: 'um-password-input' },
-              React.createElement('input', {
-                name: 'password',
-                type: showPassword ? 'text' : 'password',
-                value: form.password,
-                onChange: (event) => updateForm('password', event.target.value),
-                required: true,
-                autoComplete: 'new-password',
-                placeholder: translate('adminUserPassword'),
-                'aria-invalid': Boolean(formErrors.password),
-              }),
-              React.createElement('button', {
-                type: 'button',
-                className: 'um-password-toggle',
-                onClick: () => setShowPassword((current) => !current),
-                'aria-label': showPassword ? translate('adminUserHidePassword') : translate('adminUserShowPassword'),
-              }, showPassword ? React.createElement(EyeOff, { size: 16 }) : React.createElement(Eye, { size: 16 })),
-            ),
-            formErrors.password && React.createElement('small', { className: 'um-field-error' }, formErrors.password),
-          ),
-          React.createElement('label', { className: 'um-form-field' },
-            React.createElement('span', null, translate('adminUserConfirmPassword')),
-            React.createElement('input', {
-              name: 'confirm_password',
-              type: showPassword ? 'text' : 'password',
-              value: form.confirm_password,
-              onChange: (event) => updateForm('confirm_password', event.target.value),
-              required: true,
-              autoComplete: 'new-password',
-              placeholder: translate('adminUserConfirmPassword'),
-              'aria-invalid': Boolean(formErrors.confirm_password),
-            }),
-            formErrors.confirm_password && React.createElement('small', { className: 'um-field-error' }, formErrors.confirm_password),
-          ),
+          React.createElement('p', { className: 'um-invitation-policy' }, translate('adminUserInvitationPolicy')),
           React.createElement('label', { className: 'um-form-field' },
            React.createElement('span', null, translate('adminUserRole')),
            rolesError && React.createElement('small', { className: 'um-field-error', role: 'alert' }, rolesError),
            rolesError && React.createElement('button', { type: 'button', className: 'um-retry-button', onClick: loadRoles, disabled: rolesLoading }, translate('adminUserRetry')),
            React.createElement('span', { className: 'um-select-wrap' },
-              React.createElement('select', {
-                name: 'role_id',
-                value: form.role_id,
-                disabled: rolesLoading,
-                required: true,
-                onChange: (event) => updateForm('role_id', event.target.value),
-                'aria-invalid': Boolean(formErrors.role_id),
-              },
-                React.createElement('option', { value: '' }, translate(rolesLoading ? 'adminUserLoadingRoles' : 'adminUserChooseRole')),
-                roles.map((role) => React.createElement('option', {
-                  key: role.id,
-                  value: role.id,
-                }, displayRoles(role.name))),
-              ),
-              React.createElement(ChevronDown, { size: 16, 'aria-hidden': true }),
-            ),
-            formErrors.role_id && React.createElement('small', { className: 'um-field-error' }, formErrors.role_id),
-          ),
-          React.createElement('div', { className: 'um-form-section-title' }, translate('adminUserAdditionalInformation')),
+             React.createElement('select', {
+               name: 'role_id',
+               value: form.role_id,
+               disabled: rolesLoading,
+               required: true,
+               onChange: (event) => updateForm('role_id', event.target.value),
+               'aria-invalid': Boolean(formErrors.role_id),
+             },
+               React.createElement('option', { value: '' }, translate(rolesLoading ? 'adminUserLoadingRoles' : 'adminUserChooseRole')),
+               roles.map((role) => React.createElement('option', {
+                 key: role.id,
+                 value: role.id,
+               }, displayRoles(role.name))),
+             ),
+             React.createElement(ChevronDown, { size: 16, 'aria-hidden': true }),
+           ),
+           formErrors.role_id && React.createElement('small', { className: 'um-field-error' }, formErrors.role_id),
+           React.createElement('div', { className: 'um-form-row' },
+             React.createElement('label', { className: 'um-form-field' },
+               React.createElement('span', null, translate('adminUserPassword')),
+               React.createElement('input', {
+                 name: 'password',
+                 type: 'password',
+                 value: form.password || '',
+                 onChange: (event) => updateForm('password', event.target.value),
+                 'aria-invalid': Boolean(formErrors.password),
+                 autocomplete: 'new-password',
+                 required: true,
+                 minLength: 12,
+                 maxLength: 16,
+                 pattern: '.{12,16}',
+               }),
+               formErrors.password && React.createElement('small', { className: 'um-field-error' }, formErrors.password)),
+             React.createElement('label', { className: 'um-form-field' },
+               React.createElement('span', null, translate('adminUserConfirmPassword')),
+               React.createElement('input', {
+                 name: 'confirm_password',
+                 type: 'password',
+                 value: form.confirm_password || '',
+                 onChange: (event) => updateForm('confirm_password', event.target.value),
+                 'aria-invalid': Boolean(formErrors.confirm_password),
+                 autocomplete: 'confirm-password',
+                 required: true,
+                 minLength: 12,
+                 maxLength: 16,
+                 pattern: '.{12,16}',
+               }),
+               formErrors.confirm_password && React.createElement('small', { className: 'um-field-error' }, formErrors.confirm_password)),
+           ),
+         ),
+         React.createElement('div', { className: 'um-form-section-title' }, translate('adminUserAdditionalInformation')),
           formField('fid_number', `${translate('adminUserFidNumber')} (${translate('adminUserOptional')})`, {
             maxLength: 120,
           }),
@@ -757,7 +775,7 @@ function DeleteConfirmationModal({ user, busy, onCancel, onConfirmed }) {
 }
 
 function AdminUserManagement(props) {
-  const { initialUsers = null, currentAdminId = null } = props;
+  const { initialUsers = null, currentAdminId = null, canCreateUser = false } = props;
   const [initialQuery] = useState(() => parseUserManagementQuery(
     typeof window === 'undefined' ? '' : window.location.search,
   ));
@@ -801,7 +819,6 @@ function AdminUserManagement(props) {
   const [userDashboard, setUserDashboard] = useState(null);
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [dashboardError, setDashboardError] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [skeletonUsers, setSkeletonUsers] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -931,11 +948,11 @@ function AdminUserManagement(props) {
   }
 
   function startCreate() {
+    if (!canCreateUser) return;
     setForm(emptyForm);
     setFormErrors({});
     setCreatedDigitalId('');
     setUploadProgress(0);
-    setShowPassword(false);
     setModal({ type: 'create' });
     if (filterRoles.length === 0 || rolesError) loadRoles();
   }
@@ -996,7 +1013,7 @@ function AdminUserManagement(props) {
         }
         const response = await apiClient.post('/admin/users', payload, requestOptions);
         setCreatedDigitalId(response.data.data.digital_id);
-        setNotice(translate('adminUserCreated'));
+        setNotice(translate('adminUserInvitationSent'));
       } else {
         delete basePayload.username;
         delete basePayload.email;
@@ -1016,6 +1033,9 @@ function AdminUserManagement(props) {
       } else if (modal?.type === 'create' && issue.status === 409
         && (issue.field === 'phone' || /phone|ስልክ/i.test(issue.message || ''))) {
         setFormErrors((current) => ({ ...current, phone: translate('adminUserPhoneExists') }));
+      } else if (modal?.type === 'create' && issue.status === 409
+        && (issue.field === 'username' || /username/i.test(issue.message || ''))) {
+        setFormErrors((current) => ({ ...current, username: translate('adminUserUsernameExists') }));
       } else if (modal?.type === 'create' && Array.isArray(issue.details)) {
         setFormErrors((current) => ({
           ...current,
@@ -1026,6 +1046,10 @@ function AdminUserManagement(props) {
         setError(issue.message || 'Please correct the highlighted fields.');
       } else if (modal?.type === 'create' && issue.status === 400 && /profile photo|image|photo/i.test(issue.message || '')) {
         setFormErrors((current) => ({ ...current, _upload: issue.message }));
+      } else if (modal?.type === 'create' && issue.code === 'INVITATION_EMAIL_FAILED') {
+        setModal(null);
+        setError(translate('adminUserInviteEmailFailed'));
+        await loadUsers(pagination.page, filters, pagination.pageSize);
       } else {
         setError(issue.message || 'The user could not be saved.');
       }
@@ -1257,7 +1281,7 @@ function AdminUserManagement(props) {
       React.createElement('td', null, displayRoles(user.roles) || 'Unassigned'),
       React.createElement('td', null, React.createElement('span', {
         className: `pill ${user.registration_review_status || user.status}`,
-      }, statusLabel(user.status, user.registration_review_status))),
+      }, statusLabel(user.status, user.registration_review_status, user.email_verified))),
       React.createElement('td', null, displayDate(user.created_at)),
       React.createElement('td', null, Number(user.bookings_count || 0)),
       React.createElement('td', null,
@@ -1325,7 +1349,7 @@ function AdminUserManagement(props) {
           type: 'button', className: 'button secondary',
           onClick: exportUsers, disabled: busy
         }, translate('adminUserExportCSV')),
-        React.createElement('button', {
+        canCreateUser && React.createElement('button', {
           type: 'button', className: 'button um-create-button',
           onClick: startCreate
         }, React.createElement(Plus, { size: 16 }), ' ', translate('adminUserCreate'))

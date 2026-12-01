@@ -119,6 +119,7 @@ test('public availability returns only non-sensitive system settings', async () 
       maintenanceMessage: 'We are performing scheduled maintenance. Please check back soon.',
       publicRegistrationEnabled: true,
       defaultRegistrationRole: 'customer',
+      emailVerificationConfigured: false,
       supportEmail: 'support@example.com',
       supportPhone: '+251986481821',
       brandingLogoUrl: '',

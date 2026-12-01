@@ -79,10 +79,10 @@ export const publicRegistrationPasswordSchema = z.string()
     message: 'Password must use 72 UTF-8 bytes or fewer.',
   });
 
-const optionalRegistrationNameSchema = z.preprocess(
-  (value) => value === null || (typeof value === 'string' && !value.trim()) ? undefined : value,
-  z.string().trim().min(2, 'Enter your full name using at least 2 characters.').max(160).optional(),
-).transform((value) => value ?? null);
+const registrationNameSchema = z.preprocess(
+  (value) => value === null || value === undefined ? '' : value,
+  z.string().trim().min(2, 'Enter your full name using at least 2 characters.').max(160),
+);
 
 const publicRegistrationRoleSchema = z.preprocess(
   (value) => {
@@ -94,7 +94,7 @@ const publicRegistrationRoleSchema = z.preprocess(
 );
 
 export const publicRegistrationSchema = z.object({
-  fullName: optionalRegistrationNameSchema,
+  fullName: registrationNameSchema,
   username: usernameSchema.optional(),
   email: emailSchema,
   phone: registrationPhoneSchema,
@@ -110,13 +110,6 @@ export const publicRegistrationSchema = z.object({
       code: 'custom',
       path: ['confirmPassword'],
       message: 'Passwords do not match.',
-    });
-  }
-  if (account.accountType === 'customer' && !account.fullName) {
-    context.addIssue({
-      code: 'custom',
-      path: ['fullName'],
-      message: 'Full Name is required for customer accounts.',
     });
   }
 });

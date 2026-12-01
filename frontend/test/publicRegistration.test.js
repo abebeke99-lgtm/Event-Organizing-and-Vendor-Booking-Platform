@@ -23,10 +23,10 @@ test('public registration defaults to customer and limits account choices to cus
   const fields = [...registrationSource.matchAll(/name="(fullName|email|phone|accountType|password|acceptedTerms)"/g)]
     .map((match) => match[1]);
   assert.deepEqual(fields, ['fullName', 'email', 'phone', 'accountType', 'accountType', 'password', 'acceptedTerms']);
-  assert.match(registrationSource, /form\.accountType === 'customer'[\s\S]*registrationFullName/);
-  assert.match(registrationSource, /registrationFullNameOptional/);
-  assert.match(registrationSource, /name="fullName"[\s\S]*type="text"[\s\S]*required=\{form\.accountType === 'customer'\}/);
-  assert.match(registrationSource, /form\.accountType === 'customer'[\s\S]*registrationEmailAddress/);
+  assert.match(registrationSource, /label=\{t\('registrationFullName'\)\}/);
+  assert.doesNotMatch(registrationSource, /registrationFullNameOptional/);
+  assert.match(registrationSource, /name="fullName"[\s\S]*type="text"[\s\S]*required/);
+  assert.match(registrationSource, /label=\{t\('registrationEmailAddress'\)\}/);
   assert.doesNotMatch(registrationSource, /registrationEmailOptional/);
   assert.match(registrationSource, /name="email"[\s\S]*type="email"[\s\S]*?required/);
   assert.match(registrationSource, /registrationPhoneLabel/);
@@ -64,6 +64,8 @@ test('public registration defaults to customer and limits account choices to cus
   assert.match(registrationSource, /submitRegistration\(\)\} disabled=\{busy\}/);
   assert.match(registrationSource, /registration-terms-error/);
   assert.match(registrationSource, /registrationPendingApproval/);
+  assert.match(registrationSource, /emailVerificationConfigured === false/);
+  assert.match(registrationSource, /emailVerificationAdminWarning/);
   assert.doesNotMatch(registrationSource, /EMAIL_VERIFICATION_UNAVAILABLE|EMAIL_DELIVERY_FAILED|emailVerificationConfigurationMissing/);
   assert.match(registrationSource, /finally\s*\{\s*setBusy\(false\);\s*\}/);
   assert.doesNotMatch(registrationSource, /OAuthButtons|oauth-divider|oauthSignUp/);
@@ -120,7 +122,7 @@ test('Provider accounts use one capability-aware dashboard with a consolidated s
 });
 
 test('signup and pending-review labels are translated in English and Amharic', () => {
-  for (const key of ['createAccountHeading', 'fullName', 'emailAddress', 'registrationFullName', 'registrationEmailAddress', 'registrationFullNameRequired', 'registrationEmailRequired', 'registrationFullNameOptional', 'registrationEmailOptional', 'registrationPhoneLabel', 'registrationPhonePlaceholder', 'registrationNamePlaceholder', 'registrationEmailPlaceholder', 'registrationCustomerDescription', 'registrationProviderDescription', 'phoneNumber', 'accountType', 'customerRole', 'providerRole', 'confirmPassword', 'acceptTerms', 'termsAcceptancePrefix', 'termsAcceptanceSuffix', 'termsAcceptanceRequired', 'password', 'registerNow', 'tryAgain', 'registrationServerError', 'emailVerificationUnavailable', 'emailVerificationAdminWarning', 'emailVerificationStatusError', 'configureEmailVerification', 'alreadyHaveAccount', 'registrationSuccess', 'registrationPendingApproval', 'registrationAccountStatus', 'registrationPendingStatus', 'registrationDuplicateAccount']) {
+  for (const key of ['createAccountHeading', 'fullName', 'emailAddress', 'registrationFullName', 'registrationEmailAddress', 'registrationFullNameRequired', 'registrationEmailRequired', 'registrationPhoneLabel', 'registrationPhonePlaceholder', 'registrationNamePlaceholder', 'registrationEmailPlaceholder', 'registrationCustomerDescription', 'registrationProviderDescription', 'phoneNumber', 'accountType', 'customerRole', 'providerRole', 'confirmPassword', 'acceptTerms', 'termsAcceptancePrefix', 'termsAcceptanceSuffix', 'termsAcceptanceRequired', 'password', 'registerNow', 'tryAgain', 'registrationServerError', 'emailVerificationUnavailable', 'emailVerificationAdminWarning', 'emailVerificationStatusError', 'configureEmailVerification', 'alreadyHaveAccount', 'registrationSuccess', 'registrationPendingApproval', 'registrationAccountStatus', 'registrationPendingStatus', 'registrationDuplicateAccount']) {
     assert.ok(translate(key, 'en'), `missing English ${key}`);
     assert.ok(translate(key, 'am'), `missing Amharic ${key}`);
   }
@@ -130,7 +132,6 @@ test('signup and pending-review labels are translated in English and Amharic', (
     'registrationEyebrow',
     'registrationIntro',
     'registrationFullName',
-    'registrationFullNameOptional',
     'registrationEmailAddress',
     'registrationPhoneLabel',
     'accountType',

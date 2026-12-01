@@ -166,6 +166,27 @@ test('Customer and Provider registration persist pending accounts without SMTP o
   assert.equal(database.audits.length, 2);
 });
 
+test('public availability exposes only whether email verification is configured', async () => {
+  const response = await fetch(`${baseUrl}/api/platform/availability`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.data.emailVerificationConfigured, false);
+  assert.doesNotMatch(JSON.stringify(body), /SMTP_PASSWORD|OTP_EMAIL_SECRET/);
+});
+
+test('Provider registration requires a full name', async () => {
+  const response = await register({
+    fullName: '',
+    email: 'provider-without-name@example.test',
+    phone: '0986481831',
+    password: 'StrongPass123!',
+    accountType: 'provider',
+  }, { 'X-Forwarded-For': '198.51.100.40' });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).field, 'fullName');
+  assert.equal(database.usersByEmail.has('provider-without-name@example.test'), false);
+});
+
 test('pending registrations cannot sign in before administrator approval', async () => {
   const email = 'pending-login@example.test';
   const password = 'StrongPass123!';

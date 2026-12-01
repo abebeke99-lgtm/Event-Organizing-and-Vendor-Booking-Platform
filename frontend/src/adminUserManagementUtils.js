@@ -82,14 +82,21 @@ export function validateCreateUserForm(form, translate, allowedRoleIds = null) {
   const errors = {};
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const fullName = String(form.full_name ?? '').trim();
+  const username = String(form.username ?? '').trim();
   const email = String(form.email ?? '').trim();
+  const password = String(form.password ?? '').trim();
+  const confirmPassword = String(form.confirm_password ?? '').trim();
   const phone = String(form.phone ?? '').trim();
-  const password = String(form.password || '');
 
   if (!fullName) {
     errors.full_name = translate('adminUserFullNameRequired');
   } else if (fullName.length > 160) {
     errors.full_name = translate('adminUserFullNameTooLong');
+  }
+  if (!username) {
+    errors.username = translate('adminUserUsernameRequired');
+  } else if (username.length < 3 || username.length > 32 || !/^[A-Za-z0-9_]+$/.test(username)) {
+    errors.username = translate('adminUserUsernameInvalid');
   }
   if (!email) {
     errors.email = translate('adminUserEmailRequired');
@@ -98,21 +105,15 @@ export function validateCreateUserForm(form, translate, allowedRoleIds = null) {
   } else if (!emailPattern.test(email)) {
     errors.email = translate('adminUserEmailInvalid');
   }
-  if (!phone) {
-    errors.phone = translate('adminUserPhoneRequired');
-  } else if (!isValidPhoneNumber(phone)) {
-    errors.phone = translate('adminUserPhoneInvalid');
-  }
   if (!password) {
     errors.password = translate('adminUserPasswordRequired');
-  } else if (password.length < 12 || password.length > 16
-    || new TextEncoder().encode(password).length > 72) {
-    errors.password = translate('adminUserPasswordRequirements');
+  } else if (password.length < 12 || password.length > 16) {
+    errors.password = translate('adminUserPasswordLength');
+  } else if (password !== confirmPassword) {
+    errors.confirm_password = translate('adminUserPasswordsDoNotMatch');
   }
-  if (!form.confirm_password) {
-    errors.confirm_password = translate('adminUserConfirmPasswordRequired');
-  } else if (password !== form.confirm_password) {
-    errors.confirm_password = translate('adminUserPasswordMismatch');
+  if (phone && !isValidPhoneNumber(phone)) {
+    errors.phone = translate('adminUserPhoneInvalid');
   }
   if (!form.role_id) {
     errors.role_id = translate('adminUserAccountTypeRequired');

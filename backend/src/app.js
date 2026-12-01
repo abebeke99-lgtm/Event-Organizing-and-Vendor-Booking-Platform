@@ -202,7 +202,16 @@ export function createApp({
   const checkDatabaseReadiness = async (_req, res) => {
     try {
       await database.query('SELECT 1');
-      return res.json({ status: 'ok', database: 'connected' });
+      const databaseMode = process.env.NODE_ENV === 'production'
+        ? 'production'
+        : process.env.EVENTHUB_DEV_DATABASE_MODE === 'neon-test'
+          ? 'neon-test'
+          : null;
+      return res.json({
+        status: 'ok',
+        database: 'connected',
+        ...(databaseMode ? { databaseMode } : {}),
+      });
     } catch (error) {
       console.error('Database health check failed:', databaseDialect === 'postgres'
         ? formatPostgresError(error)
@@ -340,8 +349,7 @@ export function createApp({
     }));
   app.use('/api/platform/oauth', requirePlatformAvailable,
     createPostgresOAuthRouter({ database: normalizedDatabase }));
-  app.use('/api/auth', requirePlatformAvailable,
-    createPostgresAuthRouter({ database: normalizedDatabase, adminNamespace: true }));
+  app.use('/api/auth', createPostgresAuthRouter({ database: normalizedDatabase }));
   app.use((req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);

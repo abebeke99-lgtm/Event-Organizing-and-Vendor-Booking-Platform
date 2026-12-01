@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import { z } from 'zod';
 import { normalizeDatabaseAdapter } from '../db.js';
@@ -8,7 +7,6 @@ import { requirePermission } from '../middleware/rbac.js';
 import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { getPasswordResetEmailConfig, sendPasswordSetupEmail } from '../lib/passwordResetEmail.js';
 import { hashToken, newSessionToken } from '../lib/security.js';
-import { isStrongPassword } from '../lib/authFlow.js';
 import { phoneSchema, usernameSchema } from '../lib/accountValidation.js';
 import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
 import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
@@ -906,7 +904,7 @@ export function createPostgresAdminRouter({
       return res.status(400).json({ error: 'Registration date range is invalid.' });
     }
 
-    const conditions = [];
+    const conditions = ['u.deleted_at IS NULL'];
     const values = [];
     const addCondition = (buildCondition, value) => {
       const parameter = `$${values.length + 1}`;
@@ -919,6 +917,7 @@ export function createPostgresAdminRouter({
       values.push(q);
       const idMarker = `$${values.length}`;
       conditions.push(`(u.full_name ILIKE ${marker} OR u.email ILIKE ${marker}
+        OR COALESCE(u.username, '') ILIKE ${marker}
         OR COALESCE(u.phone, '') ILIKE ${marker} OR u.digital_id ILIKE ${marker}
         OR COALESCE(u.fid_number, '') ILIKE ${marker} OR u.id::text = ${idMarker})`);
     }
@@ -927,11 +926,21 @@ export function createPostgresAdminRouter({
       addCondition((parameter) => `u.registration_review_status = ${parameter}`, registrationReviewStatus);
     }
     if (role) {
-      values.push(role);
+      const normalizedRole = role.toLowerCase();
+      const canonicalRoleNames = {
+        admin: ['admin', 'administrator', 'super administrator', 'super_admin', 'super-admin'],
+        provider: ['provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor'],
+        customer: ['customer', 'visitor', 'guest'],
+      };
+      const roleNames = canonicalRoleNames[normalizedRole] || [normalizedRole];
+      const roleMarkers = roleNames.map((roleName) => {
+        values.push(roleName);
+        return `$${values.length}`;
+      });
       conditions.push(`EXISTS (
         SELECT 1 FROM user_roles filter_ur
         JOIN roles filter_r ON filter_r.id = filter_ur.role_id
-        WHERE filter_ur.user_id = u.id AND LOWER(filter_r.name) = LOWER($${values.length})
+        WHERE filter_ur.user_id = u.id AND LOWER(filter_r.name) IN (${roleMarkers.join(', ')})
       )`);
     }
     if (dateFrom) addCondition((parameter) => `u.created_at >= ${parameter}::date`, dateFrom);
@@ -1063,7 +1072,8 @@ export function createPostgresAdminRouter({
     if (!id.success) return res.status(400).json({ error: 'User ID is invalid.' });
     try {
       const result = await database.query(
-        `SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number, u.status, u.created_at,
+        `SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number, u.status,
+          u.registration_review_status, u.registration_reviewed_by, u.registration_reviewed_at, u.created_at,
           u.last_login_at,
           (u.profile_photo IS NOT NULL OR u.profile_photo_object_key IS NOT NULL) AS has_profile_photo,
           STRING_AGG(DISTINCT r.name, ', ' ORDER BY r.name) AS roles,
@@ -1244,35 +1254,45 @@ export function createPostgresAdminRouter({
   router.post('/users', requirePermission('users.create'), createUserLimiter, parseUserProfilePhoto, async (req, res, next) => {
     const parsed = z.object({
       full_name: z.string().trim().min(1).max(160),
-      username: usernameSchema.optional(),
+      username: usernameSchema,
       email: emailSchema,
       phone: phoneSchema.optional().nullable().transform((value) => value || null),
       role_id: z.coerce.number().int().positive(),
-      password: z.string().min(8).max(128)
-        .refine(isStrongPassword, 'Use uppercase and lowercase letters, a number, and a special character.')
-        .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password is too long.'),
-      confirm_password: z.string().max(128).optional(),
       fid_number: z.string().trim().max(120).nullable().optional()
         .transform((value) => value || null),
       business_name: z.string().trim().min(1).max(160).optional(),
       category_id: z.coerce.number().int().positive().optional(),
-    }).strict().refine((value) => value.confirm_password === undefined || value.password === value.confirm_password, {
-      path: ['confirm_password'],
-      message: 'Passwords do not match.',
-    }).safeParse(req.body);
+    }).strict().safeParse(req.body);
     if (!parsed.success) return sendValidationError(res, parsed.error);
     if (req.file) {
       const photoValidation = validateProfilePhoto(req.file.mimetype, req.file.buffer);
       if (!photoValidation.valid) return res.status(400).json({ error: photoValidation.error });
       if (!storage) return res.status(503).json({ error: 'Private file storage is unavailable.' });
     }
+    if (!emailConfigured()) {
+      return res.status(503).json({
+        error: 'Account invitations are unavailable because email is not configured.',
+        code: 'INVITATION_EMAIL_UNAVAILABLE',
+      });
+    }
+    let setupUrl;
+    try {
+      const configuredFrontend = String(frontendUrl || '').split(',')[0].trim();
+      setupUrl = new URL('/set-password', configuredFrontend);
+      if (!['http:', 'https:'].includes(setupUrl.protocol)) throw new Error('Unsupported invitation URL protocol.');
+    } catch {
+      return res.status(503).json({
+        error: 'Account invitations are unavailable because the frontend URL is not configured.',
+        code: 'INVITATION_EMAIL_UNAVAILABLE',
+      });
+    }
 
     let pendingPhotoObjectKey = null;
+    const invitationToken = newSessionToken();
     try {
-      const passwordHash = await bcrypt.hash(parsed.data.password, 12);
       const username = parsed.data.username || null;
       const created = await database.inTransaction(async (client) => {
-        await client.query('SELECT pg_advisory_xact_lock(hashtext(LOWER($1)))', [parsed.data.email]);
+        await client.query('SELECT pg_advisory_xact_lock(hashtext(LOWER($1)))', [`${parsed.data.email}|${username}`]);
         const roleResult = await client.query(
           'SELECT id, name, is_admin, is_super_admin FROM roles WHERE id = $1 AND is_active = TRUE FOR UPDATE',
           [parsed.data.role_id],
@@ -1321,18 +1341,22 @@ export function createPostgresAdminRouter({
         }
         const userResult = await client.query(
           `INSERT INTO users (full_name, username, email, phone, password_hash, status, fid_number, email_verified)
-           VALUES ($1, $2, $3, $4, $5, 'active', $6, TRUE)
+           VALUES ($1, $2, $3, $4, NULL, 'pending', $5, FALSE)
            RETURNING id, full_name, username, email, phone, digital_id, fid_number, status, created_at`,
           [
             parsed.data.full_name,
             username,
             parsed.data.email,
             parsed.data.phone,
-            passwordHash,
             parsed.data.fid_number,
           ],
         );
         const userId = userResult.rows[0].id;
+        await client.query(
+          `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used_at)
+           VALUES ($1, $2, $3, NULL)`,
+          [userId, hashToken(invitationToken), new Date(Date.now() + 24 * 60 * 60 * 1000)],
+        );
         if (req.file) {
           const contentType = req.file.mimetype.toLowerCase();
           pendingPhotoObjectKey = createR2ObjectKey('profile-photos', userId, contentType);
@@ -1360,7 +1384,7 @@ export function createPostgresAdminRouter({
           actorId: req.admin.id,
           action: 'user.created',
           entityId: userId,
-          details: { role: role.name, digital_id: userResult.rows[0].digital_id },
+          details: { role: role.name, digital_id: userResult.rows[0].digital_id, approval: 'admin_authorized' },
           ip: req.ip,
         });
         return {
@@ -1372,7 +1396,22 @@ export function createPostgresAdminRouter({
         };
       });
       pendingPhotoObjectKey = null;
-      return res.status(201).json({ data: created });
+      setupUrl.searchParams.set('token', invitationToken);
+      try {
+        await emailSender({
+          email: created.email,
+          name: created.full_name,
+          setupUrl: setupUrl.href,
+        });
+      } catch {
+        return res.status(503).json({
+          error: 'The account was created, but its invitation email could not be sent. Resend the invitation from User Management.',
+          code: 'INVITATION_EMAIL_FAILED',
+          accountCreated: true,
+          data: { id: created.id },
+        });
+      }
+      return res.status(201).json({ data: created, invitationSent: true });
     } catch (error) {
       if (typeof pendingPhotoObjectKey === 'string') {
         try {

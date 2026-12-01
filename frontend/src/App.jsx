@@ -4303,6 +4303,7 @@ function LoginPage({
 function RegisterPage({
   onRegister,
   registrationEnabled = true,
+  emailVerificationConfigured,
 }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
@@ -4430,6 +4431,8 @@ function RegisterPage({
       <p className="dark:!text-slate-300">{t('registrationIntro')}</p>
     </header>
     {!registrationEnabled && <div className="alert warning" role="status">{t('publicRegistrationDisabled')}</div>}
+    {emailVerificationConfigured === false
+      && <div className="alert warning" role="status">{t('emailVerificationAdminWarning')}</div>}
     {callbackError && <div className="oauth-callback-notice" role="alert">
       <span>{oauthNoticeFromPath(
         `?oauth=error&reason=${encodeURIComponent(callbackError.reason)}&provider=${encodeURIComponent(callbackError.provider)}`,
@@ -4451,8 +4454,8 @@ function RegisterPage({
     </section> : <form onSubmit={submit} noValidate className="registration-form grid grid-cols-1 gap-4 sm:grid-cols-2">
       <FormField
         id="registration-full-name"
-        label={form.accountType === 'customer' ? t('registrationFullName') : t('registrationFullNameOptional')}
-        required={form.accountType === 'customer'}
+        label={t('registrationFullName')}
+        required
         error={fieldErrors.fullName}
         className="registration-field"
       >
@@ -4468,7 +4471,7 @@ function RegisterPage({
           value={form.fullName}
           onChange={(event) => updateFormField('fullName', event.target.value)}
           onBlur={() => validateField('fullName')}
-          required={form.accountType === 'customer'}
+          required
           error={fieldErrors.fullName}
         />
       </FormField>
@@ -7223,7 +7226,13 @@ export default function App(){
 
   useEffect(() => {
     if (DEMO_AUTH_ENABLED) {
-      setPlatformAvailability({ platformName: 'EventHub', maintenanceMode: false, publicRegistrationEnabled: true, defaultRegistrationRole: 'customer' });
+      setPlatformAvailability({
+        platformName: 'EventHub',
+        maintenanceMode: false,
+        publicRegistrationEnabled: true,
+        emailVerificationConfigured: false,
+        defaultRegistrationRole: 'customer',
+      });
       return undefined;
     }
 
@@ -7535,7 +7544,11 @@ export default function App(){
     '/service-categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>,
     '/categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CategoriesPage onNavigate={navigatePublic} /></PublicPageLayout>,
     '/login': <LoginPage onLogin={loginPublic} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
-    '/register': <RegisterPage onRegister={registerPublic} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true} />,
+    '/register': <RegisterPage
+      onRegister={registerPublic}
+      registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
+      emailVerificationConfigured={platformAvailability?.emailVerificationConfigured}
+    />,
     '/forgot-password': <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />,
     '/set-password': <SetPasswordPage onSubmit={setPassword} />,
     '/help': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><HelpPage /></PublicPageLayout>,
@@ -7679,7 +7692,11 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
   }
   if(!user){
     if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
-    if (routePath === '/register') return <><RegisterPage onRegister={registerPublic} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}/><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
+    if (routePath === '/register') return <><RegisterPage
+      onRegister={registerPublic}
+      registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
+      emailVerificationConfigured={platformAvailability?.emailVerificationConfigured}
+    /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (routePath === '/forgot-password') return <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />;
     if (routePath === '/set-password') return <><SetPasswordPage onSubmit={setPassword} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (currentPath === '/help') return <PublicPageLayout currentPath={currentPath} user={null} onNavigate={navigatePublic} onLogout={logout}><HelpPage /></PublicPageLayout>;
@@ -7725,7 +7742,7 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
             : slug === 'account-settings' ? <DashboardSettings user={user}/>
             : slug === 'overview' ? <Overview onNavigate={navigate} authSessionState={authSessionState}/>
               : slug === 'homepage-content' ? <AdminHomepageContent/>
-                : slug === 'users' ? <AdminUserManagement currentAdminId={user.id}/>
+                : slug === 'users' ? <AdminUserManagement currentAdminId={user.id} canCreateUser={hasAdminPermission(user, 'users.create')}/>
                   : slug === 'vendors' ? <AdminVendorManagement/>
                     : slug === 'vendor-verification' ? <AdminVendorVerification/>
                       : slug === 'events' ? <AdminEventManagement/>

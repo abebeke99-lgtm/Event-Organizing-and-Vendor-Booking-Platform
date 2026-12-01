@@ -12,7 +12,13 @@ test('builds the health URL from the configured API base', () => {
 test('waits through an unhealthy response until the API becomes ready', async () => {
   const responses = [
     { ok: false, status: 503 },
-    { ok: true, status: 200 },
+    {
+      ok: true,
+      status: 200,
+      async json() {
+        return { status: 'ok', database: 'connected', databaseMode: 'neon-test' };
+      },
+    },
   ];
 
   await waitForApi('http://127.0.0.1:4000/api/health', {
@@ -21,6 +27,23 @@ test('waits through an unhealthy response until the API becomes ready', async ()
     fetchImpl: async () => responses.shift(),
   });
   assert.equal(responses.length, 0);
+});
+
+test('does not accept an API that is healthy but not verified as isolated Neon test', async () => {
+  await assert.rejects(
+    waitForApi('http://127.0.0.1:4000/api/health', {
+      timeoutMs: 20,
+      pollIntervalMs: 1,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        async json() {
+          return { status: 'ok', database: 'connected' };
+        },
+      }),
+    }),
+    /Backend health check failed \(isolated Neon test database not verified\)/,
+  );
 });
 
 test('reports the final health status when the API does not become ready', async () => {

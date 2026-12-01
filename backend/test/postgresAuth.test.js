@@ -275,8 +275,12 @@ function createDatabase() {
         const assignment = user && roleAssignments.find((item) => item.userId === user.id);
         const assignedRole = roleNames.get(assignment?.roleId) || 'customer';
         const role = ['organizer', 'vendor'].includes(assignedRole) ? 'provider' : assignedRole;
+        const sessionEligible = user
+          && user.status === 'active'
+          && (user.registration_review_status == null || user.registration_review_status === 'approved')
+          && (isAdminSession || user.email_verified || role === 'admin');
         return {
-          rows: user
+          rows: sessionEligible
             ? [{
                 ...user,
                 role,
@@ -288,7 +292,7 @@ function createDatabase() {
                 category_name: null,
               }]
             : [],
-          rowCount: user ? 1 : 0,
+          rowCount: sessionEligible ? 1 : 0,
         };
       }
       if (sql.startsWith('SELECT user_id FROM user_sessions WHERE token_hash = $1')) {
@@ -893,6 +897,14 @@ test('PostgreSQL application auth persists registration, login, and session oper
 
   const approvedUser = database.users.get(email);
   approvedUser.status = 'active';
+  const inconsistentPendingLogin = await fetch(`${baseUrl}/api/platform/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.220' },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(inconsistentPendingLogin.status, 403);
+  assert.equal((await inconsistentPendingLogin.json()).code, 'REGISTRATION_PENDING_APPROVAL');
+
   approvedUser.registration_review_status = 'approved';
   approvedUser.registration_reviewed_by = 5;
   approvedUser.registration_reviewed_at = new Date();
@@ -948,6 +960,15 @@ test('PostgreSQL application auth persists registration, login, and session oper
     headers: { Cookie: registrationCookie },
   });
   assert.equal((await registrationSession.json()).data.user.role, 'customer');
+  approvedUser.registration_review_status = 'pending';
+  const blockedPendingSession = await fetch(`${baseUrl}/api/customer/profile`, {
+    method: 'PATCH',
+    headers: { Cookie: registrationCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fullName: 'Should Not Be Saved', phone: '+251986481890' }),
+  });
+  assert.equal(blockedPendingSession.status, 401);
+  assert.equal(approvedUser.full_name, 'Postgres Auth User');
+  approvedUser.registration_review_status = 'approved';
   const updatedProfile = await fetch(`${baseUrl}/api/customer/profile`, {
     method: 'PATCH',
     headers: { Cookie: registrationCookie, 'Content-Type': 'application/json' },
@@ -1100,7 +1121,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   });
   const phoneOnlyResult = await phoneOnlyRegistration.json();
   assert.equal(phoneOnlyRegistration.status, 400, JSON.stringify(phoneOnlyResult));
-  assert.equal(phoneOnlyResult.field, 'email');
+  assert.equal(phoneOnlyResult.field, 'fullName');
 
   const cookie = loginResponse.headers.get('set-cookie').split(';', 1)[0];
   const meResponse = await fetch(`${baseUrl}/api/platform/me`, { headers: { Cookie: cookie } });

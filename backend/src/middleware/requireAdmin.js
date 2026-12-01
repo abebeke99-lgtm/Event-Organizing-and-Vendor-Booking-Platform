@@ -40,6 +40,7 @@ if (isPostgres) {
         LEFT JOIN role_permissions rp ON rp.role_id = r.id
         LEFT JOIN permissions p ON p.id = rp.permission_id
         WHERE u.status = 'active'
+          AND (u.registration_review_status IS NULL OR u.registration_review_status = 'approved')
           AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
           AND r.is_active = TRUE
           AND (${clauses.join(' OR ')})

@@ -31,8 +31,25 @@ export async function waitForApi(
     try {
       const requestTimeout = Math.max(1, Math.min(2_000, deadline - Date.now()));
       const response = await fetchImpl(healthUrl, { signal: AbortSignal.timeout(requestTimeout) });
-      if (response.ok) return;
-      lastResult = `HTTP ${response.status}`;
+      if (!response.ok) {
+        lastResult = `HTTP ${response.status}`;
+      } else {
+        let health;
+        try {
+          health = await response.json();
+        } catch {
+          health = null;
+        }
+        if (!health) {
+          lastResult = 'invalid health response';
+        } else if (health.status === 'ok'
+          && health?.database === 'connected'
+          && health?.databaseMode === 'neon-test') {
+          return;
+        } else {
+          lastResult = 'isolated Neon test database not verified';
+        }
+      }
     } catch {
       lastResult = 'unreachable';
     }

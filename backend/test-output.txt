@@ -1,0 +1,4080 @@
+TAP version 13
+# Subtest: buildAboutPagePayload returns the proper public fields and translations
+ok 1 - buildAboutPagePayload returns the proper public fields and translations
+  ---
+  duration_ms: 28.2666
+  ...
+# Subtest: getAboutStatistics only counts eligible public records
+ok 2 - getAboutStatistics only counts eligible public records
+  ---
+  duration_ms: 0.1496
+  ...
+# Subtest: getAboutPartners only exposes approved, active, public vendors
+ok 3 - getAboutPartners only exposes approved, active, public vendors
+  ---
+  duration_ms: 2.4219
+  ...
+# Subtest: getAboutTestimonials only returns published comments with valid ratings
+ok 4 - getAboutTestimonials only returns published comments with valid ratings
+  ---
+  duration_ms: 0.1665
+  ...
+# Subtest: public About payload includes only eligible partner and published review records
+ok 5 - public About payload includes only eligible partner and published review records
+  ---
+  duration_ms: 0.2302
+  ...
+# Subtest: normalizeAboutRecord keeps the published content and strips unsafe fields
+ok 6 - normalizeAboutRecord keeps the published content and strips unsafe fields
+  ---
+  duration_ms: 0.1075
+  ...
+# Subtest: audit records require an authenticated administrator
+ok 7 - audit records require an authenticated administrator
+  ---
+  duration_ms: 22.9837
+  ...
+# Subtest: audit log search, date and module filters are parameterized and paginated
+ok 8 - audit log search, date and module filters are parameterized and paginated
+  ---
+  duration_ms: 12.7379
+  ...
+# Subtest: audit log options provide available filters and export capability
+ok 9 - audit log options provide available filters and export capability
+  ---
+  duration_ms: 4.2296
+  ...
+# Subtest: audit log filters reject invalid dates and reversed ranges
+ok 10 - audit log filters reject invalid dates and reversed ranges
+  ---
+  duration_ms: 5.632
+  ...
+# Subtest: audit log CSV export is permission-protected, filtered, and capped
+ok 11 - audit log CSV export is permission-protected, filtered, and capped
+  ---
+  duration_ms: 5.419
+  ...
+# Subtest: audit records have no application create, update, or delete endpoints
+ok 12 - audit records have no application create, update, or delete endpoints
+  ---
+  duration_ms: 22.0107
+  ...
+# Subtest: server audit creation redacts credential fields and records request correlation
+ok 13 - server audit creation redacts credential fields and records request correlation
+  ---
+  duration_ms: 0.5077
+  ...
+# Subtest: administrator booking routes require an authenticated administrator
+ok 14 - administrator booking routes require an authenticated administrator
+  ---
+  duration_ms: 17.7602
+  ...
+# Subtest: administrator booking list supports category, status, date, and search filters
+ok 15 - administrator booking list supports category, status, date, and search filters
+  ---
+  duration_ms: 9.9123
+  ...
+# Subtest: administrator cannot complete an accepted booking before its scheduled date
+ok 16 - administrator cannot complete an accepted booking before its scheduled date
+  ---
+  duration_ms: 13.4625
+  ...
+# Subtest: administrator booking list rejects invalid status filters
+ok 17 - administrator booking list rejects invalid status filters
+  ---
+  duration_ms: 3.4796
+  ...
+# Subtest: administrator confirms only after availability validation and requires cancellation reasons
+ok 18 - administrator confirms only after availability validation and requires cancellation reasons
+  ---
+  duration_ms: 9.219
+  ...
+# Subtest: administrator cancellations respect the configured cutoff
+ok 19 - administrator cancellations respect the configured cutoff
+  ---
+  duration_ms: 2.9372
+  ...
+# Subtest: administrator can inspect payment/history records and export filtered reports
+ok 20 - administrator can inspect payment/history records and export filtered reports
+  ---
+  duration_ms: 6.1573
+  ...
+# Subtest: administrator rescheduling requires a reason and writes booking history
+ok 21 - administrator rescheduling requires a reason and writes booking history
+  ---
+  duration_ms: 3.506
+  ...
+# Subtest: administrator event endpoints require an authenticated admin
+ok 22 - administrator event endpoints require an authenticated admin
+  ---
+  duration_ms: 17.6246
+  ...
+# Subtest: administrator event form options return active organizers and shared categories
+ok 23 - administrator event form options return active organizers and shared categories
+  ---
+  duration_ms: 8.3241
+  ...
+# Subtest: administrator creates and edits events with server-side schedule validation
+ok 24 - administrator creates and edits events with server-side schedule validation
+  ---
+  duration_ms: 26.375
+  ...
+# Subtest: administrator publishes events and approves pending events with notifications
+ok 25 - administrator publishes events and approves pending events with notifications
+  ---
+  duration_ms: 8.5735
+  ...
+# Subtest: rejection requires a reason and cancellation preserves existing bookings
+ok 26 - rejection requires a reason and cancellation preserves existing bookings
+  ---
+  duration_ms: 9.8068
+  ...
+# Subtest: event details return their booking and vendor relationships
+ok 27 - event details return their booking and vendor relationships
+  ---
+  duration_ms: 2.7392
+  ...
+# Subtest: only published events accept bookings
+ok 28 - only published events accept bookings
+  ---
+  duration_ms: 0.1736
+  ...
+# Subtest: admin event updates accept a boolean featured flag only
+ok 29 - admin event updates accept a boolean featured flag only
+  ---
+  duration_ms: 0.2473
+  ...
+# Subtest: featuring an event changes only its featured flag
+ok 30 - featuring an event changes only its featured flag
+  ---
+  duration_ms: 2.9265
+  ...
+# Subtest: event search covers organizer, customer, ID, vendor category, and location fields
+ok 31 - event search covers organizer, customer, ID, vendor category, and location fields
+  ---
+  duration_ms: 3.1708
+  ...
+# Subtest: one platform login endpoint maps legacy roles to the three main roles with a shared HttpOnly session
+ok 32 - one platform login endpoint maps legacy roles to the three main roles with a shared HttpOnly session
+  ---
+  duration_ms: 70.1642
+  ...
+# Subtest: deprecated administrator login endpoint aliases the unified endpoint
+ok 33 - deprecated administrator login endpoint aliases the unified endpoint
+  ---
+  duration_ms: 4.3913
+  ...
+# Subtest: both session inspection endpoints accept the same admin session
+ok 34 - both session inspection endpoints accept the same admin session
+  ---
+  duration_ms: 11.36
+  ...
+# Subtest: inactive accounts and inactive roles receive clear errors
+ok 35 - inactive accounts and inactive roles receive clear errors
+  ---
+  duration_ms: 8.3295
+  ...
+# Subtest: incorrect or unknown credentials do not create a session
+ok 36 - incorrect or unknown credentials do not create a session
+  ---
+  duration_ms: 9.1184
+  ...
+# Subtest: missing login fields return a clear 400 response in both database modes
+ok 37 - missing login fields return a clear 400 response in both database modes
+  ---
+  duration_ms: 8.1264
+  ...
+# Subtest: admin API rejects unauthenticated and non-admin platform sessions
+ok 38 - admin API rejects unauthenticated and non-admin platform sessions
+  ---
+  duration_ms: 4.9862
+  ...
+# Subtest: active administrators can use admin APIs with the shared platform session
+ok 39 - active administrators can use admin APIs with the shared platform session
+  ---
+  duration_ms: 8.1531
+  ...
+# Subtest: administrator role names are consistent between sign-in and admin authorization
+not ok 40 - administrator role names are consistent between sign-in and admin authorization
+  ---
+  duration_ms: 6.9507
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\adminLogin.test.js:362:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'role')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/adminLogin.test.js:375:28)
+    process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: expired and revoked platform sessions cannot access admin APIs
+ok 41 - expired and revoked platform sessions cannot access admin APIs
+  ---
+  duration_ms: 9.7452
+  ...
+# Subtest: administrator logout invalidates the server session, clears its cookie, and protects dashboard APIs
+ok 42 - administrator logout invalidates the server session, clears its cookie, and protects dashboard APIs
+  ---
+  duration_ms: 28.5871
+  ...
+# Subtest: expired administrator sessions cannot access protected APIs and have their cookies cleared
+ok 43 - expired administrator sessions cannot access protected APIs and have their cookies cleared
+  ---
+  duration_ms: 2.6765
+  ...
+# Subtest: notification center requires an authenticated administrator
+ok 44 - notification center requires an authenticated administrator
+  ---
+  duration_ms: 19.1154
+  ...
+# Subtest: notification access requires view permission and view-only admins cannot mutate
+ok 45 - notification access requires view permission and view-only admins cannot mutate
+  ---
+  duration_ms: 15.6777
+  ...
+# Subtest: notification history is recipient-scoped and only configured channels are advertised
+ok 46 - notification history is recipient-scoped and only configured channels are advertised
+  ---
+  duration_ms: 14.1813
+  ...
+# Subtest: admin notification listing is recipient-scoped and returns filters, read state, and related links
+ok 47 - admin notification listing is recipient-scoped and returns filters, read state, and related links
+  ---
+  duration_ms: 8.0081
+  ...
+# Subtest: mark-read rejects another administrator’s notification and marks owned rows read
+ok 48 - mark-read rejects another administrator’s notification and marks owned rows read
+  ---
+  duration_ms: 5.1023
+  ...
+# Subtest: announcements are stored once per administrator and deduplicate by idempotency key
+ok 49 - announcements are stored once per administrator and deduplicate by idempotency key
+  ---
+  duration_ms: 17.984
+  ...
+# Subtest: email announcements require configuration and retry only eligible failed deliveries
+ok 50 - email announcements require configuration and retry only eligible failed deliveries
+  ---
+  duration_ms: 8.6982
+  ...
+# Subtest: administrator profile is scoped to the authenticated session and omits secrets
+ok 51 - administrator profile is scoped to the authenticated session and omits secrets
+  ---
+  duration_ms: 30.846
+  ...
+# Subtest: administrator profile activity only queries the authenticated actor
+ok 52 - administrator profile activity only queries the authenticated actor
+  ---
+  duration_ms: 5.0814
+  ...
+# Subtest: administrator can update only permitted profile fields and changes are audited
+ok 53 - administrator can update only permitted profile fields and changes are audited
+  ---
+  duration_ms: 21.8841
+  ...
+# Subtest: administrator language preference accepts supported locales and rejects invalid values
+ok 54 - administrator language preference accepts supported locales and rejects invalid values
+  ---
+  duration_ms: 8.2106
+  ...
+# Subtest: administrator profile image validates content and audits successful upload/removal
+ok 55 - administrator profile image validates content and audits successful upload/removal
+  ---
+  duration_ms: 10.6387
+  ...
+# Subtest: shared avatar endpoint stores and removes the authenticated administrator photo
+ok 56 - shared avatar endpoint stores and removes the authenticated administrator photo
+  ---
+  duration_ms: 11.928
+  ...
+# Subtest: password change requires the current password and rotates administrator sessions
+ok 57 - password change requires the current password and rotates administrator sessions
+  ---
+  duration_ms: 403.569
+  ...
+# Subtest: administrator email changes stay pending until OTP verification and then use the new login identity
+ok 58 - administrator email changes stay pending until OTP verification and then use the new login identity
+  ---
+  duration_ms: 28.266
+  ...
+# Subtest: initial admin provisioning stores only a bcrypt hash and links the active Admin role transactionally
+ok 59 - initial admin provisioning stores only a bcrypt hash and links the active Admin role transactionally
+  ---
+  duration_ms: 404.4675
+  ...
+# Subtest: explicit Super Administrator bootstrap assigns only an empty protected role
+ok 60 - explicit Super Administrator bootstrap assigns only an empty protected role
+  ---
+  duration_ms: 1.1283
+  ...
+# Subtest: existing account email is refused without hashing or modifying records
+ok 61 - existing account email is refused without hashing or modifying records
+  ---
+  duration_ms: 0.2743
+  ...
+# Subtest: concurrent duplicate insert is rolled back and reported without changing the existing account
+ok 62 - concurrent duplicate insert is rolled back and reported without changing the existing account
+  ---
+  duration_ms: 0.2871
+  ...
+# Subtest: provisioning requires an active administrator role and valid secret configuration
+ok 63 - provisioning requires an active administrator role and valid secret configuration
+  ---
+  duration_ms: 0.213
+  ...
+# Subtest: bootstrap configuration requires all variables and validates email and password length
+ok 64 - bootstrap configuration requires all variables and validates email and password length
+  ---
+  duration_ms: 0.277
+  ...
+# Subtest: Neon admin provisioning creates a single administrator, blocks duplicates, and succeeds under concurrent race protection
+ok 65 - Neon admin provisioning creates a single administrator, blocks duplicates, and succeeds under concurrent race protection # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.8129
+  ...
+# Subtest: getListQuery builds a searchable status-filtered query
+ok 66 - getListQuery builds a searchable status-filtered query
+  ---
+  duration_ms: 1.2075
+  ...
+# Subtest: getListQuery omits the search clause when there is no text filter
+ok 67 - getListQuery omits the search clause when there is no text filter
+  ---
+  duration_ms: 0.1079
+  ...
+# Subtest: administrator API paths map to the permissions used by their handlers
+ok 68 - administrator API paths map to the permissions used by their handlers
+  ---
+  duration_ms: 2.1506
+  ...
+# Subtest: legacy route permissions resolve from the canonical permission matrix
+ok 69 - legacy route permissions resolve from the canonical permission matrix
+  ---
+  duration_ms: 0.4537
+  ...
+# Subtest: unmapped administrator paths fail closed and denied permissions return 403
+ok 70 - unmapped administrator paths fail closed and denied permissions return 403
+  ---
+  duration_ms: 0.6178
+  ...
+# Subtest: review and complaint records require authenticated administrator access
+ok 71 - review and complaint records require authenticated administrator access
+  ---
+  duration_ms: 23.193
+  ...
+# Subtest: review search and filters return customer, vendor, service, and booking context
+ok 72 - review search and filters return customer, vendor, service, and booking context
+  ---
+  duration_ms: 14.6794
+  ...
+# Subtest: review moderation requires a reason and preserves original rating and text
+ok 73 - review moderation requires a reason and preserves original rating and text
+  ---
+  duration_ms: 31.9874
+  ...
+# Subtest: complaints support private detail, assignment, resolution, timeline, and notifications
+ok 74 - complaints support private detail, assignment, resolution, timeline, and notifications
+  ---
+  duration_ms: 30.107
+  ...
+# Subtest: complaint attachments are validated and downloaded only through the protected route
+ok 75 - complaint attachments are validated and downloaded only through the protected route
+  ---
+  duration_ms: 8.9021
+  ...
+# Subtest: only an authorized administrator can manage featured vendors
+ok 76 - only an authorized administrator can manage featured vendors
+  ---
+  duration_ms: 41.5393
+  ...
+# Subtest: featured vendor changes validate the flag and only allow verified vendors
+ok 77 - featured vendor changes validate the flag and only allow verified vendors
+  ---
+  duration_ms: 9.0365
+  ...
+# Subtest: AI routes require an authenticated platform session
+ok 78 - AI routes require an authenticated platform session
+  ---
+  duration_ms: 42.4194
+  ...
+# Subtest: AI configuration exposes only approved models and conversation creation validates model IDs
+ok 79 - AI configuration exposes only approved models and conversation creation validates model IDs
+  ---
+  duration_ms: 12.22
+  ...
+# Subtest: AI model verification requires an approved model and confirms provider availability
+ok 80 - AI model verification requires an approved model and confirms provider availability
+  ---
+  duration_ms: 10.6672
+  ...
+# Subtest: AI conversation history is restricted to the signed-in owner
+ok 81 - AI conversation history is restricted to the signed-in owner
+  ---
+  duration_ms: 6.794
+  ...
+# Subtest: AI responses stream and both user and assistant messages are persisted
+ok 82 - AI responses stream and both user and assistant messages are persisted
+  ---
+  duration_ms: 15.159
+  ...
+# Subtest: secret disclosure and prompt-injection requests are blocked with the required safe response
+ok 83 - secret disclosure and prompt-injection requests are blocked with the required safe response
+  ---
+  duration_ms: 67.5536
+  ...
+# Subtest: credential values are redacted before persistence and before entering the model context
+ok 84 - credential values are redacted before persistence and before entering the model context
+  ---
+  duration_ms: 5.9981
+  ...
+# Subtest: assistant stream redacts credential values even when split across provider chunks
+ok 85 - assistant stream redacts credential values even when split across provider chunks
+  ---
+  duration_ms: 4.0346
+  ...
+# Subtest: normal security education and authorized password recovery are not blocked
+ok 86 - normal security education and authorized password recovery are not blocked
+  ---
+  duration_ms: 9.9563
+  ...
+# Subtest: provider failures are sanitized and classified without exposing provider details
+ok 87 - provider failures are sanitized and classified without exposing provider details
+  ---
+  duration_ms: 22.0425
+  ...
+# Subtest: streaming network failures become sanitized SSE errors
+ok 88 - streaming network failures become sanitized SSE errors
+  ---
+  duration_ms: 3.7543
+  ...
+# Subtest: retrying a failed prompt does not duplicate it in persisted context
+ok 89 - retrying a failed prompt does not duplicate it in persisted context
+  ---
+  duration_ms: 8.9783
+  ...
+# Subtest: regenerating a completed response reuses the latest user prompt
+ok 90 - regenerating a completed response reuses the latest user prompt
+  ---
+  duration_ms: 8.8862
+  ...
+# Subtest: editing the latest user message truncates its old answer and remains owner-scoped
+ok 91 - editing the latest user message truncates its old answer and remains owner-scoped
+  ---
+  duration_ms: 11.2256
+  ...
+# Subtest: plain text attachments travel through the secured and persisted message path
+ok 92 - plain text attachments travel through the secured and persisted message path
+  ---
+  duration_ms: 4.5147
+  ...
+# Subtest: public AI status exposes configuration without authentication or secrets
+ok 93 - public AI status exposes configuration without authentication or secrets
+  ---
+  duration_ms: 41.5009
+  ...
+# AI chat health check (missing API key) failed: { code: 'MISSING_API_KEY', status: 503 }
+# Subtest: public health check verifies a bounded provider completion and caches success briefly
+ok 94 - public health check verifies a bounded provider completion and caches success briefly
+  ---
+  duration_ms: 14.5187
+  ...
+# AI chat health check provider request failed: { code: 'rate_limit_exceeded', status: 429 }
+# Subtest: provider health reports offline when a real completion probe fails
+ok 95 - provider health reports offline when a real completion probe fails
+  ---
+  duration_ms: 13.7274
+  ...
+# AI chat health check (missing API key) failed: { code: 'MISSING_API_KEY', status: 503 }
+# AI chat legacy assist request (missing API key) failed: { code: 'MISSING_API_KEY', status: 503 }
+# AI chat request (missing API key) failed: { code: 'MISSING_API_KEY', status: 503 }
+# Subtest: missing backend key reports unavailable and never returns a fabricated answer
+ok 96 - missing backend key reports unavailable and never returns a fabricated answer
+  ---
+  duration_ms: 32.6476
+  ...
+# AI chat health check (missing API key) failed: { code: 'MISSING_API_KEY', status: 503 }
+# Subtest: placeholder key is detected but never classified as configured
+ok 97 - placeholder key is detected but never classified as configured
+  ---
+  duration_ms: 8.1331
+  ...
+# Subtest: public chat accepts guest messages, grounds the prompt, and returns a reply
+ok 98 - public chat accepts guest messages, grounds the prompt, and returns a reply
+  ---
+  duration_ms: 12.5068
+  ...
+# Subtest: public chat retains authenticated role context for signed-in users
+ok 99 - public chat retains authenticated role context for signed-in users
+  ---
+  duration_ms: 4.3685
+  ...
+# Subtest: visitor assistant grounds answers in public catalogue data and links records
+ok 100 - visitor assistant grounds answers in public catalogue data and links records
+  ---
+  duration_ms: 3.6552
+  ...
+# Subtest: authenticated assistant applies role-aware instructions and Amharic preference
+ok 101 - authenticated assistant applies role-aware instructions and Amharic preference
+  ---
+  duration_ms: 3.6726
+  ...
+# AI chat legacy assist input validation failed: { code: 'INVALID_INPUT', status: 400 }
+# Subtest: assistant validates messages and does not call the provider for invalid input
+ok 102 - assistant validates messages and does not call the provider for invalid input
+  ---
+  duration_ms: 2.9016
+  ...
+# AI chat input validation failed: { code: 'INVALID_INPUT', status: 400 }
+# AI chat input validation failed: { code: 'INVALID_INPUT', status: 400 }
+# AI chat input validation failed: { code: 'INVALID_INPUT', status: 400 }
+# Subtest: public chat validates message count, size, and final user role
+ok 103 - public chat validates message count, size, and final user role
+  ---
+  duration_ms: 8.5006
+  ...
+# AI chat legacy assist provider request failed: { code: 'Error', status: 503 }
+# Subtest: provider failures are returned as errors rather than success-shaped answers
+ok 104 - provider failures are returned as errors rather than success-shaped answers
+  ---
+  duration_ms: 3.9512
+  ...
+# AI chat provider request failed: { code: 'invalid_api_key', status: 401 }
+# AI chat provider request failed: { code: 'rate_limit_exceeded', status: 429 }
+# AI chat provider timeout failed: { code: 'TimeoutError', status: 504 }
+# AI chat provider request failed: { code: 'APIConnectionError', status: 502 }
+# Subtest: invalid keys, rate limits, timeouts, and network failures are surfaced safely
+ok 105 - invalid keys, rate limits, timeouts, and network failures are surfaced safely
+  ---
+  duration_ms: 19.6479
+  ...
+# Subtest: AI context uses only public events and verified, published marketplace records
+ok 106 - AI context uses only public events and verified, published marketplace records
+  ---
+  duration_ms: 5.2183
+  ...
+# Subtest: AI conversation queries use PostgreSQL placeholders and case-insensitive search
+ok 107 - AI conversation queries use PostgreSQL placeholders and case-insensitive search
+  ---
+  duration_ms: 1.7023
+  ...
+# Subtest: AI conversation inserts return generated IDs and MySQL title IF becomes CASE
+ok 108 - AI conversation inserts return generated IDs and MySQL title IF becomes CASE
+  ---
+  duration_ms: 0.2787
+  ...
+# Subtest: Neon PostgreSQL AI conversation queries run in a rolled-back isolated transaction
+ok 109 - Neon PostgreSQL AI conversation queries run in a rolled-back isolated transaction # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.9535
+  ...
+# Subtest: openai reports missing and placeholder keys as unconfigured
+ok 110 - openai reports missing and placeholder keys as unconfigured
+  ---
+  duration_ms: 1.4352
+  ...
+# Subtest: openai uses a valid-looking key for mocked requests
+ok 111 - openai uses a valid-looking key for mocked requests
+  ---
+  duration_ms: 0.9487
+  ...
+# Subtest: gemini reports missing and placeholder keys as unconfigured
+ok 112 - gemini reports missing and placeholder keys as unconfigured
+  ---
+  duration_ms: 0.081
+  ...
+# Subtest: gemini uses a valid-looking key for mocked requests
+ok 113 - gemini uses a valid-looking key for mocked requests
+  ---
+  duration_ms: 0.1626
+  ...
+# Subtest: groq reports missing and placeholder keys as unconfigured
+ok 114 - groq reports missing and placeholder keys as unconfigured
+  ---
+  duration_ms: 0.0674
+  ...
+# Subtest: groq uses a valid-looking key for mocked requests
+ok 115 - groq uses a valid-looking key for mocked requests
+  ---
+  duration_ms: 0.1022
+  ...
+# Subtest: unconfigured providers reject generation with a 503 without making a network request
+ok 116 - unconfigured providers reject generation with a 503 without making a network request
+  ---
+  duration_ms: 0.7796
+  ...
+# Subtest: provider requests abort when their configured timeout elapses
+ok 117 - provider requests abort when their configured timeout elapses
+  ---
+  duration_ms: 32.1987
+  ...
+# AI chat health check (missing API key) failed: { code: 'MISSING_API_KEY', status: 503 }
+# AI chat health check (missing API key) failed: { code: 'MISSING_API_KEY', status: 503 }
+# AI chat health check (missing API key) failed: { code: 'MISSING_API_KEY', status: 503 }
+# Subtest: AI health reports the selected provider and configuration without exposing keys
+ok 118 - AI health reports the selected provider and configuration without exposing keys
+  ---
+  duration_ms: 44.0687
+  ...
+# AI chat provider request failed: { code: 'Error', status: 401 }
+# AI chat provider request failed: { code: 'Error', status: 403 }
+# AI chat provider request failed: { code: 'Error', status: 429 }
+# AI chat provider request failed: { code: 'APIConnectionError', status: 502 }
+# AI chat provider timeout failed: { code: 'TimeoutError', status: 504 }
+# Subtest: public chat maps provider auth, quota, timeout, and network failures without leaking upstream data
+ok 119 - public chat maps provider auth, quota, timeout, and network failures without leaking upstream data
+  ---
+  duration_ms: 43.3299
+  ...
+# AI chat request (missing API key) failed: { code: 'MISSING_API_KEY', status: 503 }
+# Subtest: public chat returns 503 without calling the provider when the key is unconfigured
+ok 120 - public chat returns 503 without calling the provider when the key is unconfigured
+  ---
+  duration_ms: 4.8234
+  ...
+# AI chat input validation failed: { code: 'INVALID_INPUT', status: 400 }
+# AI chat input validation failed: { code: 'INVALID_INPUT', status: 400 }
+# Subtest: public chat rejects messages over 1000 characters and histories over 10 messages
+ok 121 - public chat rejects messages over 1000 characters and histories over 10 messages
+  ---
+  duration_ms: 9.1645
+  ...
+# AI chat rate limit failed: { code: 'TOO_MANY_REQUESTS', status: 429 }
+# Subtest: public chat is limited to 20 requests per minute per IP
+ok 122 - public chat is limited to 20 requests per minute per IP
+  ---
+  duration_ms: 35.329
+  ...
+# Subtest: AI smoke test reports missing keys without printing environment values
+ok 123 - AI smoke test reports missing keys without printing environment values
+  ---
+  duration_ms: 55.9812
+  ...
+# Subtest: booking availability locks the vendor and rejects dates explicitly marked unavailable
+ok 124 - booking availability locks the vendor and rejects dates explicitly marked unavailable
+  ---
+  duration_ms: 1.4991
+  ...
+# Subtest: booking availability rejects another confirmed booking on the same vendor date
+ok 125 - booking availability rejects another confirmed booking on the same vendor date
+  ---
+  duration_ms: 0.6471
+  ...
+# Subtest: booking date reservations update existing availability and release only their own reservation
+ok 126 - booking date reservations update existing availability and release only their own reservation
+  ---
+  duration_ms: 0.4048
+  ...
+# Subtest: PostgreSQL booking availability uses bound parameters, row locks, and ON CONFLICT reservations
+ok 127 - PostgreSQL booking availability uses bound parameters, row locks, and ON CONFLICT reservations
+  ---
+  duration_ms: 0.2665
+  ...
+# Subtest: allows a pending booking to move to accepted or rejected
+ok 128 - allows a pending booking to move to accepted or rejected
+  ---
+  duration_ms: 0.8481
+  ...
+# Subtest: blocks state changes that do not follow the configured workflow
+ok 129 - blocks state changes that do not follow the configured workflow
+  ---
+  duration_ms: 0.0909
+  ...
+# Subtest: creates a booking snapshot with the required status and financial fields
+ok 130 - creates a booking snapshot with the required status and financial fields
+  ---
+  duration_ms: 0.1164
+  ...
+# Subtest: summarises the current marketplace with totals and statuses
+ok 131 - summarises the current marketplace with totals and statuses
+  ---
+  duration_ms: 0.1468
+  ...
+# Subtest: public category names exclude generated integration fixtures but preserve real catalog names
+ok 132 - public category names exclude generated integration fixtures but preserve real catalog names
+  ---
+  duration_ms: 1.478
+  ...
+# Subtest: deterministic marketplace category fixture remains valid across repeated runs
+ok 133 - deterministic marketplace category fixture remains valid across repeated runs
+  ---
+  duration_ms: 0.4928
+  ...
+# Subtest: Chapa checkout uses ETB and accepts only its HTTPS hosted checkout URL
+ok 134 - Chapa checkout uses ETB and accepts only its HTTPS hosted checkout URL
+  ---
+  duration_ms: 16.2609
+  ...
+# Subtest: Chapa verification returns only provider-verified transaction details
+ok 135 - Chapa verification returns only provider-verified transaction details
+  ---
+  duration_ms: 0.6641
+  ...
+# Subtest: Chapa webhook requires a valid signature and re-verifies against the provider API
+ok 136 - Chapa webhook requires a valid signature and re-verifies against the provider API
+  ---
+  duration_ms: 1.8366
+  ...
+# Subtest: Chapa acknowledges signed events that are still pending without processing payment data
+ok 137 - Chapa acknowledges signed events that are still pending without processing payment data
+  ---
+  duration_ms: 0.4179
+  ...
+# Subtest: Chapa rejects untrusted hosted checkout URLs and mismatched verified references
+ok 138 - Chapa rejects untrusted hosted checkout URLs and mismatched verified references
+  ---
+  duration_ms: 0.9505
+  ...
+# Subtest: Chapa fails closed when credentials are absent and does not claim unsupported refunds
+ok 139 - Chapa fails closed when credentials are absent and does not claim unsupported refunds
+  ---
+  duration_ms: 0.2605
+  ...
+# Subtest: complaint attachment validation checks file signature and computes a digest
+ok 140 - complaint attachment validation checks file signature and computes a digest
+  ---
+  duration_ms: 1.4745
+  ...
+# Subtest: complaint attachment names cannot include path components or control characters
+ok 141 - complaint attachment names cannot include path components or control characters
+  ---
+  duration_ms: 0.1672
+  ...
+# Subtest: public contact submissions default an omitted inquiry type
+ok 142 - public contact submissions default an omitted inquiry type
+  ---
+  duration_ms: 3.1735
+  ...
+# Subtest: public contact submissions accept legacy subject input without validating or storing it
+ok 143 - public contact submissions accept legacy subject input without validating or storing it
+  ---
+  duration_ms: 0.2466
+  ...
+# Subtest: public contact submissions continue accepting explicit inquiry types
+ok 144 - public contact submissions continue accepting explicit inquiry types
+  ---
+  duration_ms: 0.368
+  ...
+# Subtest: public contact validation sanitizes controls and rejects invalid contact details
+ok 145 - public contact validation sanitizes controls and rejects invalid contact details
+  ---
+  duration_ms: 1.0713
+  ...
+# Subtest: native PostgreSQL contact routes read settings and accept parameterized submissions
+ok 146 - native PostgreSQL contact routes read settings and accept parameterized submissions
+  ---
+  duration_ms: 69.7107
+  ...
+# Subtest: contact location search validates queries and returns localized real-location results
+ok 147 - contact location search validates queries and returns localized real-location results
+  ---
+  duration_ms: 19.1936
+  ...
+# Subtest: contact directions validates route requests and returns calculated route details
+ok 148 - contact directions validates route requests and returns calculated route details
+  ---
+  duration_ms: 16.0764
+  ...
+# Contact directions failed: NO_ROUTE
+# Subtest: contact directions reports when the routing service cannot find a route
+ok 149 - contact directions reports when the routing service cannot find a route
+  ---
+  duration_ms: 12.3208
+  ...
+# Subtest: contact directions refuses to invent an office destination when settings are unconfigured
+ok 150 - contact directions refuses to invent an office destination when settings are unconfigured
+  ---
+  duration_ms: 8.9966
+  ...
+# Subtest: contact API serves configured support defaults when no support settings exist
+ok 151 - contact API serves configured support defaults when no support settings exist
+  ---
+  duration_ms: 8.9996
+  ...
+# Subtest: contact API persists a valid message and reports unconfigured email delivery
+    # Subtest: contact API sends administrator and customer emails when SMTP is configured
+    ok 1 - contact API sends administrator and customer emails when SMTP is configured
+      ---
+      duration_ms: 11.0088
+      ...
+    # Subtest: contact API returns only configured support contact details
+    ok 2 - contact API returns only configured support contact details
+      ---
+      duration_ms: 9.2082
+      ...
+    1..2
+ok 152 - contact API persists a valid message and reports unconfigured email delivery
+  ---
+  duration_ms: 29.593
+  ...
+# Subtest: contact API validates inputs and returns a generic database error without losing privacy
+ok 153 - contact API validates inputs and returns a generic database error without losing privacy
+  ---
+  duration_ms: 12.6904
+  ...
+# Subtest: contact API rejects missing required fields and messages over the database limit
+ok 154 - contact API rejects missing required fields and messages over the database limit
+  ---
+  duration_ms: 12.1888
+  ...
+# Subtest: contact notification email failures do not discard saved messages
+ok 155 - contact notification email failures do not discard saved messages
+  ---
+  duration_ms: 13.2061
+  ...
+# Subtest: administrator inbox is protected and supports reply delivery and archiving
+ok 156 - administrator inbox is protected and supports reply delivery and archiving
+  ---
+  duration_ms: 24.1434
+  ...
+# Subtest: contact submissions are rate limited
+ok 157 - contact submissions are rate limited
+  ---
+  duration_ms: 19.3601
+  ...
+# Subtest: customer overview qualifies booking status and returns dashboard counts
+ok 158 - customer overview qualifies booking status and returns dashboard counts
+  ---
+  duration_ms: 26.9926
+  ...
+# Subtest: customer marketplace filters and sorts vendors with pagination metadata
+ok 159 - customer marketplace filters and sorts vendors with pagination metadata
+  ---
+  duration_ms: 9.8657
+  ...
+# Subtest: customer vendor directory requires authentication and validates verification filters
+ok 160 - customer vendor directory requires authentication and validates verification filters
+  ---
+  duration_ms: 3.9699
+  ...
+# Subtest: customer vendor directory validates and applies date-specific availability
+ok 161 - customer vendor directory validates and applies date-specific availability
+  ---
+  duration_ms: 5.2362
+  ...
+# Subtest: customer marketplace filters and sorts services with pagination metadata
+ok 162 - customer marketplace filters and sorts services with pagination metadata
+  ---
+  duration_ms: 4.8887
+  ...
+# Subtest: customer service catalog validates relevance sorting and availability filters
+ok 163 - customer service catalog validates relevance sorting and availability filters
+  ---
+  duration_ms: 4.7945
+  ...
+# Subtest: customer marketplace filters services to vendors with future availability
+ok 164 - customer marketplace filters services to vendors with future availability
+  ---
+  duration_ms: 2.7825
+  ...
+# Subtest: service search combines location, category, actual review counts, and verified date availability
+ok 165 - service search combines location, category, actual review counts, and verified date availability
+  ---
+  duration_ms: 4.5628
+  ...
+# Subtest: customer catalog rejects malformed query parameters
+ok 166 - customer catalog rejects malformed query parameters
+  ---
+  duration_ms: 3.5894
+  ...
+# Subtest: customer can add, read, and remove only their own favorite
+ok 167 - customer can add, read, and remove only their own favorite
+  ---
+  duration_ms: 30.4987
+  ...
+# Subtest: customer favorites require authentication and a verified vendor
+ok 168 - customer favorites require authentication and a verified vendor
+  ---
+  duration_ms: 5.5366
+  ...
+# Subtest: customer cannot remove a favorite belonging to another user
+ok 169 - customer cannot remove a favorite belonging to another user
+  ---
+  duration_ms: 1.6385
+  ...
+# Subtest: revoking a role permission blocks the protected customer operation on the next request
+ok 170 - revoking a role permission blocks the protected customer operation on the next request
+  ---
+  duration_ms: 1.8839
+  ...
+# Subtest: authenticated platform users can persist supported language preferences
+ok 171 - authenticated platform users can persist supported language preferences
+  ---
+  duration_ms: 6.2234
+  ...
+# Subtest: customer bookings list returns booking fields scoped to the logged-in customer
+ok 172 - customer bookings list returns booking fields scoped to the logged-in customer
+  ---
+  duration_ms: 24.8544
+  ...
+# Subtest: booking detail is available only to its owning customer
+ok 173 - booking detail is available only to its owning customer
+  ---
+  duration_ms: 7.2597
+  ...
+# Subtest: booking detail and rescheduling require a customer session and valid input
+ok 174 - booking detail and rescheduling require a customer session and valid input
+  ---
+  duration_ms: 17.2681
+  ...
+# Request failed: PATCH /api/platform/bookings/21/status: PostgreSQL operation failed.
+# Subtest: a customer cannot cancel another customer booking through the platform status endpoint
+ok 175 - a customer cannot cancel another customer booking through the platform status endpoint
+  ---
+  duration_ms: 5.2383
+  ...
+# Request failed: PATCH /api/customer/bookings/21/reschedule: PostgreSQL operation failed.
+# Request failed: PATCH /api/customer/bookings/21/reschedule: PostgreSQL operation failed.
+# Request failed: PATCH /api/customer/bookings/21/reschedule: PostgreSQL operation failed.
+# Request failed: PATCH /api/customer/bookings/21/reschedule: PostgreSQL operation failed.
+# Subtest: customer rescheduling enforces ownership, status, policy, and cutoff rules
+ok 176 - customer rescheduling enforces ownership, status, policy, and cutoff rules
+  ---
+  duration_ms: 11.2563
+  ...
+# Subtest: customer rescheduling updates and audits the booking in a transaction
+ok 177 - customer rescheduling updates and audits the booking in a transaction
+  ---
+  duration_ms: 7.451
+  ...
+# Subtest: accepted rescheduling preserves same-day availability and releases a changed day
+ok 178 - accepted rescheduling preserves same-day availability and releases a changed day
+  ---
+  duration_ms: 8.9816
+  ...
+# Subtest: customer history filters historical statuses and paginates only owned records
+ok 179 - customer history filters historical statuses and paginates only owned records
+  ---
+  duration_ms: 7.7288
+  ...
+# Subtest: customer history applies status, date, and search filters and exposes review eligibility
+ok 180 - customer history applies status, date, and search filters and exposes review eligibility
+  ---
+  duration_ms: 5.3445
+  ...
+# Subtest: customer history rejects invalid status, dates, and date ranges
+ok 181 - customer history rejects invalid status, dates, and date ranges
+  ---
+  duration_ms: 5.9446
+  ...
+# Subtest: summarises customer activity across events, bookings, quotations, and payments
+ok 182 - summarises customer activity across events, bookings, quotations, and payments
+  ---
+  duration_ms: 1.1441
+  ...
+# Subtest: blocks access to records not owned by the authenticated customer
+ok 183 - blocks access to records not owned by the authenticated customer
+  ---
+  duration_ms: 0.3797
+  ...
+# Subtest: prevents duplicate saved-vendor records
+ok 184 - prevents duplicate saved-vendor records
+  ---
+  duration_ms: 0.562
+  ...
+# Subtest: customers may review only completed bookings and ratings are immutable after submission
+ok 185 - customers may review only completed bookings and ratings are immutable after submission
+  ---
+  duration_ms: 46.3525
+  ...
+# Subtest: customers can create complaints and cannot view attachments on another customer complaint
+ok 186 - customers can create complaints and cannot view attachments on another customer complaint
+  ---
+  duration_ms: 14.2363
+  ...
+# Subtest: service wishlist is owner-scoped, persistent, and duplicate-safe
+ok 187 - service wishlist is owner-scoped, persistent, and duplicate-safe
+  ---
+  duration_ms: 93.2347
+  ...
+# Subtest: free event tickets are confirmed without payment, protected from duplicates, capacity-checked, and cancellable
+ok 188 - free event tickets are confirmed without payment, protected from duplicates, capacity-checked, and cancellable
+  ---
+  duration_ms: 27.4276
+  ...
+# Subtest: customer quotation decisions are restricted to owned quotations and notify vendors
+ok 189 - customer quotation decisions are restricted to owned quotations and notify vendors
+  ---
+  duration_ms: 20.683
+  ...
+# Request failed: POST /api/platform/quotes: PostgreSQL operation failed.
+# Subtest: service quote requests store event details, notify the vendor, and are idempotent
+ok 190 - service quote requests store event details, notify the vendor, and are idempotent
+  ---
+  duration_ms: 25.9399
+  ...
+# Subtest: customer booking messages are persisted and notify the assigned vendor
+ok 191 - customer booking messages are persisted and notify the assigned vendor
+  ---
+  duration_ms: 4.6541
+  ...
+# Subtest: customer profile edits and password rotation are authenticated and audited
+ok 192 - customer profile edits and password rotation are authenticated and audited
+  ---
+  duration_ms: 272.3486
+  ...
+# Subtest: customer event edit is owner-scoped and cancellation preserves active bookings
+ok 193 - customer event edit is owner-scoped and cancellation preserves active bookings
+  ---
+  duration_ms: 11.646
+  ...
+# Subtest: benchmark account configuration normalizes emails and returns the three primary roles
+ok 194 - benchmark account configuration normalizes emails and returns the three primary roles
+  ---
+  duration_ms: 1.8833
+  ...
+# Subtest: benchmark account configuration rejects missing values and routable email domains
+ok 195 - benchmark account configuration rejects missing values and routable email domains
+  ---
+  duration_ms: 0.4042
+  ...
+# Subtest: benchmark account configuration rejects duplicate identities or passwords
+ok 196 - benchmark account configuration rejects duplicate identities or passwords
+  ---
+  duration_ms: 0.2626
+  ...
+# Subtest: dashboard date ranges validate presets and custom dates
+ok 197 - dashboard date ranges validate presets and custom dates
+  ---
+  duration_ms: 4.0649
+  ...
+# Subtest: dashboard presets calculate inclusive dates and chart granularity server-side
+ok 198 - dashboard presets calculate inclusive dates and chart granularity server-side
+  ---
+  duration_ms: 0.7334
+  ...
+# Subtest: dashboard date filters use PostgreSQL positional parameters and inclusive end dates
+ok 199 - dashboard date filters use PostgreSQL positional parameters and inclusive end dates
+  ---
+  duration_ms: 0.223
+  ...
+# Subtest: overview runs PostgreSQL queries in parallel and returns zero-filled numeric series
+ok 200 - overview runs PostgreSQL queries in parallel and returns zero-filled numeric series
+  ---
+  duration_ms: 1.6455
+  ...
+# Subtest: overview omits payment aggregates and transaction activity without financial permission
+ok 201 - overview omits payment aggregates and transaction activity without financial permission
+  ---
+  duration_ms: 0.4888
+  ...
+# Subtest: overview preserves PostgreSQL errors for the route handler
+ok 202 - overview preserves PostgreSQL errors for the route handler
+  ---
+  duration_ms: 0.7144
+  ...
+# Subtest: dev server guard identifies an already healthy EventHub backend
+ok 203 - dev server guard identifies an already healthy EventHub backend
+  ---
+  duration_ms: 2.5902
+  ...
+# Subtest: dev server guard refuses to reuse a healthy EventHub backend with an unverified database mode
+ok 204 - dev server guard refuses to reuse a healthy EventHub backend with an unverified database mode
+  ---
+  duration_ms: 0.2112
+  ...
+# Subtest: dev server guard distinguishes an unrelated listener without stopping it
+ok 205 - dev server guard distinguishes an unrelated listener without stopping it
+  ---
+  duration_ms: 0.178
+  ...
+# Subtest: dev server guard refuses to duplicate an EventHub instance with failed database readiness
+ok 206 - dev server guard refuses to duplicate an EventHub instance with failed database readiness
+  ---
+  duration_ms: 0.1837
+  ...
+# Subtest: dev server guard treats connection refusal as an available port
+ok 207 - dev server guard treats connection refusal as an available port
+  ---
+  duration_ms: 0.3346
+  ...
+# Subtest: dev server guard fails closed on an unverifiable listener
+ok 208 - dev server guard fails closed on an unverifiable listener
+  ---
+  duration_ms: 0.1588
+  ...
+# Subtest: email-change verification message escapes names and expires the code after ten minutes
+ok 209 - email-change verification message escapes names and expires the code after ten minutes
+  ---
+  duration_ms: 1.7472
+  ...
+# Subtest: email-change sender requires provider acceptance for the requested address
+ok 210 - email-change sender requires provider acceptance for the requested address
+  ---
+  duration_ms: 0.6052
+  ...
+# Subtest: email-change sender fails when provider does not accept the requested address
+ok 211 - email-change sender fails when provider does not accept the requested address
+  ---
+  duration_ms: 0.476
+  ...
+# Subtest: validates and normalizes a package request
+ok 212 - validates and normalizes a package request
+  ---
+  duration_ms: 3.8837
+  ...
+# Subtest: rejects invalid package request fields and unknown properties
+ok 213 - rejects invalid package request fields and unknown properties
+  ---
+  duration_ms: 1.4737
+  ...
+# Subtest: public event listings exclude hidden, draft and unpublished records
+ok 214 - public event listings exclude hidden, draft and unpublished records
+  ---
+  duration_ms: 2.5358
+  ...
+# Subtest: newest and oldest sorts use persisted creation timestamps, not publication dates
+ok 215 - newest and oldest sorts use persisted creation timestamps, not publication dates
+  ---
+  duration_ms: 0.3909
+  ...
+# Subtest: keyword search matches event titles and descriptions only for public records
+ok 216 - keyword search matches event titles and descriptions only for public records
+  ---
+  duration_ms: 0.1517
+  ...
+# Subtest: keyword search matches category and location case-insensitively
+ok 217 - keyword search matches category and location case-insensitively
+  ---
+  duration_ms: 0.2575
+  ...
+# Subtest: category and location filters combine with search and date filtering
+ok 218 - category and location filters combine with search and date filtering
+  ---
+  duration_ms: 0.4111
+  ...
+# Subtest: sort works for upcoming and alphabetical ordering
+ok 219 - sort works for upcoming and alphabetical ordering
+  ---
+  duration_ms: 21.1034
+  ...
+# Subtest: pagination returns correct totals and page metadata
+ok 220 - pagination returns correct totals and page metadata
+  ---
+  duration_ms: 0.2053
+  ...
+# Subtest: event detail lookup returns only public events and rejects invalid ids
+ok 221 - event detail lookup returns only public events and rejects invalid ids
+  ---
+  duration_ms: 0.1593
+  ...
+# Subtest: database event mapping uses persisted fields without invented details
+ok 222 - database event mapping uses persisted fields without invented details
+  ---
+  duration_ms: 0.7543
+  ...
+# Subtest: ticket-price and availability filters combine with safe price sorting
+ok 223 - ticket-price and availability filters combine with safe price sorting
+  ---
+  duration_ms: 0.3428
+  ...
+# Subtest: free event listings require a zero price and a future date in the database query
+ok 224 - free event listings require a zero price and a future date in the database query
+  ---
+  duration_ms: 0.511
+  ...
+# Subtest: browse includes published past events while upcoming and free filters narrow results
+ok 225 - browse includes published past events while upcoming and free filters narrow results
+  ---
+  duration_ms: 0.7876
+  ...
+# Subtest: public event listing query combines filters and uses parameterized pagination and sorting
+ok 226 - public event listing query combines filters and uses parameterized pagination and sorting
+  ---
+  duration_ms: 0.3315
+  ...
+# Subtest: Wedding category filters use the persisted event type and remain parameterized
+ok 227 - Wedding category filters use the persisted event type and remain parameterized
+  ---
+  duration_ms: 0.2121
+  ...
+# Subtest: Discover category IDs filter events through active database categories
+ok 228 - Discover category IDs filter events through active database categories
+  ---
+  duration_ms: 0.208
+  ...
+# Subtest: public event category filters resolve stable slugs to active database category IDs
+ok 229 - public event category filters resolve stable slugs to active database category IDs
+  ---
+  duration_ms: 0.2909
+  ...
+# Subtest: Discover popular and featured listings use real booking and admin feature data
+ok 230 - Discover popular and featured listings use real booking and admin feature data
+  ---
+  duration_ms: 0.1849
+  ...
+# Subtest: upcoming listing enforces future starts and supports calendar and ticket-price filters
+ok 231 - upcoming listing enforces future starts and supports calendar and ticket-price filters
+  ---
+  duration_ms: 0.4066
+  ...
+# Subtest: upcoming and free list helpers exclude completed, cancelled, and expired events
+ok 232 - upcoming and free list helpers exclude completed, cancelled, and expired events
+  ---
+  duration_ms: 0.2491
+  ...
+# Subtest: only published completed events remain publicly visible
+ok 233 - only published completed events remain publicly visible
+  ---
+  duration_ms: 0.1748
+  ...
+# Subtest: database event mapping decodes persisted gallery and ticket inventory fields
+ok 234 - database event mapping decodes persisted gallery and ticket inventory fields
+  ---
+  duration_ms: 0.1559
+  ...
+# Subtest: public categories are normalized and filtered cleanly
+ok 235 - public categories are normalized and filtered cleanly
+  ---
+  duration_ms: 0.5905
+  ...
+# Subtest: public event categories reuse active administrator categories and count only published events
+ok 236 - public event categories reuse active administrator categories and count only published events
+  ---
+  duration_ms: 0.2663
+  ...
+# Subtest: event creation accepts optional fields and normalizes blank optional values
+ok 237 - event creation accepts optional fields and normalizes blank optional values
+  ---
+  duration_ms: 3.914
+  ...
+# Subtest: event creation rejects invalid dates, reversed date ranges, and invalid amounts
+ok 238 - event creation rejects invalid dates, reversed date ranges, and invalid amounts
+  ---
+  duration_ms: 0.7982
+  ...
+# Subtest: event creation validates public image URLs, gallery entries, and capacity
+ok 239 - event creation validates public image URLs, gallery entries, and capacity
+  ---
+  duration_ms: 1.1893
+  ...
+# Subtest: event date values are converted to MySQL DATETIME without timezone shifts
+ok 240 - event date values are converted to MySQL DATETIME without timezone shifts
+  ---
+  duration_ms: 0.1347
+  ...
+# Subtest: hero slide administration distinguishes guests from authenticated non-admin users
+ok 241 - hero slide administration distinguishes guests from authenticated non-admin users
+  ---
+  duration_ms: 42.5415
+  ...
+# Request failed: POST /api/admin/hero-slides: PostgreSQL operation failed.
+# Request failed: POST /api/admin/hero-slides: PostgreSQL operation failed.
+# Request failed: POST /api/admin/hero-slides: PostgreSQL operation failed.
+# Request failed: POST /api/admin/hero-slides: PostgreSQL operation failed.
+# Subtest: hero slides validate and upload files, expose only public URLs, and enforce the five-slide limit
+ok 242 - hero slides validate and upload files, expose only public URLs, and enforce the five-slide limit
+  ---
+  duration_ms: 61.1506
+  ...
+# Request failed: PATCH /api/admin/hero-slides/reorder: PostgreSQL operation failed.
+# Subtest: hero slide reorder is complete and ordered, inactive slides are private to the admin list, and delete removes the file
+ok 243 - hero slide reorder is complete and ordered, inactive slides are private to the admin list, and delete removes the file
+  ---
+  duration_ms: 19.8462
+  ...
+# Subtest: homepage content image validation accepts matching JPG, PNG, and WebP files
+ok 244 - homepage content image validation accepts matching JPG, PNG, and WebP files
+  ---
+  duration_ms: 1.9729
+  ...
+# Subtest: homepage content image validation rejects mismatched, malformed, and oversized uploads
+ok 245 - homepage content image validation rejects mismatched, malformed, and oversized uploads
+  ---
+  duration_ms: 0.1958
+  ...
+# Subtest: homepage content serialization never exposes internal status or image metadata publicly
+ok 246 - homepage content serialization never exposes internal status or image metadata publicly
+  ---
+  duration_ms: 1.2208
+  ...
+# Subtest: normalizes supported locale tags and safely falls back for unsupported locales
+ok 247 - normalizes supported locale tags and safely falls back for unsupported locales
+  ---
+  duration_ms: 1.0077
+  ...
+# Subtest: translates known backend messages and keeps unknown messages unchanged
+ok 248 - translates known backend messages and keeps unknown messages unchanged
+  ---
+  duration_ms: 0.1277
+  ...
+# Subtest: localizes response errors and validation details without mutating API payloads
+ok 249 - localizes response errors and validation details without mutating API payloads
+  ---
+  duration_ms: 0.273
+  ...
+# Subtest: authenticated preference takes precedence over language headers
+ok 250 - authenticated preference takes precedence over language headers
+  ---
+  duration_ms: 0.3649
+  ...
+# Subtest: middleware localizes JSON after authentication and preserves unknown payloads
+ok 251 - middleware localizes JSON after authentication and preserves unknown payloads
+  ---
+  duration_ms: 0.2281
+  ...
+# Subtest: all static backend error and message literals have Amharic translations
+not ok 252 - all static backend error and message literals have Amharic translations
+  ---
+  duration_ms: 39.4773
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\localization.test.js:79:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + [
+    +   'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\src\\routes\\postgresAdmin.js: Account invitations are unavailable because email is not configured.',
+    +   'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\src\\routes\\postgresAdmin.js: Account invitations are unavailable because the frontend URL is not configured.',
+    +   'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\src\\routes\\postgresAdmin.js: The account was created, but its invitation email could not be sent. Resend the invitation from User Management.'
+    + ]
+    - []
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\src\\routes\\postgresAdmin.js: Account invitations are unavailable because email is not configured.'
+    1: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\src\\routes\\postgresAdmin.js: Account invitations are unavailable because the frontend URL is not configured.'
+    2: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\src\\routes\\postgresAdmin.js: The account was created, but its invitation email could not be sent. Resend the invitation from User Management.'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/localization.test.js:93:10)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: Nominatim search normalizes and caches results and spaces upstream requests
+ok 253 - Nominatim search normalizes and caches results and spaces upstream requests
+  ---
+  duration_ms: 4.3365
+  ...
+# Subtest: Nominatim search rejects upstream failures instead of returning empty results
+ok 254 - Nominatim search rejects upstream failures instead of returning empty results
+  ---
+  duration_ms: 0.6334
+  ...
+# Subtest: only providers with complete callback and credential configuration are advertised
+ok 255 - only providers with complete callback and credential configuration are advertised
+  ---
+  duration_ms: 1.6696
+  ...
+# Subtest: Google authorization requires state, nonce, and an S256 PKCE challenge
+ok 256 - Google authorization requires state, nonce, and an S256 PKCE challenge
+  ---
+  duration_ms: 1.6474
+  ...
+# Subtest: Google token validation enforces configured audience and nonce and returns normalized identity
+ok 257 - Google token validation enforces configured audience and nonce and returns normalized identity
+  ---
+  duration_ms: 0.729
+  ...
+# Subtest: Google identity with a mismatched nonce is rejected
+ok 258 - Google identity with a mismatched nonce is rejected
+  ---
+  duration_ms: 0.4696
+  ...
+# Subtest: Microsoft authorization uses tenant-bound OIDC state, nonce, and S256 PKCE
+ok 259 - Microsoft authorization uses tenant-bound OIDC state, nonce, and S256 PKCE
+  ---
+  duration_ms: 0.3093
+  ...
+# Subtest: Microsoft token validation enforces tenant, audience, issuer, nonce, and verified email
+ok 260 - Microsoft token validation enforces tenant, audience, issuer, nonce, and verified email
+  ---
+  duration_ms: 0.3636
+  ...
+# Subtest: Microsoft token validation does not trust an unverified email claim
+ok 261 - Microsoft token validation does not trust an unverified email claim
+  ---
+  duration_ms: 0.2324
+  ...
+# Subtest: public office location stays hidden until an administrator publishes it
+ok 262 - public office location stays hidden until an administrator publishes it
+  ---
+  duration_ms: 39.3963
+  ...
+# Subtest: office location updates require the settings permission and valid input
+ok 263 - office location updates require the settings permission and valid input
+  ---
+  duration_ms: 13.7139
+  ...
+# Subtest: database and audit failures return generic errors without partial location updates
+ok 264 - database and audit failures return generic errors without partial location updates
+  ---
+  duration_ms: 9.0299
+  ...
+# Subtest: public location search validates input and safely handles provider responses
+ok 265 - public location search validates input and safely handles provider responses
+  ---
+  duration_ms: 11.884
+  ...
+# Subtest: OpenAI API key configuration rejects missing and example placeholders
+ok 266 - OpenAI API key configuration rejects missing and example placeholders
+  ---
+  duration_ms: 1.7554
+  ...
+# Subtest: OpenAI API key configuration trims a real-looking secret without logging it
+ok 267 - OpenAI API key configuration trims a real-looking secret without logging it
+  ---
+  duration_ms: 0.1135
+  ...
+# Subtest: backend environment loads from the repository root and backend workspace
+ok 268 - backend environment loads from the repository root and backend workspace
+  ---
+  duration_ms: 105.5002
+  ...
+# Subtest: a deployment process key takes precedence over the backend env file
+ok 269 - a deployment process key takes precedence over the backend env file
+  ---
+  duration_ms: 100.3861
+  ...
+# Subtest: backend startup script loads its environment from both supported working directories
+ok 270 - backend startup script loads its environment from both supported working directories
+  ---
+  duration_ms: 457.6737
+  ...
+# Subtest: backend env example uses a recognizable non-secret OpenAI placeholder
+ok 271 - backend env example uses a recognizable non-secret OpenAI placeholder
+  ---
+  duration_ms: 1.5242
+  ...
+# Subtest: organizer routes require an organizer platform session
+ok 272 - organizer routes require an organizer platform session
+  ---
+  duration_ms: 26.9947
+  ...
+# Subtest: organizer overview returns only scoped aggregate records and actual budget totals
+ok 273 - organizer overview returns only scoped aggregate records and actual budget totals
+  ---
+  duration_ms: 5.2607
+  ...
+# Subtest: organizer cannot read another account event budget
+ok 274 - organizer cannot read another account event budget
+  ---
+  duration_ms: 3.6567
+  ...
+# Subtest: organizer expense validation requires a nonnegative amount
+ok 275 - organizer expense validation requires a nonnegative amount
+  ---
+  duration_ms: 31.9636
+  ...
+# Subtest: organizer expenses can link only bookings owned by the event organizer
+ok 276 - organizer expenses can link only bookings owned by the event organizer
+  ---
+  duration_ms: 6.5228
+  ...
+# Subtest: vendor coordination tasks require a booking on the organizer event and notify the vendor
+ok 277 - vendor coordination tasks require a booking on the organizer event and notify the vendor
+  ---
+  duration_ms: 11.4428
+  ...
+# Subtest: OSRM routing maps supported travel modes to real routing profiles
+ok 278 - OSRM routing maps supported travel modes to real routing profiles
+  ---
+  duration_ms: 3.5564
+  ...
+# Subtest: OSRM routing rejects invalid coordinates and reports no-route responses
+ok 279 - OSRM routing rejects invalid coordinates and reports no-route responses
+  ---
+  duration_ms: 0.8736
+  ...
+# Subtest: OSRM routing rejects insecure or credential-bearing service URLs
+ok 280 - OSRM routing rejects insecure or credential-bearing service URLs
+  ---
+  duration_ms: 0.1794
+  ...
+# Subtest: administrator password resets enforce the 12-to-16-character policy and allow any characters
+ok 281 - administrator password resets enforce the 12-to-16-character policy and allow any characters
+  ---
+  duration_ms: 660.7051
+  ...
+# Subtest: OTP requests use generic responses and send mail only for registered accounts
+ok 282 - OTP requests use generic responses and send mail only for registered accounts
+  ---
+  duration_ms: 184.7018
+  ...
+# Subtest: OTP verification grants a single-use HttpOnly reset authorization and resets passwords
+    # Subtest: OTP verification supports every account role without changing role assignments
+    ok 1 - OTP verification supports every account role without changing role assignments
+      ---
+      duration_ms: 643.932
+      ...
+    # Subtest: expired reset authorization cannot update the account password
+    ok 2 - expired reset authorization cannot update the account password
+      ---
+      duration_ms: 422.3092
+      ...
+    1..2
+ok 283 - OTP verification grants a single-use HttpOnly reset authorization and resets passwords
+  ---
+  duration_ms: 2484.8695
+  ...
+# Subtest: expired OTPs and incorrect OTPs cannot authorize password reset
+ok 284 - expired OTPs and incorrect OTPs cannot authorize password reset
+  ---
+  duration_ms: 472.4096
+  ...
+# Subtest: resending invalidates the previous OTP and enforces a cooldown
+ok 285 - resending invalidates the previous OTP and enforces a cooldown
+  ---
+  duration_ms: 429.5192
+  ...
+# Password reset unavailable: SMTP configuration is incomplete.
+# Password reset unavailable: SMTP configuration is incomplete.
+# Subtest: unconfigured SMTP returns the same service error without looking up accounts
+ok 286 - unconfigured SMTP returns the same service error without looking up accounts
+  ---
+  duration_ms: 20.5752
+  ...
+# Password reset email delivery failed. SMTP delivery failed; check the provider configuration and server logs.
+# Subtest: SMTP delivery failures invalidate the code and do not reveal account status
+ok 287 - SMTP delivery failures invalidate the code and do not reveal account status
+  ---
+  duration_ms: 100.7739
+  ...
+# Subtest: OTP request rate limit rejects repeated requests
+ok 288 - OTP request rate limit rejects repeated requests
+  ---
+  duration_ms: 358.2989
+  ...
+# Subtest: reset endpoint enforces the registered password policy and reset authorization
+ok 289 - reset endpoint enforces the registered password policy and reset authorization
+  ---
+  duration_ms: 16.5214
+  ...
+# Subtest: password reset OTP email includes the code, configured expiry, and escaped name
+ok 290 - password reset OTP email includes the code, configured expiry, and escaped name
+  ---
+  duration_ms: 3.9437
+  ...
+# Subtest: password reset email supports Amharic and password-change notifications
+ok 291 - password reset email supports Amharic and password-change notifications
+  ---
+  duration_ms: 0.6628
+  ...
+# Subtest: password reset email configuration accepts SMTP without a frontend URL
+ok 292 - password reset email configuration accepts SMTP without a frontend URL
+  ---
+  duration_ms: 0.4045
+  ...
+# Subtest: email verification validation reports names only and requires a strong secret and positive expiry
+ok 293 - email verification validation reports names only and requires a strong secret and positive expiry
+  ---
+  duration_ms: 1.5104
+  ...
+# Subtest: OTP email secret accepts a matching legacy alias but rejects conflicts and placeholders
+ok 294 - OTP email secret accepts a matching legacy alias but rejects conflicts and placeholders
+  ---
+  duration_ms: 0.7768
+  ...
+# Subtest: email verification validation applies implicit TLS and STARTTLS port rules
+ok 295 - email verification validation applies implicit TLS and STARTTLS port rules
+  ---
+  duration_ms: 0.2899
+  ...
+# Subtest: SMTP delivery succeeds only when the provider accepts the recipient
+ok 296 - SMTP delivery succeeds only when the provider accepts the recipient
+  ---
+  duration_ms: 1.7764
+  ...
+# Subtest: SMTP connection verification closes the transport on success and failure
+ok 297 - SMTP connection verification closes the transport on success and failure
+  ---
+  duration_ms: 0.7977
+  ...
+# Subtest: SMTP connection verification can check STARTTLS without attempting authentication
+ok 298 - SMTP connection verification can check STARTTLS without attempting authentication
+  ---
+  duration_ms: 0.5044
+  ...
+# Subtest: SMTP transport pool reuses connections and rotates on credential changes
+ok 299 - SMTP transport pool reuses connections and rotates on credential changes
+  ---
+  duration_ms: 0.6592
+  ...
+# Subtest: SMTP delivery retries one explicit temporary rejection with a stable Resend idempotency key
+ok 300 - SMTP delivery retries one explicit temporary rejection with a stable Resend idempotency key
+  ---
+  duration_ms: 207.0417
+  ...
+# Subtest: SMTP authentication failures are permanent and are not retried
+ok 301 - SMTP authentication failures are permanent and are not retried
+  ---
+  duration_ms: 1.4945
+  ...
+# Subtest: SMTP diagnostics do not reveal provider error details
+ok 302 - SMTP diagnostics do not reveal provider error details
+  ---
+  duration_ms: 0.6853
+  ...
+# Subtest: SMTP transport uses the configured TLS mode and verifies peer certificates
+ok 303 - SMTP transport uses the configured TLS mode and verifies peer certificates
+  ---
+  duration_ms: 1.0831
+  ...
+# Subtest: debug logging is opt-in and emits structured records without secrets
+ok 304 - debug logging is opt-in and emits structured records without secrets
+  ---
+  duration_ms: 1.967
+  ...
+# Subtest: notification email uses the same bounded SMTP delivery policy
+ok 305 - notification email uses the same bounded SMTP delivery policy
+  ---
+  duration_ms: 1.4113
+  ...
+# Subtest: reset OTP uses a six-digit value and stores a salted password hash
+ok 306 - reset OTP uses a six-digit value and stores a salted password hash
+  ---
+  duration_ms: 123.7677
+  ...
+# Subtest: reset OTP verification rejects malformed stored values and codes
+ok 307 - reset OTP verification rejects malformed stored values and codes
+  ---
+  duration_ms: 0.4464
+  ...
+# Subtest: PostgreSQL OTP reset is generic, rate-limited, single-use, and invalidates sessions
+ok 308 - PostgreSQL OTP reset is generic, rate-limited, single-use, and invalidates sessions
+  ---
+  duration_ms: 3369.0676
+  ...
+# Subtest: reset OTP generation and HMAC verification enforce six digits and constant-length hashes
+ok 309 - reset OTP generation and HMAC verification enforce six digits and constant-length hashes
+  ---
+  duration_ms: 4.1719
+  ...
+# Subtest: per-email limiter keys are stable, normalized, and do not contain the address
+ok 310 - per-email limiter keys are stable, normalized, and do not contain the address
+  ---
+  duration_ms: 0.5443
+  ...
+# Subtest: payment verification requires matching provider reference, amount, and currency and is idempotent
+ok 311 - payment verification requires matching provider reference, amount, and currency and is idempotent
+  ---
+  duration_ms: 11.4085
+  ...
+# Subtest: refund limits reserve pending requests and idempotency keys cannot change request contents
+ok 312 - refund limits reserve pending requests and idempotency keys cannot change request contents
+  ---
+  duration_ms: 2.3368
+  ...
+# Subtest: refund request window is enforced and zero disables the deadline
+ok 313 - refund request window is enforced and zero disables the deadline
+  ---
+  duration_ms: 0.8061
+  ...
+# Subtest: partial and full refunds require provider confirmation and failed provider responses do not mark payments refunded
+ok 314 - partial and full refunds require provider confirmation and failed provider responses do not mark payments refunded
+  ---
+  duration_ms: 6.4152
+  ...
+# Subtest: refund request transaction rolls back internal records when audit persistence fails
+ok 315 - refund request transaction rolls back internal records when audit persistence fails
+  ---
+  duration_ms: 0.7222
+  ...
+# Subtest: refund approval remains pending when no provider is configured
+ok 316 - refund approval remains pending when no provider is configured
+  ---
+  duration_ms: 0.7725
+  ...
+# Subtest: provider webhook endpoint rejects unsigned callbacks and only records verified events
+ok 317 - provider webhook endpoint rejects unsigned callbacks and only records verified events
+  ---
+  duration_ms: 89.5851
+  ...
+# Subtest: admin financial actions require an administrator session
+ok 318 - admin financial actions require an administrator session
+  ---
+  duration_ms: 32.1498
+  ...
+# Subtest: admin refund rejection requires a reason and generic CRUD cannot create or edit payments
+ok 319 - admin refund rejection requires a reason and generic CRUD cannot create or edit payments
+  ---
+  duration_ms: 41.0578
+  ...
+# Subtest: public registration accepts Customer and Provider but never Admin
+ok 320 - public registration accepts Customer and Provider but never Admin
+  ---
+  duration_ms: 6.4875
+  ...
+# Subtest: registration normalizes username, email, phone, and trims name
+ok 321 - registration normalizes username, email, phone, and trims name
+  ---
+  duration_ms: 0.8722
+  ...
+# Subtest: phone normalization accepts Ethiopian 07 and 09 formats and validates account phone values
+ok 322 - phone normalization accepts Ethiopian 07 and 09 formats and validates account phone values
+  ---
+  duration_ms: 0.6652
+  ...
+# Subtest: registration requires a valid phone and accepted terms
+ok 323 - registration requires a valid phone and accepted terms
+  ---
+  duration_ms: 0.6093
+  ...
+# Subtest: registration enforces password complexity and required terms acceptance
+ok 324 - registration enforces password complexity and required terms acceptance
+  ---
+  duration_ms: 0.7716
+  ...
+# Subtest: registration requires matching password confirmation
+ok 325 - registration requires matching password confirmation
+  ---
+  duration_ms: 0.5922
+  ...
+# Subtest: login accepts normalized email or username and rejects invalid identifiers
+ok 326 - login accepts normalized email or username and rejects invalid identifiers
+  ---
+  duration_ms: 1.0746
+  ...
+# Subtest: password hashing uses bcrypt and does not preserve plaintext
+ok 327 - password hashing uses bcrypt and does not preserve plaintext
+  ---
+  duration_ms: 764.1688
+  ...
+# Subtest: public role guard rejects privileged and unknown roles
+ok 328 - public role guard rejects privileged and unknown roles
+  ---
+  duration_ms: 0.5526
+  ...
+# Subtest: concurrent booking requests for the same event service cannot create duplicates
+ok 329 - concurrent booking requests for the same event service cannot create duplicates
+  ---
+  duration_ms: 70.7925
+  ...
+# Subtest: vendor application enforces the configured business information requirements
+ok 330 - vendor application enforces the configured business information requirements
+  ---
+  duration_ms: 13.185
+  ...
+# Subtest: Customer and Provider registration persist pending accounts without SMTP or OTP
+ok 331 - Customer and Provider registration persist pending accounts without SMTP or OTP
+  ---
+  duration_ms: 1474.9125
+  ...
+# Subtest: public availability exposes only whether email verification is configured
+ok 332 - public availability exposes only whether email verification is configured
+  ---
+  duration_ms: 3.8754
+  ...
+# Subtest: Provider registration requires a full name
+ok 333 - Provider registration requires a full name
+  ---
+  duration_ms: 4.8551
+  ...
+# Subtest: pending registrations cannot sign in before administrator approval
+ok 334 - pending registrations cannot sign in before administrator approval
+  ---
+  duration_ms: 403.2801
+  ...
+# Subtest: registration rejects duplicate email and phone values
+ok 335 - registration rejects duplicate email and phone values
+  ---
+  duration_ms: 5.5906
+  ...
+# Subtest: registration rejects missing confirmation, mismatched passwords, weak credentials, and invalid input
+ok 336 - registration rejects missing confirmation, mismatched passwords, weak credentials, and invalid input
+  ---
+  duration_ms: 21.0641
+  ...
+# Subtest: public feed returns published, featured-filtered posts with PostgreSQL pagination
+ok 337 - public feed returns published, featured-filtered posts with PostgreSQL pagination
+  ---
+  duration_ms: 20.9633
+  ...
+# Subtest: public detail and customer GET expose only the read-only post handlers
+ok 338 - public detail and customer GET expose only the read-only post handlers
+  ---
+  duration_ms: 12.8875
+  ...
+# Subtest: admin can create, edit, publish, feature, and delete an uploaded post
+ok 339 - admin can create, edit, publish, feature, and delete an uploaded post
+  ---
+  duration_ms: 55.7187
+  ...
+# Subtest: post editors cannot publish or archive without the publish permission
+ok 340 - post editors cannot publish or archive without the publish permission
+  ---
+  duration_ms: 4.3703
+  ...
+# Subtest: providers manage only their own posts and cannot feature them or bypass the posts permission
+ok 341 - providers manage only their own posts and cannot feature them or bypass the posts permission
+  ---
+  duration_ms: 22.0595
+  ...
+# Subtest: posts migration adds persisted views and an archived lifecycle state
+ok 342 - posts migration adds persisted views and an archived lifecycle state
+  ---
+  duration_ms: 0.8164
+  ...
+# Subtest: PostgreSQL adapter passes parameterized query results through without MySQL tuple coercion
+ok 343 - PostgreSQL adapter passes parameterized query results through without MySQL tuple coercion
+  ---
+  duration_ms: 2.4378
+  ...
+# Subtest: PostgreSQL adapter preserves native JSON existence operators and positional parameters
+ok 344 - PostgreSQL adapter preserves native JSON existence operators and positional parameters
+  ---
+  duration_ms: 0.2605
+  ...
+# Subtest: database normalization wraps frozen PostgreSQL adapters without mutating them
+ok 345 - database normalization wraps frozen PostgreSQL adapters without mutating them
+  ---
+  duration_ms: 0.5481
+  ...
+# Subtest: database normalization does not retry PostgreSQL errors with legacy placeholders
+ok 346 - database normalization does not retry PostgreSQL errors with legacy placeholders
+  ---
+  duration_ms: 0.5582
+  ...
+# Subtest: database normalization leaves the shared PostgreSQL pool proxy intact
+ok 347 - database normalization leaves the shared PostgreSQL pool proxy intact
+  ---
+  duration_ms: 0.1379
+  ...
+# Subtest: PostgreSQL adapter retries transient read failures but not writes or SQL errors
+ok 348 - PostgreSQL adapter retries transient read failures but not writes or SQL errors
+  ---
+  duration_ms: 0.4942
+  ...
+# Subtest: PostgreSQL adapter commits and releases a successful transaction
+ok 349 - PostgreSQL adapter commits and releases a successful transaction
+  ---
+  duration_ms: 1.0666
+  ...
+# Subtest: PostgreSQL adapter rolls back and releases when a transaction fails
+ok 350 - PostgreSQL adapter rolls back and releases when a transaction fails
+  ---
+  duration_ms: 0.3024
+  ...
+# Subtest: PostgreSQL adapter destroys transaction clients after connection failures
+ok 351 - PostgreSQL adapter destroys transaction clients after connection failures
+  ---
+  duration_ms: 0.3009
+  ...
+# Subtest: PostgreSQL adapter destroys transaction clients when rollback itself fails
+ok 352 - PostgreSQL adapter destroys transaction clients when rollback itself fails
+  ---
+  duration_ms: 0.309
+  ...
+# Subtest: PostgreSQL adapter isolates nested transactions with savepoints
+ok 353 - PostgreSQL adapter isolates nested transactions with savepoints
+  ---
+  duration_ms: 0.382
+  ...
+# Subtest: Neon PostgreSQL admin audit-log filters, pagination, export, and authorization
+ok 354 - Neon PostgreSQL admin audit-log filters, pagination, export, and authorization # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.887
+  ...
+# Subtest: PostgreSQL admin booking API enforces access and returns filtered paginated data
+ok 355 - PostgreSQL admin booking API enforces access and returns filtered paginated data
+  ---
+  duration_ms: 33.8292
+  ...
+# Subtest: PostgreSQL admin booking detail and CSV export retain contract and prevent formula injection
+ok 356 - PostgreSQL admin booking detail and CSV export retain contract and prevent formula injection
+  ---
+  duration_ms: 9.5559
+  ...
+# Subtest: PostgreSQL admin booking mutations validate transitions and check availability before confirmation
+ok 357 - PostgreSQL admin booking mutations validate transitions and check availability before confirmation
+  ---
+  duration_ms: 23.4865
+  ...
+# Subtest: Neon admin booking list, detail, export, transitions, rescheduling, and availability integration
+ok 358 - Neon admin booking list, detail, export, transitions, rescheduling, and availability integration # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.1185
+  ...
+# Subtest: vendor verification listing preserves the frontend response shape and parameterizes filters
+ok 359 - vendor verification listing preserves the frontend response shape and parameterizes filters
+  ---
+  duration_ms: 28.5722
+  ...
+# Subtest: verification details expose document metadata only, while document bytes require permission
+ok 360 - verification details expose document metadata only, while document bytes require permission
+  ---
+  duration_ms: 9.3324
+  ...
+# Subtest: category listing supports the admin UI fields and rejects unapproved sort columns
+ok 361 - category listing supports the admin UI fields and rejects unapproved sort columns
+  ---
+  duration_ms: 5.2262
+  ...
+# Subtest: category images are permission-checked and returned without exposing database rows
+ok 362 - category images are permission-checked and returned without exposing database rows
+  ---
+  duration_ms: 3.7581
+  ...
+# Subtest: vendor and category mutations validate inputs before database writes
+ok 363 - vendor and category mutations validate inputs before database writes
+  ---
+  duration_ms: 17.9292
+  ...
+# Subtest: Neon admin catalog routes enforce private verification access and manage categories
+ok 364 - Neon admin catalog routes enforce private verification access and manage categories # SKIP Set RUN_NEON_INTEGRATION=true to use the configured Neon test database.
+  ---
+  duration_ms: 0.9093
+  ...
+# Subtest: dashboard API guard denies unpermissioned Admins and allows dashboard.view and Super Administrators
+ok 365 - dashboard API guard denies unpermissioned Admins and allows dashboard.view and Super Administrators
+  ---
+  duration_ms: 1.7707
+  ...
+# Subtest: dashboard endpoint returns 403 when an authenticated Admin lacks dashboard.view
+ok 366 - dashboard endpoint returns 403 when an authenticated Admin lacks dashboard.view
+  ---
+  duration_ms: 28.2519
+  ...
+# Subtest: unauthenticated dashboard requests return 401
+ok 367 - unauthenticated dashboard requests return 401
+  ---
+  duration_ms: 6.9947
+  ...
+# Subtest: Super Administrator can assign dashboard.view to Admin and save the role relationship
+ok 368 - Super Administrator can assign dashboard.view to Admin and save the role relationship
+  ---
+  duration_ms: 28.2766
+  ...
+# Subtest: Neon admin event create, list, update, status changes, overlap rollback, and authorization
+ok 369 - Neon admin event create, list, update, status changes, overlap rollback, and authorization # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.8942
+  ...
+# Subtest: Neon PostgreSQL admin user, role, and report-summary workflows enforce authorization
+ok 370 - Neon PostgreSQL admin user, role, and report-summary workflows enforce authorization # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.1217
+  ...
+# Subtest: PostgreSQL admin creates active provider/customer accounts with hashed passwords and generated IDs
+    # Subtest: PostgreSQL admin creates a user with an R2 profile photo and serves it to authorized admins
+    not ok 1 - PostgreSQL admin creates a user with an R2 profile photo and serves it to authorized admins
+      ---
+      duration_ms: 54.9929
+      location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\postgresAdminInvitations.test.js:274:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        
+        400 !== 201
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 201
+      actual: 400
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/postgresAdminInvitations.test.js:318:12)
+        process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+        async Test.run (node:internal/test_runner/test:797:9)
+        async startSubtest (node:internal/test_runner/harness:259:3)
+      ...
+    1..1
+not ok 371 - PostgreSQL admin creates active provider/customer accounts with hashed passwords and generated IDs
+  ---
+  duration_ms: 83.0375
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\postgresAdminInvitations.test.js:227:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    400 !== 201
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 201
+  actual: 400
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/postgresAdminInvitations.test.js:371:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: PostgreSQL admin authorization never retries with legacy MySQL placeholders
+ok 372 - PostgreSQL admin authorization never retries with legacy MySQL placeholders
+  ---
+  duration_ms: 59.7143
+  ...
+# Request failed: GET /api/admin/settings [42703]: PostgreSQL operation failed (42703).
+# Error: column roles.is_super_admin does not exist
+#     at Object.query (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/postgresAdminMiddleware.test.js:46:29)
+#     at Object.queryWrapper [as query] (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/db.js:138:30)
+#     at findAdministrator (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/middleware/requireAdmin.js:32:35)
+#     at requireAdmin (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/middleware/requireAdmin.js:121:33)
+#     at Layer.handle [as handle_request] (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\layer.js:95:5)
+#     at trim_prefix (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\index.js:328:13)
+#     at C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\index.js:286:9
+#     at Function.process_params (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\index.js:346:12)
+#     at next (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\index.js:280:10)
+#     at Function.handle (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\index.js:175:3)
+# Subtest: PostgreSQL admin authorization reports schema failures as server errors without clearing the session
+ok 373 - PostgreSQL admin authorization reports schema failures as server errors without clearing the session
+  ---
+  duration_ms: 16.4277
+  ...
+# Subtest: PostgreSQL admin notifications paginate, sort, filter, and return empty results
+ok 374 - PostgreSQL admin notifications paginate, sort, filter, and return empty results
+  ---
+  duration_ms: 26.8234
+  ...
+# Subtest: PostgreSQL administrator profile, password, and email APIs preserve the legacy contracts
+ok 375 - PostgreSQL administrator profile, password, and email APIs preserve the legacy contracts
+  ---
+  duration_ms: 1165.6271
+  ...
+# Subtest: Neon administrator profile APIs update profiles, rotate passwords, and verify email changes
+ok 376 - Neon administrator profile APIs update profiles, rotate passwords, and verify email changes # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.0524
+  ...
+# Subtest: PostgreSQL reports expose every report type and preserve authorization
+ok 377 - PostgreSQL reports expose every report type and preserve authorization
+  ---
+  duration_ms: 208.9843
+  ...
+# Subtest: PostgreSQL report filters remain parameterized and reject invalid fields
+ok 378 - PostgreSQL report filters remain parameterized and reject invalid fields
+  ---
+  duration_ms: 16.2879
+  ...
+# Subtest: email verification status is permission-protected and exposes only a boolean
+ok 379 - email verification status is permission-protected and exposes only a boolean
+  ---
+  duration_ms: 67.0564
+  ...
+# Subtest: PostgreSQL admin settings read defaults and configuration with filtered currencies
+ok 380 - PostgreSQL admin settings read defaults and configuration with filtered currencies
+  ---
+  duration_ms: 18.8839
+  ...
+# Subtest: PostgreSQL admin settings validate permissions and consequential confirmations
+ok 381 - PostgreSQL admin settings validate permissions and consequential confirmations
+  ---
+  duration_ms: 47.5446
+  ...
+# Subtest: PostgreSQL admin settings persist transactionally and reset only with explicit confirmation
+ok 382 - PostgreSQL admin settings persist transactionally and reset only with explicit confirmation
+  ---
+  duration_ms: 29.7126
+  ...
+# Subtest: PostgreSQL admin settings roll back writes when audit persistence fails
+ok 383 - PostgreSQL admin settings roll back writes when audit persistence fails
+  ---
+  duration_ms: 8.1644
+  ...
+# Subtest: PostgreSQL admin single-setting updates parse booleans and require confirmation for consequential values
+ok 384 - PostgreSQL admin single-setting updates parse booleans and require confirmation for consequential values
+  ---
+  duration_ms: 16.827
+  ...
+# Subtest: Neon PostgreSQL administrator settings queries persist and restore isolated settings state
+ok 385 - Neon PostgreSQL administrator settings queries persist and restore isolated settings state # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 2.121
+  ...
+# Subtest: Admin can view an audited, read-only Provider dashboard snapshot
+ok 386 - Admin can view an audited, read-only Provider dashboard snapshot
+  ---
+  duration_ms: 48.9086
+  ...
+# Subtest: Admin can view a Customer snapshot without querying Provider resources
+ok 387 - Admin can view a Customer snapshot without querying Provider resources
+  ---
+  duration_ms: 15.723
+  ...
+# Subtest: Admin cannot use the selected-account dashboard endpoint for Admin accounts
+ok 388 - Admin cannot use the selected-account dashboard endpoint for Admin accounts
+  ---
+  duration_ms: 6.8433
+  ...
+# Subtest: selected-account dashboard requests require the users.view permission
+ok 389 - selected-account dashboard requests require the users.view permission
+  ---
+  duration_ms: 5.8398
+  ...
+# Subtest: Provider earnings are omitted unless the Admin has payments.view
+ok 390 - Provider earnings are omitted unless the Admin has payments.view
+  ---
+  duration_ms: 7.7578
+  ...
+# Subtest: PostgreSQL admin deletion authorizes, soft-deletes, and revokes sessions
+ok 391 - PostgreSQL admin deletion authorizes, soft-deletes, and revokes sessions
+  ---
+  duration_ms: 62.9489
+  ...
+# Subtest: registration succeeds without SMTP and leaves the account pending without creating an OTP
+ok 392 - registration succeeds without SMTP and leaves the account pending without creating an OTP
+  ---
+  duration_ms: 432.3581
+  ...
+# Account verification OTP delivery failed. SMTP server connection failed.
+# Subtest: resend reports delivery failure and never claims the code was sent
+ok 393 - resend reports delivery failure and never claims the code was sent
+  ---
+  duration_ms: 330.3663
+  ...
+# Account verification OTP delivery failed. SMTP server connection failed.
+# Subtest: verification email delivery failure leaves the approved account unverified and invalidates the challenge
+ok 394 - verification email delivery failure leaves the approved account unverified and invalidates the challenge
+  ---
+  duration_ms: 285.3162
+  ...
+# Subtest: verification keeps expiry, five-attempt lockout, and per-email resend limits
+ok 395 - verification keeps expiry, five-attempt lockout, and per-email resend limits
+  ---
+  duration_ms: 1230.3947
+  ...
+# Subtest: account verification codes cannot be reused after successful verification
+ok 396 - account verification codes cannot be reused after successful verification
+  ---
+  duration_ms: 395.0748
+  ...
+# Subtest: PostgreSQL session endpoints return an empty session when no cookie is present
+not ok 397 - PostgreSQL session endpoints return an empty session when no cookie is present
+  ---
+  duration_ms: 19.8607
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\postgresAuth.test.js:678:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+    +   message: 'Unauthorized'
+    -   error: 'Authentication required.'
+      }
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    error: 'Authentication required.'
+  actual:
+    message: 'Unauthorized'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/postgresAuth.test.js:683:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: administrator registration is not exposed through the admin authentication namespace
+not ok 398 - administrator registration is not exposed through the admin authentication namespace
+  ---
+  duration_ms: 10.0489
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\postgresAuth.test.js:688:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    400 !== 403
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 403
+  actual: 400
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/postgresAuth.test.js:702:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: administrator session inspection does not disguise a database schema error as 401
+not ok 399 - administrator session inspection does not disguise a database schema error as 401
+  ---
+  duration_ms: 4.7613
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\postgresAuth.test.js:709:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    401 !== 500
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 500
+  actual: 401
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/postgresAuth.test.js:721:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: administrator login creates an admin session and logout invalidates it
+not ok 400 - administrator login creates an admin session and logout invalidates it
+  ---
+  duration_ms: 13.7393
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\postgresAuth.test.js:732:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /^admin_session=/. Input:
+    
+    'platform_session=8gIhji1SBmxanj44g3w2V108AjzFG8MWZaO5KIBAvYc'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: 'platform_session=8gIhji1SBmxanj44g3w2V108AjzFG8MWZaO5KIBAvYc'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/postgresAuth.test.js:756:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: normal platform login accepts customer, provider, and organizer roles without admin permissions
+not ok 401 - normal platform login accepts customer, provider, and organizer roles without admin permissions
+  ---
+  duration_ms: 59.7179
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\postgresAuth.test.js:775:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    200 !== 403
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 403
+  actual: 200
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/postgresAuth.test.js:846:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: PostgreSQL application auth persists registration, login, and session operations
+not ok 402 - PostgreSQL application auth persists registration, login, and session operations
+  ---
+  duration_ms: 658.6345
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\postgresAuth.test.js:851:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    2 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 2
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/postgresAuth.test.js:883:10)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: PostgreSQL login returns a generic error for an unknown email
+ok 403 - PostgreSQL login returns a generic error for an unknown email
+  ---
+  duration_ms: 6.8378
+  ...
+# Subtest: PostgreSQL login hides database exceptions from clients and logs only safe diagnostics
+ok 404 - PostgreSQL login hides database exceptions from clients and logs only safe diagnostics
+  ---
+  duration_ms: 4.9796
+  ...
+# Subtest: PostgreSQL login rejects missing and hashless-account credentials without throwing
+ok 405 - PostgreSQL login rejects missing and hashless-account credentials without throwing
+  ---
+  duration_ms: 11.7611
+  ...
+# Subtest: invitation password tokens are hashed, expire, and can be used only once
+ok 406 - invitation password tokens are hashed, expire, and can be used only once
+  ---
+  duration_ms: 1331.68
+  ...
+# Subtest: PostgreSQL platform maintenance blocks auth operations but keeps availability and logout reachable
+ok 407 - PostgreSQL platform maintenance blocks auth operations but keeps availability and logout reachable
+  ---
+  duration_ms: 1123.2256
+  ...
+# Subtest: provider sessions expose navigation permissions without critical grants
+ok 408 - provider sessions expose navigation permissions without critical grants
+  ---
+  duration_ms: 20.518
+  ...
+# Subtest: Neon PostgreSQL authentication registration, sessions, vendor login, and rollback
+ok 409 - Neon PostgreSQL authentication registration, sessions, vendor login, and rollback # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.815
+  ...
+# Subtest: Neon PostgreSQL booking, quotation, and availability workflows persist and enforce access/conflicts
+ok 410 - Neon PostgreSQL booking, quotation, and availability workflows persist and enforce access/conflicts # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.8367
+  ...
+# Subtest: bulk RFQ creates an owner-scoped quote and notification per selected service
+ok 411 - bulk RFQ creates an owner-scoped quote and notification per selected service
+  ---
+  duration_ms: 75.356
+  ...
+# Subtest: bulk RFQ retries with the same key return the original quotes without duplicate writes
+ok 412 - bulk RFQ retries with the same key return the original quotes without duplicate writes
+  ---
+  duration_ms: 12.645
+  ...
+# Request failed: POST /api/platform/events/51/bulk-rfq: PostgreSQL operation failed.
+# Subtest: bulk RFQ rejects reusing a request key for a different service selection
+ok 413 - bulk RFQ rejects reusing a request key for a different service selection
+  ---
+  duration_ms: 9.5983
+  ...
+# Request failed: POST /api/platform/events/51/bulk-rfq: PostgreSQL operation failed.
+# Request failed: POST /api/platform/events/51/bulk-rfq: PostgreSQL operation failed.
+# Subtest: bulk RFQ rejects non-owned events and unavailable services without creating partial quotes
+ok 414 - bulk RFQ rejects non-owned events and unavailable services without creating partial quotes
+  ---
+  duration_ms: 16.8903
+  ...
+# Subtest: bulk RFQ is restricted to organizers and rejects duplicate service selections
+ok 415 - bulk RFQ is restricted to organizers and rejects duplicate service selections
+  ---
+  duration_ms: 9.5166
+  ...
+# Subtest: PostgreSQL config uses separate Neon pooled and direct endpoints
+ok 416 - PostgreSQL config uses separate Neon pooled and direct endpoints
+  ---
+  duration_ms: 3.9675
+  ...
+# Subtest: Neon TLS normalizes require to verify-full without disabling certificate validation
+ok 417 - Neon TLS normalizes require to verify-full without disabling certificate validation
+  ---
+  duration_ms: 3.202
+  ...
+# Subtest: PostgreSQL runtime requires only the pooled URL while migrations require the direct URL
+ok 418 - PostgreSQL runtime requires only the pooled URL while migrations require the direct URL
+  ---
+  duration_ms: 1.1057
+  ...
+# Subtest: PostgreSQL runtime rejects non-Neon providers and accepts Neon pooled and direct endpoints
+ok 419 - PostgreSQL runtime rejects non-Neon providers and accepts Neon pooled and direct endpoints
+  ---
+  duration_ms: 0.747
+  ...
+# Subtest: Neon PostgreSQL requires TLS and cannot use local or non-Neon endpoints
+ok 420 - Neon PostgreSQL requires TLS and cannot use local or non-Neon endpoints
+  ---
+  duration_ms: 0.2882
+  ...
+# Subtest: PostgreSQL config rejects missing, malformed, non-TLS Neon, and role-swapped URLs
+ok 421 - PostgreSQL config rejects missing, malformed, non-TLS Neon, and role-swapped URLs
+  ---
+  duration_ms: 0.4889
+  ...
+# Subtest: Neon test config loads only explicit local values without changing production env
+ok 422 - Neon test config loads only explicit local values without changing production env
+  ---
+  duration_ms: 19.3307
+  ...
+# Subtest: Neon test isolation rejects the production branch even with a different database name
+ok 423 - Neon test isolation rejects the production branch even with a different database name
+  ---
+  duration_ms: 0.5719
+  ...
+# Subtest: Neon isolation rejects a production branch even when only the database name differs
+ok 424 - Neon isolation rejects a production branch even when only the database name differs
+  ---
+  duration_ms: 0.3913
+  ...
+# Subtest: Neon test isolation requires known production configuration and allows another branch
+ok 425 - Neon test isolation requires known production configuration and allows another branch
+  ---
+  duration_ms: 0.4512
+  ...
+# Subtest: Neon isolation checks production endpoints even when process configuration overrides them
+ok 426 - Neon isolation checks production endpoints even when process configuration overrides them
+  ---
+  duration_ms: 0.4629
+  ...
+# Subtest: Neon test loader accepts BOM, CRLF, comments, export, spaces, quotes, and preserves channel binding
+ok 427 - Neon test loader accepts BOM, CRLF, comments, export, spaces, quotes, and preserves channel binding
+  ---
+  duration_ms: 11.3665
+  ...
+# Subtest: default Neon test env path is absolute and anchored to the backend regardless of process cwd
+ok 428 - default Neon test env path is absolute and anchored to the backend regardless of process cwd
+  ---
+  duration_ms: 0.4799
+  ...
+# Subtest: Neon test config identifies missing and empty names with the resolved path but no values
+ok 429 - Neon test config identifies missing and empty names with the resolved path but no values
+  ---
+  duration_ms: 4.7957
+  ...
+# Subtest: Neon test config refuses production and reports a missing file safely
+ok 430 - Neon test config refuses production and reports a missing file safely
+  ---
+  duration_ms: 3.536
+  ...
+# Subtest: Neon test loader rejects a wrong database name without exposing URL credentials
+ok 431 - Neon test loader rejects a wrong database name without exposing URL credentials
+  ---
+  duration_ms: 28.8149
+  ...
+# Subtest: Neon test config rejects pooled and direct endpoints from different Neon projects
+ok 432 - Neon test config rejects pooled and direct endpoints from different Neon projects
+  ---
+  duration_ms: 5.0524
+  ...
+# Subtest: Neon test loader rejects malformed, non-PostgreSQL, and non-TLS URLs with sanitized diagnostics
+ok 433 - Neon test loader rejects malformed, non-PostgreSQL, and non-TLS URLs with sanitized diagnostics
+  ---
+  duration_ms: 11.6074
+  ...
+# Subtest: PostgreSQL error helpers return sanitized messages and stable categories
+ok 434 - PostgreSQL error helpers return sanitized messages and stable categories
+  ---
+  duration_ms: 1.0483
+  ...
+# Subtest: PostgreSQL transactions commit, roll back, release clients, and close pools
+ok 435 - PostgreSQL transactions commit, roll back, release clients, and close pools
+  ---
+  duration_ms: 2.8432
+  ...
+# Subtest: PostgreSQL runtime can start without DIRECT_URL and requires it only for migration operations
+ok 436 - PostgreSQL runtime can start without DIRECT_URL and requires it only for migration operations
+  ---
+  duration_ms: 0.6297
+  ...
+# Subtest: Missing DIRECT_URL is rejected when migration purpose requires it
+ok 437 - Missing DIRECT_URL is rejected when migration purpose requires it
+  ---
+  duration_ms: 0.1938
+  ...
+# Subtest: Neon test isolation rejects production branch and has no silent fallback to production credentials
+ok 438 - Neon test isolation rejects production branch and has no silent fallback to production credentials
+  ---
+  duration_ms: 0.2119
+  ...
+# Subtest: PostgreSQL check errors distinguish missing configuration without exposing URLs
+ok 439 - PostgreSQL check errors distinguish missing configuration without exposing URLs
+  ---
+  duration_ms: 0.133
+  ...
+# Subtest: PostgreSQL admin contact routes are mounted, authorized, and use native queries
+ok 440 - PostgreSQL admin contact routes are mounted, authorized, and use native queries
+  ---
+  duration_ms: 136.9962
+  ...
+# Subtest: Neon admin contact workflows enforce authorization and persist PostgreSQL state
+ok 441 - Neon admin contact workflows enforce authorization and persist PostgreSQL state # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.7572
+  ...
+# Subtest: Neon public contact endpoints read settings and persist submitted messages
+ok 442 - Neon public contact endpoints read settings and persist submitted messages # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 2.3116
+  ...
+# Subtest: Neon customer complaints persist, enforce ownership, and store validated attachments
+ok 443 - Neon customer complaints persist, enforce ownership, and store validated attachments # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 2.0085
+  ...
+# Subtest: Neon PostgreSQL customer payment detail endpoint enforces ownership and returns only authorized records
+ok 444 - Neon PostgreSQL customer payment detail endpoint enforces ownership and returns only authorized records # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 2.0648
+  ...
+# Subtest: overview route validates ranges and uses centralized error handling on query failure
+ok 445 - overview route validates ranges and uses centralized error handling on query failure
+  ---
+  duration_ms: 50.116
+  ...
+# Subtest: overview route supports 7, 30, and 90 day presets for authenticated administrators
+ok 446 - overview route supports 7, 30, and 90 day presets for authenticated administrators
+  ---
+  duration_ms: 23.491
+  ...
+# Subtest: guest invitations are owner-scoped, RSVP tokens are hashed, and attendance is bounded
+ok 447 - guest invitations are owner-scoped, RSVP tokens are hashed, and attendance is bounded
+  ---
+  duration_ms: 173.0004
+  ...
+# Event guest invitation email delivery failed. {
+#   requestId: '00000000-0000-4000-8000-000000000001',
+#   errorCode: 'ECONNECTION'
+# }
+# Subtest: guest is persisted and delivery failure is explicitly returned when email is unavailable
+ok 448 - guest is persisted and delivery failure is explicitly returned when email is unavailable
+  ---
+  duration_ms: 16.1186
+  ...
+# Subtest: Neon guest invitations and RSVP persist with owner isolation and history
+ok 449 - Neon guest invitations and RSVP persist with owner isolation and history # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.9201
+  ...
+# Subtest: event image upload enforces event ownership and public reads use signed URLs
+ok 450 - event image upload enforces event ownership and public reads use signed URLs
+  ---
+  duration_ms: 77.5398
+  ...
+# Subtest: PostgreSQL homepage serves the public About page payload
+ok 451 - PostgreSQL homepage serves the public About page payload
+  ---
+  duration_ms: 77.4023
+  ...
+# Subtest: homepage content API supports draft, publish, edit, archive, and delete workflows
+ok 452 - homepage content API supports draft, publish, edit, archive, and delete workflows
+  ---
+  duration_ms: 220.2303
+  ...
+# Subtest: homepage content APIs reject invalid images and unauthenticated admin access
+ok 453 - homepage content APIs reject invalid images and unauthenticated admin access
+  ---
+  duration_ms: 119.5721
+  ...
+# Subtest: homepage content create and status updates work on isolated Neon PostgreSQL
+ok 454 - homepage content create and status updates work on isolated Neon PostgreSQL # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.6324
+  ...
+# Subtest: Neon PostgreSQL homepage hero slides and statistics APIs
+ok 455 - Neon PostgreSQL homepage hero slides and statistics APIs # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.4724
+  ...
+# Subtest: Neon PostgreSQL core CRUD and relationships (transaction rolled back)
+ok 456 - Neon PostgreSQL core CRUD and relationships (transaction rolled back) # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.8963
+  ...
+# Subtest: Neon PostgreSQL registration, login, session, and logout use persisted auth data
+ok 457 - Neon PostgreSQL registration, login, session, and logout use persisted auth data # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.7093
+  ...
+# Subtest: Neon PostgreSQL public event and marketplace endpoints query the live schema
+ok 458 - Neon PostgreSQL public event and marketplace endpoints query the live schema # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.1719
+  ...
+# Subtest: Neon PostgreSQL populated marketplace detail workflows return persisted relationships
+ok 459 - Neon PostgreSQL populated marketplace detail workflows return persisted relationships # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.1683
+  ...
+# Subtest: PostgreSQL marketplace routes use live query results and preserve listing response shapes
+ok 460 - PostgreSQL marketplace routes use live query results and preserve listing response shapes
+  ---
+  duration_ms: 82.2867
+  ...
+# Subtest: PostgreSQL vendor directory applies database filters before pagination
+ok 461 - PostgreSQL vendor directory applies database filters before pagination
+  ---
+  duration_ms: 16.4135
+  ...
+# Subtest: PostgreSQL marketplace rejects invalid filters without querying
+ok 462 - PostgreSQL marketplace rejects invalid filters without querying
+  ---
+  duration_ms: 12.7022
+  ...
+# Subtest: public category API keeps integration fixture labels out of the service catalog
+ok 463 - public category API keeps integration fixture labels out of the service catalog
+  ---
+  duration_ms: 10.0088
+  ...
+# Subtest: standard migration command selects PostgreSQL and fails closed without its connection URL
+ok 464 - standard migration command selects PostgreSQL and fails closed without its connection URL
+  ---
+  duration_ms: 188.0476
+  ...
+# Subtest: standard migration command rejects MySQL rather than loading its migration path
+ok 465 - standard migration command rejects MySQL rather than loading its migration path
+  ---
+  duration_ms: 91.2011
+  ...
+# Subtest: isolated Neon migration script refuses to run without explicit target and authorization
+ok 466 - isolated Neon migration script refuses to run without explicit target and authorization
+  ---
+  duration_ms: 636.0873
+  ...
+# Subtest: posts migration script requires the approved Neon target and additive migration authorization
+ok 467 - posts migration script requires the approved Neon target and additive migration authorization
+  ---
+  duration_ms: 141.5309
+  ...
+# Subtest: database initialization selects PostgreSQL migrations without loading the MySQL schema path
+ok 468 - database initialization selects PostgreSQL migrations without loading the MySQL schema path
+  ---
+  duration_ms: 133.2848
+  ...
+# Subtest: database health check validates PostgreSQL configuration without trying MySQL
+ok 469 - database health check validates PostgreSQL configuration without trying MySQL
+  ---
+  duration_ms: 69.7507
+  ...
+# Subtest: PostgreSQL SQL splitter preserves semicolons in strings and dollar-quoted bodies
+ok 470 - PostgreSQL SQL splitter preserves semicolons in strings and dollar-quoted bodies
+  ---
+  duration_ms: 0.4009
+  ...
+# Subtest: full feature schema is additive and defines every legacy application table
+ok 471 - full feature schema is additive and defines every legacy application table
+  ---
+  duration_ms: 8.7464
+  ...
+# Subtest: initial PostgreSQL schema uses PostgreSQL types, constraints, and identity keys
+ok 472 - initial PostgreSQL schema uses PostgreSQL types, constraints, and identity keys
+  ---
+  duration_ms: 1.2532
+  ...
+# Subtest: homepage content migration is additive and stores durable image metadata
+ok 473 - homepage content migration is additive and stores durable image metadata
+  ---
+  duration_ms: 1.1262
+  ...
+# Subtest: vendor dashboard permissions are assigned only to active vendor roles
+ok 474 - vendor dashboard permissions are assigned only to active vendor roles
+  ---
+  duration_ms: 0.8695
+  ...
+# Subtest: payment status width accommodates every PostgreSQL payment state without removing data
+ok 475 - payment status width accommodates every PostgreSQL payment state without removing data
+  ---
+  duration_ms: 0.7931
+  ...
+# Subtest: customer permissions are granted idempotently only to active customer roles
+ok 476 - customer permissions are granted idempotently only to active customer roles
+  ---
+  duration_ms: 0.9937
+  ...
+# Subtest: provider consolidation preserves legacy records and never rewrites administrator assignments
+ok 477 - provider consolidation preserves legacy records and never rewrites administrator assignments
+  ---
+  duration_ms: 4.6021
+  ...
+# Subtest: username authentication migration is additive and enforces case-insensitive uniqueness
+ok 478 - username authentication migration is additive and enforces case-insensitive uniqueness
+  ---
+  duration_ms: 3.424
+  ...
+# Subtest: optional registration details migration allows absent names and emails without dropping data
+ok 479 - optional registration details migration allows absent names and emails without dropping data
+  ---
+  duration_ms: 2.4064
+  ...
+# Subtest: phone uniqueness migration canonicalizes Ethiopian mobile numbers and enforces uniqueness
+ok 480 - phone uniqueness migration canonicalizes Ethiopian mobile numbers and enforces uniqueness
+  ---
+  duration_ms: 1.6213
+  ...
+# Subtest: email verification migration adds its column before backfill and is enabled for isolated Neon validation
+ok 481 - email verification migration adds its column before backfill and is enabled for isolated Neon validation
+  ---
+  duration_ms: 2.2359
+  ...
+# Subtest: R2 metadata migration keeps object metadata constrained and is enabled for isolated Neon validation
+ok 482 - R2 metadata migration keeps object metadata constrained and is enabled for isolated Neon validation
+  ---
+  duration_ms: 1.9652
+  ...
+# Subtest: notification socket migration has a replaceable trigger and is enabled for isolated Neon validation
+ok 483 - notification socket migration has a replaceable trigger and is enabled for isolated Neon validation
+  ---
+  duration_ms: 1.7529
+  ...
+# Subtest: office location migration is additive and included in PostgreSQL schema validation
+ok 484 - office location migration is additive and included in PostgreSQL schema validation
+  ---
+  duration_ms: 2.1132
+  ...
+# Subtest: dynamic RBAC migration defines permissions without promoting ordinary Admin roles
+ok 485 - dynamic RBAC migration defines permissions without promoting ordinary Admin roles
+  ---
+  duration_ms: 2.7409
+  ...
+# Subtest: admin permission migration removes only legacy wildcard grants and keeps granular assignment explicit
+ok 486 - admin permission migration removes only legacy wildcard grants and keeps granular assignment explicit
+  ---
+  duration_ms: 2.1741
+  ...
+# Subtest: support contact defaults migrate only missing or blank settings
+ok 487 - support contact defaults migrate only missing or blank settings
+  ---
+  duration_ms: 1.449
+  ...
+# Subtest: provider post permission is assigned idempotently and verified by isolated Neon checks
+ok 488 - provider post permission is assigned idempotently and verified by isolated Neon checks
+  ---
+  duration_ms: 1.6718
+  ...
+# Subtest: user index migration targets normalized user-role relationships instead of a nonexistent users.role column
+ok 489 - user index migration targets normalized user-role relationships instead of a nonexistent users.role column
+  ---
+  duration_ms: 0.9317
+  ...
+# Subtest: guest RSVP migration is additive, retains token privacy, and is enabled for isolated Neon testing
+ok 490 - guest RSVP migration is additive, retains token privacy, and is enabled for isolated Neon testing
+  ---
+  duration_ms: 1.3463
+  ...
+# Subtest: payment checkout migration adds only reconciliation fields and is enabled for isolated Neon testing
+ok 491 - payment checkout migration adds only reconciliation fields and is enabled for isolated Neon testing
+  ---
+  duration_ms: 0.8854
+  ...
+# Subtest: payment confirmation migration preserves booking records and permits application statuses
+ok 492 - payment confirmation migration preserves booking records and permits application statuses
+  ---
+  duration_ms: 0.8293
+  ...
+# Subtest: homepage content migration is included and verified for isolated Neon testing
+ok 493 - homepage content migration is included and verified for isolated Neon testing
+  ---
+  duration_ms: 0.4863
+  ...
+# Subtest: featured homepage content migration backfills published records and is enabled for isolated Neon testing
+ok 494 - featured homepage content migration backfills published records and is enabled for isolated Neon testing
+  ---
+  duration_ms: 1.0333
+  ...
+# Subtest: posts migration seeds public updates and is included in isolated Neon verification
+ok 495 - posts migration seeds public updates and is included in isolated Neon verification
+  ---
+  duration_ms: 1.307
+  ...
+# Subtest: posts archive and view-count migration is allowed and verified on isolated Neon only
+ok 496 - posts archive and view-count migration is allowed and verified on isolated Neon only
+  ---
+  duration_ms: 1.2828
+  ...
+# Subtest: PostgreSQL migration runner sorts files and records successful migrations transactionally
+ok 497 - PostgreSQL migration runner sorts files and records successful migrations transactionally
+  ---
+  duration_ms: 23.9202
+  ...
+# Subtest: PostgreSQL migration runner skips already-applied migrations
+ok 498 - PostgreSQL migration runner skips already-applied migrations
+  ---
+  duration_ms: 3.8791
+  ...
+# Subtest: PostgreSQL migration runner applies only explicitly approved migrations
+ok 499 - PostgreSQL migration runner applies only explicitly approved migrations
+  ---
+  duration_ms: 3.4406
+  ...
+# Subtest: provider discovery returns all provider identifiers and safe status fields
+ok 500 - provider discovery returns all provider identifiers and safe status fields
+  ---
+  duration_ms: 29.8409
+  ...
+# Subtest: only Google and Microsoft start routes use provider-specific authorization URLs
+ok 501 - only Google and Microsoft start routes use provider-specific authorization URLs
+  ---
+  duration_ms: 13.9056
+  ...
+# Subtest: administrator OAuth returns unknown verified accounts to the login page without creating a session
+ok 502 - administrator OAuth returns unknown verified accounts to the login page without creating a session
+  ---
+  duration_ms: 5.9094
+  ...
+# Subtest: unconfigured providers redirect to a click-time login error without creating state
+ok 503 - unconfigured providers redirect to a click-time login error without creating state
+  ---
+  duration_ms: 9.8566
+  ...
+# Subtest: OAuth start does not accept a registration intent or requested role
+ok 504 - OAuth start does not accept a registration intent or requested role
+  ---
+  duration_ms: 11.8242
+  ...
+# Subtest: an unknown verified OAuth login redirects to sign-up without creating a session
+ok 505 - an unknown verified OAuth login redirects to sign-up without creating a session
+  ---
+  duration_ms: 6.3734
+  ...
+# Subtest: a cancelled supported-provider callback returns a friendly login error
+ok 506 - a cancelled supported-provider callback returns a friendly login error
+  ---
+  duration_ms: 7.5921
+  ...
+# Subtest: legacy provider registration callback sends unknown users to password-based sign-up
+ok 507 - legacy provider registration callback sends unknown users to password-based sign-up
+  ---
+  duration_ms: 5.555
+  ...
+# Subtest: an existing email requires correct password confirmation before provider linking
+ok 508 - an existing email requires correct password confirmation before provider linking
+  ---
+  duration_ms: 204.727
+  ...
+# Subtest: provider discovery is available while platform availability is being checked
+ok 509 - provider discovery is available while platform availability is being checked
+  ---
+  duration_ms: 0.403
+  ...
+# Subtest: Neon OAuth persists and consumes PostgreSQL registration state
+ok 510 - Neon OAuth persists and consumes PostgreSQL registration state # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.1563
+  ...
+# Subtest: PostgreSQL organizer overview is role-scoped and returns persisted aggregate fields
+ok 511 - PostgreSQL organizer overview is role-scoped and returns persisted aggregate fields
+  ---
+  duration_ms: 28.9413
+  ...
+# Subtest: PostgreSQL organizer notification routes return the owned inbox and support read mutations
+ok 512 - PostgreSQL organizer notification routes return the owned inbox and support read mutations
+  ---
+  duration_ms: 8.3819
+  ...
+# Subtest: PostgreSQL organizer planning routes enforce event ownership and validate input
+ok 513 - PostgreSQL organizer planning routes enforce event ownership and validate input
+  ---
+  duration_ms: 18.8429
+  ...
+# Subtest: PostgreSQL organizer budget categories and expenses support scoped CRUD
+ok 514 - PostgreSQL organizer budget categories and expenses support scoped CRUD
+  ---
+  duration_ms: 15.4618
+  ...
+# Subtest: PostgreSQL organizer tasks create notifications and support scoped update and delete
+ok 515 - PostgreSQL organizer tasks create notifications and support scoped update and delete
+  ---
+  duration_ms: 9.4219
+  ...
+# Subtest: Neon PostgreSQL password reset verifies OTP, changes the password, and invalidates sessions
+ok 516 - Neon PostgreSQL password reset verifies OTP, changes the password, and invalidates sessions # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.0709
+  ...
+# Subtest: a successful partial payment does not confirm the booking
+ok 517 - a successful partial payment does not confirm the booking
+  ---
+  duration_ms: 3.6623
+  ...
+# Subtest: a successful payment confirms the booking only after the full quote is settled
+ok 518 - a successful payment confirms the booking only after the full quote is settled
+  ---
+  duration_ms: 0.2705
+  ...
+# Subtest: Neon PostgreSQL payment provider events persist atomically and deduplicate replays
+ok 519 - Neon PostgreSQL payment provider events persist atomically and deduplicate replays # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.1801
+  ...
+# Subtest: PostgreSQL admin photo endpoint returns no content when no photo is stored
+ok 520 - PostgreSQL admin photo endpoint returns no content when no photo is stored
+  ---
+  duration_ms: 20.1312
+  ...
+# Subtest: Neon PostgreSQL profile photo routes persist, return, and remove image bytes
+ok 521 - Neon PostgreSQL profile photo routes persist, return, and remove image bytes # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 1.133
+  ...
+# Subtest: PostgreSQL public event routes use positional parameters and map empty results
+ok 522 - PostgreSQL public event routes use positional parameters and map empty results
+  ---
+  duration_ms: 39.5509
+  ...
+# Subtest: PostgreSQL event listing rejects invalid date and price filters
+ok 523 - PostgreSQL event listing rejects invalid date and price filters
+  ---
+  duration_ms: 8.4545
+  ...
+# Subtest: Neon PostgreSQL public event listings query and map real event records
+ok 524 - Neon PostgreSQL public event listings query and map real event records # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.1828
+  ...
+# Subtest: PostgreSQL connection acquisition retries transient connection errors with bounded backoff
+ok 525 - PostgreSQL connection acquisition retries transient connection errors with bounded backoff
+  ---
+  duration_ms: 1.9339
+  ...
+# Subtest: PostgreSQL connection acquisition does not retry SQL, constraint, or authentication errors
+ok 526 - PostgreSQL connection acquisition does not retry SQL, constraint, or authentication errors
+  ---
+  duration_ms: 2.0281
+  ...
+# Subtest: PostgreSQL connection acquisition uses one bounded retry and recognizes connection failures
+ok 527 - PostgreSQL connection acquisition uses one bounded retry and recognizes connection failures
+  ---
+  duration_ms: 1.0325
+  ...
+# Subtest: wrapped Neon connection-acquisition timeouts receive the bounded retry
+ok 528 - wrapped Neon connection-acquisition timeouts receive the bounded retry
+  ---
+  duration_ms: 0.2327
+  ...
+# Subtest: node-postgres pool acquisition timeouts receive the bounded retry
+ok 529 - node-postgres pool acquisition timeouts receive the bounded retry
+  ---
+  duration_ms: 0.2358
+  ...
+# Subtest: PostgreSQL runtime pool retries connection acquisition, never replays failed writes, and logs only safe error codes
+ok 530 - PostgreSQL runtime pool retries connection acquisition, never replays failed writes, and logs only safe error codes
+  ---
+  duration_ms: 1.4116
+  ...
+# Subtest: PostgreSQL runtime pool shutdown is idempotent and rejects new acquisitions
+ok 531 - PostgreSQL runtime pool shutdown is idempotent and rejects new acquisitions
+  ---
+  duration_ms: 0.5567
+  ...
+# Subtest: PostgreSQL runtime pool getter reuses its singleton instead of creating another pool
+ok 532 - PostgreSQL runtime pool getter reuses its singleton instead of creating another pool
+  ---
+  duration_ms: 0.6266
+  ...
+# Subtest: service navigation migration defines the requested 15 categories without deleting records
+ok 533 - service navigation migration defines the requested 15 categories without deleting records
+  ---
+  duration_ms: 7.1171
+  ...
+# Subtest: public service category seed is additive and uses the approved service taxonomy
+ok 534 - public service category seed is additive and uses the approved service taxonomy
+  ---
+  duration_ms: 1.2017
+  ...
+# Subtest: Neon service category migrations preserve existing IDs and custom mappings for rollback
+ok 535 - Neon service category migrations preserve existing IDs and custom mappings for rollback # SKIP Set RUN_NEON_INTEGRATION=true to use the isolated Neon test database.
+  ---
+  duration_ms: 0.1371
+  ...
+# Subtest: PostgreSQL vendor dashboard exposes every frontend data endpoint and profile photo route
+ok 536 - PostgreSQL vendor dashboard exposes every frontend data endpoint and profile photo route
+  ---
+  duration_ms: 109.035
+  ...
+# Subtest: PostgreSQL vendor dashboard denies unauthenticated and non-vendor roles
+ok 537 - PostgreSQL vendor dashboard denies unauthenticated and non-vendor roles
+  ---
+  duration_ms: 15.7932
+  ...
+# Subtest: Neon PostgreSQL vendor dashboard queries, ownership, and mutations
+ok 538 - Neon PostgreSQL vendor dashboard queries, ownership, and mutations # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.1314
+  ...
+# Subtest: accepts JPG, PNG, and WebP signatures with matching MIME types
+ok 539 - accepts JPG, PNG, and WebP signatures with matching MIME types
+  ---
+  duration_ms: 1.8716
+  ...
+# Subtest: rejects unsupported, empty, mismatched, and oversized profile photos
+ok 540 - rejects unsupported, empty, mismatched, and oversized profile photos
+  ---
+  duration_ms: 0.2291
+  ...
+# Subtest: accepts profile photos at the configured size limit when their signature is valid
+ok 541 - accepts profile photos at the configured size limit when their signature is valid
+  ---
+  duration_ms: 0.1138
+  ...
+# Subtest: Provider event-management capability grants booking creation in PostgreSQL routes
+ok 542 - Provider event-management capability grants booking creation in PostgreSQL routes
+  ---
+  duration_ms: 36.2852
+  ...
+# Error: database reached
+#     at Object.query (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/providerBookingCreationAccess.test.js:44:19)
+#     at file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/routes/postgresBookings.js:562:37
+#     at Object.inTransaction (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/providerBookingCreationAccess.test.js:42:16)
+#     at file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/routes/postgresBookings.js:561:35
+#     at file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/middleware/asyncHandler.js:3:19
+#     at Layer.handle [as handle_request] (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\layer.js:95:5)
+#     at next (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\route.js:149:13)
+#     at requirePlatformUser (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/middleware/requirePlatformUser.js:203:12)
+#     at Layer.handle [as handle_request] (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\layer.js:95:5)
+#     at next (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\route.js:149:13)
+# Subtest: Provider event-management capability grants booking creation in legacy routes
+ok 543 - Provider event-management capability grants booking creation in legacy routes
+  ---
+  duration_ms: 10.4774
+  ...
+# TypeError: database.getConnection is not a function
+#     at inDatabaseTransaction (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/routes/platform.js:56:37)
+#     at file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/routes/platform.js:1743:27
+#     at Layer.handle [as handle_request] (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\layer.js:95:5)
+#     at next (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\route.js:149:13)
+#     at requirePlatformUser (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/middleware/requirePlatformUser.js:203:12)
+#     at Layer.handle [as handle_request] (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\layer.js:95:5)
+#     at next (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\route.js:149:13)
+#     at Route.dispatch (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\route.js:119:3)
+#     at Layer.handle [as handle_request] (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\layer.js:95:5)
+#     at C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\index.js:284:15
+# Subtest: an unauthenticated booking request remains rejected
+ok 544 - an unauthenticated booking request remains rejected
+  ---
+  duration_ms: 4.6288
+  ...
+# Subtest: a direct Provider role grants the same capabilities as the platform session
+ok 545 - a direct Provider role grants the same capabilities as the platform session
+  ---
+  duration_ms: 5.9041
+  ...
+# Subtest: unexpected platform database failures reach the error handler instead of becoming 401
+ok 546 - unexpected platform database failures reach the error handler instead of becoming 401
+  ---
+  duration_ms: 0.6103
+  ...
+# Subtest: R2 configuration is optional but rejects partial credentials
+ok 547 - R2 configuration is optional but rejects partial credentials
+  ---
+  duration_ms: 1.7969
+  ...
+# Subtest: R2 object keys constrain owner, area, and extension
+ok 548 - R2 object keys constrain owner, area, and extension
+  ---
+  duration_ms: 0.5351
+  ...
+# Subtest: R2 storage uploads, reads, signs, and deletes without contacting a live account
+ok 549 - R2 storage uploads, reads, signs, and deletes without contacting a live account
+  ---
+  duration_ms: 1.4995
+  ...
+# Subtest: role permission matrix exposes only the three canonical main roles
+ok 550 - role permission matrix exposes only the three canonical main roles
+  ---
+  duration_ms: 1.7104
+  ...
+# Subtest: permission checks honor wildcard and nested permissions
+ok 551 - permission checks honor wildcard and nested permissions
+  ---
+  duration_ms: 0.5297
+  ...
+# Subtest: permission normalization removes duplicates and empty values
+ok 552 - permission normalization removes duplicates and empty values
+  ---
+  duration_ms: 0.1311
+  ...
+# Subtest: unknown role names cannot resolve inherited object properties as permissions
+ok 553 - unknown role names cannot resolve inherited object properties as permissions
+  ---
+  duration_ms: 0.2223
+  ...
+# Subtest: legacy provider names map to the unified provider permission policy
+ok 554 - legacy provider names map to the unified provider permission policy
+  ---
+  duration_ms: 0.218
+  ...
+# Subtest: login redirects to the canonical dashboard for each main role
+ok 555 - login redirects to the canonical dashboard for each main role
+  ---
+  duration_ms: 0.1302
+  ...
+# Subtest: provider route authorization accepts mapped Provider identities but not customers
+ok 556 - provider route authorization accepts mapped Provider identities but not customers
+  ---
+  duration_ms: 0.3357
+  ...
+# Subtest: Customer-only role middleware rejects Providers and unauthenticated users
+ok 557 - Customer-only role middleware rejects Providers and unauthenticated users
+  ---
+  duration_ms: 0.3638
+  ...
+# Subtest: provider capability guards preserve feature access without treating legacy names as roles
+ok 558 - provider capability guards preserve feature access without treating legacy names as roles
+  ---
+  duration_ms: 0.7201
+  ...
+# Subtest: refund and export permissions are protected from platform-role assignment
+ok 559 - refund and export permissions are protected from platform-role assignment
+  ---
+  duration_ms: 0.3513
+  ...
+# Subtest: system lock and module lock helpers resolve the lock state
+ok 560 - system lock and module lock helpers resolve the lock state
+  ---
+  duration_ms: 0.2682
+  ...
+# Subtest: report date presets use configured local calendar boundaries, including DST changes
+ok 561 - report date presets use configured local calendar boundaries, including DST changes
+  ---
+  duration_ms: 644.3216
+  ...
+# Subtest: custom report ranges reject missing, invalid, reversed, and oversized boundaries
+ok 562 - custom report ranges reject missing, invalid, reversed, and oversized boundaries
+  ---
+  duration_ms: 3.6373
+  ...
+# Subtest: report settings validate ISO currency and IANA timezone values
+ok 563 - report settings validate ISO currency and IANA timezone values
+  ---
+  duration_ms: 1.5866
+  ...
+# Subtest: revenue calculation keeps currencies separate and deducts successful refund amounts
+ok 564 - revenue calculation keeps currencies separate and deducts successful refund amounts
+  ---
+  duration_ms: 11.2725
+  ...
+# Subtest: report endpoints require an authenticated administrator
+ok 565 - report endpoints require an authenticated administrator
+  ---
+  duration_ms: 40.3376
+  ...
+# Subtest: report listing and CSV export share the same validated filters
+ok 566 - report listing and CSV export share the same validated filters
+  ---
+  duration_ms: 23.3036
+  ...
+# Subtest: revenue reports separate gross payments and succeeded refunds by currency
+ok 567 - revenue reports separate gross payments and succeeded refunds by currency
+  ---
+  duration_ms: 5.818
+  ...
+# Subtest: large report exports are rejected before loading the report rows
+ok 568 - large report exports are rejected before loading the report rows
+  ---
+  duration_ms: 13.0655
+  ...
+# Subtest: all role and permission reads and writes require an administrator session
+ok 569 - all role and permission reads and writes require an administrator session
+  ---
+  duration_ms: 37.5375
+  ...
+# Subtest: role directory uses database records, search, status filters, and assigned-user counts
+ok 570 - role directory uses database records, search, status filters, and assigned-user counts
+  ---
+  duration_ms: 12.5997
+  ...
+# Subtest: permission directory groups real database permissions and flags protected grants
+ok 571 - permission directory groups real database permissions and flags protected grants
+  ---
+  duration_ms: 4.9775
+  ...
+# Subtest: role membership is searchable and paginated using database records
+ok 572 - role membership is searchable and paginated using database records
+  ---
+  duration_ms: 4.2911
+  ...
+# Subtest: role permission read reports current and approved effective permission policies
+ok 573 - role permission read reports current and approved effective permission policies
+  ---
+  duration_ms: 4.4779
+  ...
+# Subtest: permission updates reject mass assignment, critical permissions, and permissions outside role policy
+ok 574 - permission updates reject mass assignment, critical permissions, and permissions outside role policy
+  ---
+  duration_ms: 30.6061
+  ...
+# Subtest: administrator role permissions are immutable and permission updates are audited transactionally
+ok 575 - administrator role permissions are immutable and permission updates are audited transactionally
+  ---
+  duration_ms: 9.49
+  ...
+# Subtest: system role creation, mass assignment, and deletion are unavailable
+ok 576 - system role creation, mass assignment, and deletion are unavailable
+  ---
+  duration_ms: 6.5303
+  ...
+# Subtest: role deactivation preserves the last active administrator and assigned platform users
+ok 577 - role deactivation preserves the last active administrator and assigned platform users
+  ---
+  duration_ms: 6.1915
+  ...
+# Subtest: administrator role deactivation is allowed only when another active administrator remains and is audited
+ok 578 - administrator role deactivation is allowed only when another active administrator remains and is audited
+  ---
+  duration_ms: 2.6103
+  ...
+# Subtest: seed configuration names missing administrator variables without exposing values
+ok 579 - seed configuration names missing administrator variables without exposing values
+  ---
+  duration_ms: 1.4159
+  ...
+# Subtest: seed configuration allows an administrator-only seed when sample passwords are omitted
+ok 580 - seed configuration allows an administrator-only seed when sample passwords are omitted
+  ---
+  duration_ms: 0.2416
+  ...
+# Subtest: seed configuration rejects partially configured sample passwords
+ok 581 - seed configuration rejects partially configured sample passwords
+  ---
+  duration_ms: 0.1986
+  ...
+# Subtest: seed configuration rejects sample passwords that do not meet login policy
+ok 582 - seed configuration rejects sample passwords that do not meet login policy
+  ---
+  duration_ms: 0.2098
+  ...
+# Subtest: seed configuration requires sample passwords to contain at least 24 characters
+ok 583 - seed configuration requires sample passwords to contain at least 24 characters
+  ---
+  duration_ms: 0.1946
+  ...
+# Subtest: seed configuration rejects an administrator address that collides with a sample account
+ok 584 - seed configuration rejects an administrator address that collides with a sample account
+  ---
+  duration_ms: 0.1266
+  ...
+# Subtest: database pool uses the Neon URL with verified TLS and bounded connections
+ok 585 - database pool uses the Neon URL with verified TLS and bounded connections
+  ---
+  duration_ms: 3.7809
+  ...
+# Subtest: database configuration rejects obsolete host and credential variables
+ok 586 - database configuration rejects obsolete host and credential variables
+  ---
+  duration_ms: 0.3928
+  ...
+# Subtest: production database configuration requires a Neon runtime URL
+ok 587 - production database configuration requires a Neon runtime URL
+  ---
+  duration_ms: 0.1899
+  ...
+# Subtest: DATABASE_URL is used as the PostgreSQL runtime connection string
+ok 588 - DATABASE_URL is used as the PostgreSQL runtime connection string
+  ---
+  duration_ms: 0.2136
+  ...
+# Subtest: production database configuration rejects loopback database hosts
+ok 589 - production database configuration rejects loopback database hosts
+  ---
+  duration_ms: 0.24
+  ...
+# Subtest: production configuration accepts DATABASE_URL with verified TLS and secure cross-site cookies
+ok 590 - production configuration accepts DATABASE_URL with verified TLS and secure cross-site cookies
+  ---
+  duration_ms: 0.3095
+  ...
+# Subtest: database configuration rejects local PostgreSQL endpoints when Neon is required
+ok 591 - database configuration rejects local PostgreSQL endpoints when Neon is required
+  ---
+  duration_ms: 0.1388
+  ...
+# Subtest: database pool has a bounded connection timeout
+ok 592 - database pool has a bounded connection timeout
+  ---
+  duration_ms: 0.1789
+  ...
+# Subtest: database verifier executes the PostgreSQL database identity query
+ok 593 - database verifier executes the PostgreSQL database identity query
+  ---
+  duration_ms: 0.1998
+  ...
+# Subtest: database verifier checks the selected database when requested
+ok 594 - database verifier checks the selected database when requested
+  ---
+  duration_ms: 0.1597
+  ...
+# Subtest: database verifier rejects a connection to a different database
+ok 595 - database verifier rejects a connection to a different database
+  ---
+  duration_ms: 0.1942
+  ...
+# Subtest: database diagnostics retain error details while redacting passwords and connection strings
+ok 596 - database diagnostics retain error details while redacting passwords and connection strings
+  ---
+  duration_ms: 0.285
+  ...
+# Subtest: database failure diagnostics map to safe reason codes
+ok 597 - database failure diagnostics map to safe reason codes
+  ---
+  duration_ms: 0.3126
+  ...
+# Subtest: startup configuration validation reports missing environment variable names only
+ok 598 - startup configuration validation reports missing environment variable names only
+  ---
+  duration_ms: 0.1349
+  ...
+# Subtest: database dialect defaults to postgres and rejects MySQL or invalid values
+ok 599 - database dialect defaults to postgres and rejects MySQL or invalid values
+  ---
+  duration_ms: 0.3079
+  ...
+# Subtest: PostgreSQL startup validates the pooled runtime URL without requiring migration credentials
+ok 600 - PostgreSQL startup validates the pooled runtime URL without requiring migration credentials
+  ---
+  duration_ms: 0.1493
+  ...
+# Subtest: PostgreSQL mode does not load the MySQL driver
+ok 601 - PostgreSQL mode does not load the MySQL driver
+  ---
+  duration_ms: 130.3942
+  ...
+# Subtest: PostgreSQL startup exits without listening when its database URL is not Neon
+ok 602 - PostgreSQL startup exits without listening when its database URL is not Neon
+  ---
+  duration_ms: 233.5603
+  ...
+# Subtest: production startup requires HTTPS origin and cross-site secure cookies
+ok 603 - production startup requires HTTPS origin and cross-site secure cookies
+  ---
+  duration_ms: 0.3844
+  ...
+# Subtest: SameSite none is rejected unless Secure cookies are enabled
+ok 604 - SameSite none is rejected unless Secure cookies are enabled
+  ---
+  duration_ms: 0.1602
+  ...
+# Subtest: production configuration reports each missing cookie setting once
+ok 605 - production configuration reports each missing cookie setting once
+  ---
+  duration_ms: 0.138
+  ...
+# Subtest: cookie options use Secure and SameSite=None in production and insecure Lax locally
+ok 606 - cookie options use Secure and SameSite=None in production and insecure Lax locally
+  ---
+  duration_ms: 0.2343
+  ...
+# Subtest: root returns a lightweight service status without a database query
+ok 607 - root returns a lightweight service status without a database query
+  ---
+  duration_ms: 23.0532
+  ...
+# Subtest: version endpoint reports the deployed commit and runtime environment
+ok 608 - version endpoint reports the deployed commit and runtime environment
+  ---
+  duration_ms: 3.6462
+  ...
+# Subtest: configured Netlify origin is allowed to make credentialed API requests
+ok 609 - configured Netlify origin is allowed to make credentialed API requests
+  ---
+  duration_ms: 12.3855
+  ...
+# Subtest: only explicitly configured local Vite origins are allowed in development
+ok 610 - only explicitly configured local Vite origins are allowed in development
+  ---
+  duration_ms: 13.5031
+  ...
+# Subtest: both local frontend origins are allowed without extra development CORS configuration
+ok 611 - both local frontend origins are allowed without extra development CORS configuration
+  ---
+  duration_ms: 9.4086
+  ...
+# Subtest: local CORS preflight permits credentialed API methods and required headers
+ok 612 - local CORS preflight permits credentialed API methods and required headers
+  ---
+  duration_ms: 8.661
+  ...
+# Subtest: production CORS allows the verified Netlify frontend origin
+ok 613 - production CORS allows the verified Netlify frontend origin
+  ---
+  duration_ms: 10.5126
+  ...
+# Subtest: production CORS does not allow local development origins
+ok 614 - production CORS does not allow local development origins
+  ---
+  duration_ms: 5.5927
+  ...
+# Subtest: unconfigured origins cannot submit API writes
+ok 615 - unconfigured origins cannot submit API writes
+  ---
+  duration_ms: 4.2714
+  ...
+# Subtest: database health route returns ready only after a successful database query
+ok 616 - database health route returns ready only after a successful database query
+  ---
+  duration_ms: 1.8194
+  ...
+# Subtest: database readiness route succeeds only after a successful database query
+ok 617 - database readiness route succeeds only after a successful database query
+  ---
+  duration_ms: 1.4978
+  ...
+# Subtest: database readiness route returns unavailable and a safe failure code when the query fails
+ok 618 - database readiness route returns unavailable and a safe failure code when the query fails
+  ---
+  duration_ms: 5.7547
+  ...
+# Subtest: PostgreSQL health route reports the PostgreSQL response shape
+ok 619 - PostgreSQL health route reports the PostgreSQL response shape
+  ---
+  duration_ms: 5.9316
+  ...
+# Request failed: GET /api/auth/me [ECONNRESET]: PostgreSQL operation failed (ECONNRESET).
+# Error: Connection terminated unexpectedly
+#     at Object.execute (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/server.test.js:658:29)
+#     at callLegacyExecute (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/db.js:123:22)
+#     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+#     at async Object.queryWrapper [as query] (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/db.js:151:39)
+#     at async findAdministrator (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/middleware/requireAdmin.js:32:20)
+# Subtest: transient PostgreSQL auth database failures return 503 instead of 401 or 500
+ok 620 - transient PostgreSQL auth database failures return 503 instead of 401 or 500
+  ---
+  duration_ms: 8.6397
+  ...
+# Subtest: mounted protected API routes reach authorization instead of the 404 handler
+ok 621 - mounted protected API routes reach authorization instead of the 404 handler
+  ---
+  duration_ms: 5.0904
+  ...
+# Subtest: anonymous administrator session checks return an empty session without consuming sign-in rate limits
+ok 622 - anonymous administrator session checks return an empty session without consuming sign-in rate limits
+  ---
+  duration_ms: 15.3582
+  ...
+# Subtest: anonymous platform session checks do not consume sign-in rate limits
+ok 623 - anonymous platform session checks do not consume sign-in rate limits
+  ---
+  duration_ms: 10.5838
+  ...
+# Subtest: anonymous auth probes remain signed out without exhausting sign-in rate limits
+ok 624 - anonymous auth probes remain signed out without exhausting sign-in rate limits
+  ---
+  duration_ms: 55.6209
+  ...
+# Subtest: session endpoints reject invalid cookies with 401 and clear them
+ok 625 - session endpoints reject invalid cookies with 401 and clear them
+  ---
+  duration_ms: 3.5318
+  ...
+# Subtest: administrator login attempts are rate limited with Retry-After metadata
+ok 626 - administrator login attempts are rate limited with Retry-After metadata
+  ---
+  duration_ms: 20.0587
+  ...
+# Subtest: platform login attempts are rate limited separately from session checks
+ok 627 - platform login attempts are rate limited separately from session checks
+  ---
+  duration_ms: 12.555
+  ...
+# Subtest: platform registration and password recovery have separate rate limits
+ok 628 - platform registration and password recovery have separate rate limits
+  ---
+  duration_ms: 13.8058
+  ...
+# Subtest: logout clears both session cookies without requiring a session
+ok 629 - logout clears both session cookies without requiring a session
+  ---
+  duration_ms: 1.8787
+  ...
+# Subtest: profile photo endpoints require the authenticated account for platform and administrator roles
+ok 630 - profile photo endpoints require the authenticated account for platform and administrator roles
+  ---
+  duration_ms: 12.7862
+  ...
+# Subtest: administrator dashboard API rejects unauthenticated requests
+ok 631 - administrator dashboard API rejects unauthenticated requests
+  ---
+  duration_ms: 1.7424
+  ...
+# Subtest: unknown paths still return the JSON 404 response
+ok 632 - unknown paths still return the JSON 404 response
+  ---
+  duration_ms: 0.9468
+  ...
+# Subtest: public services exclude draft and unpublished records
+ok 633 - public services exclude draft and unpublished records
+  ---
+  duration_ms: 1.7221
+  ...
+# Subtest: search, category, location and sorting filters apply to public services
+ok 634 - search, category, location and sorting filters apply to public services
+  ---
+  duration_ms: 1.7211
+  ...
+# Subtest: service search is case-insensitive across fields and relevance ranks title matches first
+ok 635 - service search is case-insensitive across fields and relevance ranks title matches first
+  ---
+  duration_ms: 0.5812
+  ...
+# Subtest: category ID filtering selects only services linked to the requested database category
+ok 636 - category ID filtering selects only services linked to the requested database category
+  ---
+  duration_ms: 0.1947
+  ...
+# Subtest: service lookup rejects hidden or invalid ids
+ok 637 - service lookup rejects hidden or invalid ids
+  ---
+  duration_ms: 0.2537
+  ...
+# Subtest: vendorId filter returns only one vendor's services
+ok 638 - vendorId filter returns only one vendor's services
+  ---
+  duration_ms: 0.1727
+  ...
+# Subtest: price, rating, and availability filters combine
+ok 639 - price, rating, and availability filters combine
+  ---
+  duration_ms: 0.3018
+  ...
+# Subtest: vendor-name filter and newest sorting use real service fields
+ok 640 - vendor-name filter and newest sorting use real service fields
+  ---
+  duration_ms: 0.2476
+  ...
+# Subtest: popular services rank by actual bookings, then reviews and ratings
+ok 641 - popular services rank by actual bookings, then reviews and ratings
+  ---
+  duration_ms: 0.2185
+  ...
+# Subtest: service features, review-count bounds, and most-reviewed sorting use published data
+ok 642 - service features, review-count bounds, and most-reviewed sorting use published data
+  ---
+  duration_ms: 0.352
+  ...
+# Subtest: category API searches, sorts, filters, paginates, and reports linked service counts
+ok 643 - category API searches, sorts, filters, paginates, and reports linked service counts
+  ---
+  duration_ms: 40.101
+  ...
+# Subtest: public categories hide invalid legacy names while keeping valid active categories
+ok 644 - public categories hide invalid legacy names while keeping valid active categories
+  ---
+  duration_ms: 8.3083
+  ...
+# Subtest: service navigation categories are active, ordered, and retain database IDs and counts
+ok 645 - service navigation categories are active, ordered, and retain database IDs and counts
+  ---
+  duration_ms: 2.8674
+  ...
+# Subtest: public service categories support database-backed search and pagination
+ok 646 - public service categories support database-backed search and pagination
+  ---
+  duration_ms: 4.0349
+  ...
+# Subtest: public categories reject unsupported scope filters
+ok 647 - public categories reject unsupported scope filters
+  ---
+  duration_ms: 2.1167
+  ...
+# Subtest: category CRUD enforces unique names and records field changes in history
+ok 648 - category CRUD enforces unique names and records field changes in history
+  ---
+  duration_ms: 41.3747
+  ...
+# Subtest: image upload validates MIME and file signature, persists bytes, and supports removal
+ok 649 - image upload validates MIME and file signature, persists bytes, and supports removal
+  ---
+  duration_ms: 17.3665
+  ...
+# Subtest: deactivation preserves categories referenced by services and hard removal is rejected
+ok 650 - deactivation preserves categories referenced by services and hard removal is rejected
+  ---
+  duration_ms: 4.6798
+  ...
+# Subtest: session cookies use secure production options and the selected lifetime
+ok 651 - session cookies use secure production options and the selected lifetime
+  ---
+  duration_ms: 1.8383
+  ...
+# Subtest: Socket.IO rejects connections without a valid authenticated session
+ok 652 - Socket.IO rejects connections without a valid authenticated session
+  ---
+  duration_ms: 31.0109
+  ...
+# Subtest: Socket.IO isolates user notifications and authorizes event rooms
+ok 653 - Socket.IO isolates user notifications and authorizes event rooms
+  ---
+  duration_ms: 43.8373
+  ...
+# Subtest: system settings accept typed, supported settings and preserve false values
+ok 654 - system settings accept typed, supported settings and preserve false values
+  ---
+  duration_ms: 5.465
+  ...
+# Subtest: system settings reject unsupported fields, privileged public roles, and invalid values
+ok 655 - system settings reject unsupported fields, privileged public roles, and invalid values
+  ---
+  duration_ms: 1.0645
+  ...
+# Subtest: social link settings require a bounded array of HTTP(S) links
+ok 656 - social link settings require a bounded array of HTTP(S) links
+  ---
+  duration_ms: 3.2476
+  ...
+# Subtest: office location settings require a numeric coordinate pair within geographic bounds
+ok 657 - office location settings require a numeric coordinate pair within geographic bounds
+  ---
+  duration_ms: 1.3328
+  ...
+# Subtest: support contact defaults are present in Admin System Settings
+ok 658 - support contact defaults are present in Admin System Settings
+  ---
+  duration_ms: 0.231
+  ...
+# Subtest: public contact setting strings are sanitized before persistence
+ok 659 - public contact setting strings are sanitized before persistence
+  ---
+  duration_ms: 0.8965
+  ...
+# Subtest: office directions URL accepts HTTPS only and enforces a length limit
+ok 660 - office directions URL accepts HTTPS only and enforces a length limit
+  ---
+  duration_ms: 1.4189
+  ...
+# Subtest: stored settings merge with safe defaults and parse boolean values strictly
+not ok 661 - stored settings merge with safe defaults and parse boolean values strictly
+  ---
+  duration_ms: 1.5176
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\systemSettings.test.js:136:1'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  operator: 'throws'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/systemSettings.test.js:150:10)
+    Test.runInAsyncScope (node:async_hooks:206:9)
+    Test.run (node:internal/test_runner/test:796:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:526:18)
+    Test.postRun (node:internal/test_runner/test:889:19)
+    Test.run (node:internal/test_runner/test:835:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: system settings loader only queries recognized keys using SQL parameters
+ok 662 - system settings loader only queries recognized keys using SQL parameters
+  ---
+  duration_ms: 0.4357
+  ...
+# Subtest: system settings loader uses PostgreSQL placeholders and result rows
+ok 663 - system settings loader uses PostgreSQL placeholders and result rows
+  ---
+  duration_ms: 0.6531
+  ...
+# Subtest: maintenance middleware blocks public operations with the configured message
+ok 664 - maintenance middleware blocks public operations with the configured message
+  ---
+  duration_ms: 0.5787
+  ...
+# Subtest: maintenance middleware shares concurrent platform settings reads
+ok 665 - maintenance middleware shares concurrent platform settings reads
+  ---
+  duration_ms: 13.0339
+  ...
+# Subtest: maintenance middleware allows logout and propagates database errors
+ok 666 - maintenance middleware allows logout and propagates database errors
+  ---
+  duration_ms: 0.8888
+  ...
+# Subtest: maintenance middleware leaves platform availability reachable
+ok 667 - maintenance middleware leaves platform availability reachable
+  ---
+  duration_ms: 0.2581
+  ...
+# Subtest: maintenance middleware allows mounted platform availability and logout routes
+ok 668 - maintenance middleware allows mounted platform availability and logout routes
+  ---
+  duration_ms: 0.1803
+  ...
+# Subtest: public availability returns only non-sensitive system settings
+not ok 669 - public availability returns only non-sensitive system settings
+  ---
+  duration_ms: 93.9862
+  location: 'C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\backend\\test\\systemSettingsApi.test.js:111:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected ... Lines skipped
+    
+      {
+        data: {
+          brandingLogoUrl: '',
+          defaultRegistrationRole: 'customer',
+    +     emailVerificationConfigured: true,
+    -     emailVerificationConfigured: false,
+          maintenanceMessage: 'We are performing scheduled maintenance. Please check back soon.',
+    ...
+          supportPhone: '+251986481821'
+        }
+      }
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    data:
+      platformName: 'Test EventHub'
+      platformDescription: 'Event organizing and vendor booking platform.'
+      maintenanceMode: false
+      maintenanceMessage: 'We are performing scheduled maintenance. Please check back soon.'
+      publicRegistrationEnabled: true
+      defaultRegistrationRole: 'customer'
+      emailVerificationConfigured: false
+      supportEmail: 'support@example.com'
+      supportPhone: '+251986481821'
+      brandingLogoUrl: ''
+      platformLocale: 'en'
+      platformCurrency: 'ETB'
+      reportTimezone: 'Africa/Addis_Ababa'
+  actual:
+    data:
+      platformName: 'Test EventHub'
+      platformDescription: 'Event organizing and vendor booking platform.'
+      maintenanceMode: false
+      maintenanceMessage: 'We are performing scheduled maintenance. Please check back soon.'
+      publicRegistrationEnabled: true
+      defaultRegistrationRole: 'customer'
+      emailVerificationConfigured: true
+      supportEmail: 'support@example.com'
+      supportPhone: '+251986481821'
+      brandingLogoUrl: ''
+      platformLocale: 'en'
+      platformCurrency: 'ETB'
+      reportTimezone: 'Africa/Addis_Ababa'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/systemSettingsApi.test.js:114:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: settings reads and updates require administrator authentication
+ok 670 - settings reads and updates require administrator authentication
+  ---
+  duration_ms: 48.6358
+  ...
+# Subtest: settings reads and writes require system.settings.manage
+ok 671 - settings reads and writes require system.settings.manage
+  ---
+  duration_ms: 49.7398
+  ...
+# Subtest: administrator settings updates validate, persist, reload, and write an audit entry
+ok 672 - administrator settings updates validate, persist, reload, and write an audit entry
+  ---
+  duration_ms: 47.934
+  ...
+# Subtest: settings reset requires explicit confirmation and restores safe defaults
+ok 673 - settings reset requires explicit confirmation and restores safe defaults
+  ---
+  duration_ms: 16.4197
+  ...
+# Subtest: shared avatar reads only the authenticated account photo and returns 204 when missing
+ok 674 - shared avatar reads only the authenticated account photo and returns 204 when missing
+  ---
+  duration_ms: 107.695
+  ...
+# Request failed: GET /api/users/me/avatar: PostgreSQL operation failed.
+# Error: database unavailable
+#     at TestContext.<anonymous> (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/userAvatarApi.test.js:90:23)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25)
+#     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+# Subtest: shared avatar exposes database read failures as server errors
+ok 675 - shared avatar exposes database read failures as server errors
+  ---
+  duration_ms: 9.6063
+  ...
+# Subtest: multipart avatars are isolated to the authenticated customer, organizer, or vendor
+ok 676 - multipart avatars are isolated to the authenticated customer, organizer, or vendor
+  ---
+  duration_ms: 42.0246
+  ...
+# Subtest: shared avatar endpoint rejects unsupported MIME types and mismatched image data
+ok 677 - shared avatar endpoint rejects unsupported MIME types and mismatched image data
+  ---
+  duration_ms: 17.0604
+  ...
+# Subtest: user management endpoints require an authenticated administrator
+ok 678 - user management endpoints require an authenticated administrator
+  ---
+  duration_ms: 85.0468
+  ...
+# Subtest: public registration rejects Admin and Vendor roles
+ok 679 - public registration rejects Admin and Vendor roles
+  ---
+  duration_ms: 24.2053
+  ...
+# Subtest: user listing applies database filters, sorting, and pagination without exposing hashes
+ok 680 - user listing applies database filters, sorting, and pagination without exposing hashes
+  ---
+  duration_ms: 24.8322
+  ...
+# Subtest: user listing rejects invalid registration dates and invalid pagination
+ok 681 - user listing rejects invalid registration dates and invalid pagination
+  ---
+  duration_ms: 20.1759
+  ...
+# Subtest: administrator can create provider and customer accounts and rejects admin roles
+ok 682 - administrator can create provider and customer accounts and rejects admin roles
+  ---
+  duration_ms: 1770.3764
+  ...
+# Subtest: administrator can create provider and customer accounts without vendor profiles
+ok 683 - administrator can create provider and customer accounts without vendor profiles
+  ---
+  duration_ms: 430.8934
+  ...
+# Subtest: provider profile details must be complete before provisioning
+ok 684 - provider profile details must be complete before provisioning
+  ---
+  duration_ms: 209.4938
+  ...
+# Subtest: user updates validate editable fields and reject role escalation through profile updates
+ok 685 - user updates validate editable fields and reject role escalation through profile updates
+  ---
+  duration_ms: 17.1567
+  ...
+# Subtest: role changes reject self-change and cannot assign administrator roles
+ok 686 - role changes reject self-change and cannot assign administrator roles
+  ---
+  duration_ms: 11.632
+  ...
+# Subtest: status changes require a reason and revoke both session types when deactivated
+ok 687 - status changes require a reason and revoke both session types when deactivated
+  ---
+  duration_ms: 14.0737
+  ...
+# Subtest: user detail endpoint returns booking and administrative activity records
+ok 688 - user detail endpoint returns booking and administrative activity records
+  ---
+  duration_ms: 7.0686
+  ...
+# Subtest: admin deletion soft-deletes the selected user, blocks self-deletion and revokes sessions
+ok 689 - admin deletion soft-deletes the selected user, blocks self-deletion and revokes sessions
+  ---
+  duration_ms: 17.0162
+  ...
+# Subtest: password reset initiation emails a code without returning it or exposing credentials
+ok 690 - password reset initiation emails a code without returning it or exposing credentials
+  ---
+  duration_ms: 5.037
+  ...
+# Request failed: GET /api/admin/users: PostgreSQL operation failed.
+# Error: test database failure
+#     at execute (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/userManagement.test.js:53:31)
+#     at Object.execute (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/test/userManagement.test.js:194:37)
+#     at Object.executeWrapper [as execute] (file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/db.js:166:43)
+#     at file:///C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/backend/src/routes/admin.js:1367:38
+#     at Layer.handle [as handle_request] (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\layer.js:95:5)
+#     at next (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\route.js:149:13)
+#     at Route.dispatch (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\route.js:119:3)
+#     at Layer.handle [as handle_request] (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\layer.js:95:5)
+#     at C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\index.js:284:15
+#     at Function.process_params (C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\express\\lib\\router\\index.js:346:12)
+# Subtest: database failures are reported as API errors
+ok 691 - database failures are reported as API errors
+  ---
+  duration_ms: 7.1211
+  ...
+# Subtest: vendor profile and services require an authenticated vendor session
+ok 692 - vendor profile and services require an authenticated vendor session
+  ---
+  duration_ms: 23.6123
+  ...
+# Subtest: vendor can update only supported profile fields and persists them through the injected database
+ok 693 - vendor can update only supported profile fields and persists them through the injected database
+  ---
+  duration_ms: 23.3012
+  ...
+# Subtest: vendor cannot update profile fields outside the schema
+ok 694 - vendor cannot update profile fields outside the schema
+  ---
+  duration_ms: 5.5325
+  ...
+# Subtest: vendor can create and read an owned service through the injected database
+ok 695 - vendor can create and read an owned service through the injected database
+  ---
+  duration_ms: 27.5192
+  ...
+# Subtest: new services use the configured platform currency when none is specified
+ok 696 - new services use the configured platform currency when none is specified
+  ---
+  duration_ms: 3.7267
+  ...
+# Subtest: unverified vendors cannot publish services and invalid service data is rejected
+ok 697 - unverified vendors cannot publish services and invalid service data is rejected
+  ---
+  duration_ms: 9.0257
+  ...
+# Subtest: vendor can update owned services but cannot update another vendor service
+ok 698 - vendor can update owned services but cannot update another vendor service
+  ---
+  duration_ms: 5.7915
+  ...
+# Subtest: vendor service deletion archives the owned record and rejects another vendor record
+ok 699 - vendor service deletion archives the owned record and rejects another vendor record
+  ---
+  duration_ms: 3.7839
+  ...
+# Subtest: vendor service history is owner-scoped and records lifecycle changes
+ok 700 - vendor service history is owner-scoped and records lifecycle changes
+  ---
+  duration_ms: 3.7832
+  ...
+# Subtest: revoking a role permission blocks the protected vendor operation on the next request
+    # Subtest: unverified vendors cannot mutate services, but can securely upload verification documents
+    ok 1 - unverified vendors cannot mutate services, but can securely upload verification documents
+      ---
+      duration_ms: 8.7283
+      ...
+    1..1
+ok 701 - revoking a role permission blocks the protected vendor operation on the next request
+  ---
+  duration_ms: 11.7688
+  ...
+# Subtest: summarises vendor metrics from owned records
+ok 702 - summarises vendor metrics from owned records
+  ---
+  duration_ms: 1.2725
+  ...
+# Subtest: validates accepted vendor booking transitions
+ok 703 - validates accepted vendor booking transitions
+  ---
+  duration_ms: 0.1459
+  ...
+# Subtest: blocks access to records not owned by the authenticated vendor
+ok 704 - blocks access to records not owned by the authenticated vendor
+  ---
+  duration_ms: 1.102
+  ...
+# Subtest: public vendor directory only includes verified, published, public vendors
+ok 705 - public vendor directory only includes verified, published, public vendors
+  ---
+  duration_ms: 1.998
+  ...
+# Subtest: search matches vendor names, categories, location and descriptions
+ok 706 - search matches vendor names, categories, location and descriptions
+  ---
+  duration_ms: 0.2815
+  ...
+# Subtest: search includes published service names and descriptions
+ok 707 - search includes published service names and descriptions
+  ---
+  duration_ms: 0.4668
+  ...
+# Subtest: verified-only and location/category filters combine correctly
+ok 708 - verified-only and location/category filters combine correctly
+  ---
+  duration_ms: 35.1154
+  ...
+# Subtest: featured listings use persisted flags and popularity uses bookings and reviews
+ok 709 - featured listings use persisted flags and popularity uses bookings and reviews
+  ---
+  duration_ms: 0.4085
+  ...
+# Subtest: category slugs match the selected category exactly
+ok 710 - category slugs match the selected category exactly
+  ---
+  duration_ms: 0.2854
+  ...
+# Subtest: minimum rating and price range filters combine
+ok 711 - minimum rating and price range filters combine
+  ---
+  duration_ms: 0.2066
+  ...
+# Subtest: availability filter and recent ordering use real vendor fields
+ok 712 - availability filter and recent ordering use real vendor fields
+  ---
+  duration_ms: 0.2584
+  ...
+# Subtest: sorting and pagination produce stable results
+ok 713 - sorting and pagination produce stable results
+  ---
+  duration_ms: 0.2611
+  ...
+# Subtest: profile lookup rejects private or missing records and calculates summaries
+ok 714 - profile lookup rejects private or missing records and calculates summaries
+  ---
+  duration_ms: 0.8522
+  ...
+# Subtest: public vendor filters accept compatibility aliases and ignore inactive or blocked records
+ok 715 - public vendor filters accept compatibility aliases and ignore inactive or blocked records
+  ---
+  duration_ms: 1.5276
+  ...
+# Subtest: public vendor eligibility enforces verified-only rules for all status and validation states
+ok 716 - public vendor eligibility enforces verified-only rules for all status and validation states
+  ---
+  duration_ms: 1.3219
+  ...
+# Subtest: public vendor search, category, availability, sort and pagination stay verified-only
+ok 717 - public vendor search, category, availability, sort and pagination stay verified-only
+  ---
+  duration_ms: 0.8153
+  ...
+# Subtest: PostgreSQL public marketplace preserves vendor, category, and service workflows
+ok 718 - PostgreSQL public marketplace preserves vendor, category, and service workflows # SKIP Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.
+  ---
+  duration_ms: 0.0852
+  ...
+# Subtest: vendor verification listing is admin-only and searches database application records
+ok 719 - vendor verification listing is admin-only and searches database application records
+  ---
+  duration_ms: 32.9367
+  ...
+# Subtest: vendor detail includes profile, private document metadata, and verification history only
+ok 720 - vendor detail includes profile, private document metadata, and verification history only
+  ---
+  duration_ms: 6.3053
+  ...
+# Subtest: vendors cannot use administrator verification actions to review themselves
+ok 721 - vendors cannot use administrator verification actions to review themselves
+  ---
+  duration_ms: 21.462
+  ...
+# Subtest: verification workflow requires review, records decisions, and notifies the vendor
+ok 722 - verification workflow requires review, records decisions, and notifies the vendor
+  ---
+  duration_ms: 24.392
+  ...
+# Subtest: vendor rejection is audited and cannot be approved directly from pending
+ok 723 - vendor rejection is audited and cannot be approved directly from pending
+  ---
+  duration_ms: 3.0934
+  ...
+# Subtest: sensitive verification documents require administrator authorization and remain scoped to their vendor
+ok 724 - sensitive verification documents require administrator authorization and remain scoped to their vendor
+  ---
+  duration_ms: 4.7262
+  ...
+# Subtest: verification document upload validation checks signatures, types, and the 5 MB limit
+ok 725 - verification document upload validation checks signatures, types, and the 5 MB limit
+  ---
+  duration_ms: 0.2634
+  ...
+# Subtest: vendor application document uploads require a platform session and remain private to the account
+ok 726 - vendor application document uploads require a platform session and remain private to the account
+  ---
+  duration_ms: 10.9786
+  ...
+# Subtest: availability rejects reserved dates and persists vendor date controls
+ok 727 - availability rejects reserved dates and persists vendor date controls
+  ---
+  duration_ms: 58.9174
+  ...
+# Subtest: service packages require a service owned by the vendor and persist extras
+ok 728 - service packages require a service owned by the vendor and persist extras
+  ---
+  duration_ms: 15.3325
+  ...
+# Subtest: vendor media validates file signatures and persists only vendor-owned service images
+ok 729 - vendor media validates file signatures and persists only vendor-owned service images
+  ---
+  duration_ms: 18.4705
+  ...
+# Subtest: vendor notification read actions are account-scoped and recorded
+ok 730 - vendor notification read actions are account-scoped and recorded
+  ---
+  duration_ms: 9.476
+  ...
+# Subtest: vendor password change preserves the current session and invalidates other sessions
+ok 731 - vendor password change preserves the current session and invalidates other sessions
+  ---
+  duration_ms: 277.8822
+  ...
+# Subtest: vendor replies to an owned booking and notifies the organizer
+ok 732 - vendor replies to an owned booking and notifies the organizer
+  ---
+  duration_ms: 7.119
+  ...
+# Request failed: PATCH /api/platform/quotations/56/respond: PostgreSQL operation failed.
+# Subtest: vendor responds to an owned quote request and notifies its customer
+ok 733 - vendor responds to an owned quote request and notifies its customer
+  ---
+  duration_ms: 15.0359
+  ...
+# Subtest: vendor can report only reviews on owned bookings to administrators
+ok 734 - vendor can report only reviews on owned bookings to administrators
+  ---
+  duration_ms: 7.2654
+  ...
+# Subtest: vendor task status updates notify the owning organizer
+ok 735 - vendor task status updates notify the owning organizer
+  ---
+  duration_ms: 4.2703
+  ...
+# Subtest: vendor booking rejection requires an explanatory reason
+ok 736 - vendor booking rejection requires an explanatory reason
+  ---
+  duration_ms: 6.7931
+  ...
+1..736
+# tests 742
+# suites 0
+# pass 700
+# fail 12
+# cancelled 0
+# skipped 30
+# todo 0
+# duration_ms 96551.3654
