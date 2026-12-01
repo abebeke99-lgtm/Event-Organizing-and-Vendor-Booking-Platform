@@ -432,6 +432,21 @@ test('support contact defaults migrate only missing or blank settings', async ()
   assert.match(databaseChecker, /'048_eventhub_support_contact_defaults\.sql'/);
 });
 
+test('provider post permission is assigned idempotently and verified by isolated Neon checks', async () => {
+  const migration = await readFile(new URL('../postgres/migrations/050_provider_post_permissions.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /VALUES \('posts\.manage_own'/);
+  assert.match(migration, /LOWER\(TRIM\(provider\.name\)\) = 'provider'/);
+  assert.match(migration, /provider\.is_active = TRUE/);
+  assert.match(migration, /ON CONFLICT \(role_id, permission_id\) DO NOTHING/);
+  assert.doesNotMatch(migration, /\bDELETE\b|\bDROP\b|\bTRUNCATE\b/i);
+  assert.match(migrationScript, /'050_provider_post_permissions\.sql'/);
+  assert.match(databaseChecker, /'050_provider_post_permissions\.sql'/);
+  assert.match(databaseChecker, /roleIntegrity\.provider_permissions !== 31/);
+});
+
 test('user index migration targets normalized user-role relationships instead of a nonexistent users.role column', async () => {
   const migration = await readFile(new URL('../postgres/migrations/022_add_user_indexes.sql', import.meta.url), 'utf8');
   const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');

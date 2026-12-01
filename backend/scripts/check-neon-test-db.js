@@ -288,7 +288,8 @@ try {
             'vendors.view', 'vendors.view_own', 'vendors.manage_own', 'vendors.edit',
             'services.view', 'services.create', 'services.edit', 'services.publish',
             'services.manage_own', 'quotes.manage_own', 'payments.view_own',
-            'reviews.view_own', 'notifications.view_own', 'messages.view', 'messages.send'
+            'reviews.view_own', 'notifications.view_own', 'messages.view', 'messages.send',
+            'posts.manage_own'
           )) AS provider_permissions,
        (SELECT COUNT(*)::integer
         FROM role_permissions rp
@@ -307,7 +308,7 @@ try {
   if (roleIntegrity.provider_roles !== 1
     || roleIntegrity.legacy_assignments !== 0
     || roleIntegrity.missing_provider_assignments !== 0
-    || roleIntegrity.provider_permissions !== 30
+    || roleIntegrity.provider_permissions !== 31
     || roleIntegrity.admin_permissions !== 0
     || roleIntegrity.main_roles !== 3) {
     const error = new Error(
@@ -354,6 +355,7 @@ try {
     || !appliedMigrations.rows.some((row) => row.migration_name === '044_main_role_mapping.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '046_provider_oauth_role.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '048_eventhub_support_contact_defaults.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '050_provider_post_permissions.sql')
     || !adminPermissionMigrationApplied
     || !actualTables.has('account_verification_otps')
     || !actualTables.has('event_media')

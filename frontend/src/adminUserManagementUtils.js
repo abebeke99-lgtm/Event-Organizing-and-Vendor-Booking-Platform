@@ -1,6 +1,7 @@
 const userStatuses = new Set(['active', 'suspended', 'pending']);
+const registrationReviewStatuses = new Set(['pending', 'approved', 'rejected']);
 const userSortFields = new Set(['id', 'full_name', 'email', 'status', 'created_at', 'roles']);
-const userListFilterKeys = ['q', 'status', 'role', 'dateFrom', 'dateTo', 'sortBy', 'sortDirection'];
+const userListFilterKeys = ['q', 'status', 'registrationReviewStatus', 'role', 'dateFrom', 'dateTo', 'sortBy', 'sortDirection'];
 export const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
 const allowedProfilePhotoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -54,6 +55,9 @@ export function parseUserManagementQuery(search = '') {
     focusId: /^\d+$/.test(params.get('focus') || '') ? params.get('focus') : '',
     q: query.length <= 120 ? query : '',
     status: userStatuses.has(params.get('status')) ? params.get('status') : '',
+    registrationReviewStatus: registrationReviewStatuses.has(params.get('registrationReviewStatus'))
+      ? params.get('registrationReviewStatus')
+      : '',
     role: role.length > 0 && role.length <= 80 ? role : '',
     dateFrom: validDateRange ? dateFrom : '',
     dateTo: validDateRange ? dateTo : '',
@@ -64,7 +68,7 @@ export function parseUserManagementQuery(search = '') {
 
 export function updateUserManagementQuery(search, filters) {
   const params = new URLSearchParams(typeof search === 'string' ? search : '');
-  for (const key of ['q', 'status', 'role', 'dateFrom', 'dateTo']) {
+  for (const key of ['q', 'status', 'registrationReviewStatus', 'role', 'dateFrom', 'dateTo']) {
     const value = String(filters[key] || '').trim();
     if (value) params.set(key, value);
     else params.delete(key);
@@ -74,7 +78,7 @@ export function updateUserManagementQuery(search, filters) {
   return params.toString();
 }
 
-export function validateCreateUserForm(form, translate, allowedRoleIds = null, roles = []) {
+export function validateCreateUserForm(form, translate, allowedRoleIds = null) {
   const errors = {};
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const fullName = String(form.full_name ?? '').trim();
@@ -115,20 +119,6 @@ export function validateCreateUserForm(form, translate, allowedRoleIds = null, r
   } else if (allowedRoleIds
     && !allowedRoleIds.map(String).includes(String(form.role_id))) {
     errors.role_id = translate('adminUserRoleNotAllowed');
-  }
-  const selectedRoleName = String(
-    roles.find((role) => String(role.id) === String(form.role_id))?.name || '',
-  ).toLowerCase();
-  if (selectedRoleName === 'provider') {
-    const businessName = String(form.business_name ?? '').trim();
-    if (!businessName) {
-      errors.business_name = translate('adminUserBusinessNameRequired');
-    } else if (businessName.length > 160) {
-      errors.business_name = translate('adminUserBusinessNameTooLong');
-    }
-    if (!String(form.category_id || '').trim()) {
-      errors.category_id = translate('adminUserCategoryRequired');
-    }
   }
   const fidNumber = String(form.fid_number || '').trim();
   if (fidNumber.length > 120) {

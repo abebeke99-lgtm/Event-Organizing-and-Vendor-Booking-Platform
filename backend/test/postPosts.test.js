@@ -32,15 +32,18 @@ let origin;
 let calls;
 let storedPost;
 let auditActions;
+let auditActors;
 
 before(async () => {
   calls = [];
   auditActions = [];
+  auditActors = [];
   const database = {
     async query(sql, values = []) {
       calls.push({ sql, values });
       if (sql.startsWith('INSERT INTO audit_logs')) {
         auditActions.push(values[1]);
+        auditActors.push(values[0]);
         return { rows: [] };
       }
       if (sql.includes('information_schema.columns')) return { rows: [{ available: true }] };
@@ -69,10 +72,49 @@ before(async () => {
       }
       if (sql.includes('AND NOT (r.is_admin')) return { rows: [{ id: 21 }] };
       if (sql.includes('FROM user_sessions s')) {
+        if (values.includes(hashToken('provider-session'))) {
+          return { rows: [{
+            id: 21,
+            full_name: 'Post Provider',
+            role: 'provider',
+            permission_keys: ['dashboard.view', 'posts.manage_own'],
+          }] };
+        }
+        if (values.includes(hashToken('other-provider-session'))) {
+          return { rows: [{
+            id: 22,
+            full_name: 'Other Provider',
+            role: 'provider',
+            permission_keys: ['dashboard.view', 'posts.manage_own'],
+          }] };
+        }
+        if (values.includes(hashToken('provider-without-posts-session'))) {
+          return { rows: [{
+            id: 23,
+            full_name: 'Restricted Provider',
+            role: 'provider',
+            permission_keys: ['dashboard.view'],
+          }] };
+        }
         return { rows: [{ id: 21, full_name: 'Customer', role: 'customer', permission_keys: [] }] };
       }
-      if (sql.includes('COUNT(*)')) return { rows: [{ total: 1 }] };
+      if (sql.includes('COUNT(*)')) {
+        const total = sql.includes('author_id = $1')
+          ? Number(Boolean(storedPost && Number(storedPost.author_id) === Number(values[0])))
+          : 1;
+        return { rows: [{ total }] };
+      }
+      if (sql.startsWith('SELECT * FROM posts WHERE author_id = $1')) {
+        return { rows: storedPost && Number(storedPost.author_id) === Number(values[0]) ? [storedPost] : [] };
+      }
+      if (sql.startsWith('SELECT * FROM posts WHERE id = $1 AND author_id = $2')) {
+        return {
+          rows: storedPost && Number(storedPost.id) === Number(values[0])
+            && Number(storedPost.author_id) === Number(values[1]) ? [storedPost] : [],
+        };
+      }
       if (sql.startsWith('INSERT INTO posts')) {
+        const providerInsert = sql.includes('FALSE, $7');
         storedPost = {
           ...publishedPost,
           id: 10,
@@ -82,14 +124,17 @@ before(async () => {
           category: values[3],
           image_url: values[4],
           status: values[5],
-          is_featured: values[6],
-          author_id: values[7],
+          is_featured: providerInsert ? false : values[6],
+          author_id: providerInsert ? values[6] : values[7],
           published_at: values[5] === 'published' ? new Date().toISOString() : null,
           view_count: 0,
         };
         return { rows: [storedPost] };
       }
       if (sql.startsWith('SELECT status, category, is_featured, image_url')) {
+        if (sql.includes('author_id = $2') && Number(storedPost?.author_id) !== Number(values[1])) {
+          return { rows: [] };
+        }
         return { rows: storedPost ? [{
           status: storedPost.status,
           category: storedPost.category,
@@ -98,9 +143,15 @@ before(async () => {
         }] : [] };
       }
       if (sql.startsWith('SELECT status FROM posts')) {
+        if (sql.includes('author_id = $2') && Number(storedPost?.author_id) !== Number(values[1])) {
+          return { rows: [] };
+        }
         return { rows: storedPost ? [{ status: storedPost.status }] : [] };
       }
       if (sql.startsWith('SELECT status, published_at FROM posts')) {
+        if (sql.includes('author_id = $2') && Number(storedPost?.author_id) !== Number(values[1])) {
+          return { rows: [] };
+        }
         return { rows: storedPost ? [{ status: storedPost.status, published_at: storedPost.published_at }] : [] };
       }
       if (sql.startsWith('UPDATE posts SET view_count = view_count + 1')) {
@@ -110,6 +161,9 @@ before(async () => {
         return { rows: [updated] };
       }
       if (sql.startsWith('UPDATE posts SET title')) {
+        if (sql.includes('AND author_id = $8') && Number(storedPost?.author_id) !== Number(values[7])) {
+          return { rows: [] };
+        }
         storedPost = {
           ...storedPost,
           title: values[0],
@@ -118,12 +172,16 @@ before(async () => {
           category: values[3],
           image_url: values[4] || storedPost.image_url,
           status: values[5],
-          is_featured: values[6],
+          is_featured: sql.includes('is_featured = $7') ? values[6] : storedPost.is_featured,
           published_at: values[5] === 'published' ? storedPost.published_at || new Date().toISOString() : null,
         };
         return { rows: [storedPost] };
       }
       if (sql.startsWith('UPDATE posts SET status')) {
+        const ownerIndex = sql.includes('AND author_id = $3') ? 2 : null;
+        if (ownerIndex !== null && Number(storedPost?.author_id) !== Number(values[ownerIndex])) {
+          return { rows: [] };
+        }
         storedPost = {
           ...storedPost,
           status: values[0],
@@ -138,6 +196,9 @@ before(async () => {
         return { rows: [storedPost] };
       }
       if (sql.startsWith('DELETE FROM posts')) {
+        if (sql.includes('author_id = $2') && Number(storedPost?.author_id) !== Number(values[1])) {
+          return { rows: [] };
+        }
         const deleted = storedPost;
         storedPost = null;
         return { rows: deleted ? [{
@@ -160,6 +221,7 @@ before(async () => {
   app.locals.database = database;
   app.use('/api/public', routers.publicRouter);
   app.use('/api/customer/posts', requirePlatformRole('customer'), routers.customerRouter);
+  app.use('/api/provider', requirePlatformRole('provider'), routers.providerRouter);
   app.use('/api/admin', requireAdmin, routers.adminRouter);
   server = createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -179,6 +241,7 @@ test('public feed returns published, featured-filtered posts with PostgreSQL pag
   assert.deepEqual(body.pagination, { page: 2, limit: 4, total: 1, totalPages: 1 });
   assert.equal(calls.length, 2);
   assert.match(calls[0].sql, /status = 'published'/);
+  assert.match(calls[0].sql, /published_at IS NOT NULL AND published_at <= NOW\(\)/);
   assert.match(calls[0].sql, /is_featured DESC, published_at DESC/);
   assert.deepEqual(calls[0].values, ['News', 4, 4]);
 });
@@ -312,6 +375,96 @@ test('post editors cannot publish or archive without the publish permission', as
   });
   assert.equal(archiveResponse.status, 403);
   assert.deepEqual(await archiveResponse.json(), { error: 'Access denied.' });
+});
+
+test('providers manage only their own posts and cannot feature them or bypass the posts permission', async () => {
+  const providerCookie = { Cookie: 'platform_session=provider-session' };
+  const makeForm = (title, status = 'draft', featured) => {
+    const form = new FormData();
+    form.set('title', title);
+    form.set('description', `${title} description`);
+    form.set('category', 'Announcement');
+    form.set('status', status);
+    if (featured !== undefined) form.set('is_featured', String(featured));
+    return form;
+  };
+
+  const createdResponse = await fetch(`${origin}/api/provider/posts`, {
+    method: 'POST',
+    headers: providerCookie,
+    body: makeForm('Provider announcement'),
+  });
+  assert.equal(createdResponse.status, 201);
+  const created = (await createdResponse.json()).data;
+  assert.equal(created.authorId, 21);
+  assert.equal(created.isFeatured, false);
+  assert.ok(calls.some(({ sql, values }) => sql.startsWith('INSERT INTO posts')
+    && sql.includes('FALSE, $7') && values[6] === 21));
+  assert.equal(auditActors.at(-1), 21);
+
+  const listResponse = await fetch(`${origin}/api/provider/posts`, { headers: providerCookie });
+  assert.equal(listResponse.status, 200);
+  assert.equal((await listResponse.json()).data[0].authorId, 21);
+  assert.ok(calls.some(({ sql, values }) => sql.startsWith('SELECT * FROM posts WHERE author_id = $1')
+    && values[0] === 21));
+
+  const editResponse = await fetch(`${origin}/api/provider/posts/${created.id}`, {
+    method: 'PUT',
+    headers: providerCookie,
+    body: makeForm('Updated provider announcement'),
+  });
+  assert.equal(editResponse.status, 200);
+  assert.equal((await editResponse.json()).data.title, 'Updated provider announcement');
+
+  const otherProviderCookie = { Cookie: 'platform_session=other-provider-session' };
+  const otherProviderListResponse = await fetch(`${origin}/api/provider/posts`, { headers: otherProviderCookie });
+  assert.equal(otherProviderListResponse.status, 200);
+  assert.deepEqual((await otherProviderListResponse.json()).data, []);
+  assert.ok(calls.some(({ sql, values }) => sql.startsWith('SELECT * FROM posts WHERE author_id = $1')
+    && values[0] === 22));
+
+  for (const [method, suffix, body] of [
+    ['GET', `/${created.id}`],
+    ['PUT', `/${created.id}`, makeForm('Unauthorized edit')],
+    ['PATCH', `/${created.id}/publish`],
+    ['DELETE', `/${created.id}`],
+  ]) {
+    const response = await fetch(`${origin}/api/provider/posts${suffix}`, {
+      method,
+      headers: otherProviderCookie,
+      ...(body ? { body } : {}),
+    });
+    assert.equal(response.status, 404, `${method} ${suffix} should not reveal or modify another provider's post`);
+  }
+
+  const publishResponse = await fetch(`${origin}/api/provider/posts/${created.id}/publish`, {
+    method: 'PATCH',
+    headers: providerCookie,
+  });
+  assert.equal(publishResponse.status, 200);
+  assert.equal((await publishResponse.json()).data.status, 'published');
+  assert.equal(auditActors.at(-1), 21);
+
+  const featuredResponse = await fetch(`${origin}/api/provider/posts/${created.id}/feature`, {
+    method: 'PATCH',
+    headers: providerCookie,
+  });
+  assert.equal(featuredResponse.status, 403);
+
+  const maliciousCreateResponse = await fetch(`${origin}/api/provider/posts`, {
+    method: 'POST',
+    headers: providerCookie,
+    body: makeForm('Provider featured post', 'draft', true),
+  });
+  assert.equal(maliciousCreateResponse.status, 400);
+
+  const restrictedResponse = await fetch(`${origin}/api/provider/posts`, {
+    headers: { Cookie: 'platform_session=provider-without-posts-session' },
+  });
+  assert.equal(restrictedResponse.status, 403);
+
+  const anonymousResponse = await fetch(`${origin}/api/provider/posts`);
+  assert.equal(anonymousResponse.status, 401);
 });
 
 test('posts migration adds persisted views and an archived lifecycle state', async () => {

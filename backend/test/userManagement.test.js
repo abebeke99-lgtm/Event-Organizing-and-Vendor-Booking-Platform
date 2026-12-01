@@ -268,33 +268,10 @@ test('user management endpoints require an authenticated administrator', async (
   assert.equal(platformUser.status, 401);
 });
 
-test('public registration requires SMTP for customers and providers and rejects Admin and Vendor roles', async () => {
+test('public registration rejects Admin and Vendor roles', async () => {
   const initialRegistrationWriteCount = database.statements.filter(({ sql }) => (
     sql.startsWith('INSERT INTO users') || sql.startsWith('INSERT INTO user_roles')
   )).length;
-  for (const [accountType, email, phone, ip] of [
-    ['Customer', 'customer@example.test', '0986481834', '198.51.100.30'],
-    ['Provider', 'provider@example.test', '0986481835', '198.51.100.31'],
-  ]) {
-    const response = await fetch(`${baseUrl}/api/platform/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
-      body: JSON.stringify({
-        fullName: `New ${accountType}`,
-        email,
-        phone,
-        password: 'StrongPass123!',
-        accountType,
-        acceptedTerms: true,
-      }),
-    });
-    const body = await response.json();
-    assert.equal(response.status, 503, JSON.stringify(body));
-    assert.equal(body.code, 'EMAIL_VERIFICATION_UNAVAILABLE');
-    assert.ok(body.missingConfiguration.includes('SMTP_HOST'));
-    assert.equal(response.headers.get('set-cookie'), null);
-  }
-
   for (const [accountType, email, phone, ip] of [
     ['Admin', 'self-admin@example.test', '0986481836', '198.51.100.32'],
     ['Vendor', 'vendor@example.test', '0986481837', '198.51.100.33'],
@@ -307,40 +284,13 @@ test('public registration requires SMTP for customers and providers and rejects 
         email,
         phone,
         password: 'StrongPass123!',
+        confirmPassword: 'StrongPass123!',
         accountType,
         acceptedTerms: true,
       }),
     });
     assert.equal(response.status, 400);
   }
-  assert.equal(database.statements.filter(({ sql }) => (
-    sql.startsWith('INSERT INTO users') || sql.startsWith('INSERT INTO user_roles')
-  )).length, initialRegistrationWriteCount);
-});
-
-test('public registration never creates an authenticated customer account before email verification', async () => {
-  const initialRegistrationWriteCount = database.statements.filter(({ sql }) => (
-    sql.startsWith('INSERT INTO users') || sql.startsWith('INSERT INTO user_roles')
-  )).length;
-  const response = await fetch(`${baseUrl}/api/platform/register`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Forwarded-For': '198.51.100.34',
-    },
-    body: JSON.stringify({
-      fullName: 'Public Customer',
-      email: 'public-customer-unverified@example.test',
-      phone: '0986481838',
-      password: 'StrongPass123!',
-      accountType: 'Customer',
-      acceptedTerms: true,
-    }),
-  });
-  const body = await response.json();
-  assert.equal(response.status, 503);
-  assert.equal(body.code, 'EMAIL_VERIFICATION_UNAVAILABLE');
-  assert.equal(response.headers.get('set-cookie'), null);
   assert.equal(database.statements.filter(({ sql }) => (
     sql.startsWith('INSERT INTO users') || sql.startsWith('INSERT INTO user_roles')
   )).length, initialRegistrationWriteCount);

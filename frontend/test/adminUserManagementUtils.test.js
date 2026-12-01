@@ -25,6 +25,7 @@ test('user-management query parsing applies defaults and rejects invalid filters
     focusId: '',
     q: '',
     status: '',
+    registrationReviewStatus: '',
     role: '',
     dateFrom: '',
     dateTo: '',
@@ -37,6 +38,7 @@ test('user-management query parsing applies defaults and rejects invalid filters
     focusId: '',
     q: 'vendor',
     status: '',
+    registrationReviewStatus: '',
     role: 'vendor',
     dateFrom: '',
     dateTo: '',
@@ -47,12 +49,13 @@ test('user-management query parsing applies defaults and rejects invalid filters
 
 test('user-management query parsing and updates preserve valid filters and unrelated parameters', () => {
   const filters = parseUserManagementQuery(
-    '?q=vendor&status=active&role=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc&focus=42&tab=users',
+    '?q=vendor&status=active&registrationReviewStatus=pending&role=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc&focus=42&tab=users',
   );
   assert.deepEqual(filters, {
     focusId: '42',
     q: 'vendor',
     status: 'active',
+    registrationReviewStatus: 'pending',
     role: 'vendor',
     dateFrom: '2026-01-01',
     dateTo: '2026-01-31',
@@ -60,7 +63,7 @@ test('user-management query parsing and updates preserve valid filters and unrel
     sortDirection: 'asc',
   });
   assert.equal(updateUserManagementQuery('?focus=42&tab=users', filters),
-    'focus=42&tab=users&q=vendor&status=active&role=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc');
+    'focus=42&tab=users&q=vendor&status=active&registrationReviewStatus=pending&role=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc');
 });
 
 test('user-list API params exclude UI-only focus state and match the strict backend query schema', () => {
@@ -118,12 +121,9 @@ test('create-user validation matches backend phone normalization and account fie
     full_name: 'N'.repeat(161),
     email: `${'a'.repeat(245)}@example.test`,
     role_id: '4',
-    business_name: 'B'.repeat(161),
-  }, key, ['4'], [{ id: '4', name: 'Provider' }]), {
+  }, key, ['4']), {
     full_name: 'adminUserFullNameTooLong',
     email: 'adminUserEmailTooLong',
-    business_name: 'adminUserBusinessNameTooLong',
-    category_id: 'adminUserCategoryRequired',
   });
 });
 
@@ -141,22 +141,9 @@ test('role fields validate with localized messages', () => {
   assert.match(errors.role_id, /ደንበኛ|የዝግጅት|ይምረጡ/);
 });
 
-test('provider account creation requires business details without requiring them for customers', () => {
-  const roles = [
-    { id: '2', name: 'Customer' },
-    { id: '4', name: 'Provider' },
-  ];
-  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '4' }, key, ['2', '4'], roles), {
-    business_name: 'adminUserBusinessNameRequired',
-    category_id: 'adminUserCategoryRequired',
-  });
-  assert.deepEqual(validateCreateUserForm({
-    ...validForm,
-    role_id: '4',
-    business_name: 'Event Studio',
-    category_id: '8',
-  }, key, ['2', '4'], roles), {});
-  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '2' }, key, ['2', '4'], roles), {});
+test('provider account creation does not require business details and FID remains optional', () => {
+  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '4', fid_number: '' }, key, ['2', '4']), {});
+  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '2' }, key, ['2', '4']), {});
 });
 
 test('profile photo validation enforces supported image types and the 5 MB limit', () => {

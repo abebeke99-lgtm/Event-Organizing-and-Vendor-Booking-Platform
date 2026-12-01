@@ -1,5 +1,6 @@
 const ENDPOINTS_BY_VIEW = {
   overview: ['overview', 'vendors', 'services', 'bookings', 'events', 'messages', 'notifications'],
+  'browse-events': [],
   vendors: ['categories', 'favorites', 'events'],
   services: ['categories', 'favorites', 'events', 'saved-services'],
   categories: [],
@@ -15,6 +16,7 @@ const ENDPOINTS_BY_VIEW = {
   notifications: ['notifications'],
   support: ['complaints', 'bookings'],
   profile: ['profile'],
+  'account-settings': ['profile'],
 };
 
 export function getCustomerDashboardEndpoints(view) {

@@ -3,7 +3,7 @@ import axios from 'axios';
 import { io } from 'socket.io-client';
 import { LockKeyhole, Mail } from 'lucide-react';
 import apiClient from './api/axios.js';
-import { Activity, ArrowLeft, ArrowRight, Award, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, CreditCard, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Image, Inbox, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, RotateCcw, Search, Send, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Trophy, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, X } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, Award, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, CreditCard, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Image, Inbox, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, RotateCcw, Search, Send, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Trophy, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, X } from 'lucide-react';
 import {
   INQUIRY_TYPES,
   buildContactInfo,
@@ -41,6 +41,11 @@ import {
   hasAdminPermission,
 } from './adminNavigation.js';
 import { providerNavigation } from './providerNavigation.js';
+import {
+  CUSTOMER_DASHBOARD_NAVIGATION,
+  customerDashboardViewPath,
+  getCustomerDashboardView,
+} from './customerNavigation.js';
 import {
   authenticateAdministrator,
   authenticatePlatformUser,
@@ -128,7 +133,6 @@ const menuGroups = [
     items: [
       ['overview', 'nav.dashboard.overview', LayoutDashboard],
       ['homepage-content', 'nav.admin.homepageContent', MonitorSmartphone],
-      ['posts', 'nav.admin.posts', BookOpen],
       ['users', 'nav.dashboard.userManagement', Users],
       ['vendors', 'nav.admin.vendorManagement', Store],
       ['vendor-verification', 'nav.dashboard.vendorVerification', BadgeCheck],
@@ -211,13 +215,24 @@ const dashboardMenuIcons = {
   userRoundCog: UserRoundCog,
 };
 
+const customerSidebarIcons = {
+  overview: LayoutDashboard,
+  'browse-events': CalendarDays,
+  bookings: ClipboardList,
+  payments: Wallet,
+  messages: MessagesSquare,
+  notifications: Bell,
+  profile: UserRound,
+  'account-settings': Settings,
+};
+
 function AuthBrand({ showEventHubLogo = true }) {
   return <div className="auth-brand" aria-label="EventHub">
     {showEventHubLogo && <Logo size="lg" variant="full" />}
   </div>;
 }
 
-function Sidebar({ roleTitle, groups, activePage, onNavigate, onToggle, collapsed, mobileOpen, onCloseMobile, language, className = '', customerUser, adminUser, providerUser, onLogout, flat = false, showAllGroupsWhenCollapsed = false }) {
+function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileOpen, onCloseMobile, language, className = '', customerUser, adminUser, providerUser, onLogout, flat = false, showAllGroupsWhenCollapsed = false }) {
   const authSessionState = useAuthSessionSnapshot();
   const isFlat = flat || groups.length === 1 && !groups[0].label;
   const activeGroupId = groups.find((group) => group.items.some(([itemId]) => itemId === activePage))?.id;
@@ -225,6 +240,7 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, onToggle, collapse
   const [pendingVendorCount, setPendingVendorCount] = useState(null);
   const [vendorCountError, setVendorCountError] = useState('');
   const canViewVendorVerifications = hasAdminPermission(authSessionState.user, 'vendors.approve');
+  const mobileBreakpoint = customerUser ? 800 : 760;
 
   useEffect(() => {
     const nextActiveGroupId = groups.find((group) => group.items.some(([itemId]) => itemId === activePage))?.id;
@@ -263,11 +279,11 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, onToggle, collapse
 
   useEffect(() => {
     function handleKeyDown(event) {
-      if (event.key === 'Escape' && window.matchMedia('(max-width: 760px)').matches) onCloseMobile();
+      if (event.key === 'Escape' && window.matchMedia(`(max-width: ${mobileBreakpoint}px)`).matches) onCloseMobile();
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onCloseMobile]);
+  }, [mobileBreakpoint, onCloseMobile]);
 
   function toggleGroup(group) {
     const shouldExpand = expandedGroups[group.id] === false;
@@ -284,7 +300,7 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, onToggle, collapse
       const verificationStatus = id === 'vendor-verification' && vendorCountError ? vendorCountError : '';
       return <button key={id} className={`nav-item ${activePage === id ? 'active' : ''}`} title={verificationStatus || accessibleLabel} data-tooltip={accessibleLabel} aria-label={verificationBadge ? `${accessibleLabel}, ${pendingVendorCount} pending applications` : verificationStatus ? `${accessibleLabel}, ${verificationStatus}` : unreadCount ? `${accessibleLabel}, ${unreadCount} unread` : accessibleLabel} aria-current={activePage === id ? 'page' : undefined} onClick={() => {
         onNavigate(id);
-        if (window.matchMedia('(max-width: 760px)').matches) onCloseMobile();
+        if (window.matchMedia(`(max-width: ${mobileBreakpoint}px)`).matches) onCloseMobile();
       }}><ItemIcon size={18}/><span>{accessibleLabel}</span>{unreadCount > 0 && <span className="nav-item-badge" aria-label={`${unreadCount} unread`}>{formatNotificationBadgeCount(unreadCount)}</span>}{verificationBadge && <span className="nav-dot" aria-label={`${pendingVendorCount} pending vendor applications`} title={`${pendingVendorCount} pending vendor applications`}/>}</button>;
     });
   }
@@ -297,31 +313,27 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, onToggle, collapse
         <strong>{providerUser ? 'EH – EventHub' : 'EventHub'}</strong>
         <span>{roleTitle}</span>
       </div>
-      {(adminUser || providerUser) && <button className="sidebar-collapse-toggle" type="button" onClick={onToggle}
-        aria-label={translate(collapsed ? 'nav.admin.expandSidebar' : 'nav.admin.collapseSidebar', language)}
-        aria-expanded={!collapsed}
-        title={translate(collapsed ? 'nav.admin.expandSidebar' : 'nav.admin.collapseSidebar', language)}>
-        {collapsed ? <PanelLeftOpen size={17}/> : <PanelLeftClose size={17}/>}
-      </button>}
     </div>
-    {customerUser && <section className="customer-sidebar-profile" aria-label="Customer account">
-      <ProfilePhotoDisplay user={customerUser}/>
-      <div className="customer-sidebar-profile-copy">
-        <strong>Welcome, {customerUser.full_name || customerUser.name || 'Customer'}</strong>
-        <span>Customer account</span>
-      </div>
-    </section>}
     <nav aria-label={isFlat ? `${roleTitle} navigation` : translate('nav.dashboard.sections', language)}>{isFlat
       ? <div className="sidebar-group-items">{renderItems(groups.flatMap((group) => group.items))}</div>
       : groups.map((group) => {
       const groupLabel = translate(group.label, language);
       const isExpanded = expandedGroups[group.id] !== false;
       return <div className="nav-group" key={group.id}>
-      <button className="nav-group-toggle" type="button" title={groupLabel} data-tooltip={groupLabel} aria-label={`${groupLabel} ${translate('nav.dashboard.navigation', language)}`} aria-expanded={isExpanded} onClick={() => toggleGroup(group)}><span>{groupLabel}</span><span className="nav-group-indicator" aria-hidden="true">{isExpanded ? '−' : '+'}</span></button>
+      <button className="nav-group-toggle" type="button" title={groupLabel} data-tooltip={groupLabel} aria-label={`${groupLabel} ${translate('nav.dashboard.navigation', language)}`} aria-expanded={isExpanded} onClick={() => toggleGroup(group)}><span>{groupLabel}</span></button>
       {(isExpanded || showAllGroupsWhenCollapsed && collapsed && !mobileOpen) && <div className="sidebar-group-items">{renderItems(group.items)}</div>}
     </div>;
     })}</nav>
-    {customerUser && <button className="customer-sidebar-logout" type="button" onClick={onLogout}><LogOut size={17}/><span>{translate('logout', language)}</span></button>}
+    {customerUser && <section className="customer-sidebar-account" aria-label="Customer account">
+      <div className="customer-sidebar-profile">
+        <ProfilePhotoDisplay user={customerUser}/>
+        <div className="customer-sidebar-profile-copy">
+          <strong>{customerUser.full_name || customerUser.name || customerUser.email || 'Customer'}</strong>
+          <span>Customer account</span>
+        </div>
+      </div>
+      <button className="customer-sidebar-logout" type="button" onClick={onLogout}><LogOut size={17}/><span>{translate('logout', language)}</span></button>
+    </section>}
     {providerUser && <section className="provider-sidebar-account" aria-label="Provider account">
       <div className="provider-sidebar-profile">
         <ProfilePhotoDisplay user={providerUser}/>
@@ -1385,7 +1397,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
 
   return <header className={`dashboard-header ${sidebarExpanded ? 'sidebar-expanded' : ''}`} ref={headerRef}>
     <div className="dashboard-header-start">
-      <button className="icon-button dashboard-sidebar-toggle" type="button" onClick={onToggleSidebar} aria-label={sidebarExpanded ? 'Collapse dashboard navigation' : 'Expand dashboard navigation'} aria-expanded={sidebarExpanded} title={sidebarExpanded ? 'Collapse navigation' : 'Expand navigation'}>{sidebarExpanded ? <PanelLeftClose size={19}/> : <PanelLeftOpen size={19}/>}</button>
+      <button className="icon-button dashboard-sidebar-toggle" type="button" onClick={onToggleSidebar} aria-label={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)} aria-expanded={sidebarExpanded} title={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)}>{sidebarExpanded ? <PanelLeftClose size={19}/> : <PanelLeftOpen size={19}/>}</button>
     </div>
     {isCustomer && <form className="dashboard-global-search" role="search" onSubmit={submitGlobalSearch}>
       <Search size={16} aria-hidden="true"/>
@@ -4028,14 +4040,22 @@ function LoginPage({
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState('');
   const [accountNotFound, setAccountNotFound] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [verificationEmail, setVerificationEmail] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [verificationNotice, setVerificationNotice] = useState('');
+  const [verificationError, setVerificationError] = useState('');
+  const [verificationBusy, setVerificationBusy] = useState(false);
   const registrationSucceeded = queryParams.get('registered') === '1';
   const passwordResetSucceeded = queryParams.get('passwordReset') === '1';
   const sessionExpired = queryParams.get('sessionExpired') === '1';
   const [loginSuccessful, setLoginSuccessful] = useState(false);
   const [loginRole, setLoginRole] = useState('');
   const [loginContinuation, setLoginContinuation] = useState('');
+  const isPendingApproval = errorCode === 'REGISTRATION_PENDING_APPROVAL';
+  const isEmailVerificationRequired = errorCode === 'EMAIL_VERIFICATION_REQUIRED';
   useEffect(() => {
     if (!loginSuccessful) return;
     const notification = document.createElement('div');
@@ -4082,13 +4102,18 @@ function LoginPage({
     if (Object.keys(nextFieldErrors).length) {
       setFieldErrors(nextFieldErrors);
       setError('');
+      setErrorCode('');
       setAccountNotFound(false);
       return;
     }
     setFieldErrors({});
     setBusy(true);
     setError('');
+    setErrorCode('');
     setAccountNotFound(false);
+    setVerificationNotice('');
+    setVerificationError('');
+    setVerificationCode('');
     try {
       if (pendingLink && onOAuthLink) await onOAuthLink(email, password);
       else {
@@ -4101,29 +4126,121 @@ function LoginPage({
       }
     } catch (issue) {
       setError(issue.message);
+      setErrorCode(issue.code || '');
       setAccountNotFound(issue.status === 404);
+      if (issue.code === 'EMAIL_VERIFICATION_REQUIRED') {
+        setVerificationEmail(email.trim());
+      }
     } finally {
       setBusy(false);
     }
   }
 
+  async function resendVerificationCode() {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verificationEmail.trim())) {
+      setVerificationError(t('validEmailRequired'));
+      return;
+    }
+    setVerificationBusy(true);
+    setVerificationError('');
+    setVerificationNotice('');
+    try {
+      await api('/platform/account/verification/resend', {
+        method: 'POST',
+        body: JSON.stringify({ email: verificationEmail.trim() }),
+      });
+      setVerificationNotice(t('emailVerificationResent'));
+    } catch (issue) {
+      setVerificationError(translateText(issue.message, language));
+    } finally {
+      setVerificationBusy(false);
+    }
+  }
+
+  async function verifyEmailCode(event) {
+    event.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verificationEmail.trim())) {
+      setVerificationError(t('validEmailRequired'));
+      return;
+    }
+    if (!/^\d{6}$/.test(verificationCode)) {
+      setVerificationError(t('emailVerificationInvalid'));
+      return;
+    }
+    setVerificationBusy(true);
+    setVerificationError('');
+    setVerificationNotice('');
+    try {
+      await api('/platform/account/verification/verify', {
+        method: 'POST',
+        body: JSON.stringify({ email: verificationEmail.trim(), code: verificationCode }),
+      });
+      await api('/platform/logout', { method: 'POST' });
+      setEmail(verificationEmail.trim());
+      setError('');
+      setErrorCode('');
+      setVerificationCode('');
+      setVerificationNotice(t('emailVerificationVerified'));
+    } catch (issue) {
+      setVerificationError(translateText(issue.message, language));
+    } finally {
+      setVerificationBusy(false);
+    }
+  }
+
   return <AuthLayout
+    className={administrator ? 'admin-login-auth-layout' : 'login-auth-layout'}
     languageSelector={administrator ? <LanguageSelector/> : undefined}
-    showBrandingContent={administrator}
-  ><AuthCard>
-    <h1>{t('loginHeading')}</h1>
-    {administrator && <p className="muted">{t('useAdminAccount')}</p>}
+    showBrandingContent
+  ><AuthCard className="modern-login-card">
+    {administrator ? <>
+      <h1>{t('loginHeading')}</h1>
+      <p className="muted">{t('useAdminAccount')}</p>
+    </> : <header className="login-page-heading">
+      <div className="login-security-badge"><ShieldCheck size={15} aria-hidden="true"/>{t('signInSecurely')}</div>
+      <h1>{t('loginHeading')}</h1>
+      <p>{t('loginSubtitle')}</p>
+    </header>}
     {!callbackError && !callbackErrorDismissed && oauthNotice
       && <div className={`alert ${queryParams.get('oauth') === 'link_required' ? 'error' : 'success'}`} role={queryParams.get('oauth') === 'link_required' ? 'alert' : 'status'}>{oauthNotice}</div>}
     {registrationSucceeded && <div className="alert success" role="status">{t('registrationSuccess')}</div>}
     {passwordResetSucceeded && <div className="alert success" role="status">{t('passwordResetLoginSuccess')}</div>}
     {sessionExpired && <div className="alert error" role="alert">{t('runtimeSessionExpired')}</div>}
     {pendingLink && <p className="oauth-link-note">{t(administrator ? 'oauthAdminLinkPasswordNote' : 'oauthAccountLinkPasswordNote')}</p>}
-    {error && <div className="alert error" role="alert">{translateText(error, language)}{accountNotFound
+    {error && <div
+      className={`alert ${isPendingApproval || isEmailVerificationRequired ? 'warning' : 'error'}`}
+      role={isPendingApproval || isEmailVerificationRequired ? 'status' : 'alert'}
+      aria-live={isPendingApproval || isEmailVerificationRequired ? 'polite' : undefined}
+    >{isPendingApproval && <strong>{t('registrationAccountStatus')}: {t('pendingVerificationStatus')}</strong>}
+      {isPendingApproval
+        ? t('pendingApprovalLoginMessage')
+        : isEmailVerificationRequired
+          ? t('emailVerificationRequiredMessage')
+        : translateText(error, language)}{accountNotFound
       && <> <a className="text-link" href="/register" onClick={(event) => {
         event.preventDefault();
         navigateBrowserPath('/register');
       }}>{t('createAccountAction')}</a></>}</div>}
+    {isEmailVerificationRequired && <section className="login-email-verification" aria-labelledby="login-email-verification-heading">
+      <h2 id="login-email-verification-heading">{t('emailVerificationHeading')}</h2>
+      <p>{t('emailVerificationInstructions')}</p>
+      <label className="auth-field" htmlFor="login-verification-email">
+        <span>{t('emailVerificationEmailLabel')}</span>
+        <input id="login-verification-email" type="email" autoComplete="email" required value={verificationEmail} onChange={(event) => setVerificationEmail(event.target.value)} />
+      </label>
+      <form className="login-email-verification-form" onSubmit={verifyEmailCode}>
+        <label className="auth-field" htmlFor="login-verification-code">
+          <span>{t('emailVerificationCodeLabel')}</span>
+          <input id="login-verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+        </label>
+        <div className="login-email-verification-actions">
+          <button className="login-button" type="submit" disabled={verificationBusy}>{t('emailVerificationConfirm')}</button>
+          <button className="text-link" type="button" disabled={verificationBusy || !verificationEmail.trim()} onClick={resendVerificationCode}>{t('emailVerificationSendCode')}</button>
+        </div>
+      </form>
+    </section>}
+    {verificationNotice && <p className="login-email-verification-notice" role="status">{verificationNotice}</p>}
+    {verificationError && <p className="login-email-verification-error" role="alert">{verificationError}</p>}
     <form className="login-form" noValidate onSubmit={submit}>
       <label className="auth-field" htmlFor="login-email">
         <span className={!administrator && !pendingLink ? 'visually-hidden' : undefined}>{administrator || pendingLink ? t('emailAddress') : t('usernameOrEmail')}</span>
@@ -4185,9 +4302,6 @@ function LoginPage({
 
 function RegisterPage({
   onRegister,
-  onVerifyRegistration,
-  onResendVerification,
-  onRegistrationComplete,
   registrationEnabled = true,
 }) {
   const language = useLanguage();
@@ -4206,11 +4320,7 @@ function RegisterPage({
   const [serverError, setServerError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [touchedFields, setTouchedFields] = useState({});
-  const [verificationEmail, setVerificationEmail] = useState('');
-  const [verificationCode, setVerificationCode] = useState('');
-  const [verificationError, setVerificationError] = useState('');
-  const [verificationNotice, setVerificationNotice] = useState('');
-  const [resendCooldown, setResendCooldown] = useState(0);
+  const [registrationComplete, setRegistrationComplete] = useState(false);
   const [validationAttempted, setValidationAttempted] = useState(false);
   const [callbackError, setCallbackError] = useState(() => searchParams.get('oauth') === 'error'
     ? { reason: searchParams.get('reason') || '', provider: searchParams.get('provider') || '' }
@@ -4235,26 +4345,6 @@ function RegisterPage({
     [/[a-z]/.test(form.password), t('registrationPasswordRuleLowercase')],
     [/\d/.test(form.password), t('registrationPasswordRuleNumber')],
   ];
-
-  useEffect(() => {
-    if (resendCooldown <= 0) return undefined;
-    const timer = window.setTimeout(() => setResendCooldown((seconds) => Math.max(0, seconds - 1)), 1000);
-    return () => window.clearTimeout(timer);
-  }, [resendCooldown]);
-
-  function verificationIssueMessage(issue, fallbackKey) {
-    if (issue.code === 'EMAIL_VERIFICATION_UNAVAILABLE') {
-      const missingConfiguration = Array.isArray(issue.missingConfiguration)
-        ? issue.missingConfiguration.filter((name) => /^[A-Z0-9_]+$/.test(name))
-        : [];
-      return missingConfiguration.length
-        ? t('emailVerificationConfigurationMissing').replace('{variables}', missingConfiguration.join(', '))
-        : t('emailVerificationUnavailable');
-    }
-    if (issue.code === 'EMAIL_DELIVERY_FAILED') return t('emailVerificationDeliveryFailed');
-    if (issue.status >= 500 || !issue.status) return t('registrationServerError');
-    return issue.message || t(fallbackKey);
-  }
 
   function updateFormField(field, value) {
     const updatedForm = { ...form, [field]: value };
@@ -4304,32 +4394,25 @@ function RegisterPage({
         phone: form.phone.trim(),
         accountType: form.accountType,
         password: form.password,
+        confirmPassword: form.confirmPassword,
         acceptedTerms: form.acceptedTerms,
       });
-      if (result?.data?.verificationRequired) {
-        setVerificationEmail(result.data.email || form.email.trim());
-        setVerificationNotice(t('emailVerificationSent'));
-        setResendCooldown(60);
-        return;
-      }
-      if (!result?.data?.user && !result?.demo) {
+      if (!result?.data?.registrationPending
+        || result.data.status !== 'pending'
+        || result.data.registrationReviewStatus !== 'pending') {
         throw new Error(t('registrationServerError'));
       }
-      onRegistrationComplete(result);
+      setRegistrationComplete(true);
     } catch (issue) {
-      if (issue.code === 'EMAIL_DELIVERY_FAILED') {
-        setVerificationEmail(form.email.trim());
-        setVerificationError(verificationIssueMessage(issue, 'emailVerificationResendError'));
-        setResendCooldown(60);
-        return;
-      }
       const duplicateField = issue.field
         || (issue.status === 409 && /email/i.test(issue.message || '') ? 'email' : '')
         || (issue.status === 409 && /phone/i.test(issue.message || '') ? 'phone' : '');
       if (['fullName', 'email', 'phone', 'acceptedTerms', 'password', 'confirmPassword'].includes(duplicateField)) {
         setFieldErrors((current) => ({ ...current, [duplicateField]: issue.message }));
       } else {
-        setServerError(verificationIssueMessage(issue, 'registrationServerError'));
+        setServerError(issue.status >= 500 || !issue.status
+          ? t('registrationServerError')
+          : translateText(issue.message || t('registrationServerError'), language));
       }
     } finally {
       setBusy(false);
@@ -4340,42 +4423,9 @@ function RegisterPage({
     event.preventDefault();
     await submitRegistration();
   }
-  async function submitVerification(event) {
-    event.preventDefault();
-    if (!/^\d{6}$/.test(verificationCode)) {
-      setVerificationError(t('emailVerificationInvalid'));
-      return;
-    }
-    setBusy(true);
-    setVerificationError('');
-    try {
-      const result = await onVerifyRegistration(verificationEmail, verificationCode);
-      if (!result?.data?.user) throw new Error(t('registrationServerError'));
-      onRegistrationComplete(result);
-    } catch (issue) {
-      setVerificationError(verificationIssueMessage(issue, 'emailVerificationInvalid'));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function resendVerification() {
-    if (busy || resendCooldown > 0) return;
-    setBusy(true);
-    setVerificationError('');
-    setVerificationNotice('');
-    try {
-      await onResendVerification(verificationEmail);
-      setVerificationNotice(t('emailVerificationResent'));
-      setResendCooldown(60);
-    } catch (issue) {
-      setVerificationError(verificationIssueMessage(issue, 'emailVerificationResendError'));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return <AuthLayout className="registration-auth-layout min-h-screen overflow-y-auto px-4 py-8 pb-28 dark:!bg-slate-950 sm:px-6 sm:py-12 sm:pb-16" languageSelector={<LanguageSelector/>}><AuthCard className="registration-card dark:!border-slate-700 dark:!bg-slate-900 dark:!text-slate-100">
+  return <AuthLayout className="registration-auth-layout min-h-screen overflow-y-auto px-4 py-8 pb-28 dark:!bg-slate-950 sm:px-6 sm:py-12 sm:pb-16" languageSelector={<LanguageSelector/>} showBrandingContent={false}><AuthCard className="registration-card dark:!border-slate-700 dark:!bg-slate-900 dark:!text-slate-100">
     <header className="registration-heading">
-      <p className="registration-eyebrow">{t('registrationEyebrow')}</p>
+      <p className="registration-eyebrow"><Sparkles size={14} aria-hidden="true"/>{t('registrationEyebrow')}</p>
       <h1 className="dark:!text-slate-100">{t('createAccountHeading')}</h1>
       <p className="dark:!text-slate-300">{t('registrationIntro')}</p>
     </header>
@@ -4391,36 +4441,27 @@ function RegisterPage({
     </div>}
     {!callbackError && oauthNoticeFromPath(window.location.search, language)
       && <div className="alert error" role="alert">{oauthNoticeFromPath(window.location.search, language)}</div>}
-    {verificationEmail ? <section className="email-verification-panel">
-      <h2>{t('emailVerificationHeading')}</h2>
-      <p>{t('emailVerificationSentTo').replace('{email}', verificationEmail)}</p>
-      {verificationNotice && <div className="alert success" role="status">{verificationNotice}</div>}
-      {verificationError && <div className="alert error" role="alert">{verificationError}</div>}
-      <form onSubmit={submitVerification} className="grid gap-4">
-        <label className="field">
-          <span>{t('emailVerificationCode')}</span>
-          <input name="verificationCode" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))} aria-label={t('emailVerificationCode')} required />
-        </label>
-        <button className="button login-button" type="submit" disabled={busy || verificationCode.length !== 6}>
-          {busy ? t('emailVerificationChecking') : t('emailVerificationConfirm')}
-        </button>
-      </form>
-      <button className="text-link registration-resend min-h-11 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="button" onClick={() => void resendVerification()} disabled={busy || resendCooldown > 0}>
-        {busy ? t('emailVerificationResending') : resendCooldown > 0
-          ? t('emailVerificationResendCooldown').replace('{seconds}', String(resendCooldown))
-          : t('emailVerificationResend')}
-      </button>
-    </section> : <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    {registrationComplete ? <section className="email-verification-panel registration-success-panel" role="status" aria-live="polite">
+      <CircleCheck className="registration-success-icon" size={40} aria-hidden="true"/>
+      <div className="alert success">{t('registrationPendingApproval')}</div>
+      <dl className="registration-success-details">
+        <div><dt>{t('registrationAccountStatus')}</dt><dd>{t('registrationPendingStatus')}</dd></div>
+        <div><dt>{t('accountType')}</dt><dd>{t(form.accountType === 'provider' ? 'providerRole' : 'customerRole')}</dd></div>
+      </dl>
+    </section> : <form onSubmit={submit} noValidate className="registration-form grid grid-cols-1 gap-4 sm:grid-cols-2">
       <FormField
         id="registration-full-name"
         label={form.accountType === 'customer' ? t('registrationFullName') : t('registrationFullNameOptional')}
         required={form.accountType === 'customer'}
         error={fieldErrors.fullName}
+        className="registration-field"
       >
         <RegistrationInput
           id="registration-full-name"
           name="fullName"
           type="text"
+          Icon={UserRound}
+          placeholder={t('registrationNamePlaceholder')}
           autoComplete="name"
           minLength={2}
           maxLength={160}
@@ -4436,11 +4477,14 @@ function RegisterPage({
         label={t('registrationEmailAddress')}
         required
         error={fieldErrors.email}
+        className="registration-field"
       >
         <RegistrationInput
           id="registration-email"
           name="email"
           type="email"
+          Icon={Mail}
+          placeholder={t('registrationEmailPlaceholder')}
           autoComplete="email"
           maxLength={254}
           value={form.email}
@@ -4455,12 +4499,13 @@ function RegisterPage({
         label={t('registrationPhoneLabel')}
         required
         error={fieldErrors.phone}
-        className="sm:col-span-2"
+        className="registration-field sm:col-span-2"
       >
         <RegistrationInput
           id="registration-phone"
           name="phone"
           type="tel"
+          Icon={Phone}
           autoComplete="tel"
           inputMode="tel"
           maxLength={24}
@@ -4472,7 +4517,7 @@ function RegisterPage({
           error={fieldErrors.phone}
         />
       </FormField>
-      <fieldset className="min-w-0 sm:col-span-2">
+      <fieldset className="registration-account-type min-w-0 sm:col-span-2">
         <legend className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">{t('accountType')}</legend>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <RoleRadio
@@ -4482,6 +4527,7 @@ function RegisterPage({
             checked={form.accountType === 'customer'}
             onChange={(event) => updateFormField('accountType', event.target.value)}
             label={t('customerRole')}
+            description={t('registrationCustomerDescription')}
             Icon={UserRound}
           />
           <RoleRadio
@@ -4491,6 +4537,7 @@ function RegisterPage({
             checked={form.accountType === 'provider'}
             onChange={(event) => updateFormField('accountType', event.target.value)}
             label={t('providerRole')}
+            description={t('registrationProviderDescription')}
             Icon={BriefcaseBusiness}
           />
         </div>
@@ -4500,11 +4547,13 @@ function RegisterPage({
         label={t('password')}
         required
         error={fieldErrors.password}
+        className="registration-field registration-password-field"
       >
         <PasswordInput
           id="registration-password"
           name="password"
           value={form.password}
+          Icon={LockKeyhole}
           autoComplete="new-password"
           placeholder={t('passwordPlaceholder')}
           error={fieldErrors.password}
@@ -4517,7 +4566,7 @@ function RegisterPage({
         <ul className="mt-2 grid gap-1 text-xs" aria-label={t('passwordStrength')}>
           {passwordRules.map(([passed, label]) => (
             <li key={label} className={passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-600 dark:text-gray-300'}>
-              <span className="mr-2 font-bold" aria-hidden="true">{passed ? '✓' : '○'}</span>{label}
+              {passed ? <CircleCheck className="mr-2 inline-block" size={14} aria-hidden="true"/> : <Circle className="mr-2 inline-block" size={14} aria-hidden="true"/>}{label}
             </li>
           ))}
         </ul>
@@ -4527,11 +4576,13 @@ function RegisterPage({
         label={t('confirmPassword')}
         required
         error={fieldErrors.confirmPassword}
+        className="registration-field registration-confirm-field"
       >
         <PasswordInput
           id="registration-confirm-password"
           name="confirmPassword"
           value={form.confirmPassword}
+          Icon={LockKeyhole}
           autoComplete="new-password"
           placeholder={t('confirmPassword')}
           error={fieldErrors.confirmPassword}
@@ -4543,7 +4594,7 @@ function RegisterPage({
         {form.confirmPassword && form.confirmPassword === form.password && !fieldErrors.confirmPassword
           && <p className="mt-1 flex items-center gap-1 text-sm text-emerald-700 dark:text-emerald-400" role="status"><Check size={14} aria-hidden="true"/>{t('passwordsMatch')}</p>}
       </FormField>
-      <div className="sm:col-span-2">
+      <div className="registration-terms sm:col-span-2">
         <label htmlFor="registration-terms" className="flex min-h-11 items-start gap-3 text-sm leading-6 text-slate-700 dark:text-slate-200">
           <input
             id="registration-terms"
@@ -4573,7 +4624,7 @@ function RegisterPage({
           {t('tryAgain')}
         </button>
       </div>}
-      <button className="button login-button min-h-12 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:col-span-2" type="submit" disabled={busy || !registrationEnabled || !registrationValid} aria-busy={busy}>
+      <button className="button login-button registration-submit-button min-h-12 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:col-span-2" type="submit" disabled={busy || !registrationEnabled || !registrationValid} aria-busy={busy}>
         {busy && <span className="registration-spinner" aria-hidden="true" />}
         {busy ? t('creatingAccount') : t('registerNow')}
       </button>
@@ -5104,7 +5155,7 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
 function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
-  const [slug, setSlug] = useState(() => new URLSearchParams(window.location.search).get('view') === 'profile' ? 'profile' : 'overview');
+  const [slug, setSlug] = useState(() => getCustomerDashboardView(window.location.search));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [data, setData] = useState({});
@@ -5125,19 +5176,40 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     guestCount: '',
     notes: '',
   });
-  const customerMenu = [
-    ['overview', 'nav.dashboard.overview'], ['updates', 'Updates & Announcements'], ['vendors', 'nav.dashboard.browseVendors'], ['services', 'nav.dashboard.searchServices'], ['categories', 'nav.dashboard.serviceCategories'], ['bookings', 'nav.dashboard.myBookings'], ['history', 'nav.dashboard.bookingHistory'], ['events', 'nav.dashboard.myEvents'], ['guests', 'Guest list and RSVPs'], ['favorites', 'nav.dashboard.wishlist'], ['quotations', 'nav.dashboard.requestQuotations'], ['payments', 'nav.dashboard.paymentsTransactions'], ['messages', 'nav.dashboard.messages', undefined, data.overview?.unreadMessages], ['reviews', 'nav.dashboard.reviewsRatings'], ['notifications', 'nav.dashboard.notifications', undefined, data.overview?.unreadNotifications], ['support', 'nav.contactUs'], ['profile', 'nav.dashboard.profile']
-  ];
+  const customerMenu = CUSTOMER_DASHBOARD_NAVIGATION.map(({ id, labelKey }) => [
+    id,
+    labelKey,
+    customerSidebarIcons[id],
+    id === 'messages'
+      ? data.overview?.unreadMessages
+      : id === 'notifications'
+        ? data.overview?.unreadNotifications
+        : undefined,
+  ]);
 
   useEffect(() => {
     const syncDashboardView = () => {
-      const requestedView = new URLSearchParams(window.location.search).get('view');
-      if (requestedView && customerMenu.some(([view]) => view === requestedView)) setSlug(requestedView);
+      setSlug(getCustomerDashboardView(window.location.search));
     };
     syncDashboardView();
     window.addEventListener('popstate', syncDashboardView);
     return () => window.removeEventListener('popstate', syncDashboardView);
   }, []);
+
+  function navigateCustomerView(view) {
+    if (typeof view === 'string' && view.startsWith('/')) {
+      onNavigatePublic(view);
+      return;
+    }
+
+    const path = customerDashboardViewPath(view);
+    if (!path) return;
+    if (`${window.location.pathname}${window.location.search}` !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setSlug(view);
+    setSidebarOpen(false);
+  }
 
   async function createEvent(event) {
     event.preventDefault();
@@ -5229,13 +5301,22 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const renderSection = () => {
     if (loading) return <div className="loading"><span className="spinner"/>{t('loading')}</div>;
     if (error) return <div className="alert error" role="alert">{error}<button className="text-action" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></div>;
+    if (slug === 'browse-events') {
+      return <ErrorBoundary key={slug}>
+        <EventsPage
+          onNavigate={onNavigatePublic}
+          user={user}
+          currentPath={`${window.location.pathname}${window.location.search}`}
+        />
+      </ErrorBoundary>;
+    }
     return <>{secondaryError && <div className="alert error" role="alert">{secondaryError} <button className="text-action" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></div>}<ErrorBoundary key={slug}>
       <CustomerWorkspace
         view={slug}
         data={data}
         api={api}
         user={user}
-        onNavigate={setSlug}
+        onNavigate={navigateCustomerView}
         onNavigatePublic={onNavigatePublic}
         onUserChange={onUserChange}
         onRefresh={() => setRefreshKey((current) => current + 1)}
@@ -5280,11 +5361,11 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   };
 
   function toggleSidebar() {
-    if (window.matchMedia('(max-width: 760px)').matches) setSidebarOpen((current) => !current);
+    if (window.matchMedia('(max-width: 800px)').matches) setSidebarOpen((current) => !current);
     else setSidebarCollapsed((current) => !current);
   }
 
-  return <div className={`app-shell dashboard-role-shell customer-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('customerDashboard').toUpperCase()} groups={[{ id: 'customer', label: t('bookings'), items: customerMenu }]} activePage={slug} onNavigate={setSlug} onToggle={toggleSidebar} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} customerUser={user} onLogout={onLogout}/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isCustomer onNavigate={setSlug} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{renderSection()}</div><footer className="footer">{t('customerPortal')} <span>•</span> {t('personalRecordsOnly')}</footer></main></div>;
+  return <div className={`app-shell dashboard-role-shell customer-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('customerDashboard').toUpperCase()} groups={[{ id: 'customer', items: customerMenu }]} activePage={slug} onNavigate={navigateCustomerView} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} customerUser={user} onLogout={onLogout} flat/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isCustomer onNavigate={navigateCustomerView} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 800px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{renderSection()}</div><footer className="footer">{t('customerPortal')} <span>•</span> {t('personalRecordsOnly')}</footer></main></div>;
 }
 
 function ProviderEventsWorkspace({ user, activeView, onViewChange }) {
@@ -5430,13 +5511,13 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
   const eventViews = useMemo(() => new Set([
     'overview', 'events', 'calendar', 'vendors', 'services', 'favorites', 'bookings',
     'saved-services', 'quotations', 'budget', 'coordination', 'guests', 'messages', 'notifications',
-    'reports', 'profile', 'settings',
+    'reports', 'profile', 'settings', 'posts',
   ]), []);
   const serviceViews = useMemo(() => new Set([
     'overview', 'profile', 'verification', 'services', 'add-edit-services', 'categories',
     'pricing', 'availability', 'requests', 'confirmed', 'history', 'coordination',
     'quotations', 'payments', 'messages', 'reviews', 'notifications', 'reports', 'settings',
-    'account',
+    'account', 'posts',
   ]), []);
   const hasEventCapability = Boolean(user.providerCapabilities?.events);
   const hasServiceCapability = Boolean(user.providerCapabilities?.services);
@@ -5459,7 +5540,7 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
   const workspace = selection.workspace;
   const view = selection.view;
   const iconMap = {
-    LayoutDashboard, CalendarDays, CalendarRange, Search, Bookmark, Users,
+    LayoutDashboard, CalendarDays, CalendarRange, Search, Bookmark, Users, BookOpen,
     Building2, BadgeCheck, BriefcaseBusiness, Tags, CalendarCheck, Inbox,
     CircleCheck, History, FileText, WalletCards, Calculator, MessagesSquare,
     Bell, Star, ChartNoAxesCombined, UserRoundCog, Settings,
@@ -5480,16 +5561,19 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
   })).filter((group) => group.items.length > 0);
 
   const navigateProviderView = useCallback((nextWorkspace, nextView) => {
-    const allowedViews = nextWorkspace === 'events' ? eventViews : serviceViews;
-    if ((nextWorkspace === 'events' && !hasEventCapability)
-      || (nextWorkspace === 'services' && !hasServiceCapability)
+    const targetWorkspace = nextView === 'posts'
+      ? (hasServiceCapability ? 'services' : hasEventCapability ? 'events' : 'services')
+      : nextWorkspace;
+    const allowedViews = targetWorkspace === 'events' ? eventViews : serviceViews;
+    if ((nextView !== 'posts' && targetWorkspace === 'events' && !hasEventCapability)
+      || (nextView !== 'posts' && targetWorkspace === 'services' && !hasServiceCapability)
       || !allowedViews.has(nextView)) return;
-    setSelection({ workspace: nextWorkspace, view: nextView });
+    setSelection({ workspace: targetWorkspace, view: nextView });
     const item = providerNavigation.flatMap((group) => group.items).find((entry) =>
-      entry.workspace === nextWorkspace && entry.view === nextView);
-    const target = item?.route || `/provider/dashboard?workspace=${nextWorkspace}&view=${nextView}`;
+      entry.workspace === targetWorkspace && entry.view === nextView);
+    const target = item?.route || `/provider/dashboard?workspace=${targetWorkspace}&view=${nextView}`;
     window.history.replaceState({}, '', target);
-  }, [eventViews, hasEventCapability, serviceViews]);
+  }, [eventViews, hasEventCapability, hasServiceCapability, serviceViews]);
 
   function toggleSidebar() {
     if (window.matchMedia('(max-width: 760px)').matches) setSidebarOpen((current) => !current);
@@ -5515,7 +5599,9 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
     else if (hasServiceCapability && serviceViews.has(nextView)) navigateProviderView('services', nextView);
   }
 
-  const content = !hasEventCapability && !hasServiceCapability
+  const content = view === 'posts'
+    ? <AdminPosts apiBasePath="/provider/posts" canFeature={false}/>
+    : !hasEventCapability && !hasServiceCapability
     ? <div className="alert warning">{translate('providerNoCapabilities', language)}</div>
     : workspace === 'services'
       ? <ProviderServicesWorkspace
@@ -5531,7 +5617,8 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
         onViewChange={navigateProviderView}
       />;
   const activeItem = providerNavigation.flatMap((group) => group.items).find((item) =>
-    item.workspace === workspace && item.view === view);
+    item.workspace === workspace && item.view === view)
+    || (view === 'posts' ? providerNavigation.flatMap((group) => group.items).find((item) => item.view === view) : null);
 
   return <div className={`app-shell dashboard-role-shell provider-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
     <DashboardSidebar
@@ -5539,7 +5626,6 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
       groups={groups}
       activePage={activeItem?.key || ''}
       onNavigate={handleSidebarNavigation}
-      onToggle={toggleSidebar}
       collapsed={sidebarCollapsed}
       mobileOpen={sidebarOpen}
       onCloseMobile={() => setSidebarOpen(false)}
@@ -7366,54 +7452,44 @@ export default function App(){
     setShowLogin(false);
     navigatePublic(dashboardPathForRole(role));
   }
-  function completeRegistration(result) {
-    const registeredUser = result?.demo ? result.profile : result?.data?.user;
-    if (result?.demo) {
-      navigatePublic(`/login?registered=1${registeredUser?.email ? `&email=${encodeURIComponent(registeredUser.email)}` : ''}`);
-      return;
-    }
-    const role = String(registeredUser.role || '').toLowerCase();
-    if (!['customer', 'provider'].includes(role)) {
-      setGlobalError('The server did not confirm a valid account type. Please sign in.');
-      navigatePublic('/login');
-      return;
-    }
-    authSessionLoader.setAuthenticated(registeredUser, role);
-    setUser(registeredUser);
-    setPortal(role);
-    setGlobalError('');
-    navigatePublic(role === 'customer' ? '/' : dashboardPathForRole(role));
-  }
-  async function registerPublic(form){
-    const { fullName, email, phone, password, accountType, acceptedTerms } = form;
+  async function registerPublic(form) {
+    const {
+      fullName,
+      email,
+      phone,
+      password,
+      confirmPassword,
+      accountType,
+      acceptedTerms,
+    } = form;
     if (DEMO_AUTH_ENABLED) {
       const validationErrors = validateRegistrationForm(form);
       if (Object.values(validationErrors).some(Boolean)) throw new Error('Please correct the registration fields and try again.');
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw new Error('Enter a valid email address.');
       if (!phone || !/^(?:09\d{8}|\+2519\d{8})$/.test(phone.trim().replace(/[\s().-]/g, ''))) throw new Error('Enter a valid Ethiopian phone number.');
       if (!isValidDemoPassword(password) || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) throw new Error('Password must be at least 8 characters and include uppercase, lowercase, and a number.');
-      const profile = saveDemoAccount({ name: fullName, email, role: accountType });
-      return { demo: true, profile };
+      if (password !== confirmPassword) throw new Error('Passwords do not match.');
+      throw new Error('Registration requires the server to record the account for administrator review.');
     }
-    const response = await api('/platform/register',{method:'POST',body:JSON.stringify({fullName,email,phone,password,accountType,acceptedTerms})});
-    if (!response?.data?.verificationRequired || String(response.data.email || '').toLowerCase() !== email.trim().toLowerCase()) {
-      throw new Error('The server did not confirm that an account verification code was sent.');
+    const response = await api('/platform/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName,
+        email,
+        phone,
+        password,
+        confirmPassword,
+        accountType,
+        acceptedTerms,
+      }),
+    });
+    if (!response?.data?.registrationPending
+      || response.data.status !== 'pending'
+      || response.data.registrationReviewStatus !== 'pending'
+      || response.data.role !== accountType) {
+      throw new Error('The server did not confirm that the account is pending administrator approval.');
     }
     return response;
-  }
-  async function verifyRegistrationEmail(email, code) {
-    if (DEMO_AUTH_ENABLED) throw Object.assign(new Error('Email verification is unavailable in browser-only demo mode.'), { status: 503 });
-    return api('/platform/account/verification/verify', {
-      method: 'POST',
-      body: JSON.stringify({ email, code }),
-    });
-  }
-  async function resendRegistrationEmail(email) {
-    if (DEMO_AUTH_ENABLED) throw Object.assign(new Error('Email verification is unavailable in browser-only demo mode.'), { status: 503 });
-    return api('/platform/account/verification/resend', {
-      method: 'POST',
-      body: JSON.stringify({ email }),
-    });
   }
   async function setPassword(token, password) {
     return api('/platform/set-password', { method: 'POST', body: JSON.stringify({ token, password }) });
@@ -7459,7 +7535,7 @@ export default function App(){
     '/service-categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>,
     '/categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CategoriesPage onNavigate={navigatePublic} /></PublicPageLayout>,
     '/login': <LoginPage onLogin={loginPublic} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
-    '/register': <RegisterPage onRegister={registerPublic} onVerifyRegistration={verifyRegistrationEmail} onResendVerification={resendRegistrationEmail} onRegistrationComplete={completeRegistration} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true} />,
+    '/register': <RegisterPage onRegister={registerPublic} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true} />,
     '/forgot-password': <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />,
     '/set-password': <SetPasswordPage onSubmit={setPassword} />,
     '/help': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><HelpPage /></PublicPageLayout>,
@@ -7603,7 +7679,7 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
   }
   if(!user){
     if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
-    if (routePath === '/register') return <><RegisterPage onRegister={registerPublic} onVerifyRegistration={verifyRegistrationEmail} onResendVerification={resendRegistrationEmail} onRegistrationComplete={completeRegistration} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}/><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
+    if (routePath === '/register') return <><RegisterPage onRegister={registerPublic} registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}/><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (routePath === '/forgot-password') return <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />;
     if (routePath === '/set-password') return <><SetPasswordPage onSubmit={setPassword} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (currentPath === '/help') return <PublicPageLayout currentPath={currentPath} user={null} onNavigate={navigatePublic} onLogout={logout}><HelpPage /></PublicPageLayout>;
@@ -7623,7 +7699,6 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
         groups={menuGroups}
         activePage={slug}
         onNavigate={navigate}
-        onToggle={toggleAdminSidebar}
         collapsed={sidebarCollapsed}
         mobileOpen={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}

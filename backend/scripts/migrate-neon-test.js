@@ -96,6 +96,8 @@ try {
       '046_provider_oauth_role.sql',
       '047_provider_dashboard_permissions.sql',
       '048_eventhub_support_contact_defaults.sql',
+      '049_public_registration_review.sql',
+      '050_provider_post_permissions.sql',
     ],
   });
   if (applied.length) {
@@ -216,7 +218,8 @@ try {
             'vendors.view', 'vendors.view_own', 'vendors.manage_own', 'vendors.edit',
             'services.view', 'services.create', 'services.edit', 'services.publish',
             'services.manage_own', 'quotes.manage_own', 'payments.view_own',
-            'reviews.view_own', 'notifications.view_own', 'messages.view', 'messages.send'
+            'reviews.view_own', 'notifications.view_own', 'messages.view', 'messages.send',
+            'posts.manage_own'
           )) AS provider_permissions,
        (SELECT COUNT(*)::integer
         FROM role_permissions rp
@@ -380,7 +383,7 @@ try {
     || providerRoleIntegrity.rows[0]?.active_provider_roles !== 1
     || providerRoleIntegrity.rows[0]?.remaining_legacy_assignments !== 0
     || providerRoleIntegrity.rows[0]?.missing_provider_assignments !== 0
-    || providerRoleIntegrity.rows[0]?.provider_permissions !== 30
+    || providerRoleIntegrity.rows[0]?.provider_permissions !== 31
     || providerRoleIntegrity.rows[0]?.provider_admin_permissions !== 0
     || providerRoleIntegrity.rows[0]?.active_main_roles !== 3
     || !publicTableNames.includes('schema_migrations')) {

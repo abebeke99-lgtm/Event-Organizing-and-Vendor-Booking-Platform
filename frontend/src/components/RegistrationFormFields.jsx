@@ -16,8 +16,8 @@ export function FormField({ id, label, required = false, error = '', className =
   );
 }
 
-export function RegistrationInput({ id, name, type, value, onChange, onBlur, autoComplete, required = false, minLength, maxLength, inputMode, placeholder, error = '' }) {
-  return (
+export function RegistrationInput({ id, name, type, value, onChange, onBlur, autoComplete, required = false, minLength, maxLength, inputMode, placeholder, error = '', Icon }) {
+  const input = (
     <input
       id={id}
       name={name}
@@ -33,15 +33,23 @@ export function RegistrationInput({ id, name, type, value, onChange, onBlur, aut
       placeholder={placeholder}
       aria-invalid={Boolean(error)}
       aria-describedby={error ? `${id}-error` : undefined}
-      className={inputClassName}
+      className={`${inputClassName}${Icon ? ' registration-input-with-icon' : ''}`}
     />
+  );
+  if (!Icon) return input;
+  return (
+    <span className="registration-input-wrap">
+      <Icon className="registration-input-icon" size={17} aria-hidden="true" />
+      {input}
+    </span>
   );
 }
 
-export function PasswordInput({ id, name, value, onChange, onBlur, autoComplete = 'new-password', minLength = 8, maxLength = 72, placeholder, error = '', showLabel, hideLabel }) {
+export function PasswordInput({ id, name, value, onChange, onBlur, autoComplete = 'new-password', minLength = 8, maxLength = 72, placeholder, error = '', showLabel, hideLabel, Icon }) {
   const [visible, setVisible] = useState(false);
   return (
-    <div className="relative">
+    <div className={`password-input-wrap${Icon ? ' registration-password-input-wrap' : ''}`}>
+      {Icon && <Icon className="registration-input-icon" size={17} aria-hidden="true" />}
       <input
         id={id}
         name={name}
@@ -56,7 +64,7 @@ export function PasswordInput({ id, name, value, onChange, onBlur, autoComplete 
         required
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
-        className={`${inputClassName} pr-14`}
+        className={`${inputClassName} pr-14${Icon ? ' registration-input-with-icon' : ''}`}
       />
       <button
         type="button"
@@ -71,7 +79,7 @@ export function PasswordInput({ id, name, value, onChange, onBlur, autoComplete 
   );
 }
 
-export function RoleRadio({ id, name, value, checked, onChange, label, Icon }) {
+export function RoleRadio({ id, name, value, checked, onChange, label, description, Icon }) {
   return (
     <div className="min-w-0">
       <input
@@ -82,13 +90,18 @@ export function RoleRadio({ id, name, value, checked, onChange, label, Icon }) {
         value={value}
         checked={checked}
         onChange={onChange}
+        aria-label={label}
+        aria-describedby={description ? `${id}-description` : undefined}
       />
       <label
         htmlFor={id}
-        className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:text-indigo-800 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:peer-checked:border-indigo-400 dark:peer-checked:bg-indigo-950 dark:peer-checked:text-indigo-200"
+        className="registration-role-card flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:text-indigo-800 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:peer-checked:border-indigo-400 dark:peer-checked:bg-indigo-950 dark:peer-checked:text-indigo-200"
       >
-        <Icon size={18} aria-hidden="true" />
-        <span className="min-w-0">{label}</span>
+        <span className="registration-role-icon"><Icon size={18} aria-hidden="true" /></span>
+        <span className="registration-role-copy">
+          <span>{label}</span>
+          {description && <small id={`${id}-description`}>{description}</small>}
+        </span>
       </label>
     </div>
   );

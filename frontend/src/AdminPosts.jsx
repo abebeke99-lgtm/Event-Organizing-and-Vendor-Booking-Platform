@@ -10,7 +10,7 @@ const blankForm = { title: '', description: '', summary: '', category: POST_CATE
 const errorMessage = (error) => error?.response?.data?.error || error?.message || 'The post could not be saved.';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : '—';
 
-export default function AdminPosts() {
+export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = true }) {
   const [posts, setPosts] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
@@ -37,7 +37,7 @@ export default function AdminPosts() {
   const loadPosts = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await apiClient.get('/admin/posts', { params: { page, limit: 12, search: query || undefined, category: category || undefined, status: status || undefined } });
+      const response = await apiClient.get(apiBasePath, { params: { page, limit: 12, search: query || undefined, category: category || undefined, status: status || undefined } });
       setPosts(response.data?.data || []);
       setPagination(response.data?.pagination || { total: 0, totalPages: 1 });
       setCapabilities(response.data?.capabilities || null);
@@ -46,7 +46,7 @@ export default function AdminPosts() {
     } finally {
       setLoading(false);
     }
-  }, [category, page, query, status]);
+  }, [apiBasePath, category, page, query, status]);
   useEffect(() => { void loadPosts(); }, [loadPosts]);
   useEffect(() => () => { if (previewRef.current) URL.revokeObjectURL(previewRef.current); }, []);
 
@@ -86,11 +86,11 @@ export default function AdminPosts() {
   async function openEdit(post) {
     setNotice(null);
     try {
-      const response = await apiClient.get(`/admin/posts/${encodeURIComponent(post.id)}`);
+      const response = await apiClient.get(`${apiBasePath}/${encodeURIComponent(post.id)}`);
       const data = response.data.data;
       setEditingId(data.id);
       setWasArchived(data.status === 'archived');
-      setForm({ title: data.title, description: data.description, summary: data.summary || '', category: data.category, status: data.status === 'published' ? 'published' : 'draft', is_featured: data.isFeatured });
+      setForm({ title: data.title, description: data.description, summary: data.summary || '', category: data.category, status: data.status === 'published' ? 'published' : 'draft', is_featured: canFeature && data.isFeatured });
       setExistingImage(data.imageUrl || '');
       setPreview(data.imageUrl || '');
       setImageFile(null);
@@ -114,11 +114,11 @@ export default function AdminPosts() {
     payload.append('summary', form.summary.trim());
     payload.append('category', form.category);
     payload.append('status', nextStatus);
-    payload.append('is_featured', String(form.is_featured));
+    if (canFeature) payload.append('is_featured', String(form.is_featured));
     if (imageFile) payload.append('image', imageFile);
     try {
       await apiClient.request({
-        url: editingId ? `/admin/posts/${encodeURIComponent(editingId)}` : '/admin/posts',
+        url: editingId ? `${apiBasePath}/${encodeURIComponent(editingId)}` : apiBasePath,
         method: editingId ? 'PUT' : 'POST',
         data: payload,
       });
@@ -134,7 +134,7 @@ export default function AdminPosts() {
 
   async function togglePost(post, action) {
     try {
-      const response = await apiClient.patch(`/admin/posts/${encodeURIComponent(post.id)}/${action}`);
+      const response = await apiClient.patch(`${apiBasePath}/${encodeURIComponent(post.id)}/${action}`);
       setPosts((current) => current.map((item) => Number(item.id) === Number(post.id) ? response.data.data : item));
       const notice = action === 'feature'
         ? (response.data.data.isFeatured ? 'Post featured.' : 'Post unfeatured.')
@@ -151,7 +151,7 @@ export default function AdminPosts() {
   async function deletePost() {
     if (!deleteTarget) return;
     try {
-      await apiClient.delete(`/admin/posts/${encodeURIComponent(deleteTarget.id)}`);
+      await apiClient.delete(`${apiBasePath}/${encodeURIComponent(deleteTarget.id)}`);
       setDeleteTarget(null);
       setNotice({ text: 'Post deleted.' });
       await loadPosts();
@@ -169,19 +169,19 @@ export default function AdminPosts() {
       <label className="sr-only" htmlFor="admin-post-category">Filter by category</label><select id="admin-post-category" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }}><option value="">All categories</option>{POST_CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select>
       <label className="sr-only" htmlFor="admin-post-status">Filter by status</label><select id="admin-post-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option><option value="draft">Draft</option><option value="published">Published</option><option value="archived" disabled={capabilities == null || !capabilities.archiving}>Archived</option></select>
     </div>
-    <div className="admin-posts-table-wrap"><table className="admin-posts-table"><thead><tr><th>Image</th><th>Post</th><th>Category</th><th>Status</th><th>Featured</th><th>Date</th><th>Views</th><th>Actions</th></tr></thead><tbody>
-      {loading && <tr><td colSpan="8"><div className="loading" role="status"><span className="spinner"/>Loading posts…</div></td></tr>}
-      {!loading && !posts.length && <tr><td colSpan="8"><div className="homepage-content-state"><strong>No posts found</strong><p>Create a post to share updates.</p></div></td></tr>}
+    <div className="admin-posts-table-wrap"><table className="admin-posts-table"><thead><tr><th>Image</th><th>Post</th><th>Category</th><th>Status</th>{canFeature && <th>Featured</th>}<th>Date</th><th>Views</th><th>Actions</th></tr></thead><tbody>
+      {loading && <tr><td colSpan={canFeature ? 8 : 7}><div className="loading" role="status"><span className="spinner"/>Loading posts…</div></td></tr>}
+      {!loading && !posts.length && <tr><td colSpan={canFeature ? 8 : 7}><div className="homepage-content-state"><strong>No posts found</strong><p>Create a post to share updates.</p></div></td></tr>}
       {!loading && posts.map((post) => <tr key={post.id}>
         <td>{post.imageUrl ? <HomepageImage className="admin-posts-thumb" src={post.imageUrl} alt=""/> : <BookOpen size={20} aria-label="No image"/>}</td>
         <td className="admin-posts-row-title">{post.title}<small>{post.summary}</small></td>
         <td>{post.category}</td><td><span className={`homepage-content-status ${post.status}`}>{post.status}</span></td>
-        <td><span aria-label={post.isFeatured ? 'Featured' : 'Not featured'}>{post.isFeatured ? '★' : '☆'}</span></td><td>{dateLabel(post.publishedAt || post.createdAt)}</td>
+        {canFeature && <td><span aria-label={post.isFeatured ? 'Featured' : 'Not featured'}>{post.isFeatured ? '★' : '☆'}</span></td>}<td>{dateLabel(post.publishedAt || post.createdAt)}</td>
         <td title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}>{post.viewCount == null ? '—' : new Intl.NumberFormat().format(post.viewCount)}</td>
         <td><div className="admin-posts-actions">
           <button type="button" aria-label={`Edit ${post.title}`} title="Edit" onClick={() => void openEdit(post)}><Pencil size={16}/></button>
           <button type="button" aria-label={post.status === 'published' ? `Unpublish ${post.title}` : `Publish ${post.title}`} title={post.status === 'published' ? 'Unpublish' : 'Publish'} onClick={() => void togglePost(post, 'publish')}><Eye size={16}/></button>
-          <button type="button" aria-label={post.isFeatured ? `Unfeature ${post.title}` : `Feature ${post.title}`} title={post.isFeatured ? 'Unfeature' : 'Feature'} onClick={() => void togglePost(post, 'feature')}><Star size={16} fill={post.isFeatured ? 'currentColor' : 'none'}/></button>
+          {canFeature && <button type="button" aria-label={post.isFeatured ? `Unfeature ${post.title}` : `Feature ${post.title}`} title={post.isFeatured ? 'Unfeature' : 'Feature'} onClick={() => void togglePost(post, 'feature')}><Star size={16} fill={post.isFeatured ? 'currentColor' : 'none'}/></button>}
           <button type="button" disabled={capabilities == null || !capabilities.archiving} aria-label={post.status === 'archived' ? `Restore ${post.title}` : `Archive ${post.title}`} title={capabilities == null || !capabilities.archiving ? 'Archive requires the Posts database migration' : post.status === 'archived' ? 'Restore' : 'Archive'} onClick={() => void togglePost(post, 'archive')}>{post.status === 'archived' ? <ArchiveRestore size={16}/> : <Archive size={16}/>}</button>
           <button type="button" aria-label={`Delete ${post.title}`} title="Delete" onClick={() => setDeleteTarget(post)}><Trash2 size={16}/></button>
         </div></td>
@@ -204,7 +204,7 @@ export default function AdminPosts() {
           <label className="field wide"><span>Description ({form.description.length}/20,000)</span><textarea required minLength="2" maxLength="20000" rows="7" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}/></label>
           <label className="field wide"><span>Summary (optional, max 200)</span><textarea maxLength="200" rows="2" value={form.summary} onChange={(event) => setForm((current) => ({ ...current, summary: event.target.value }))}/><small>{form.summary.length}/200 characters. Leave empty to generate from the description.</small></label>
           <label className="field"><span>Category</span><select value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}>{POST_CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <div className="field"><span>Publication</span><div className="posts-editor-toggles"><label><input type="checkbox" checked={form.status === 'published'} onChange={(event) => setForm((current) => ({ ...current, status: event.target.checked ? 'published' : 'draft' }))}/> Publish</label><label><input type="checkbox" checked={form.is_featured} onChange={(event) => setForm((current) => ({ ...current, is_featured: event.target.checked }))}/> Feature</label></div></div>
+          <div className="field"><span>Publication</span><div className="posts-editor-toggles"><label><input type="checkbox" checked={form.status === 'published'} onChange={(event) => setForm((current) => ({ ...current, status: event.target.checked ? 'published' : 'draft' }))}/> Publish</label>{canFeature && <label><input type="checkbox" checked={form.is_featured} onChange={(event) => setForm((current) => ({ ...current, is_featured: event.target.checked }))}/> Feature</label>}</div></div>
         </div>
         <div className="admin-posts-editor-actions"><button className="button secondary" type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button className="button secondary" type="button" disabled={saving} onClick={(event) => void savePost(event, 'draft')}>{saving ? 'Saving…' : 'Save as Draft'}</button><button className="button" type="button" disabled={saving} onClick={(event) => void savePost(event, 'published')}>{saving ? 'Saving…' : 'Publish'}</button></div>
       </form>

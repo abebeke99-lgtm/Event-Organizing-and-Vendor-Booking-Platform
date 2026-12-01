@@ -40,6 +40,24 @@ function ethiopianPhone(phoneSuffix, discriminator) {
   return `+2519${phoneSuffix.slice(0, 7)}${discriminator}`;
 }
 
+async function verifyEmailWithIntegrationSender(baseUrl, email, deliveredVerificationCodes) {
+  const resend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  assert.equal(resend.status, 202);
+  const code = deliveredVerificationCodes.get(email);
+  assert.match(code, /^\d{6}$/);
+  const verification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
+  });
+  assert.equal(verification.status, 200);
+  return verification;
+}
+
 async function waitForRegistrationNotification(database, userId, adminId) {
   let result;
   const deadline = Date.now() + 60_000;
@@ -69,31 +87,34 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
   const customerEmail = `pg-auth-${suffix}@example.invalid`;
   const rollbackEmail = `pg-auth-rollback-${suffix}@example.invalid`;
   const vendorEmail = `pg-auth-vendor-${suffix}@example.invalid`;
-  const organizerSignupEmail = `pg-auth-organizer-signup-${suffix}@example.invalid`;
+  const providerSignupEmail = `pg-auth-provider-signup-${suffix}@example.invalid`;
+  const providerApprovalEmail = `pg-auth-provider-approval-${suffix}@example.invalid`;
+  const rollbackReviewEmail = `pg-auth-review-rollback-${suffix}@example.invalid`;
   const vendorSignupEmail = `pg-auth-vendor-signup-${suffix}@example.invalid`;
   const invalidRoleEmail = `pg-auth-invalid-${suffix}@example.invalid`;
   const adminEmail = `pg-auth-admin-${suffix}@example.invalid`;
   const adminToken = randomBytes(32).toString('hex');
+  const deliveredVerificationCodes = new Map();
   const fixtureEmails = [
-    customerEmail, rollbackEmail, vendorEmail, organizerSignupEmail, vendorSignupEmail, invalidRoleEmail, adminEmail,
+    customerEmail, rollbackEmail, vendorEmail, providerSignupEmail, providerApprovalEmail,
+    rollbackReviewEmail, vendorSignupEmail, invalidRoleEmail, adminEmail,
   ];
   const servers = [];
   let adminRoleId;
-  const verificationCodes = new Map();
   const verificationOptions = {
     accountVerificationEmailConfiguration: {
       host: 'smtp.example.test',
       port: 587,
       secure: false,
       user: 'integration-test-user',
-      password: 'integration-test-only',
+      password: 'integration-test-password',
       from: 'EventHub <no-reply@example.test>',
     },
     accountVerificationEmailSender: async ({ email, otp }) => {
-      verificationCodes.set(email.toLowerCase(), otp);
+      deliveredVerificationCodes.set(email, otp);
     },
     verificationOtpGenerator: () => '123456',
-    verificationOtpHmacSecret: 'neon-integration-verification-secret-32-bytes-minimum',
+    verificationOtpHmacSecret: 'isolated-neon-auth-integration-secret',
     verificationOtpExpiryMinutes: '10',
   };
   let injectedRoleLinkErrorCode;
@@ -212,6 +233,12 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
                 throw error;
               }
             }
+            if (sql.startsWith('INSERT INTO audit_logs')
+              && values?.[1] === 'user.registration_reviewed') {
+              throw Object.assign(new Error('Injected registration-review audit failure.'), {
+                code: 'INTEGRATION_TEST_AUDIT_FAILURE',
+              });
+            }
             return tx.query(sql, values);
           },
         }));
@@ -228,6 +255,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         email: rollbackEmail,
         phone: ethiopianPhone(phoneSuffix, '0'),
         password,
+        confirmPassword: password,
         accountType: 'Customer',
         acceptedTerms: true,
       }),
@@ -294,6 +322,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         email: invalidRoleEmail,
         phone: ethiopianPhone(phoneSuffix, '1'),
         password,
+        confirmPassword: password,
         accountType: 'Admin',
         acceptedTerms: true,
       }),
@@ -312,39 +341,178 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         email: customerEmail.toUpperCase(),
         phone: ethiopianPhone(phoneSuffix, '2'),
         password,
+        confirmPassword: password,
         accountType: 'Customer',
         acceptedTerms: true,
       }),
     });
     assert.equal(registration.status, 202);
     const registered = await registration.json();
-    assert.equal(registered.data.verificationRequired, true);
-    assert.equal(registered.data.email, customerEmail);
+    assert.deepEqual(registered.data, {
+      registrationPending: true,
+      status: 'pending',
+      registrationReviewStatus: 'pending',
+      role: 'customer',
+    });
     const pendingUser = await database.runtimeAdapter.query(
-      'SELECT id, email_verified FROM users WHERE email = $1',
+      'SELECT id, status, email_verified, registration_review_status FROM users WHERE email = $1',
       [customerEmail],
     );
     assert.equal(pendingUser.rowCount, 1);
+    assert.equal(pendingUser.rows[0].status, 'pending');
     assert.equal(pendingUser.rows[0].email_verified, false);
-    const verification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+    assert.equal(pendingUser.rows[0].registration_review_status, 'pending');
+    const pendingSessionToken = randomBytes(32).toString('hex');
+    await database.runtimeAdapter.query(
+      'INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL \'1 hour\')',
+      [hashToken(pendingSessionToken), pendingUser.rows[0].id],
+    );
+    const pendingDashboard = await fetch(`${baseUrl}/api/customer/overview`, {
+      headers: { Cookie: `platform_session=${pendingSessionToken}` },
+    });
+    assert.equal(pendingDashboard.status, 401);
+    const pendingLogin = await fetch(`${baseUrl}/api/platform/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: customerEmail,
-        code: verificationCodes.get(customerEmail),
-      }),
+      body: JSON.stringify({ email: customerEmail, password }),
     });
-    assert.equal(verification.status, 200);
-    const verifiedCustomer = await verification.json();
-    const userId = verifiedCustomer.data.user.id;
-    assert.equal(verifiedCustomer.data.user.email, customerEmail);
-    assert.equal(verifiedCustomer.data.user.role, 'customer');
-    assert.equal(verifiedCustomer.data.user.preferred_language, 'am');
-    const verifiedRecord = await database.runtimeAdapter.query(
+    assert.equal(pendingLogin.status, 403);
+    const pendingLoginBody = await pendingLogin.json();
+    assert.equal(pendingLoginBody.code, 'REGISTRATION_PENDING_APPROVAL');
+    assert.match(pendingLoginBody.message, /pending administrator approval/i);
+    const userId = pendingUser.rows[0].id;
+
+    const reviewAdminLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: adminEmail, password }),
+    });
+    assert.equal(reviewAdminLogin.status, 200);
+    const reviewAdminCookie = cookiePair(reviewAdminLogin, 'admin_session');
+    const approval = await fetch(`${baseUrl}/api/admin/users/${userId}/registration-review`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: reviewAdminCookie },
+      body: JSON.stringify({ decision: 'approved' }),
+    });
+    assert.equal(approval.status, 200);
+    const approved = (await approval.json()).data;
+    assert.equal(approved.status, 'active');
+    assert.equal(approved.registrationReviewStatus, 'approved');
+    assert.equal(String(approved.registrationReviewedBy), String(admin.rows[0].id));
+    assert.ok(approved.registrationReviewedAt);
+    assert.equal(approved.emailVerified, false);
+    const approvedRecord = await database.runtimeAdapter.query(
+      `SELECT registration_reviewed_by, registration_reviewed_at, email_verified
+       FROM users WHERE id = $1`,
+      [userId],
+    );
+    assert.equal(String(approvedRecord.rows[0].registration_reviewed_by), String(admin.rows[0].id));
+    assert.ok(approvedRecord.rows[0].registration_reviewed_at instanceof Date);
+    assert.equal(approvedRecord.rows[0].email_verified, false);
+    const approvalAudit = await database.runtimeAdapter.query(
+      `SELECT action, details FROM audit_logs
+       WHERE entity_type = 'user' AND entity_id = $1 AND actor_id = $2
+         AND action = 'user.registration_reviewed'`,
+      [String(userId), admin.rows[0].id],
+    );
+    assert.equal(approvalAudit.rowCount, 1);
+    assert.deepEqual(approvalAudit.rows[0].details, {
+      decision: 'approved',
+      from: 'pending',
+      to: 'active',
+    });
+    const approvedUnverifiedLogin = await fetch(`${baseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: customerEmail, password }),
+    });
+    assert.equal(approvedUnverifiedLogin.status, 403);
+    assert.equal((await approvedUnverifiedLogin.json()).code, 'EMAIL_VERIFICATION_REQUIRED');
+    const approvedUnverifiedToken = randomBytes(32).toString('hex');
+    await database.runtimeAdapter.query(
+      'INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL \'1 hour\')',
+      [hashToken(approvedUnverifiedToken), userId],
+    );
+    const approvedUnverifiedDashboard = await fetch(`${baseUrl}/api/customer/overview`, {
+      headers: { Cookie: `platform_session=${approvedUnverifiedToken}` },
+    });
+    assert.equal(approvedUnverifiedDashboard.status, 401);
+
+    const initialVerificationResend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: customerEmail }),
+    });
+    assert.equal(initialVerificationResend.status, 202);
+    const expiredChallengeCode = deliveredVerificationCodes.get(customerEmail);
+    assert.match(expiredChallengeCode, /^\d{6}$/);
+    const initialChallenge = await database.runtimeAdapter.query(
+      `SELECT id FROM account_verification_otps
+       WHERE user_id = $1 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1`,
+      [userId],
+    );
+    assert.equal(initialChallenge.rowCount, 1);
+    const incorrectVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: customerEmail, code: '000000' }),
+    });
+    assert.equal(incorrectVerification.status, 400);
+    await database.runtimeAdapter.query(
+      'UPDATE account_verification_otps SET expires_at = NOW() - INTERVAL \'1 second\' WHERE id = $1',
+      [initialChallenge.rows[0].id],
+    );
+    const expiredVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: customerEmail, code: expiredChallengeCode }),
+    });
+    assert.equal(expiredVerification.status, 400);
+    const stillUnverified = await database.runtimeAdapter.query(
       'SELECT email_verified FROM users WHERE id = $1',
       [userId],
     );
-    assert.equal(verifiedRecord.rows[0].email_verified, true);
+    assert.equal(stillUnverified.rows[0].email_verified, false);
+    await database.runtimeAdapter.query(
+      "UPDATE account_verification_otps SET created_at = NOW() - INTERVAL '2 minutes' WHERE id = $1",
+      [initialChallenge.rows[0].id],
+    );
+    const validVerification = await verifyEmailWithIntegrationSender(
+      baseUrl,
+      customerEmail,
+      deliveredVerificationCodes,
+    );
+    const verifiedEmail = await database.runtimeAdapter.query(
+      'SELECT email_verified FROM users WHERE id = $1',
+      [userId],
+    );
+    assert.equal(verifiedEmail.rows[0].email_verified, true);
+    const verificationReplay = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: customerEmail, code: deliveredVerificationCodes.get(customerEmail) }),
+    });
+    assert.equal(verificationReplay.status, 400);
+    const verificationCookie = cookiePair(validVerification, 'platform_session');
+    const verificationLogout = await fetch(`${baseUrl}/api/platform/logout`, {
+      method: 'POST',
+      headers: { Cookie: verificationCookie },
+    });
+    assert.equal(verificationLogout.status, 204);
+    const duplicateApproval = await fetch(`${baseUrl}/api/admin/users/${userId}/registration-review`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: reviewAdminCookie },
+      body: JSON.stringify({ decision: 'approved' }),
+    });
+    assert.equal(duplicateApproval.status, 409);
+    const duplicateApprovalAudit = await database.runtimeAdapter.query(
+      `SELECT COUNT(*)::integer AS count FROM audit_logs
+       WHERE entity_type = 'user' AND entity_id = $1
+         AND action = 'user.registration_reviewed'`,
+      [String(userId)],
+    );
+    assert.equal(duplicateApprovalAudit.rows[0].count, 1);
+
     const registrationNotification = await waitForRegistrationNotification(
       database,
       userId,
@@ -361,35 +529,237 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         email: customerEmail,
         phone: ethiopianPhone(phoneSuffix, '3'),
         password,
+        confirmPassword: password,
         accountType: 'Customer',
         acceptedTerms: true,
       }),
     });
     assert.equal(duplicate.status, 409);
 
-    const organizerRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+    const rollbackReviewRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.27' },
+      body: JSON.stringify({
+        fullName: 'Registration Review Rollback Fixture',
+        email: rollbackReviewEmail,
+        phone: ethiopianPhone(phoneSuffix, '7'),
+        password,
+        confirmPassword: password,
+        accountType: 'Customer',
+        acceptedTerms: true,
+      }),
+    });
+    assert.equal(rollbackReviewRegistration.status, 202);
+    const rollbackReviewUser = await database.runtimeAdapter.query(
+      'SELECT id FROM users WHERE email = $1 AND status = $2 AND registration_review_status = $3',
+      [rollbackReviewEmail, 'pending', 'pending'],
+    );
+    assert.equal(rollbackReviewUser.rowCount, 1);
+    const rollbackReviewDecision = await fetch(
+      `${rollbackBaseUrl}/api/admin/users/${rollbackReviewUser.rows[0].id}/registration-review`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: reviewAdminCookie },
+        body: JSON.stringify({ decision: 'approved' }),
+      },
+    );
+    assert.equal(rollbackReviewDecision.status, 500);
+    const rollbackReviewState = await database.runtimeAdapter.query(
+      `SELECT status, registration_review_status, registration_reviewed_by,
+              registration_reviewed_at, email_verified
+       FROM users WHERE id = $1`,
+      [rollbackReviewUser.rows[0].id],
+    );
+    assert.deepEqual(rollbackReviewState.rows[0], {
+      status: 'pending',
+      registration_review_status: 'pending',
+      registration_reviewed_by: null,
+      registration_reviewed_at: null,
+      email_verified: false,
+    });
+    const rollbackReviewAudit = await database.runtimeAdapter.query(
+      `SELECT id FROM audit_logs
+       WHERE entity_type = 'user' AND entity_id = $1
+         AND action = 'user.registration_reviewed'`,
+      [String(rollbackReviewUser.rows[0].id)],
+    );
+    assert.equal(rollbackReviewAudit.rowCount, 0);
+
+    const providerRegistration = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.24' },
       body: JSON.stringify({
-        fullName: 'Neon organizer signup',
-        email: organizerSignupEmail,
+        fullName: 'Neon Provider Signup',
+        email: providerSignupEmail,
         phone: ethiopianPhone(phoneSuffix, '4'),
         password,
+        confirmPassword: password,
         accountType: 'Provider',
         acceptedTerms: true,
       }),
     });
-    assert.equal(organizerRegistration.status, 202);
-    const organizerVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+    assert.equal(providerRegistration.status, 202);
+    const providerPending = await database.runtimeAdapter.query(
+      'SELECT id FROM users WHERE email = $1 AND status = $2 AND registration_review_status = $3',
+      [providerSignupEmail, 'pending', 'pending'],
+    );
+    assert.equal(providerPending.rowCount, 1);
+    const rejection = await fetch(`${baseUrl}/api/admin/users/${providerPending.rows[0].id}/registration-review`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: reviewAdminCookie },
+      body: JSON.stringify({ decision: 'rejected' }),
+    });
+    assert.equal(rejection.status, 200);
+    const rejected = (await rejection.json()).data;
+    assert.equal(rejected.status, 'suspended');
+    assert.equal(rejected.registrationReviewStatus, 'rejected');
+    assert.equal(rejected.emailVerified, false);
+    const rejectedRecord = await database.runtimeAdapter.query(
+      `SELECT registration_reviewed_by, registration_reviewed_at, email_verified
+       FROM users WHERE id = $1`,
+      [providerPending.rows[0].id],
+    );
+    assert.equal(String(rejectedRecord.rows[0].registration_reviewed_by), String(admin.rows[0].id));
+    assert.ok(rejectedRecord.rows[0].registration_reviewed_at instanceof Date);
+    assert.equal(rejectedRecord.rows[0].email_verified, false);
+    const rejectionAudit = await database.runtimeAdapter.query(
+      `SELECT action, details FROM audit_logs
+       WHERE entity_type = 'user' AND entity_id = $1 AND actor_id = $2
+         AND action = 'user.registration_reviewed'`,
+      [String(providerPending.rows[0].id), admin.rows[0].id],
+    );
+    assert.equal(rejectionAudit.rowCount, 1);
+    assert.deepEqual(rejectionAudit.rows[0].details, {
+      decision: 'rejected',
+      from: 'pending',
+      to: 'suspended',
+    });
+    const rejectedSessionToken = randomBytes(32).toString('hex');
+    await database.runtimeAdapter.query(
+      'INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL \'1 hour\')',
+      [hashToken(rejectedSessionToken), providerPending.rows[0].id],
+    );
+    const rejectedDashboard = await fetch(`${baseUrl}/api/customer/overview`, {
+      headers: { Cookie: `platform_session=${rejectedSessionToken}` },
+    });
+    assert.equal(rejectedDashboard.status, 401);
+    const duplicateRejection = await fetch(
+      `${baseUrl}/api/admin/users/${providerPending.rows[0].id}/registration-review`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: reviewAdminCookie },
+        body: JSON.stringify({ decision: 'rejected' }),
+      },
+    );
+    assert.equal(duplicateRejection.status, 409);
+    const reactivateRejected = await fetch(`${baseUrl}/api/admin/users/${providerPending.rows[0].id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: reviewAdminCookie },
+      body: JSON.stringify({ status: 'active', reason: 'Rejected registrations stay inactive.' }),
+    });
+    assert.equal(reactivateRejected.status, 409);
+    const rejectedLogin = await fetch(`${baseUrl}/api/platform/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: providerSignupEmail, password }),
+    });
+    assert.equal(rejectedLogin.status, 403);
+
+    const providerApprovalRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.28' },
       body: JSON.stringify({
-        email: organizerSignupEmail,
-        code: verificationCodes.get(organizerSignupEmail),
+        fullName: 'Neon Provider Approval Fixture',
+        email: providerApprovalEmail,
+        phone: ethiopianPhone(phoneSuffix, '8'),
+        password,
+        confirmPassword: password,
+        accountType: 'Provider',
+        acceptedTerms: true,
       }),
     });
-    assert.equal(organizerVerification.status, 200);
-    assert.equal((await organizerVerification.json()).data.user.role, 'provider');
+    assert.equal(providerApprovalRegistration.status, 202);
+    const providerAwaitingApproval = await database.runtimeAdapter.query(
+      'SELECT id, email_verified FROM users WHERE email = $1 AND status = $2 AND registration_review_status = $3',
+      [providerApprovalEmail, 'pending', 'pending'],
+    );
+    assert.equal(providerAwaitingApproval.rowCount, 1);
+    assert.equal(providerAwaitingApproval.rows[0].email_verified, false);
+    const providerApproval = await fetch(
+      `${baseUrl}/api/admin/users/${providerAwaitingApproval.rows[0].id}/registration-review`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: reviewAdminCookie },
+        body: JSON.stringify({ decision: 'approved' }),
+      },
+    );
+    assert.equal(providerApproval.status, 200);
+    const approvedProvider = (await providerApproval.json()).data;
+    assert.equal(String(approvedProvider.id), String(providerAwaitingApproval.rows[0].id));
+    assert.equal(approvedProvider.status, 'active');
+    assert.equal(approvedProvider.registrationReviewStatus, 'approved');
+    assert.equal(String(approvedProvider.registrationReviewedBy), String(admin.rows[0].id));
+    assert.ok(approvedProvider.registrationReviewedAt);
+    assert.equal(Number.isNaN(Date.parse(approvedProvider.registrationReviewedAt)), false);
+    assert.equal(approvedProvider.emailVerified, false);
+    const approvedProviderAudit = await database.runtimeAdapter.query(
+      `SELECT action, details FROM audit_logs
+       WHERE entity_type = 'user' AND entity_id = $1 AND actor_id = $2
+         AND action = 'user.registration_reviewed'`,
+      [String(providerAwaitingApproval.rows[0].id), admin.rows[0].id],
+    );
+    assert.equal(approvedProviderAudit.rowCount, 1);
+    const providerVerification = await verifyEmailWithIntegrationSender(
+      baseUrl,
+      providerApprovalEmail,
+      deliveredVerificationCodes,
+    );
+    const providerEmailState = await database.runtimeAdapter.query(
+      'SELECT email_verified FROM users WHERE id = $1',
+      [providerAwaitingApproval.rows[0].id],
+    );
+    assert.equal(providerEmailState.rows[0].email_verified, true);
+    const providerVerificationCookie = cookiePair(providerVerification, 'platform_session');
+    const providerVerificationLogout = await fetch(`${baseUrl}/api/platform/logout`, {
+      method: 'POST',
+      headers: { Cookie: providerVerificationCookie },
+    });
+    assert.equal(providerVerificationLogout.status, 204);
+    assert.deepEqual(approvedProviderAudit.rows[0].details, {
+      decision: 'approved',
+      from: 'pending',
+      to: 'active',
+    });
+    const providerLogin = await fetch(`${baseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: providerApprovalEmail, password }),
+    });
+    assert.equal(providerLogin.status, 200);
+    const providerCookie = cookiePair(providerLogin, 'platform_session');
+    const providerSelfApproval = await fetch(
+      `${baseUrl}/api/admin/users/${providerAwaitingApproval.rows[0].id}/registration-review`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: providerCookie },
+        body: JSON.stringify({ decision: 'approved' }),
+      },
+    );
+    assert.equal(providerSelfApproval.status, 403);
+    const providerSession = await fetch(`${baseUrl}/api/platform/me`, {
+      headers: { Cookie: providerCookie },
+    });
+    assert.equal(providerSession.status, 200);
+    assert.equal((await providerSession.json()).data.user.role, 'provider');
+    const providerRedirect = await fetch(`${baseUrl}/api/platform/redirect`, {
+      headers: { Cookie: providerCookie },
+    });
+    assert.deepEqual(await providerRedirect.json(), { redirect: '/provider/dashboard' });
+    const providerDashboard = await fetch(`${baseUrl}/api/platform/organizer/overview`, {
+      headers: { Cookie: providerCookie },
+    });
+    assert.equal(providerDashboard.status, 200);
+    assert.equal(typeof (await providerDashboard.json()).data.totalEvents, 'number');
 
     const vendorRegistration = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
@@ -419,6 +789,18 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     });
     assert.equal(login.status, 200);
     const platformCookie = cookiePair(login, 'platform_session');
+    const unauthorizedReview = await fetch(`${baseUrl}/api/admin/users/${providerPending.rows[0].id}/registration-review`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: platformCookie },
+      body: JSON.stringify({ decision: 'approved' }),
+    });
+    assert.ok([401, 403].includes(unauthorizedReview.status));
+    const customerSelfApproval = await fetch(`${baseUrl}/api/admin/users/${userId}/registration-review`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: platformCookie },
+      body: JSON.stringify({ decision: 'approved' }),
+    });
+    assert.equal(customerSelfApproval.status, 403);
     const sessionToken = decodeURIComponent(platformCookie.slice('platform_session='.length));
     const session = await database.runtimeAdapter.query(
       'SELECT user_id FROM user_sessions WHERE token_hash = $1',
@@ -435,6 +817,10 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
       headers: { Cookie: platformCookie },
     });
     assert.equal(customerAdminDashboard.status, 403);
+    const customerProviderDashboard = await fetch(`${baseUrl}/api/platform/organizer/overview`, {
+      headers: { Cookie: platformCookie },
+    });
+    assert.equal(customerProviderDashboard.status, 403);
 
     const redirect = await fetch(`${baseUrl}/api/platform/redirect`, {
       headers: { Cookie: platformCookie },
@@ -445,15 +831,16 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
       headers: { Cookie: platformCookie },
     });
     assert.equal((await customerProfile.json()).data.fullName, 'Neon Customer Fixture');
+    const updatedPhone = ethiopianPhone(phoneSuffix, '9');
     const profileUpdate = await fetch(`${baseUrl}/api/customer/profile`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Cookie: platformCookie },
-      body: JSON.stringify({ fullName: 'Neon Customer Updated', phone: '+251900000000' }),
+      body: JSON.stringify({ fullName: 'Neon Customer Updated', phone: updatedPhone }),
     });
     assert.equal(profileUpdate.status, 200);
     const updatedProfile = (await profileUpdate.json()).data;
     assert.equal(updatedProfile.fullName, 'Neon Customer Updated');
-    assert.equal(updatedProfile.phone, '+251900000000');
+    assert.equal(updatedProfile.phone, updatedPhone);
     const invalidPhoneUpdate = await fetch(`${baseUrl}/api/customer/profile`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Cookie: platformCookie },

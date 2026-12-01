@@ -645,6 +645,7 @@ const messages = {
     'Email provider did not accept the notification.': 'የኢሜይል አቅራቢው ማሳወቂያውን አልተቀበለም።',
     'Password reset email is not configured.': 'የይለፍ ቃል መቀየሪያ ኢሜይል አልተዋቀረም።',
     'SMTP provider did not accept the reset email.': 'የSMTP አቅራቢው የመቀየሪያ ኢሜይሉን አልተቀበለም።',
+    'Provide a valid registration review decision.': 'ትክክለኛ የምዝገባ ግምገማ ውሳኔ ያስገቡ።',
     'PAYMENT_PROVIDER_ADAPTER must be a provider module name using letters, numbers, underscores, or hyphens.': 'PAYMENT_PROVIDER_ADAPTER ፊደሎችን፣ ቁጥሮችን፣ የታችኛውን መስመር ወይም ሰረዝ የሚጠቀም የአቅራቢ ሞጁል ስም መሆን አለበት።',
     'The configured payment provider module must export createPaymentProvider().': 'የተዋቀረው የክፍያ አቅራቢ ሞጁል createPaymentProvider() ማስተላለፍ አለበት።',
     'The configured payment provider must implement name, verifyWebhook(), and refundPayment().': 'የተዋቀረው የክፍያ አቅራቢ name፣ verifyWebhook() እና refundPayment() መተግበር አለበት።',

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Camera, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, KeyRound, Mail, Pencil, Plus, Search, Shield, Upload, UserRound, X } from 'lucide-react';
+import { CalendarDays, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, KeyRound, Mail, Pencil, Plus, Search, Shield, Upload, UserRound, X } from 'lucide-react';
 import apiClient from './api/axios.js';
 import { translate, translateText } from './language.js';
 import {
@@ -18,8 +18,6 @@ const emptyForm = {
   password: '',
   confirm_password: '',
   role_id: '',
-  business_name: '',
-  category_id: '',
   fid_number: '',
 };
 const statusOptions = ['active', 'suspended'];
@@ -36,7 +34,10 @@ function displayDateTime(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
 
-function statusLabel(status) {
+function statusLabel(status, registrationReviewStatus) {
+  if (registrationReviewStatus === 'pending') return translate('adminUserRegistrationPendingReview');
+  if (registrationReviewStatus === 'approved') return translate('adminUserRegistrationApproved');
+  if (registrationReviewStatus === 'rejected') return translate('adminUserRegistrationRejected');
   if (status === 'pending') return translate('adminUserStatusInvited');
   return translate(`adminUserStatus${status.charAt(0).toUpperCase()}${status.slice(1)}`);
 }
@@ -85,8 +86,21 @@ function AvatarBadge({ user }) {
   }, initials);
 }
 
-function UserRowActions({ user, busy, currentAdminId, onView, onEdit, onChangeRole, onSuspend, onActivate, onResetPassword, onDelete }) {
+function UserRowActions({
+  user,
+  busy,
+  currentAdminId,
+  onView,
+  onEdit,
+  onChangeRole,
+  onSuspend,
+  onResetPassword,
+  onDelete,
+  onReviewRegistration,
+}) {
   const isAdmin = user.roles?.toLowerCase().includes('admin');
+  const pendingRegistration = user.registration_review_status === 'pending';
+  const rejectedRegistration = user.registration_review_status === 'rejected';
   return React.createElement('div', { className: 'um-row-actions' },
     React.createElement('button', {
       type: 'button', title: translate('adminUserViewDetails'),
@@ -103,12 +117,28 @@ function UserRowActions({ user, busy, currentAdminId, onView, onEdit, onChangeRo
       'aria-label': `Change role for ${user.full_name}`, disabled: busy || isAdmin,
       onClick: () => onChangeRole(user)
     }, React.createElement(Shield, { size: 15 })),
-    user.status === 'pending' && React.createElement('button', {
+    user.status === 'pending' && !user.registration_review_status && React.createElement('button', {
       type: 'button', title: 'Resend invitation',
       'aria-label': `Resend invitation for ${user.full_name}`, disabled: busy,
       onClick: () => onSuspend(user)
     }, React.createElement(Mail, { size: 15 })),
-    React.createElement('button', {
+    pendingRegistration && React.createElement(React.Fragment, null,
+      React.createElement('button', {
+        type: 'button',
+        title: translate('adminUserApproveRegistration'),
+        'aria-label': `${translate('adminUserApproveRegistration')} ${user.full_name}`,
+        disabled: busy,
+        onClick: () => onReviewRegistration(user, 'approved'),
+      }, React.createElement(Check, { size: 15 })),
+      React.createElement('button', {
+        type: 'button',
+        title: translate('adminUserRejectRegistration'),
+        'aria-label': `${translate('adminUserRejectRegistration')} ${user.full_name}`,
+        disabled: busy,
+        onClick: () => onReviewRegistration(user, 'rejected'),
+      }, React.createElement(X, { size: 15 })),
+    ),
+    !pendingRegistration && !rejectedRegistration && React.createElement('button', {
       type: 'button',
       title: user.status === 'suspended' ? 'Reactivate account' : 'Deactivate account',
       'aria-label': `${user.status === 'suspended' ? 'Reactivate' : 'Deactivate'} account ${user.full_name}`,
@@ -234,7 +264,9 @@ function UserDetailsModal({
           React.createElement('strong', null, displayRoles(user?.roles || role))),
         React.createElement('div', null,
           React.createElement('span', null, translate('adminUserAccountStatus')),
-          React.createElement('strong', null, user?.status ? statusLabel(user.status) : '—')),
+          React.createElement('strong', null, user?.status
+            ? statusLabel(user.status, user.registration_review_status)
+            : '—')),
         React.createElement('div', null,
           React.createElement('span', null, translate('adminUserRegistered')),
           React.createElement('strong', null, displayDateTime(user?.created_at))),
@@ -289,11 +321,9 @@ function UserModal({
   form,
   formErrors,
   roles,
-  categories,
   rolesLoading,
   rolesError,
   loadRoles,
-  categoriesLoading,
   busy,
   uploadProgress,
   showPassword,
@@ -311,9 +341,6 @@ function UserModal({
   const mountedRef = useRef(true);
   const [cameraStream, setCameraStream] = useState(null);
   const photoPreview = form._profilePhotoPreview || '';
-  const selectedRoleName = String(
-    roles.find((role) => String(role.id) === String(form.role_id))?.name || '',
-  ).toLowerCase();
   useEffect(() => () => {
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
   }, []);
@@ -631,26 +658,6 @@ function UserModal({
           formField('fid_number', `${translate('adminUserFidNumber')} (${translate('adminUserOptional')})`, {
             maxLength: 120,
           }),
-          selectedRoleName === 'provider' && React.createElement(React.Fragment, null,
-              formField('business_name', translate('adminUserBusinessName'), { required: true, maxLength: 160 }),
-            React.createElement('label', { className: 'um-form-field' },
-                React.createElement('span', null, translate('adminUserServiceCategory')),
-              React.createElement('span', { className: 'um-select-wrap' },
-                React.createElement('select', {
-                  name: 'category_id',
-                  value: form.category_id,
-                  disabled: categoriesLoading,
-                    required: true,
-                  onChange: (event) => updateForm('category_id', event.target.value),
-                },
-                  React.createElement('option', { value: '' }, categoriesLoading ? translate('adminUserLoadingCategories') : translate('adminUserChooseCategory')),
-                  categories.map((category) => React.createElement('option', { key: category.id, value: category.id }, category.name)),
-                ),
-                React.createElement(ChevronDown, { size: 16, 'aria-hidden': true }),
-              ),
-              formErrors.category_id && React.createElement('small', { className: 'um-field-error' }, formErrors.category_id),
-            ),
-          ),
         ),
         React.createElement('div', { className: 'um-modal-actions' },
           React.createElement('button', {
@@ -759,6 +766,7 @@ function AdminUserManagement(props) {
   const initialFilters = {
     q: initialQueryText,
     status: initialQuery.status,
+    registrationReviewStatus: initialQuery.registrationReviewStatus,
     role: initialQuery.role,
     dateFrom: initialQuery.dateFrom,
     dateTo: initialQuery.dateTo,
@@ -770,8 +778,6 @@ function AdminUserManagement(props) {
   const [roles, setRoles] = useState([]);
   const [rolesLoading, setRolesLoading] = useState(true);
   const [rolesError, setRolesError] = useState('');
-  const [categories, setCategories] = useState([]);
-  const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [filterRoles, setFilterRoles] = useState([]);
   const [pagination, setPagination] = useState({ ...initialPagination, total: initialUsers?.length ?? 0 });
   const [summary, setSummary] = useState({ totalUsers: 0, activeUsers: 0, suspendedUsers: 0, newThisMonth: 0 });
@@ -868,16 +874,6 @@ function AdminUserManagement(props) {
 
   useEffect(() => {
     loadRoles();
-    apiClient.get('/admin/categories', { params: { pageSize: 100, status: 'active' } })
-      .then((response) => {
-        const payload = response && response.data ? response.data : null;
-        const allCategories = Array.isArray(payload && payload.data)
-          ? payload.data
-          : (Array.isArray(payload) ? payload : []);
-        setCategories(allCategories);
-      })
-      .catch((issue) => setError((current) => current || issue.message || translate('adminUserCategoriesLoadFailed')))
-      .finally(() => setCategoriesLoading(false));
   }, [loadRoles]);
 
   useEffect(() => {
@@ -970,7 +966,7 @@ function AdminUserManagement(props) {
     setCreatedDigitalId('');
     if (modal.type === 'create') {
       const allowedRoleIds = roles.map((role) => role.id);
-      const validationErrors = validateCreateUserForm(form, translate, allowedRoleIds, roles);
+      const validationErrors = validateCreateUserForm(form, translate, allowedRoleIds);
       setFormErrors(validationErrors);
       if (Object.keys(validationErrors).length) return;
     }
@@ -985,15 +981,6 @@ function AdminUserManagement(props) {
       );
       const basePayload = { ...formPayload, phone: form.phone.trim() || null };
       if (modal.type === 'create') {
-        const selectedRoleName = String(roles.find((role) => String(role.id) === String(basePayload.role_id))?.name || '').toLowerCase();
-        if (selectedRoleName === 'provider') {
-          if (!basePayload.business_name) delete basePayload.business_name;
-          if (basePayload.category_id) basePayload.category_id = Number(basePayload.category_id);
-          else delete basePayload.category_id;
-        } else {
-          delete basePayload.business_name;
-          delete basePayload.category_id;
-        }
         let payload = basePayload;
         const requestOptions = {};
         if (photoFile) {
@@ -1014,8 +1001,6 @@ function AdminUserManagement(props) {
         delete basePayload.username;
         delete basePayload.email;
         delete basePayload.role_id;
-        delete basePayload.business_name;
-        delete basePayload.category_id;
         delete basePayload.password;
         delete basePayload.confirm_password;
         delete basePayload.fid_number;
@@ -1082,6 +1067,27 @@ function AdminUserManagement(props) {
       await loadUsers(pagination.page, filters, pagination.pageSize);
     } catch (issue) {
       setError(issue.message || 'The account change could not be completed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewRegistration(user, decision) {
+    const confirmation = decision === 'approved'
+      ? translate('adminUserApproveRegistrationConfirm')
+      : translate('adminUserRejectRegistrationConfirm');
+    if (!window.confirm(`${confirmation} ${user.full_name || user.email}?`)) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiClient.patch(`/admin/users/${user.id}/registration-review`, { decision });
+      setNotice(translate(decision === 'approved'
+        ? 'adminUserRegistrationApproved'
+        : 'adminUserRegistrationRejected'));
+      await loadUsers(pagination.page, filters, pagination.pageSize);
+    } catch (issue) {
+      setError(issue.message || translate('adminUserRegistrationReviewFailed'));
     } finally {
       setBusy(false);
     }
@@ -1249,7 +1255,9 @@ function AdminUserManagement(props) {
       React.createElement('td', null, user.phone || '—'),
       React.createElement('td', null, React.createElement('code', null, user.last_login_at ? displayDateTime(user.last_login_at) : '—')),
       React.createElement('td', null, displayRoles(user.roles) || 'Unassigned'),
-      React.createElement('td', null, React.createElement('span', { className: `pill ${user.status}` }, statusLabel(user.status))),
+      React.createElement('td', null, React.createElement('span', {
+        className: `pill ${user.registration_review_status || user.status}`,
+      }, statusLabel(user.status, user.registration_review_status))),
       React.createElement('td', null, displayDate(user.created_at)),
       React.createElement('td', null, Number(user.bookings_count || 0)),
       React.createElement('td', null,
@@ -1265,6 +1273,7 @@ function AdminUserManagement(props) {
     onSuspend: startStatusChange,
     onResetPassword: initiatePasswordReset,
     onDelete: openDeleteConfirmation,
+    onReviewRegistration: reviewRegistration,
   }));
 
   function renderNoContent() {
@@ -1398,6 +1407,19 @@ function AdminUserManagement(props) {
         )
       ),
       React.createElement('label', { className: 'um-filter' },
+        React.createElement('span', null, translate('adminUserRegistrationReviewFilter')),
+        React.createElement('select', {
+          value: filters.registrationReviewStatus,
+          onChange: (e) => changeFilter('registrationReviewStatus', e.target.value)
+        },
+          React.createElement('option', { value: '' }, translate('adminUserAllRegistrationReviews')),
+          ['pending', 'approved', 'rejected'].map((status) => React.createElement('option', {
+            key: status,
+            value: status,
+          }, translate(`adminUserRegistration${status.charAt(0).toUpperCase()}${status.slice(1)}`)))
+        )
+      ),
+      React.createElement('label', { className: 'um-filter' },
         React.createElement('span', null, translate('adminUserRegisteredFrom')),
         React.createElement('input', {
           type: 'date', value: filters.dateFrom,
@@ -1507,9 +1529,7 @@ function AdminUserManagement(props) {
       roles,
       rolesError,
       loadRoles,
-      categories,
       rolesLoading,
-      categoriesLoading,
       busy,
       uploadProgress,
       showPassword,

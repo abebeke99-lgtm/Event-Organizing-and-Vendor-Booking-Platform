@@ -16,16 +16,19 @@ const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'ut
 const overviewSource = await readFile(new URL('../src/AdminDashboardOverview.jsx', import.meta.url), 'utf8');
 const stylesSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const menuSource = appSource.slice(appSource.indexOf('const menuGroups = ['), appSource.indexOf('const menu ='));
+const sidebarSource = appSource.slice(appSource.indexOf('function Sidebar('), appSource.indexOf('const DashboardSidebar = Sidebar;'));
+const dashboardHeaderSource = appSource.slice(appSource.indexOf('function Navbar('), appSource.indexOf('const DashboardHeader = Navbar;'));
 
 test('administrator sidebar matches the requested sections without duplicate account actions', () => {
   const entries = [...menuSource.matchAll(/\['([^']+)',\s*'([^']+)'/g)];
   const slugs = entries.map(([, slug]) => slug);
   const expectedMainMenu = [
-    'overview', 'homepage-content', 'posts', 'users', 'vendors', 'vendor-verification',
+    'overview', 'homepage-content', 'users', 'vendors', 'vendor-verification',
     'categories', 'events', 'bookings', 'payments', 'refunds', 'reports',
     'notifications', 'messages', 'settings', 'audit-logs',
   ];
   assert.match(menuSource, /id: 'main-menu',\s+label: 'nav\.admin\.mainMenu'/);
+  assert.doesNotMatch(menuSource, /\['posts',\s*'nav\.admin\.posts'/);
   assert.doesNotMatch(menuSource, /id: 'system-management'/);
   assert.deepEqual(slugs, expectedMainMenu);
   assert.equal(new Set(slugs).size, slugs.length);
@@ -44,10 +47,16 @@ test('administrator sidebar matches the requested sections without duplicate acc
   assert.match(appSource, /admin-sidebar-account/);
   assert.match(appSource, /admin-sidebar-profile/);
   assert.match(appSource, /admin-sidebar-logout/);
-  assert.match(appSource, /className="sidebar-collapse-toggle"/);
-  assert.match(appSource, /aria-label=\{translate\(collapsed \? 'nav\.admin\.expandSidebar' : 'nav\.admin\.collapseSidebar', language\)\}/);
+  assert.doesNotMatch(sidebarSource, /sidebar-collapse-toggle|\bonToggle\b/);
+  assert.doesNotMatch(stylesSource, /sidebar-collapse-toggle/);
+  assert.equal((dashboardHeaderSource.match(/className="icon-button dashboard-sidebar-toggle"/g) || []).length, 1);
+  assert.match(dashboardHeaderSource, /onClick=\{onToggleSidebar\}/);
+  assert.match(dashboardHeaderSource, /aria-expanded=\{sidebarExpanded\}/);
+  assert.match(dashboardHeaderSource, /aria-label=\{translate\(sidebarExpanded \? 'nav\.admin\.collapseSidebar' : 'nav\.admin\.expandSidebar', language\)\}/);
   assert.match(appSource, /const shouldExpand = expandedGroups\[group\.id\] === false/);
   assert.match(appSource, /const isExpanded = expandedGroups\[group\.id\] !== false/);
+  assert.match(sidebarSource, /aria-expanded=\{isExpanded\}/);
+  assert.doesNotMatch(sidebarSource, /nav-group-indicator|isExpanded \? '−' : '\+'/);
   assert.match(appSource, /setExpandedGroups\(\(current\) => \(\{ \.\.\.current, \[group\.id\]: shouldExpand \}\)\)/);
   assert.match(appSource, /onNavigate\(id\)/);
   assert.match(appSource, /onClick=\{onLogout\}/);
@@ -59,7 +68,7 @@ test('administrator sidebar matches the requested sections without duplicate acc
   }
 });
 
-test('administrators see all 17 requested sections while limited roles retain permission filtering', () => {
+test('administrator sidebar omits posts while other sections retain permission filtering', () => {
   const entries = [...menuSource.matchAll(/\['([^']+)',\s*'([^']+)'/g)]
     .map(([, slug, label]) => [slug, label]);
   const fullAdmin = {
@@ -74,8 +83,8 @@ test('administrators see all 17 requested sections while limited roles retain pe
   const adminItems = filterAdminMenuItems(entries, fullAdmin);
   const limitedItems = filterAdminMenuItems(entries, limitedAdmin);
 
-  assert.equal(adminItems.length + Number(hasAdminPermission(fullAdmin, 'profile.view')), 17);
-  assert.deepEqual(limitedItems.map(([slug]) => slug), ['overview', 'homepage-content', 'posts']);
+  assert.equal(adminItems.length + Number(hasAdminPermission(fullAdmin, 'profile.view')), 16);
+  assert.deepEqual(limitedItems.map(([slug]) => slug), ['overview', 'homepage-content']);
   assert.ok(limitedItems.length < adminItems.length);
 });
 
@@ -103,10 +112,20 @@ test('administrator renders one sidebar without a duplicate collapsed navigation
 
 test('administrator sidebar supports expanded, collapsed, and mobile overlay states', () => {
   assert.match(appSource, /useState\(\(\) => Object\.fromEntries\(groups\.map\(\(group\) => \[group\.id, group\.id === activeGroupId\]\)\)\)/);
-  assert.match(appSource, /aria-expanded=\{!collapsed\}/);
+  assert.match(dashboardHeaderSource, /aria-expanded=\{sidebarExpanded\}/);
   assert.match(appSource, /const shouldExpand = expandedGroups\[group\.id\] === false/);
   assert.match(stylesSource, /\.dashboard-admin-shell\.sidebar-collapsed \.nav-item span:not\(\.nav-dot\)\{display:none\}/);
+  assert.match(stylesSource, /\.dashboard-admin-shell\.sidebar-collapsed \.main-area,[\s\S]*?\.dashboard-role-shell\.sidebar-collapsed \.main-area\{margin-left:76px\}/);
   assert.match(stylesSource, /@media\(max-width:760px\)[\s\S]*\.dashboard-admin-shell \.sidebar\.open,[\s\S]*\.dashboard-role-shell \.sidebar\.open\{transform:translateX\(0\)\}/);
+  assert.match(stylesSource, /@media\(max-width:760px\)[\s\S]*\.dashboard-role-shell \.main-area,[\s\S]*?\.dashboard-admin-shell\.sidebar-collapsed \.main-area\{margin-left:0\}/);
+});
+
+test('all dashboard roles share the single header toggle', () => {
+  assert.equal((appSource.match(/<DashboardHeader\b/g) || []).length, 3);
+  assert.equal((appSource.match(/onToggleSidebar=\{toggleSidebar\}/g) || []).length, 2);
+  assert.equal((appSource.match(/onToggleSidebar=\{toggleAdminSidebar\}/g) || []).length, 1);
+  assert.equal((appSource.match(/className="icon-button dashboard-sidebar-toggle"/g) || []).length, 1);
+  assert.match(stylesSource, /\.dashboard-sidebar-toggle\{width:40px;height:40px;flex:0 0 40px;display:grid/);
 });
 
 test('system settings keeps its own route instead of opening account preferences', () => {

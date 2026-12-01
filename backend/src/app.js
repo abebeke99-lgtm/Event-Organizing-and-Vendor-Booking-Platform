@@ -282,6 +282,7 @@ export function createApp({
   const postRouters = createPostRouters({ database: normalizedDatabase });
   app.use('/api/public', postRouters.publicRouter);
   app.use('/api/customer/posts', requirePlatformRole('customer'), postRouters.customerRouter);
+  app.use('/api/provider', requirePlatformRole('provider'), postRouters.providerRouter);
   const homepageContentRouters = createPostgresHomepageContentRouters({ database: normalizedDatabase });
   app.use('/api', homepageContentRouters.publicRouter);
   app.use('/api', requirePlatformAvailable, createPostgresMarketplaceRouter({ database: normalizedDatabase }));

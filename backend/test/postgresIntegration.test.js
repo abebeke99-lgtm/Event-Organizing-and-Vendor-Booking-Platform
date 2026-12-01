@@ -179,24 +179,10 @@ test('Neon PostgreSQL registration, login, session, and logout use persisted aut
   const database = createPostgresDatabase(environment);
   const email = `pg-auth-${randomUUID()}@example.invalid`;
   const phone = `+2519${Date.now().toString().slice(-8)}`;
-  const verificationCodes = new Map();
   const app = createApp({
     database: database.runtimeAdapter,
     databaseDialect: 'postgres',
-    accountVerificationEmailConfiguration: {
-      host: 'smtp.example.test',
-      port: 587,
-      secure: false,
-      user: 'integration-test-user',
-      password: 'integration-test-only',
-      from: 'EventHub <no-reply@example.test>',
-    },
-    accountVerificationEmailSender: async ({ email: recipient, otp }) => {
-      verificationCodes.set(recipient.toLowerCase(), otp);
-    },
-    verificationOtpGenerator: () => '123456',
-    verificationOtpHmacSecret: 'neon-integration-verification-secret-32-bytes-minimum',
-    verificationOtpExpiryMinutes: '10',
+    accountVerificationEmailConfiguration: {},
   });
   const server = app.listen(0, '127.0.0.1');
 
@@ -221,29 +207,33 @@ test('Neon PostgreSQL registration, login, session, and logout use persisted aut
         email,
         phone,
         password: 'NeonPass12345',
+        confirmPassword: 'NeonPass12345',
         accountType: 'Customer',
         acceptedTerms: true,
       }),
     });
     const registered = await registerResponse.json();
     assert.equal(registerResponse.status, 202, JSON.stringify(registered));
-    assert.equal(registered.data.verificationRequired, true);
-    assert.equal(registered.data.email, email);
+    assert.deepEqual(registered.data, {
+      registrationPending: true,
+      status: 'pending',
+      registrationReviewStatus: 'pending',
+      role: 'customer',
+    });
     const pendingUser = await database.runtimeAdapter.query(
-      'SELECT id, email_verified FROM users WHERE email = $1',
+      'SELECT id, status, email_verified, registration_review_status FROM users WHERE email = $1',
       [email],
     );
     assert.equal(pendingUser.rowCount, 1);
+    assert.equal(pendingUser.rows[0].status, 'pending');
     assert.equal(pendingUser.rows[0].email_verified, false);
-    const verificationResponse = await fetchWithTimeout(`${baseUrl}/api/platform/account/verification/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, code: verificationCodes.get(email) }),
-    });
-    assert.equal(verificationResponse.status, 200);
-    const verified = await verificationResponse.json();
-    assert.equal(verified.data.user.role, 'customer');
-    assert.equal(verified.data.user.email, email);
+    assert.equal(pendingUser.rows[0].registration_review_status, 'pending');
+    await database.runtimeAdapter.query(
+      `UPDATE users
+       SET status = 'active', registration_review_status = 'approved', registration_reviewed_at = NOW()
+       WHERE id = $1`,
+      [pendingUser.rows[0].id],
+    );
 
     const userResult = await database.runtimeAdapter.query(
       `SELECT u.id, u.password_hash, u.preferred_language, r.name AS role
@@ -343,7 +333,7 @@ test('Neon PostgreSQL registration, login, session, and logout use persisted aut
     assert.deepEqual(await afterLogout.json(), { message: 'Unauthorized' });
     assert.match(afterLogout.headers.get('set-cookie') || '', /^platform_session=;/);
 
-    console.log('Neon PostgreSQL auth integration verified: registration, bcrypt, role assignment, invalid/valid login, session lookup/expiry/logout, customer/vendor/admin authorization.');
+    console.log('Neon PostgreSQL auth integration verified: SMTP-independent registration, admin-approved access, bcrypt, role assignment, invalid/valid login, session lookup/expiry/logout, and customer/vendor/admin authorization.');
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());

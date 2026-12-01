@@ -28,7 +28,7 @@ const PROVIDER_PERMISSION_SET = Object.freeze([
   'services.view', 'services.create', 'services.edit', 'services.publish', 'services.manage_own',
   'quotes.manage_own', 'payments.view_own', 'reviews.view_own',
   'favorites.manage_own', 'profile.view', 'profile.edit',
-  'notifications.view_own', 'messages.view', 'messages.send',
+  'notifications.view_own', 'messages.view', 'messages.send', 'posts.manage_own',
 ]);
 
 const CUSTOMER_PERMISSION_SET = Object.freeze([

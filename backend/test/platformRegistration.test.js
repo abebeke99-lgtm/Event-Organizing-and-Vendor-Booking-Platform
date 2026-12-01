@@ -1,106 +1,104 @@
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import { after, before, test } from 'node:test';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 
 function createDatabase() {
   const usersByEmail = new Map();
-  const sessionsByHash = new Map();
+  const usersByPhone = new Map();
   const roleAssignments = [];
   const audits = [];
-  const vendorProfiles = [];
   const roleIds = { customer: 3, provider: 4 };
   const roleNames = { 3: 'customer', 4: 'provider' };
   let nextUserId = 10;
 
-  async function execute(sql, values = []) {
-    if (sql.includes('FROM system_settings')) {
-      const settings = values.flatMap((key) => {
-        if (key === 'public_registration_enabled') {
-          return [{ setting_key: key, setting_value: 'true' }];
-        }
-        if (key === 'notify_admin_user_registrations') {
-          return [{ setting_key: key, setting_value: 'false' }];
-        }
-        return [];
-      });
-      return [settings, []];
+  async function query(sql, values = []) {
+    if (sql.includes('FROM system_settings') && sql.includes('setting_key = ANY')) {
+      return {
+        rows: values[0].includes('public_registration_enabled')
+          ? [{ setting_key: 'public_registration_enabled', setting_value: 'true' }]
+          : [],
+      };
     }
-    if (sql.includes('SELECT id FROM users') && sql.includes('WHERE LOWER(email) = LOWER(')) {
-      const user = usersByEmail.get(String(values[0]).toLowerCase());
-      return [user ? [{ id: user.id }] : [], []];
+    if (sql.includes("setting_key = 'notify_admin_user_registrations'")) {
+      return { rows: [{ setting_value: 'false' }] };
     }
-    if (sql.includes('SELECT id FROM roles') && sql.includes('WHERE LOWER(name) =')) {
-      return [[{ id: roleIds[values[0]] }], []];
+    if (sql.includes('AS email_exists') && sql.includes('AS phone_exists')) {
+      return {
+        rows: [{
+          email_exists: usersByEmail.has(String(values[0]).toLowerCase()),
+          phone_exists: usersByPhone.has(values[1]),
+        }],
+      };
+    }
+    if (sql.includes('SELECT id FROM roles')) {
+      return { rows: [{ id: roleIds[values[0]] }] };
     }
     if (sql.startsWith('INSERT INTO users')) {
       const [fullName, email, phone, passwordHash, preferredLanguage] = values;
-      const id = nextUserId++;
-      const user = { id, full_name: fullName, email, phone, password_hash: passwordHash, preferred_language: preferredLanguage, status: 'active' };
-      usersByEmail.set(email ? email.toLowerCase() : phone, user);
-      return [[{ id }], []];
+      const user = {
+        id: nextUserId++,
+        full_name: fullName,
+        email,
+        phone,
+        password_hash: passwordHash,
+        preferred_language: preferredLanguage,
+        status: 'pending',
+        email_verified: false,
+        registration_review_status: 'pending',
+      };
+      usersByEmail.set(email.toLowerCase(), user);
+      usersByPhone.set(phone, user);
+      return { rows: [{ id: user.id }] };
     }
     if (sql.startsWith('INSERT INTO user_roles')) {
       roleAssignments.push({ userId: values[0], roleId: values[1] });
-      return [{ affectedRows: 1 }, []];
-    }
-    if (sql.startsWith('INSERT INTO vendor_profiles')) {
-      vendorProfiles.push({ userId: values[0], businessName: values[1] });
-      return [{ affectedRows: 1 }, []];
-    }
-    if (sql.startsWith('INSERT INTO user_sessions')) {
-      sessionsByHash.set(values[0], values[1]);
-      return [{ insertId: 1, affectedRows: 1 }, []];
+      return { rows: [] };
     }
     if (sql.startsWith('INSERT INTO audit_logs')) {
       audits.push(values);
-      return [{ insertId: audits.length, affectedRows: 1 }, []];
+      return { rows: [] };
     }
-    if (sql.includes('FROM user_sessions s')) {
-      const userId = sessionsByHash.get(values[0]);
-      const user = [...usersByEmail.values()].find((candidate) => candidate.id === userId);
+    if (sql.includes('WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1')) {
+      const user = usersByEmail.get(String(values[0]).toLowerCase());
       const assignment = user && roleAssignments.find((item) => item.userId === user.id);
-      return [user ? [{
-        id: user.id,
-        full_name: user.full_name,
-        email: user.email,
-        phone: user.phone,
-        preferred_language: user.preferred_language,
-        status: user.status,
-        role: roleNames[assignment?.roleId] || 'customer',
-        permission_keys: '',
-      }] : [], []];
+      return {
+        rows: user ? [{
+          ...user,
+          role: roleNames[assignment?.roleId],
+          is_admin: false,
+          role_is_active: true,
+          permission_keys: [],
+        }] : [],
+      };
     }
-    if (sql.startsWith('SELECT')) return [[], []];
-    return [{ affectedRows: 1 }, []];
+    return { rows: [] };
   }
 
   return {
+    dialect: 'postgres',
     usersByEmail,
+    usersByPhone,
     roleAssignments,
     audits,
-    vendorProfiles,
-    roleIds,
-    async execute(...args) { return execute(...args); },
-    async query() { return [[], []]; },
-    async getConnection() {
-      return {
-        execute,
-        async beginTransaction() {},
-        async commit() {},
-        async rollback() {},
-        release() {},
-      };
+    query,
+    async inTransaction(work) {
+      return work(this);
     },
   };
 }
 
 const database = createDatabase();
+let emailSenderCalls = 0;
+let otpGeneratorCalls = 0;
 const app = createApp({
   database,
+  databaseDialect: 'postgres',
   accountVerificationEmailConfiguration: {},
+  accountVerificationEmailSender: async () => { emailSenderCalls += 1; },
+  verificationOtpGenerator: () => { otpGeneratorCalls += 1; return '123456'; },
   verificationOtpHmacSecret: 'registration-test-secret',
-  verificationOtpExpiryMinutes: 10,
 });
 const server = app.listen(0, '127.0.0.1');
 let baseUrl;
@@ -118,71 +116,120 @@ after(async () => {
 });
 
 function register(body, headers = {}) {
+  const { omitConfirmation, ...fields } = body;
+  const payload = {
+    phone: '0986481821',
+    acceptedTerms: true,
+    ...fields,
+    ...(omitConfirmation ? {} : { confirmPassword: fields.confirmPassword ?? fields.password }),
+  };
   return fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify({
-      phone: '0986481821',
-      acceptedTerms: true,
-      ...body,
-    }),
+    body: JSON.stringify(payload),
   });
 }
 
-for (const [accountType, email, phone, ip] of [
-  ['Customer', 'customer@example.test', '0986481821', '198.51.100.10'],
-  ['Provider', 'provider@example.test', '0986481822', '198.51.100.11'],
-]) {
-  test(`${accountType.toLowerCase()} registration fails closed when SMTP is not configured`, async () => {
+test('Customer and Provider registration persist pending accounts without SMTP or OTP', async () => {
+  for (const [accountType, email, phone, ip] of [
+    ['customer', 'customer@example.test', '0986481821', '198.51.100.10'],
+    ['provider', 'provider@example.test', '0986481822', '198.51.100.11'],
+  ]) {
+    const password = 'StrongPass123!';
     const response = await register({
       fullName: `${accountType} Signup`,
       email,
       phone,
-      password: 'StrongPass123!',
+      password,
       accountType,
     }, { 'X-Forwarded-For': ip });
     const body = await response.json();
 
-    assert.equal(response.status, 503, JSON.stringify(body));
-    assert.equal(body.code, 'EMAIL_VERIFICATION_UNAVAILABLE');
-    assert.match(body.message, /administrator/i);
-    assert.ok(body.missingConfiguration.includes('SMTP_HOST'));
+    assert.equal(response.status, 202, JSON.stringify(body));
+    assert.deepEqual(body.data, {
+      registrationPending: true,
+      status: 'pending',
+      registrationReviewStatus: 'pending',
+      role: accountType,
+    });
     assert.equal(response.headers.get('set-cookie'), null);
-    assert.equal(database.usersByEmail.size, 0);
-    assert.equal(database.roleAssignments.length, 0);
-    assert.equal(database.audits.length, 0);
-  });
-}
+    const user = database.usersByEmail.get(email);
+    assert.equal(user.status, 'pending');
+    assert.equal(user.email_verified, false);
+    assert.equal(user.registration_review_status, 'pending');
+    assert.equal(await bcrypt.compare(password, user.password_hash), true);
+    assert.equal(database.roleAssignments.at(-1).roleId, accountType === 'customer' ? 3 : 4);
+  }
 
-test('public registration rejects missing terms, weak passwords, and unaccepted fields', async () => {
+  assert.equal(emailSenderCalls, 0);
+  assert.equal(otpGeneratorCalls, 0);
+  assert.equal(database.audits.length, 2);
+});
+
+test('pending registrations cannot sign in before administrator approval', async () => {
+  const email = 'pending-login@example.test';
+  const password = 'StrongPass123!';
+  const response = await register({
+    fullName: 'Pending Login',
+    email,
+    phone: '0986481823',
+    password,
+  }, { 'X-Forwarded-For': '198.51.100.12' });
+  assert.equal(response.status, 202);
+
+  const login = await fetch(`${baseUrl}/api/platform/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.13' },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(login.status, 403);
+  assert.match((await login.json()).message, /pending administrator approval/i);
+  assert.equal(login.headers.get('set-cookie'), null);
+});
+
+test('registration rejects duplicate email and phone values', async () => {
+  const emailResponse = await register({
+    fullName: 'Duplicate Email',
+    email: 'customer@example.test',
+    phone: '0986481824',
+    password: 'StrongPass123!',
+  }, { 'X-Forwarded-For': '198.51.100.14' });
+  assert.equal(emailResponse.status, 409);
+  assert.equal((await emailResponse.json()).field, 'email');
+
+  const phoneResponse = await register({
+    fullName: 'Duplicate Phone',
+    email: 'another@example.test',
+    phone: '0986481821',
+    password: 'StrongPass123!',
+  }, { 'X-Forwarded-For': '198.51.100.15' });
+  assert.equal(phoneResponse.status, 409);
+  assert.equal((await phoneResponse.json()).field, 'phone');
+});
+
+test('registration rejects missing confirmation, mismatched passwords, weak credentials, and invalid input', async () => {
   const base = {
     fullName: 'Invalid Registration',
     email: 'invalid@example.test',
-    phone: '0986481821',
-    accountType: 'Customer',
-    password: 'NoNumber',
+    phone: '0986481830',
+    accountType: 'customer',
+    password: 'StrongPass123!',
     acceptedTerms: true,
   };
   const cases = [
-    { ...base, password: 'StrongPass123!', acceptedTerms: false },
-    { ...base, password: 'NoNumber' },
-    { ...base, password: 'StrongPass123!', unexpected_field: 'should_not_be_accepted' },
+    { ...base, omitConfirmation: true },
+    { ...base, confirmPassword: 'DifferentPass123!' },
+    { ...base, password: 'NoNumber', confirmPassword: 'NoNumber' },
+    { ...base, email: 'not-an-email' },
+    { ...base, phone: '12345' },
+    { ...base, acceptedTerms: false },
+    { ...base, accountType: 'admin' },
+    { ...base, unexpected_field: true },
   ];
+
   for (const [index, body] of cases.entries()) {
     const response = await register(body, { 'X-Forwarded-For': `198.51.100.${30 + index}` });
-    assert.equal(response.status, 400);
-    assert.equal(typeof (await response.json()).error, 'string');
+    assert.equal(response.status, 400, JSON.stringify(await response.json()));
   }
-});
-
-test('public registration rejects unsupported account roles', async () => {
-  const response = await register({
-    fullName: 'Self Registered Admin',
-    email: 'admin@example.test',
-    password: 'StrongPass123!',
-    accountType: 'Admin',
-  }, { 'X-Forwarded-For': '198.51.100.40' });
-
-  assert.equal(response.status, 400);
-  assert.equal(database.usersByEmail.size, 0);
+  assert.equal(database.usersByEmail.has('invalid@example.test'), false);
 });

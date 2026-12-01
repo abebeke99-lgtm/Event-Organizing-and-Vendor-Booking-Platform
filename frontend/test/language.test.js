@@ -72,8 +72,8 @@ test('social login labels and authentication feedback are localized', () => {
       'የMicrosoft መግቢያ በአሁኑ ጊዜ አይገኝም። እባክዎ ኢሜይልና የይለፍ ቃል ይጠቀሙ።'],
   );
   assert.equal(translate('oauthAccountLinkRequired', 'en').includes('password'), true);
-  assert.equal(translate('registrationSuccess', 'en'), 'Account created successfully. Please sign in.');
-  assert.equal(translate('registrationSuccess', 'am'), 'መለያው በተሳካ ሁኔታ ተፈጥሯል። እባክዎ ይግቡ።');
+  assert.match(translate('registrationSuccess', 'en'), /administrator approval/i);
+  assert.match(translate('registrationSuccess', 'am'), /ማጽደቅ/);
   assert.equal(translateText('No account found. Please create an account first.', 'am'),
     'መለያ አልተገኘም። እባክዎ መጀመሪያ መለያ ይፍጠሩ።');
   assert.equal(translateText('መለያ አልተገኘም። እባክዎ መጀመሪያ መለያ ይፍጠሩ።', 'en'),

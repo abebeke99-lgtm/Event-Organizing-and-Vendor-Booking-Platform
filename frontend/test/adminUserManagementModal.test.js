@@ -14,11 +14,11 @@ test('create-user form includes credentials and optional FID without username or
   assert.match(createForm, /adminUserPassword/);
   assert.match(createForm, /adminUserConfirmPassword/);
   assert.match(createForm, /adminUserFidNumber/);
+  assert.match(createForm, /adminUserRole/);
   assert.doesNotMatch(createForm, /username|um-digital-id-field|adminUserDigitalIdGenerated/);
+  assert.doesNotMatch(createForm, /adminUserBusinessName|adminUserServiceCategory|business_name|category_id/);
   assert.match(createForm, /showPassword \? 'text' : 'password'/);
   assert.match(createForm, /adminUserCreateAccount/);
-  assert.match(createForm, /adminUserServiceCategory/);
-  assert.match(createForm, /adminUserBusinessName/);
   assert.match(createForm, /adminUserCancel/);
   assert.match(createForm, /maxLength: 160/);
   assert.match(createForm, /maxLength: 254/);
@@ -63,8 +63,6 @@ test('create-account modal uses responsive grid styles and translated role/loadi
 test('create-account and invitation-management messages are localized in English and Amharic', () => {
   for (const key of [
     'adminUserCreateAccount',
-    'adminUserBusinessName',
-    'adminUserServiceCategory',
     'adminUserPassword',
     'adminUserConfirmPassword',
     'adminUserDigitalId',

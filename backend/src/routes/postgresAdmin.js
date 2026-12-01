@@ -45,6 +45,7 @@ const listSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(120).optional(),
   status: z.enum(['active', 'suspended', 'pending']).optional(),
+  registrationReviewStatus: z.enum(['pending', 'approved', 'rejected']).optional(),
   role: z.string().trim().min(1).max(80).optional(),
   dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -889,7 +890,18 @@ export function createPostgresAdminRouter({
   router.get('/users', requirePermission('users.view'), async (req, res, next) => {
     const parsed = listSchema.safeParse(req.query);
     if (!parsed.success) return sendValidationError(res, parsed.error);
-    const { page, pageSize, q, status, role, dateFrom, dateTo, sortBy, sortDirection } = parsed.data;
+    const {
+      page,
+      pageSize,
+      q,
+      status,
+      registrationReviewStatus,
+      role,
+      dateFrom,
+      dateTo,
+      sortBy,
+      sortDirection,
+    } = parsed.data;
     if (!isValidDate(dateFrom) || !isValidDate(dateTo) || (dateFrom && dateTo && dateFrom > dateTo)) {
       return res.status(400).json({ error: 'Registration date range is invalid.' });
     }
@@ -911,6 +923,9 @@ export function createPostgresAdminRouter({
         OR COALESCE(u.fid_number, '') ILIKE ${marker} OR u.id::text = ${idMarker})`);
     }
     if (status) addCondition((parameter) => `u.status = ${parameter}`, status);
+    if (registrationReviewStatus) {
+      addCondition((parameter) => `u.registration_review_status = ${parameter}`, registrationReviewStatus);
+    }
     if (role) {
       values.push(role);
       conditions.push(`EXISTS (
@@ -952,6 +967,7 @@ export function createPostgresAdminRouter({
       const pageValues = [...values, pageSize, (page - 1) * pageSize];
       const rows = await database.query(
         `SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number, u.status, u.created_at, u.last_login_at,
+          u.registration_review_status, u.registration_reviewed_by, u.registration_reviewed_at,
           STRING_AGG(DISTINCT r.name, ', ' ORDER BY r.name) AS roles,
           MIN(r.id) FILTER (WHERE r.is_admin = FALSE) AS role_id,
           (SELECT COUNT(DISTINCT b.id)
@@ -1386,13 +1402,15 @@ export function createPostgresAdminRouter({
       const invitationToken = newSessionToken();
       const invite = await database.inTransaction(async (client) => {
         const result = await client.query(
-          `SELECT u.id, u.full_name, u.email, u.status
+          `SELECT u.id, u.full_name, u.email, u.status, u.registration_review_status
            FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL FOR UPDATE`,
           [id.data],
         );
         const user = result.rows[0];
         if (!user) throw statusError('User not found.', 404);
-        if (user.status !== 'pending') throw statusError('Only invited accounts can receive a new invitation.', 409);
+        if (user.status !== 'pending' || user.registration_review_status !== null) {
+          throw statusError('Only invited accounts can receive a new invitation.', 409);
+        }
         await client.query(
           `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used_at)
            VALUES ($1, $2, $3, NULL)
@@ -1556,11 +1574,17 @@ export function createPostgresAdminRouter({
       await database.inTransaction(async (client) => {
         await client.query('SELECT pg_advisory_xact_lock($1)', [7342720]);
         const targetResult = await client.query(
-          'SELECT id, status FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          'SELECT id, status, registration_review_status FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
           [id.data],
         );
         const target = targetResult.rows[0];
         if (!target) throw statusError('User not found.', 404);
+        if (target.registration_review_status === 'pending') {
+          throw statusError('Use the registration review action to approve or reject this account.', 409);
+        }
+        if (target.registration_review_status === 'rejected' && parsed.data.status === 'active') {
+          throw statusError('Rejected registrations cannot be reactivated.', 409);
+        }
         if (parsed.data.status !== 'active') {
           const adminResult = await client.query(
             `SELECT EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
@@ -1585,6 +1609,80 @@ export function createPostgresAdminRouter({
         });
       });
       return res.json({ data: { id: id.data, status: parsed.data.status } });
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      return next(error);
+    }
+  });
+
+  router.patch('/users/:id/registration-review', requirePermission('users.edit'), async (req, res, next) => {
+    const id = userIdSchema.safeParse(req.params.id);
+    const parsed = z.object({
+      decision: z.enum(['approved', 'rejected']),
+    }).strict().safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      return res.status(400).json({ error: 'Provide a valid registration review decision.' });
+    }
+    try {
+      const reviewed = await database.inTransaction(async (client) => {
+        const targetResult = await client.query(
+          `SELECT u.id, u.status, u.registration_review_status, u.email_verified,
+             EXISTS (
+               SELECT 1 FROM user_roles ur
+               JOIN roles r ON r.id = ur.role_id
+               WHERE ur.user_id = u.id AND r.is_admin = FALSE
+                 AND LOWER(r.name) IN ('customer', 'provider')
+             ) AS eligible_registration
+           FROM users u
+           WHERE u.id = $1 AND u.deleted_at IS NULL
+           FOR UPDATE`,
+          [id.data],
+        );
+        const target = targetResult.rows[0];
+        if (!target) throw statusError('User not found.', 404);
+        if (target.registration_review_status !== 'pending' || target.status !== 'pending') {
+          throw statusError('This registration is no longer awaiting review.', 409);
+        }
+        if (!target.eligible_registration) {
+          throw statusError('Only pending Customer and Provider registrations can be reviewed here.', 409);
+        }
+
+        const accountStatus = parsed.data.decision === 'approved' ? 'active' : 'suspended';
+        const result = await client.query(
+          `UPDATE users
+           SET status = $1, registration_review_status = $2,
+               registration_reviewed_by = $3, registration_reviewed_at = NOW()
+           WHERE id = $4 AND status = 'pending' AND registration_review_status = 'pending'
+           RETURNING id, status, registration_review_status, registration_reviewed_by,
+                     registration_reviewed_at, email_verified`,
+          [accountStatus, parsed.data.decision, req.admin.id, id.data],
+        );
+        if (!result.rows[0]) throw statusError('This registration is no longer awaiting review.', 409);
+        await client.query('DELETE FROM user_sessions WHERE user_id = $1', [id.data]);
+        await client.query('DELETE FROM admin_sessions WHERE user_id = $1', [id.data]);
+        await writeAudit(client, {
+          actorId: req.admin.id,
+          action: 'user.registration_reviewed',
+          entityId: id.data,
+          details: {
+            decision: parsed.data.decision,
+            from: 'pending',
+            to: accountStatus,
+          },
+          ip: req.ip,
+        });
+        return result.rows[0];
+      });
+      return res.json({
+        data: {
+          id: reviewed.id,
+          status: reviewed.status,
+          registrationReviewStatus: reviewed.registration_review_status,
+          registrationReviewedBy: reviewed.registration_reviewed_by,
+          registrationReviewedAt: reviewed.registration_reviewed_at,
+          emailVerified: reviewed.email_verified,
+        },
+      });
     } catch (error) {
       if (error.status) return res.status(error.status).json({ error: error.message });
       return next(error);

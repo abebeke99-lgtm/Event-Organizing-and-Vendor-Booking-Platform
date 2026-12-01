@@ -73,6 +73,7 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
     const adminRoleFilter = includeAdmins ? '' : 'AND r.is_admin = FALSE';
     const result = await database.query(
       `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, u.email_verified,
+         u.registration_review_status,
          CASE
            WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
              THEN 'admin'
@@ -111,7 +112,8 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
        LEFT JOIN role_permissions rp ON rp.role_id = r.id
        LEFT JOIN permissions p ON p.id = rp.permission_id
        WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.status = 'active'
-         AND (u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
+         AND (u.email_verified = TRUE OR r.is_admin = TRUE
+           OR LOWER(r.name) IN ('admin', 'administrator'))
          AND r.is_active = TRUE ${adminRoleFilter}
        GROUP BY u.id, r.name, r.is_admin
        ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1

@@ -4,16 +4,22 @@ import bcrypt from 'bcryptjs';
 import { phoneSchema } from '../src/lib/accountValidation.js';
 import { hashPassword, isPublicRole, parsePublicLogin, parsePublicRegistration } from '../src/lib/platformAuth.js';
 
-const validRegistration = (overrides = {}) => ({
-  fullName: 'Hana Bekele',
-  username: 'hana_bekele',
-  email: 'HANA@example.com',
-  phone: '0986481821',
-  password: 'StrongPass123!',
-  accountType: 'Customer',
-  acceptedTerms: true,
-  ...overrides,
-});
+const validRegistration = (overrides = {}) => {
+  const registration = {
+    fullName: 'Hana Bekele',
+    username: 'hana_bekele',
+    email: 'HANA@example.com',
+    phone: '0986481821',
+    password: 'StrongPass123!',
+    accountType: 'Customer',
+    acceptedTerms: true,
+    ...overrides,
+  };
+  return {
+    ...registration,
+    confirmPassword: overrides.confirmPassword ?? registration.password,
+  };
+};
 
 test('public registration accepts Customer and Provider but never Admin', () => {
   for (const [accountType, expectedRole] of [
@@ -78,6 +84,13 @@ test('registration enforces password complexity and required terms acceptance', 
   assert.equal(parsePublicRegistration(validRegistration({ acceptedTerms: false })).success, false);
   assert.equal(parsePublicRegistration(validRegistration({ password: 'NoSpecial123' })).success, true);
   assert.equal(parsePublicRegistration(validRegistration({ password: 'ValidPass123!' })).success, true);
+});
+
+test('registration requires matching password confirmation', () => {
+  assert.equal(parsePublicRegistration(validRegistration({ confirmPassword: 'DifferentPass123!' })).success, false);
+  const { confirmPassword, ...withoutConfirmation } = validRegistration();
+  assert.equal(parsePublicRegistration(withoutConfirmation).success, false);
+  assert.equal(confirmPassword, 'StrongPass123!');
 });
 
 test('login accepts normalized email or username and rejects invalid identifiers', () => {

@@ -54,6 +54,7 @@ test('homepage content management has an administrator route and the public home
 
   const customer = await readFile(new URL('../src/CustomerWorkspace.jsx', import.meta.url), 'utf8');
   assert.match(customer, /<PostsFeed api=\{api\} endpoint="\/customer\/posts" limit=\{3\} compact title="Featured Updates & Announcements"/);
+  assert.match(customer, /PostsFeed api=\{api\} endpoint="\/customer\/posts"/);
 
   const postsFeed = await readFile(new URL('../src/PostsFeed.jsx', import.meta.url), 'utf8');
   assert.match(postsFeed, /showHeading = true/);
@@ -69,11 +70,15 @@ test('homepage content management has an administrator route and the public home
   assert.match(postsFeed, /viewCountLabel/);
 
   const adminPosts = await readFile(new URL('../src/AdminPosts.jsx', import.meta.url), 'utf8');
+  assert.match(adminPosts, /apiBasePath = '\/admin\/posts', canFeature = true/);
+  assert.match(adminPosts, /if \(canFeature\) payload\.append\('is_featured'/);
+  assert.match(adminPosts, /apiClient\.get\(apiBasePath/);
   assert.match(adminPosts, /value="archived"[^>]*>Archived/);
   assert.match(adminPosts, /ordered Posts database migration/);
   assert.match(adminPosts, /disabled=\{capabilities == null \|\| !capabilities\.archiving\}/);
   assert.match(adminPosts, /togglePost\(post, 'archive'\)/);
   assert.match(adminPosts, /View tracking requires the posts database migration/);
+  assert.match(app, /view === 'posts'\s*\?\s*<AdminPosts apiBasePath="\/provider\/posts" canFeature=\{false\}/);
 
   const feed = await readFile(new URL('../src/HomepageContentFeed.jsx', import.meta.url), 'utf8');
   assert.match(feed, /api\(`\/homepage-content\?page=\$\{page\}&limit=\$\{limit\}`/);

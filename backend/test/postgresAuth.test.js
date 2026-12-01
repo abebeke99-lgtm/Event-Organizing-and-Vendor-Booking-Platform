@@ -18,7 +18,7 @@ function createDatabase() {
   const permissionsByRole = {
     admin: ['dashboard.view', 'users.manage', 'system.settings.manage'],
     customer: ['dashboard.view', 'bookings.view_own', 'users.manage'],
-    provider: ['dashboard.view', 'events.view_own', 'services.view', 'system.settings.manage', 'users.manage'],
+    provider: ['dashboard.view', 'events.view_own', 'services.view', 'posts.manage_own', 'system.settings.manage', 'users.manage'],
   };
   let nextUserId = 1;
   let platformMaintenance = false;
@@ -102,8 +102,9 @@ function createDatabase() {
           phone,
           password_hash: passwordHash,
           preferred_language: preferredLanguage,
-          status: 'active',
+          status: 'pending',
           email_verified: false,
+          registration_review_status: 'pending',
         };
         users.set(email || phone, user);
         return { rows: [{ id: user.id }], rowCount: 1 };
@@ -218,7 +219,12 @@ function createDatabase() {
         const user = token && [...users.values()].find((candidate) => candidate.id === token.userId);
         return {
           rows: token && token.expiresAt > new Date() && !token.usedAt && user
-            ? [{ user_id: user.id, email: user.email, status: user.status }]
+            ? [{
+                user_id: user.id,
+                email: user.email,
+                status: user.status,
+                registration_review_status: user.registration_review_status ?? null,
+              }]
             : [],
           rowCount: token && user ? 1 : 0,
         };
@@ -385,12 +391,13 @@ function registrationPayload(email, phone = '0986481888') {
     email,
     phone,
     password: 'StrongPass123!',
+    confirmPassword: 'StrongPass123!',
     accountType: 'customer',
     acceptedTerms: true,
   };
 }
 
-test('registration reports missing email settings without creating a user or OTP', async () => {
+test('registration succeeds without SMTP and leaves the account pending without creating an OTP', async () => {
   const isolatedDatabase = createDatabase();
   let generated = false;
   const isolatedApp = createApp({
@@ -408,23 +415,21 @@ test('registration reports missing email settings without creating a user or OTP
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.220' },
       body: JSON.stringify(registrationPayload('unconfigured@example.test')),
     });
-    assert.equal(response.status, 503);
-    const body = await response.json();
-    assert.equal(body.code, 'EMAIL_VERIFICATION_UNAVAILABLE');
-    assert.equal(body.message, 'Email verification is not configured. Contact the platform administrator.');
-    assert.deepEqual(body.missingConfiguration, [
-      'SMTP_FROM',
-      'SMTP_HOST',
-      'SMTP_PASSWORD',
-      'SMTP_PORT',
-      'SMTP_USER',
-    ]);
+    assert.equal(response.status, 202);
+    assert.deepEqual((await response.json()).data, {
+      registrationPending: true,
+      status: 'pending',
+      registrationReviewStatus: 'pending',
+      role: 'customer',
+    });
   });
 
   assert.equal(generated, false);
-  assert.equal(isolatedDatabase.users.size, 0);
+  assert.equal(isolatedDatabase.users.size, 1);
+  assert.equal([...isolatedDatabase.users.values()][0].status, 'pending');
+  assert.equal([...isolatedDatabase.users.values()][0].email_verified, false);
   assert.equal(isolatedDatabase.verificationChallenges.size, 0);
-  assert.equal(isolatedDatabase.roleAssignments.length, 0);
+  assert.equal(isolatedDatabase.roleAssignments.length, 1);
 });
 
 test('resend reports delivery failure and never claims the code was sent', async () => {
@@ -452,6 +457,15 @@ test('resend reports delivery failure and never claims the code was sent', async
     });
     assert.equal(registration.status, 202);
     const user = isolatedDatabase.users.get(email);
+    user.status = 'active';
+    user.registration_review_status = 'approved';
+
+    const firstResend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.226' },
+      body: JSON.stringify({ email }),
+    });
+    assert.equal(firstResend.status, 202);
     isolatedDatabase.verificationChallenges.get(user.id).created_at = new Date(Date.now() - 61_000);
 
     const resend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
@@ -468,7 +482,7 @@ test('resend reports delivery failure and never claims the code was sent', async
   });
 });
 
-test('registration delivery failure leaves an unverified account with an invalidated challenge', async () => {
+test('verification email delivery failure leaves the approved account unverified and invalidates the challenge', async () => {
   const isolatedDatabase = createDatabase();
   const email = 'undelivered@example.test';
   const isolatedApp = createApp({
@@ -484,15 +498,25 @@ test('registration delivery failure leaves an unverified account with an invalid
   });
 
   await withTemporaryAuthServer(isolatedApp, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/api/platform/register`, {
+    const registration = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.221' },
       body: JSON.stringify(registrationPayload(email, '0986481889')),
     });
+    assert.equal(registration.status, 202);
+    const user = isolatedDatabase.users.get(email);
+    user.status = 'active';
+    user.registration_review_status = 'approved';
+
+    const response = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.221' },
+      body: JSON.stringify({ email }),
+    });
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), {
       code: 'EMAIL_DELIVERY_FAILED',
-      message: 'We could not deliver the verification email. Please try again later.',
+      error: 'We could not deliver the verification email. Please try again later.',
     });
   });
 
@@ -524,6 +548,14 @@ test('verification keeps expiry, five-attempt lockout, and per-email resend limi
     });
     assert.equal(firstRegistration.status, 202);
     const firstUser = isolatedDatabase.users.get(firstEmail);
+    firstUser.status = 'active';
+    firstUser.registration_review_status = 'approved';
+    const firstResend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.222' },
+      body: JSON.stringify({ email: firstEmail }),
+    });
+    assert.equal(firstResend.status, 202);
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const verification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
         method: 'POST',
@@ -550,6 +582,14 @@ test('verification keeps expiry, five-attempt lockout, and per-email resend limi
     });
     assert.equal(expiredRegistration.status, 202);
     const expiredUser = isolatedDatabase.users.get(expiredEmail);
+    expiredUser.status = 'active';
+    expiredUser.registration_review_status = 'approved';
+    const expiredResend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.223' },
+      body: JSON.stringify({ email: expiredEmail }),
+    });
+    assert.equal(expiredResend.status, 202);
     isolatedDatabase.verificationChallenges.get(expiredUser.id).expires_at = new Date(Date.now() - 1);
     const expiredVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
       method: 'POST',
@@ -566,6 +606,9 @@ test('verification keeps expiry, five-attempt lockout, and per-email resend limi
       body: JSON.stringify(registrationPayload(resendEmail, '0986481882')),
     });
     assert.equal(resendRegistration.status, 202);
+    const resendUser = isolatedDatabase.users.get(resendEmail);
+    resendUser.status = 'active';
+    resendUser.registration_review_status = 'approved';
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const resend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
         method: 'POST',
@@ -603,6 +646,15 @@ test('account verification codes cannot be reused after successful verification'
       body: JSON.stringify(registrationPayload(email, '0986481883')),
     });
     assert.equal(registration.status, 202);
+    const user = isolatedDatabase.users.get(email);
+    user.status = 'active';
+    user.registration_review_status = 'approved';
+    const resend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.227' },
+      body: JSON.stringify({ email }),
+    });
+    assert.equal(resend.status, 202);
 
     const verification = () => fetch(`${baseUrl}/api/platform/account/verification/verify`, {
       method: 'POST',
@@ -804,6 +856,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
       email,
       phone: '0986481821',
       password,
+      confirmPassword: password,
       accountType: 'customer',
       acceptedTerms: true,
     }),
@@ -811,7 +864,12 @@ test('PostgreSQL application auth persists registration, login, and session oper
   assert.ok(performance.now() - registrationStartedAt < 2000, 'local registration should complete in under two seconds');
   const registered = await registerResponse.json();
   assert.equal(registerResponse.status, 202, `${JSON.stringify(registered)} ${database.unexpectedQuery || ''}`);
-  assert.deepEqual(registered.data, { verificationRequired: true, email });
+  assert.deepEqual(registered.data, {
+    registrationPending: true,
+    status: 'pending',
+    registrationReviewStatus: 'pending',
+    role: 'customer',
+  });
   assert.equal(JSON.stringify(registered).includes('123456'), false);
   assert.equal(database.roleAssignments.at(-1).roleId, 2);
   assert.equal(database.audits.at(-1)[1], 'auth.register');
@@ -819,8 +877,9 @@ test('PostgreSQL application auth persists registration, login, and session oper
   assert.equal(await bcrypt.compare(password, database.users.get(email).password_hash), true);
   assert.equal(registerResponse.headers.get('set-cookie'), null);
   assert.equal(database.sessions.size, 0);
-  assert.equal(deliveredVerificationCodes.get(email), '123456');
+  assert.equal(deliveredVerificationCodes.has(email), false);
   assert.equal(database.users.get(email).email_verified, false);
+  assert.equal(database.users.get(email).registration_review_status, 'pending');
 
   const unverifiedLogin = await fetch(`${baseUrl}/api/platform/login`, {
     method: 'POST',
@@ -828,16 +887,60 @@ test('PostgreSQL application auth persists registration, login, and session oper
     body: JSON.stringify({ email, password }),
   });
   assert.equal(unverifiedLogin.status, 403);
+  const pendingLoginBody = await unverifiedLogin.json();
+  assert.equal(pendingLoginBody.code, 'REGISTRATION_PENDING_APPROVAL');
+  assert.match(pendingLoginBody.message, /pending administrator approval/i);
 
-  const verifiedResponse = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+  const approvedUser = database.users.get(email);
+  approvedUser.status = 'active';
+  approvedUser.registration_review_status = 'approved';
+  approvedUser.registration_reviewed_by = 5;
+  approvedUser.registration_reviewed_at = new Date();
+  const approvedLogin = await fetch(`${baseUrl}/api/platform/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(approvedLogin.status, 403);
+  assert.equal((await approvedLogin.json()).code, 'EMAIL_VERIFICATION_REQUIRED');
+  assert.equal(database.users.get(email).email_verified, false);
+
+  const resendVerification = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  assert.equal(resendVerification.status, 202);
+  assert.equal(deliveredVerificationCodes.get(email), '123456');
+  const invalidVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code: '654321' }),
+  });
+  assert.equal(invalidVerification.status, 400);
+  assert.equal(database.users.get(email).email_verified, false);
+  const validVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, code: deliveredVerificationCodes.get(email) }),
   });
-  assert.equal(verifiedResponse.status, 200);
-  const verified = await verifiedResponse.json();
-  assert.equal(verified.data.user.role, 'customer');
-  const registrationCookie = verifiedResponse.headers.get('set-cookie').split(';', 1)[0];
+  assert.equal(validVerification.status, 200);
+  assert.equal(database.users.get(email).email_verified, true);
+  const verificationCookie = validVerification.headers.get('set-cookie').split(';', 1)[0];
+  const verificationLogout = await fetch(`${baseUrl}/api/platform/logout`, {
+    method: 'POST',
+    headers: { Cookie: verificationCookie },
+  });
+  assert.equal(verificationLogout.status, 204);
+
+  const verifiedLogin = await fetch(`${baseUrl}/api/platform/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(verifiedLogin.status, 200);
+  assert.equal((await verifiedLogin.json()).user.role, 'customer');
+  const registrationCookie = verifiedLogin.headers.get('set-cookie').split(';', 1)[0];
   assert.match(registrationCookie, /^platform_session=/);
   assert.equal(database.sessions.size, 1);
   assert.equal(database.users.get(email).email_verified, true);
@@ -872,13 +975,19 @@ test('PostgreSQL application auth persists registration, login, and session oper
         email: roleEmail,
         phone: `098648182${2 + index}`,
         password,
+        confirmPassword: password,
         accountType: role,
         acceptedTerms: true,
       }),
     });
     const roleResult = await roleRegistration.json();
     assert.equal(roleRegistration.status, 202, JSON.stringify(roleResult));
-    assert.deepEqual(roleResult.data, { verificationRequired: true, email: roleEmail });
+    assert.deepEqual(roleResult.data, {
+      registrationPending: true,
+      status: 'pending',
+      registrationReviewStatus: 'pending',
+      role,
+    });
     assert.equal(database.roleAssignments.at(-1).roleId, 3);
   }
 
@@ -889,6 +998,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
         email: `missing-name-${Date.now()}@example.test`,
         phone: '0986481837',
         password,
+        confirmPassword: password,
         accountType: 'Customer',
         acceptedTerms: true,
       }),
@@ -903,6 +1013,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
         fullName: 'Customer Without Email',
         phone: '0986481838',
         password,
+        confirmPassword: password,
         accountType: 'Customer',
         acceptedTerms: true,
       }),
@@ -915,7 +1026,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   const adminRegistration = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.15' },
-    body: JSON.stringify({ fullName: 'Self Registered Admin', email: adminEmail, phone: '0986481824', password, accountType: 'Admin', acceptedTerms: true }),
+    body: JSON.stringify({ fullName: 'Self Registered Admin', email: adminEmail, phone: '0986481824', password, confirmPassword: password, accountType: 'Admin', acceptedTerms: true }),
   });
   assert.equal(adminRegistration.status, 400);
   assert.equal(database.roleAssignments.length, previousAssignmentCount);
@@ -924,7 +1035,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   const vendorRegistration = await fetch(`${baseUrl}/api/platform/register`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.19' },
-  body: JSON.stringify({ fullName: 'Self Registered Vendor', email: 'vendor-role@example.test', phone: '0986481839', password, accountType: 'Vendor', acceptedTerms: true }),
+  body: JSON.stringify({ fullName: 'Self Registered Vendor', email: 'vendor-role@example.test', phone: '0986481839', password, confirmPassword: password, accountType: 'Vendor', acceptedTerms: true }),
   });
   assert.equal(vendorRegistration.status, 400);
   assert.equal(database.users.has('vendor-role@example.test'), false);
@@ -932,7 +1043,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   const duplicateRegistration = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.16' },
-    body: JSON.stringify({ fullName: 'Duplicate User', email, phone: '0986481825', password, accountType: 'customer', acceptedTerms: true }),
+    body: JSON.stringify({ fullName: 'Duplicate User', email, phone: '0986481825', password, confirmPassword: password, accountType: 'customer', acceptedTerms: true }),
   });
   assert.equal(duplicateRegistration.status, 409);
   assert.deepEqual(await duplicateRegistration.json(), {
@@ -944,7 +1055,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   const duplicatePhoneRegistration = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.20' },
-    body: JSON.stringify({ fullName: 'Duplicate Phone', email: 'different@example.test', phone: '0786481890', password, accountType: 'provider', acceptedTerms: true }),
+    body: JSON.stringify({ fullName: 'Duplicate Phone', email: 'different@example.test', phone: '0786481890', password, confirmPassword: password, accountType: 'provider', acceptedTerms: true }),
   });
   assert.equal(duplicatePhoneRegistration.status, 409);
   assert.deepEqual(await duplicatePhoneRegistration.json(), {
@@ -982,6 +1093,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
       email: '',
       phone: '+251986481830',
       password,
+      confirmPassword: password,
       accountType: 'provider',
       acceptedTerms: true,
     }),
@@ -1212,7 +1324,7 @@ test('provider sessions expose navigation permissions without critical grants', 
     });
     assert.equal(login.status, 200);
     assert.deepEqual((await login.json()).user.permissions, [
-      'dashboard.view', 'events.view_own', 'services.view',
+      'dashboard.view', 'events.view_own', 'services.view', 'posts.manage_own',
     ]);
 
     const me = await fetch(`${baseUrl}/api/platform/me`, {
@@ -1222,7 +1334,7 @@ test('provider sessions expose navigation permissions without critical grants', 
     const user = (await me.json()).data.user;
     assert.equal(user.role, 'provider');
     assert.deepEqual(user.permissions, [
-      'dashboard.view', 'events.view_own', 'services.view',
+      'dashboard.view', 'events.view_own', 'services.view', 'posts.manage_own',
     ]);
   });
 });

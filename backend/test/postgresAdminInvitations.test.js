@@ -161,7 +161,13 @@ function createDatabase() {
     if (sql.startsWith('SELECT u.id, u.full_name, u.email, u.status')) {
       const user = users.get(values[0]);
       return {
-        rows: user ? [{ id: user.id, full_name: user.full_name, email: user.email, status: user.status }] : [],
+        rows: user ? [{
+          id: user.id,
+          full_name: user.full_name,
+          email: user.email,
+          status: user.status,
+          registration_review_status: user.registration_review_status ?? null,
+        }] : [],
         rowCount: user ? 1 : 0,
       };
     }
@@ -207,6 +213,7 @@ function createDatabase() {
         full_name: 'Existing Pending Account',
         email,
         status: 'pending',
+        registration_review_status: null,
         created_at: new Date(),
       });
       assignments.set(id, 3);

@@ -44,15 +44,27 @@ test('public registration defaults to customer and limits account choices to cus
   assert.match(registrationSource, /alreadyHaveAccount/);
   assert.match(registrationSource, /<PasswordInput[\s\S]*name="password"/);
   assert.match(registrationSource, /passwordRules\.map/);
-  assert.match(registrationSource, /className="grid grid-cols-1 gap-4 sm:grid-cols-2"/);
+  assert.match(registrationSource, /className="registration-form grid grid-cols-1 gap-4 sm:grid-cols-2"/);
   assert.match(registrationSource, /className="flex min-h-11 items-start gap-3/);
   assert.match(registrationSource, /href="\/terms" target="_blank" rel="noopener noreferrer"/);
+  assert.match(registrationSource, /<Sparkles size=\{14\}/);
+  assert.match(registrationSource, /Icon=\{UserRound\}/);
+  assert.match(registrationSource, /Icon=\{Mail\}/);
+  assert.match(registrationSource, /Icon=\{Phone\}/);
+  assert.match(registrationSource, /Icon=\{LockKeyhole\}/);
+  assert.match(registrationSource, /registrationNamePlaceholder/);
+  assert.match(registrationSource, /registrationEmailPlaceholder/);
+  assert.match(registrationSource, /registrationCustomerDescription/);
+  assert.match(registrationSource, /registrationProviderDescription/);
+  assert.match(registrationSource, /onClick=\{\(\) => navigateBrowserPath\('\/login'\)\}/);
+  assert.match(registrationSource, /<AuthHomeLink \/>/);
+  assert.match(registrationSource, /showBrandingContent=\{false\}/);
   assert.match(registrationSource, /disabled=\{busy \|\| !registrationEnabled \|\| !registrationValid\}/);
   assert.match(registrationSource, /role="alert"/);
   assert.match(registrationSource, /submitRegistration\(\)\} disabled=\{busy\}/);
   assert.match(registrationSource, /registration-terms-error/);
-  assert.match(registrationSource, /issue\.code === 'EMAIL_VERIFICATION_UNAVAILABLE'[\s\S]*?emailVerificationConfigurationMissing/);
-  assert.match(registrationSource, /issue\.code === 'EMAIL_DELIVERY_FAILED'[\s\S]*?emailVerificationDeliveryFailed/);
+  assert.match(registrationSource, /registrationPendingApproval/);
+  assert.doesNotMatch(registrationSource, /EMAIL_VERIFICATION_UNAVAILABLE|EMAIL_DELIVERY_FAILED|emailVerificationConfigurationMissing/);
   assert.match(registrationSource, /finally\s*\{\s*setBusy\(false\);\s*\}/);
   assert.doesNotMatch(registrationSource, /OAuthButtons|oauth-divider|oauthSignUp/);
   assert.match(registrationComponentsSource, /export function FormField/);
@@ -64,25 +76,26 @@ test('public registration defaults to customer and limits account choices to cus
   assert.match(registrationComponentsSource, /peer-checked:border-indigo-600/);
 });
 
-test('public registration submits its default customer role and requires the same server role', () => {
+test('public registration submits its selected role and requires pending admin review', () => {
   assert.match(registrationSource, /accountType:\s*'customer'/);
   assert.match(registrationSource, /accountType: form\.accountType/);
-  assert.match(registrationHandlerSource, /accountType,acceptedTerms/);
-  assert.match(registrationHandlerSource, /verificationRequired/);
+  assert.match(registrationHandlerSource, /accountType,[\s\S]*acceptedTerms/);
+  assert.match(registrationHandlerSource, /registrationPending/);
+  assert.match(registrationHandlerSource, /registrationReviewStatus !== 'pending'/);
   assert.match(registrationHandlerSource, /api\('\/platform\/register'/);
-  assert.match(registrationHandlerSource, /verifyRegistrationEmail/);
 });
 
-test('registration request contains the selected role but never sends password confirmation', () => {
-  assert.match(registrationHandlerSource, /JSON\.stringify\(\{fullName,email,phone,password,accountType,acceptedTerms\}\)/);
-  assert.doesNotMatch(registrationHandlerSource, /username|confirmPassword|termsAccepted/);
+test('registration request sends password confirmation and terms without exposing SMTP settings', () => {
+  assert.match(registrationHandlerSource, /confirmPassword,[\s\S]*accountType,[\s\S]*acceptedTerms/);
+  assert.match(registrationHandlerSource, /JSON\.stringify\(\{/);
+  assert.doesNotMatch(registrationHandlerSource, /SMTP_HOST|SMTP_PASSWORD|username|termsAccepted/);
 });
 
-test('successful email verification authenticates customers home and providers to the unified dashboard', () => {
-  assert.match(registrationSource, /onRegistrationComplete\(result\)/);
-  assert.match(appSource, /authSessionLoader\.setAuthenticated\(registeredUser, role\)/);
-  assert.match(appSource, /navigatePublic\(role === 'customer' \? '\/' : dashboardPathForRole\(role\)\)/);
-  assert.match(appSource, /registrationSucceeded && <div className="alert success"/);
+test('successful registration only shows pending review and never authenticates the new account', () => {
+  assert.match(registrationSource, /registrationComplete \? <section/);
+  assert.match(registrationSource, /registrationPendingStatus/);
+  assert.doesNotMatch(registrationSource, /onRegistrationComplete|verifyRegistrationEmail|resendRegistrationEmail/);
+  assert.doesNotMatch(registrationHandlerSource, /setAuthenticated|setUser\(|registrationSucceeded/);
 });
 
 test('Provider accounts use one capability-aware dashboard with a consolidated sidebar', () => {
@@ -106,8 +119,8 @@ test('Provider accounts use one capability-aware dashboard with a consolidated s
   assert.match(providerDashboardSource, /workspace === 'events'/);
 });
 
-test('signup and account-created labels are translated in English and Amharic', () => {
-  for (const key of ['createAccountHeading', 'fullName', 'emailAddress', 'registrationFullName', 'registrationEmailAddress', 'registrationFullNameRequired', 'registrationEmailRequired', 'registrationFullNameOptional', 'registrationEmailOptional', 'registrationPhoneLabel', 'registrationPhonePlaceholder', 'phoneNumber', 'accountType', 'customerRole', 'providerRole', 'confirmPassword', 'acceptTerms', 'termsAcceptancePrefix', 'termsAcceptanceSuffix', 'termsAcceptanceRequired', 'password', 'registerNow', 'tryAgain', 'registrationServerError', 'emailVerificationUnavailable', 'emailVerificationAdminWarning', 'emailVerificationStatusError', 'configureEmailVerification', 'alreadyHaveAccount', 'registrationSuccess', 'registrationDuplicateAccount']) {
+test('signup and pending-review labels are translated in English and Amharic', () => {
+  for (const key of ['createAccountHeading', 'fullName', 'emailAddress', 'registrationFullName', 'registrationEmailAddress', 'registrationFullNameRequired', 'registrationEmailRequired', 'registrationFullNameOptional', 'registrationEmailOptional', 'registrationPhoneLabel', 'registrationPhonePlaceholder', 'registrationNamePlaceholder', 'registrationEmailPlaceholder', 'registrationCustomerDescription', 'registrationProviderDescription', 'phoneNumber', 'accountType', 'customerRole', 'providerRole', 'confirmPassword', 'acceptTerms', 'termsAcceptancePrefix', 'termsAcceptanceSuffix', 'termsAcceptanceRequired', 'password', 'registerNow', 'tryAgain', 'registrationServerError', 'emailVerificationUnavailable', 'emailVerificationAdminWarning', 'emailVerificationStatusError', 'configureEmailVerification', 'alreadyHaveAccount', 'registrationSuccess', 'registrationPendingApproval', 'registrationAccountStatus', 'registrationPendingStatus', 'registrationDuplicateAccount']) {
     assert.ok(translate(key, 'en'), `missing English ${key}`);
     assert.ok(translate(key, 'am'), `missing Amharic ${key}`);
   }
@@ -163,8 +176,8 @@ test('signup and account-created labels are translated in English and Amharic', 
     assert.ok(translate(key, 'am'), `missing Amharic ${key}`);
   }
   assert.doesNotMatch(languageSource, /(?:organizerRole|vendorRole):/);
-  assert.equal(translate('registrationSuccess', 'en'), 'Account created successfully. Please sign in.');
-  assert.match(languageSource, /registrationSuccess: "መለያው/);
+  assert.match(translate('registrationSuccess', 'en'), /administrator approval/i);
+  assert.match(languageSource, /registrationPendingApproval: "ምዝገባዎ ተልኳል/);
 });
 
 test('provider sign-in remains on the login page while signup provider labels are removed', () => {
