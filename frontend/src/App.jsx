@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import axios from 'axios';
 import { io } from 'socket.io-client';
 import { LockKeyhole, Mail } from 'lucide-react';
@@ -82,7 +82,7 @@ import { clearDemoSession, isValidDemoPassword, normalizeDemoProfile, readDemoPr
 import { readDemoProfilePhoto, removeDemoProfilePhoto, saveDemoProfilePhoto } from './utils/demoProfileStorage.js';
 import { buildOAuthStartUrl, getConfiguredOAuthProviders } from './oauthProviders.js';
 import { isValidRegistrationPhone, validateRegistrationForm } from './registrationValidation.js';
-import { FormField, PasswordInput, RegistrationInput, RoleRadio } from './components/RegistrationFormFields.jsx';
+import { FormField, PasswordInput, RegistrationInput } from './components/RegistrationFormFields.jsx';
 const pageModules = () => import('./pages/index.jsx');
 const EventCountdown = React.lazy(() => pageModules().then(({ EventCountdown }) => ({ default: EventCountdown })));
 const EventDetailsPage = React.lazy(() => pageModules().then(({ EventDetailsPage }) => ({ default: EventDetailsPage })));
@@ -90,8 +90,8 @@ const MyEventBookingsPage = React.lazy(() => pageModules().then(({ MyEventBookin
 const ProviderEventsManager = React.lazy(() => pageModules().then(({ ProviderEventsManager }) => ({ default: ProviderEventsManager })));
 const ProviderEventWorkspace = React.lazy(() => import('./ProviderEventWorkspace.jsx'));
 const ProviderServiceWorkspace = React.lazy(() => import('./ProviderServiceWorkspace.jsx'));
-const CustomerWorkspace = React.lazy(() => import('./dashboards/customer/index.jsx').then(({ CustomerWorkspace }) => ({ default: CustomerWorkspace })));
-const CustomerBookingDetailsPage = React.lazy(() => import('./dashboards/customer/index.jsx').then(({ CustomerBookingDetailsPage }) => ({ default: CustomerBookingDetailsPage })));
+const CustomerWorkspace = React.lazy(() => import('./pages/customer/index.jsx').then(({ CustomerWorkspace }) => ({ default: CustomerWorkspace })));
+const CustomerBookingDetailsPage = React.lazy(() => import('./pages/customer/index.jsx').then(({ CustomerBookingDetailsPage }) => ({ default: CustomerBookingDetailsPage })));
 const ServiceCategoriesPage = React.lazy(() => pageModules().then(({ ServiceCategoriesPage }) => ({ default: ServiceCategoriesPage })));
 const AIChat = React.lazy(() => import('./AIChat.jsx'));
 import AIChatWidget from './AIChatWidget.jsx';
@@ -133,14 +133,20 @@ const menuGroups = [
     items: [
       ['overview', 'nav.dashboard.overview', LayoutDashboard],
       ['homepage-content', 'nav.admin.homepageContent', MonitorSmartphone],
+      ['posts', 'nav.admin.posts', FileText],
+      ['hero-images', 'nav.admin.heroImages', Image],
       ['users', 'nav.dashboard.userManagement', Users],
       ['vendors', 'nav.admin.vendorManagement', Store],
       ['vendor-verification', 'nav.dashboard.vendorVerification', BadgeCheck],
+      ['roles', 'nav.admin.rolesPermissions', ShieldCheck],
       ['categories', 'nav.admin.categories', Tags],
       ['events', 'nav.dashboard.eventManagement', CalendarDays],
+      ['package-requests', 'nav.dashboard.eventPackageRequests', ClipboardCheck],
       ['bookings', 'nav.dashboard.bookingManagement', ClipboardList],
       ['payments', 'nav.admin.paymentManagement', CreditCard],
       ['refunds', 'nav.admin.refunds', RotateCcw],
+      ['reviews', 'nav.admin.reviewsFeedback', Star],
+      ['complaints', 'nav.dashboard.complaintManagement', MessageSquareWarning],
       ['reports', 'nav.admin.reportsAnalytics', BarChart3],
       ['notifications', 'nav.dashboard.notifications', Bell],
       ['messages', 'nav.dashboard.contactMessages', Mail],
@@ -1027,6 +1033,7 @@ function LanguageFlag({ language }) {
 
 function LanguageSelector({ user, isAdmin = false, showIcon = true }) {
   const language = useLanguage();
+  const selectorId = useId();
   const [savingPreference, setSavingPreference] = useState(false);
   async function changeLanguage(event) {
     const nextLanguage = event.target.value;
@@ -1051,11 +1058,11 @@ function LanguageSelector({ user, isAdmin = false, showIcon = true }) {
   }
 
   return <span className="language-picker-wrap">
-    <label className="language-picker">
+    <label className="language-picker" htmlFor={selectorId}>
       <span className="visually-hidden">{translate('languageLabel', language)}</span>
       <LanguageFlag language={language} />
       {showIcon && <Languages size={16} aria-hidden="true" />}
-      <select value={language} aria-label={translate('languageLabel', language)} onChange={changeLanguage} disabled={savingPreference}>
+      <select id={selectorId} name="language" value={language} aria-label={translate('languageLabel', language)} onChange={changeLanguage} disabled={savingPreference}>
         <option value="en">English</option>
         <option value="am">አማርኛ</option>
       </select>
@@ -1498,7 +1505,7 @@ function DashboardSettings({ user }) {
 function PasswordField({ name, label, value, onChange, autoComplete = 'current-password', language, placeholder, minLength, maxLength, describedBy, invalid = false }) {
   const [visible, setVisible] = useState(false);
   const inputId = `auth-${name}`;
-  return <div className="field"><span id={`${inputId}-label`}>{label}</span><div className="password-input-wrap"><input id={inputId} aria-labelledby={`${inputId}-label`} aria-describedby={describedBy} aria-invalid={invalid || undefined} name={name} type={visible ? 'text' : 'password'} autoComplete={autoComplete} placeholder={placeholder} minLength={minLength} maxLength={maxLength} value={value} onChange={onChange} required /><button className="password-visibility" type="button" aria-label={translate(visible ? 'hidePassword' : 'showPassword', language)} title={translate(visible ? 'hidePassword' : 'showPassword', language)} onClick={() => setVisible((current) => !current)}>{visible ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></div>;
+  return <div className="field"><label htmlFor={inputId}>{label}</label><div className="password-input-wrap"><input id={inputId} aria-describedby={describedBy} aria-invalid={invalid || undefined} name={name} type={visible ? 'text' : 'password'} autoComplete={autoComplete} placeholder={placeholder} minLength={minLength} maxLength={maxLength} value={value} onChange={onChange} required /><button className="password-visibility" type="button" aria-label={translate(visible ? 'hidePassword' : 'showPassword', language)} title={translate(visible ? 'hidePassword' : 'showPassword', language)} onClick={() => setVisible((current) => !current)}>{visible ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></div>;
 }
 
 function EmptyState({ title, message }) {
@@ -1861,7 +1868,7 @@ function PublicOverview({ user, currentPath, onNavigate, onLogout }) {
       <div className="homepage-search-panel">
         <HomepageSearch api={api} onNavigate={onNavigate} />
       </div>
-      <PostsFeed api={api} onNavigate={onNavigate} showHeading={false} showFilters homepageSections user={user}/>
+      <PostsFeed api={api} onNavigate={onNavigate} showHeading={false} showFilters homepageSections/>
       </main>
       <AppFooter contactInfo={siteContactInfo}/>
     </div>
@@ -3830,7 +3837,7 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
   const mapsLinks = officeLocationConfigured
     ? getGoogleMapsLinks(officeLocation)
     : { view: '', directions: '' };
-  const officeDisplayName = officeLocationConfigured ? (officeLocation?.office_name || t('eventhubOfficeName')) : t('eventhubOfficeName');
+  const officeName = officeLocationConfigured ? (officeLocation?.office_name || t('eventhubOfficeName')) : '';
   const officeAddress = officeLocationConfigured ? formatOfficeAddress(officeLocation) : '';
 
   if (loading) {
@@ -3863,9 +3870,7 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
             <p className="contact-panel-kicker">{t('contactOfficeLocationKicker')}</p>
             <h2 id="office-location-heading">{t('eventhubOffice')}</h2>
           </div>
-          <span className={`contact-status-chip ${officeLocationConfigured ? 'is-configured' : 'is-pending'}`}>
-            {officeLocationConfigured ? t('locationConfigured') : t('locationNotSet')}
-          </span>
+          {officeLocationConfigured && <span className="contact-status-chip is-configured">{t('locationConfigured')}</span>}
         </div>
 
         <div className="contact-map-shell">
@@ -3877,17 +3882,14 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
             viewFullMapLabel={<><Maximize2 size={16} aria-hidden="true" />{t('viewFullMap')}</>}
           />
         </div>
-        <div className="contact-location-office-bar">
+        {officeLocationConfigured && (officeName || officeAddress) && <div className="contact-location-office-bar">
           <span className="contact-location-office-icon"><Building2 size={22} aria-hidden="true" /></span>
           <div className="contact-location-office-copy">
             <div className="contact-location-office-title-row">
               <span className="contact-location-group-label">{t('eventhubOffice')}</span>
-              <span className="contact-location-status-chip">
-                {officeLocationConfigured ? t('locationConfigured') : t('locationNotSet')}
-              </span>
             </div>
-            <h2>{officeDisplayName}</h2>
-            <p>{officeAddress || t('officeLocationNotConfiguredYet')}</p>
+            <h2>{officeName}</h2>
+            {officeAddress && <p>{officeAddress}</p>}
             {canManageOfficeLocation && <p className="contact-location-admin-link">
               <a href={`${adminPathForSlug('settings')}#office-location`}>
                 <Settings size={15} aria-hidden="true" />{t('configureOfficeLocation')}
@@ -3899,14 +3901,17 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
               <Compass size={16} aria-hidden="true" />{t('getDirections')}
             </a>
           </div>}
-        </div>
-        {officeLocationConfigured
-          ? <OfficeDirections
+        </div>}
+        {!officeLocationConfigured && canManageOfficeLocation && <p className="contact-location-admin-link">
+          <a href={`${adminPathForSlug('settings')}#office-location`}>
+            <Settings size={15} aria-hidden="true" />{t('configureOfficeLocation')}
+          </a>
+        </p>}
+        {officeLocationConfigured && <OfficeDirections
               officeLocation={officeLocation}
               route={directionsRoute}
               onRouteChange={handleDirectionsRouteChange}
-            />
-          : <p className="contact-directions-unavailable">{t('contactLocationAdminNotice')}</p>}
+            />}
       </section>
 
       <div className="contact-grid">
@@ -3994,7 +3999,7 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
         <div className="contact-full-map-dialog">
           <div className="contact-full-map-toolbar">
             <div>
-              <strong>{officeDisplayName}</strong>
+              <strong>{officeName}</strong>
               <span>{officeAddress}</span>
             </div>
             <button className="button secondary small" type="button" onClick={() => setFullMapOpen(false)}>{t('closeMap')}</button>
@@ -4043,11 +4048,6 @@ function LoginPage({
   const [errorCode, setErrorCode] = useState('');
   const [accountNotFound, setAccountNotFound] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [verificationEmail, setVerificationEmail] = useState('');
-  const [verificationCode, setVerificationCode] = useState('');
-  const [verificationNotice, setVerificationNotice] = useState('');
-  const [verificationError, setVerificationError] = useState('');
-  const [verificationBusy, setVerificationBusy] = useState(false);
   const registrationSucceeded = queryParams.get('registered') === '1';
   const passwordResetSucceeded = queryParams.get('passwordReset') === '1';
   const sessionExpired = queryParams.get('sessionExpired') === '1';
@@ -4091,12 +4091,8 @@ function LoginPage({
     event.preventDefault();
     const nextFieldErrors = {};
     if (!email.trim()) nextFieldErrors.email = t('registrationEmailRequired');
-    else if (administrator || pendingLink
-      ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-      : !(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-        || /^[A-Za-z0-9_]{3,32}$/.test(email.trim())
-        || isValidRegistrationPhone(email.trim()))) {
-      nextFieldErrors.email = administrator || pendingLink ? t('validEmailRequired') : t('validLoginIdentifier');
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      nextFieldErrors.email = t('validEmailRequired');
     }
     if (!password) nextFieldErrors.password = t('registrationPasswordRequired');
     if (Object.keys(nextFieldErrors).length) {
@@ -4111,9 +4107,6 @@ function LoginPage({
     setError('');
     setErrorCode('');
     setAccountNotFound(false);
-    setVerificationNotice('');
-    setVerificationError('');
-    setVerificationCode('');
     try {
       if (pendingLink && onOAuthLink) await onOAuthLink(email, password);
       else {
@@ -4128,63 +4121,8 @@ function LoginPage({
       setError(issue.message);
       setErrorCode(issue.code || '');
       setAccountNotFound(issue.status === 404);
-      if (issue.code === 'EMAIL_VERIFICATION_REQUIRED') {
-        setVerificationEmail(email.trim());
-      }
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function resendVerificationCode() {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verificationEmail.trim())) {
-      setVerificationError(t('validEmailRequired'));
-      return;
-    }
-    setVerificationBusy(true);
-    setVerificationError('');
-    setVerificationNotice('');
-    try {
-      await api('/platform/account/verification/resend', {
-        method: 'POST',
-        body: JSON.stringify({ email: verificationEmail.trim() }),
-      });
-      setVerificationNotice(t('emailVerificationResent'));
-    } catch (issue) {
-      setVerificationError(translateText(issue.message, language));
-    } finally {
-      setVerificationBusy(false);
-    }
-  }
-
-  async function verifyEmailCode(event) {
-    event.preventDefault();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verificationEmail.trim())) {
-      setVerificationError(t('validEmailRequired'));
-      return;
-    }
-    if (!/^\d{6}$/.test(verificationCode)) {
-      setVerificationError(t('emailVerificationInvalid'));
-      return;
-    }
-    setVerificationBusy(true);
-    setVerificationError('');
-    setVerificationNotice('');
-    try {
-      await api('/platform/account/verification/verify', {
-        method: 'POST',
-        body: JSON.stringify({ email: verificationEmail.trim(), code: verificationCode }),
-      });
-      await api('/platform/logout', { method: 'POST' });
-      setEmail(verificationEmail.trim());
-      setError('');
-      setErrorCode('');
-      setVerificationCode('');
-      setVerificationNotice(t('emailVerificationVerified'));
-    } catch (issue) {
-      setVerificationError(translateText(issue.message, language));
-    } finally {
-      setVerificationBusy(false);
     }
   }
 
@@ -4214,39 +4152,17 @@ function LoginPage({
     >{isPendingApproval && <strong>{t('registrationAccountStatus')}: {t('pendingVerificationStatus')}</strong>}
       {isPendingApproval
         ? t('pendingApprovalLoginMessage')
-        : isEmailVerificationRequired
-          ? t('emailVerificationRequiredMessage')
         : translateText(error, language)}{accountNotFound
       && <> <a className="text-link" href="/register" onClick={(event) => {
         event.preventDefault();
         navigateBrowserPath('/register');
       }}>{t('createAccountAction')}</a></>}</div>}
-    {isEmailVerificationRequired && <section className="login-email-verification" aria-labelledby="login-email-verification-heading">
-      <h2 id="login-email-verification-heading">{t('emailVerificationHeading')}</h2>
-      <p>{t('emailVerificationInstructions')}</p>
-      <label className="auth-field" htmlFor="login-verification-email">
-        <span>{t('emailVerificationEmailLabel')}</span>
-        <input id="login-verification-email" type="email" autoComplete="email" required value={verificationEmail} onChange={(event) => setVerificationEmail(event.target.value)} />
-      </label>
-      <form className="login-email-verification-form" onSubmit={verifyEmailCode}>
-        <label className="auth-field" htmlFor="login-verification-code">
-          <span>{t('emailVerificationCodeLabel')}</span>
-          <input id="login-verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
-        </label>
-        <div className="login-email-verification-actions">
-          <button className="login-button" type="submit" disabled={verificationBusy}>{t('emailVerificationConfirm')}</button>
-          <button className="text-link" type="button" disabled={verificationBusy || !verificationEmail.trim()} onClick={resendVerificationCode}>{t('emailVerificationSendCode')}</button>
-        </div>
-      </form>
-    </section>}
-    {verificationNotice && <p className="login-email-verification-notice" role="status">{verificationNotice}</p>}
-    {verificationError && <p className="login-email-verification-error" role="alert">{verificationError}</p>}
     <form className="login-form" noValidate onSubmit={submit}>
       <label className="auth-field" htmlFor="login-email">
-        <span className={!administrator && !pendingLink ? 'visually-hidden' : undefined}>{administrator || pendingLink ? t('emailAddress') : t('usernameOrEmail')}</span>
+        <span>{t('emailAddress')}</span>
         <span className="auth-input-wrap">
           <Mail className="auth-input-icon" size={18} aria-hidden="true" />
-          <input id="login-email" type={administrator || pendingLink ? 'email' : 'text'} name="email" autoComplete="username" autoCapitalize="none" maxLength="254" placeholder={administrator || pendingLink ? t('loginEmailPlaceholder') : t('usernameOrEmail')} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'login-email-error' : undefined} required value={email} onChange={(event) => { setEmail(event.target.value); setFieldErrors((current) => ({ ...current, email: '' })); }} />
+          <input id="login-email" type="email" name="email" autoComplete={administrator || pendingLink ? 'username' : 'email'} autoCapitalize="none" maxLength="254" placeholder={t('loginEmailPlaceholder')} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'login-email-error' : undefined} required value={email} onChange={(event) => { setEmail(event.target.value); setFieldErrors((current) => ({ ...current, email: '' })); }} />
         </span>
         {fieldErrors.email && <small className="field-error" id="login-email-error" role="alert">{fieldErrors.email}</small>}
       </label>
@@ -4260,8 +4176,8 @@ function LoginPage({
         {fieldErrors.password && <small className="field-error" id="login-password-error" role="alert">{fieldErrors.password}</small>}
       </label>
       <div className="auth-form-options">
-        <label className="remember-option">
-          <input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} />
+        <label className="remember-option" htmlFor="login-remember-me">
+          <input id="login-remember-me" name="rememberMe" type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} />
           <span>{t('rememberMe')}</span>
         </label>
         {showForgotPassword && <button type="button" className="text-link auth-forgot-link" onClick={() => navigateBrowserPath('/forgot-password')}>{t('forgotPassword')}</button>}
@@ -4300,6 +4216,88 @@ function LoginPage({
   </AuthCard></AuthLayout>;
 }
 
+function EmailVerificationPage({ onNavigate = navigateBrowserPath }) {
+  const language = useLanguage();
+  const t = (key) => translate(key, language);
+  const [email, setEmail] = useState(() => new URLSearchParams(window.location.search).get('email') || '');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  async function resendCode() {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError(t('validEmailRequired'));
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api('/platform/account/verification/resend', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      setNotice(t('emailVerificationResent'));
+    } catch (issue) {
+      setError(translateText(issue.message || t('emailVerificationResendError'), language));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyCode(event) {
+    event.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError(t('validEmailRequired'));
+      return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+      setError(t('emailVerificationInvalid'));
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api('/platform/account/verification/verify', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim(), code }),
+      });
+      setNotice(t('emailVerificationSent'));
+      onNavigate(`/login?email=${encodeURIComponent(email.trim())}`);
+    } catch (issue) {
+      setError(translateText(issue.message || t('emailVerificationInvalid'), language));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <AuthLayout className="login-auth-layout" showBrandingContent={false}>
+    <AuthCard className="modern-login-card login-email-verification">
+      <header className="login-page-heading">
+        <h1>{t('emailVerificationHeading')}</h1>
+        <p>{t('emailVerificationSentTo').replace('{email}', email || t('emailAddress'))}</p>
+      </header>
+      {error && <p className="alert error" role="alert">{error}</p>}
+      {notice && <p className="alert success" role="status">{notice}</p>}
+      <form className="login-form" noValidate onSubmit={verifyCode}>
+        <label className="auth-field" htmlFor="verification-email">
+          <span>{t('emailAddress')}</span>
+          <input id="verification-email" name="email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label className="auth-field" htmlFor="verification-code">
+          <span>{t('emailVerificationCode')}</span>
+          <input id="verification-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+        </label>
+        <button className="button login-button" type="submit" disabled={busy}>{busy ? t('emailVerificationChecking') : t('emailVerificationConfirm')}</button>
+      </form>
+      <button className="text-link" type="button" disabled={busy} onClick={() => void resendCode()}>{busy ? t('emailVerificationResending') : t('emailVerificationResend')}</button>
+      <div className="auth-home-footer"><AuthHomeLink /></div>
+    </AuthCard>
+  </AuthLayout>;
+}
+
 function RegisterPage({
   onRegister,
   registrationEnabled = true,
@@ -4312,9 +4310,7 @@ function RegisterPage({
     fullName: searchParams.get('name') || '',
     email: searchParams.get('email') || '',
     phone: '',
-    accountType: 'customer',
     password: '',
-    confirmPassword: '',
     acceptedTerms: false,
   });
   const [busy, setBusy] = useState(false);
@@ -4340,22 +4336,13 @@ function RegisterPage({
     return undefined;
   }, [callbackError]);
   const registrationValid = Object.values(validateRegistrationForm(form)).every((errorKey) => !errorKey);
-  const passwordRules = [
-    [form.password.length >= 8, t('registrationPasswordRuleLength')],
-    [/[A-Z]/.test(form.password), t('registrationPasswordRuleUppercase')],
-    [/[a-z]/.test(form.password), t('registrationPasswordRuleLowercase')],
-    [/\d/.test(form.password), t('registrationPasswordRuleNumber')],
-  ];
-
   function updateFormField(field, value) {
     const updatedForm = { ...form, [field]: value };
     setForm(updatedForm);
     setServerError('');
     setFieldErrors((current) => {
       const updatedErrors = { ...current };
-      const fieldsToValidate = field === 'password'
-        ? ['password', 'confirmPassword']
-        : field === 'accountType' ? ['accountType', 'fullName'] : [field];
+      const fieldsToValidate = [field];
       const validationErrors = validateRegistrationForm(updatedForm);
       for (const candidate of fieldsToValidate) {
         if (touchedFields[candidate] || validationAttempted) {
@@ -4393,9 +4380,8 @@ function RegisterPage({
         fullName: form.fullName.trim(),
         email: form.email.trim(),
         phone: form.phone.trim(),
-        accountType: form.accountType,
+        accountType: 'customer',
         password: form.password,
-        confirmPassword: form.confirmPassword,
         acceptedTerms: form.acceptedTerms,
       });
       if (!result?.data?.registrationPending
@@ -4408,7 +4394,7 @@ function RegisterPage({
       const duplicateField = issue.field
         || (issue.status === 409 && /email/i.test(issue.message || '') ? 'email' : '')
         || (issue.status === 409 && /phone/i.test(issue.message || '') ? 'phone' : '');
-      if (['fullName', 'email', 'phone', 'acceptedTerms', 'password', 'confirmPassword'].includes(duplicateField)) {
+      if (['fullName', 'email', 'phone', 'acceptedTerms', 'password'].includes(duplicateField)) {
         setFieldErrors((current) => ({ ...current, [duplicateField]: issue.message }));
       } else {
         setServerError(issue.status >= 500 || !issue.status
@@ -4449,7 +4435,7 @@ function RegisterPage({
       <div className="alert success">{t('registrationPendingApproval')}</div>
       <dl className="registration-success-details">
         <div><dt>{t('registrationAccountStatus')}</dt><dd>{t('registrationPendingStatus')}</dd></div>
-        <div><dt>{t('accountType')}</dt><dd>{t(form.accountType === 'provider' ? 'providerRole' : 'customerRole')}</dd></div>
+        <div><dt>{t('accountType')}</dt><dd>{t('customerRole')}</dd></div>
       </dl>
     </section> : <form onSubmit={submit} noValidate className="registration-form grid grid-cols-1 gap-4 sm:grid-cols-2">
       <FormField
@@ -4520,31 +4506,6 @@ function RegisterPage({
           error={fieldErrors.phone}
         />
       </FormField>
-      <fieldset className="registration-account-type min-w-0 sm:col-span-2">
-        <legend className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">{t('accountType')}</legend>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <RoleRadio
-            id="registration-role-customer"
-            name="accountType"
-            value="customer"
-            checked={form.accountType === 'customer'}
-            onChange={(event) => updateFormField('accountType', event.target.value)}
-            label={t('customerRole')}
-            description={t('registrationCustomerDescription')}
-            Icon={UserRound}
-          />
-          <RoleRadio
-            id="registration-role-provider"
-            name="accountType"
-            value="provider"
-            checked={form.accountType === 'provider'}
-            onChange={(event) => updateFormField('accountType', event.target.value)}
-            label={t('providerRole')}
-            description={t('registrationProviderDescription')}
-            Icon={BriefcaseBusiness}
-          />
-        </div>
-      </fieldset>
       <FormField
         id="registration-password"
         label={t('password')}
@@ -4565,37 +4526,7 @@ function RegisterPage({
           onChange={(event) => updateFormField('password', event.target.value)}
           onBlur={() => validateField('password')}
         />
-        <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">{t('registrationPasswordHint')}</p>
-        <ul className="mt-2 grid gap-1 text-xs" aria-label={t('passwordStrength')}>
-          {passwordRules.map(([passed, label]) => (
-            <li key={label} className={passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-600 dark:text-gray-300'}>
-              {passed ? <CircleCheck className="mr-2 inline-block" size={14} aria-hidden="true"/> : <Circle className="mr-2 inline-block" size={14} aria-hidden="true"/>}{label}
-            </li>
-          ))}
-        </ul>
-      </FormField>
-      <FormField
-        id="registration-confirm-password"
-        label={t('confirmPassword')}
-        required
-        error={fieldErrors.confirmPassword}
-        className="registration-field registration-confirm-field"
-      >
-        <PasswordInput
-          id="registration-confirm-password"
-          name="confirmPassword"
-          value={form.confirmPassword}
-          Icon={LockKeyhole}
-          autoComplete="new-password"
-          placeholder={t('confirmPassword')}
-          error={fieldErrors.confirmPassword}
-          showLabel={t('showPassword')}
-          hideLabel={t('hidePassword')}
-          onChange={(event) => updateFormField('confirmPassword', event.target.value)}
-          onBlur={() => validateField('confirmPassword')}
-        />
-        {form.confirmPassword && form.confirmPassword === form.password && !fieldErrors.confirmPassword
-          && <p className="mt-1 flex items-center gap-1 text-sm text-emerald-700 dark:text-emerald-400" role="status"><Check size={14} aria-hidden="true"/>{t('passwordsMatch')}</p>}
+        <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">{t('registrationPasswordRequirements')}</p>
       </FormField>
       <div className="registration-terms sm:col-span-2">
         <label htmlFor="registration-terms" className="flex min-h-11 items-start gap-3 text-sm leading-6 text-slate-700 dark:text-slate-200">
@@ -4814,12 +4745,13 @@ function ForgotPasswordPage({ onSubmit, onVerify, onReset }) {
     {error && <div className="alert error" role="alert" aria-live="assertive">{error}</div>}
     {success && <div className="alert success" role="status" aria-live="polite">{success}</div>}
     <form onSubmit={submit} noValidate>
-      {step === 1 && <label className="field"><span>{t('emailAddress')}</span><div className="reset-email-control"><Mail size={21} aria-hidden="true"/><input ref={emailInputRef} name="email" type="email" autoComplete="email" maxLength="254" placeholder="name@example.com" value={email} onChange={(event) => { setEmail(event.target.value); setEmailError(''); }} required aria-invalid={Boolean(emailError)} aria-describedby={emailError ? 'forgot-password-email-error' : undefined} /></div>{emailError && <small id="forgot-password-email-error" className="field-error" role="alert">{emailError}</small>}</label>}
+      {step === 1 && <label className="field" htmlFor="forgot-password-email"><span>{t('emailAddress')}</span><div className="reset-email-control"><Mail size={21} aria-hidden="true"/><input id="forgot-password-email" ref={emailInputRef} name="email" type="email" autoComplete="email" maxLength="254" placeholder="name@example.com" value={email} onChange={(event) => { setEmail(event.target.value); setEmailError(''); }} required aria-invalid={Boolean(emailError)} aria-describedby={emailError ? 'forgot-password-email-error' : undefined} /></div>{emailError && <small id="forgot-password-email-error" className="field-error" role="alert">{emailError}</small>}</label>}
       {step === 2 && <fieldset className="otp-digit-fieldset">
         <legend>{t('otpCode')}</legend>
         <div className="otp-digit-inputs" dir="ltr">
           {Array.from({ length: 6 }, (_, index) => <input
             key={index}
+            id={`forgot-password-otp-${index + 1}`}
             ref={(element) => { otpInputRefs.current[index] = element; }}
             aria-label={`${t('otpDigit')} ${index + 1}`}
             name={`otp-${index + 1}`}
@@ -4842,10 +4774,10 @@ function ForgotPasswordPage({ onSubmit, onVerify, onReset }) {
       </fieldset>}
       {step === 3 && <>
         <div className="registration-password-field">
-          <label className="field"><span>{t('newPassword')}</span><div className="password-input-wrap"><input name="reset-new-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength="8" maxLength="128" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={Boolean(validationAttempted && !passwordRequirements.every(Boolean))} /><button className="password-visibility" type="button" aria-label={showPassword ? t('hidePassword') : t('showPassword')} onClick={() => setShowPassword((shown) => !shown)}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></label>
+          <label className="field" htmlFor="reset-new-password"><span>{t('newPassword')}</span><div className="password-input-wrap"><input id="reset-new-password" name="reset-new-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength="8" maxLength="128" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={Boolean(validationAttempted && !passwordRequirements.every(Boolean))} /><button className="password-visibility" type="button" aria-label={showPassword ? t('hidePassword') : t('showPassword')} onClick={() => setShowPassword((shown) => !shown)}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></label>
         </div>
         <div className="password-strength" aria-live="polite"><span>{t('passwordStrength')}</span><strong className={`strength-${strength >= 4 ? 'strong' : strength >= 2 ? 'medium' : 'weak'}`}>{t(strength >= 4 ? 'strengthStrong' : strength >= 2 ? 'strengthMedium' : 'strengthWeak')}</strong></div>
-        <div className="registration-confirm-field"><label className="field"><span>{t('confirmPassword')}</span><div className="password-input-wrap"><input name="reset-confirm-password" type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" maxLength="128" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} aria-invalid={Boolean(validationAttempted && confirmPassword !== password)} /><button className="password-visibility" type="button" aria-label={showConfirmPassword ? t('hidePassword') : t('showPassword')} onClick={() => setShowConfirmPassword((shown) => !shown)}>{showConfirmPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></label></div>
+        <div className="registration-confirm-field"><label className="field" htmlFor="reset-confirm-password"><span>{t('confirmPassword')}</span><div className="password-input-wrap"><input id="reset-confirm-password" name="reset-confirm-password" type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" maxLength="128" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} aria-invalid={Boolean(validationAttempted && confirmPassword !== password)} /><button className="password-visibility" type="button" aria-label={showConfirmPassword ? t('hidePassword') : t('showPassword')} onClick={() => setShowConfirmPassword((shown) => !shown)}>{showConfirmPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></label></div>
       </>}
       <button className="button login-button" type="submit" disabled={busy || (step === 1 && !email.trim()) || (step === 2 && otp.some((digit) => !digit))}>
         {busy ? <><span className="login-loading-spinner" aria-hidden="true" />{step === 1 ? t('sendingOtp') : step === 2 ? t('verifyingOtp') : t('updatingPassword')}</> : step === 1 ? t('sendOtp') : step === 2 ? t('verifyCodeAction') : t('resetPassword')}
@@ -5603,7 +5535,7 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
   }
 
   const content = view === 'posts'
-    ? <AdminPosts apiBasePath="/provider/posts" canFeature={false}/>
+    ? <AdminPosts apiBasePath="/provider/posts" canFeature={false} canPublish={false}/>
     : !hasEventCapability && !hasServiceCapability
     ? <div className="alert warning">{translate('providerNoCapabilities', language)}</div>
     : workspace === 'services'
@@ -7461,14 +7393,12 @@ export default function App(){
     setShowLogin(false);
     navigatePublic(dashboardPathForRole(role));
   }
-  async function registerPublic(form) {
+  async function registerPublic(form){
     const {
       fullName,
       email,
       phone,
       password,
-      confirmPassword,
-      accountType,
       acceptedTerms,
     } = form;
     if (DEMO_AUTH_ENABLED) {
@@ -7477,7 +7407,6 @@ export default function App(){
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw new Error('Enter a valid email address.');
       if (!phone || !/^(?:09\d{8}|\+2519\d{8})$/.test(phone.trim().replace(/[\s().-]/g, ''))) throw new Error('Enter a valid Ethiopian phone number.');
       if (!isValidDemoPassword(password) || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) throw new Error('Password must be at least 8 characters and include uppercase, lowercase, and a number.');
-      if (password !== confirmPassword) throw new Error('Passwords do not match.');
       throw new Error('Registration requires the server to record the account for administrator review.');
     }
     const response = await api('/platform/register', {
@@ -7487,15 +7416,14 @@ export default function App(){
         email,
         phone,
         password,
-        confirmPassword,
-        accountType,
+        accountType: 'customer',
         acceptedTerms,
       }),
     });
     if (!response?.data?.registrationPending
       || response.data.status !== 'pending'
       || response.data.registrationReviewStatus !== 'pending'
-      || response.data.role !== accountType) {
+      || response.data.role !== 'customer') {
       throw new Error('The server did not confirm that the account is pending administrator approval.');
     }
     return response;
@@ -7543,7 +7471,7 @@ export default function App(){
     '/services': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServicesPage onNavigate={navigatePublic} user={user} currentPath={currentPath} /></PublicPageLayout>,
     '/service-categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>,
     '/categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CategoriesPage onNavigate={navigatePublic} /></PublicPageLayout>,
-    '/login': <LoginPage onLogin={loginPublic} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
+    '/login': <LoginPage onLogin={loginPublic} onNavigate={navigatePublic} showForgotPassword showSocialLogin={false} oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
     '/register': <RegisterPage
       onRegister={registerPublic}
       registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
@@ -7558,6 +7486,10 @@ export default function App(){
   const isAiChatRoute = routePath === '/ai-chat' || /^\/ai-chat\/\d+$/.test(routePath);
   const eventRoute = routePath.match(/^\/events\/(\d+)$/);
   const postRoute = routePath.match(/^\/posts\/(\d+)$/);
+  const returnToCustomerUpdates = new URLSearchParams(currentPath.split('?')[1] || '').get('from') === 'customer-updates';
+  const postDetailBackPath = returnToCustomerUpdates
+    ? '/customer/dashboard?view=updates'
+    : '/';
   const serviceRoute = routePath.match(/^\/services\/(\d+)$/);
   const vendorRoute = routePath.match(/^\/vendors\/(\d+)$/);
   const customerBookingRoute = routePath.match(/^\/customer\/bookings\/(\d+)$/);
@@ -7589,6 +7521,7 @@ export default function App(){
     }
     return <LoginPage onLogin={loginAdministrator} onOAuthLink={linkAdministratorOAuth} onNavigate={navigatePublic} administrator />;
   }
+  if (routePath === '/verify-email') return <EmailVerificationPage onNavigate={navigatePublic} />;
   if (routePath === '/account/connections') {
     if (!user || user.role === 'admin') {
 return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNavigate={navigatePublic} />;
@@ -7621,7 +7554,7 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
   if (platformAvailability?.maintenanceMode && !(user && portal === 'admin') && routePath !== '/login' && !routePath.startsWith('/admin')) {
     return <MaintenancePage platformName={platformAvailability.platformName} message={platformAvailability.maintenanceMessage} onAdminSignIn={() => navigatePublic('/login')} />;
   }
-  if (postRoute) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><PostDetailPage api={api} postId={postRoute[1]} onNavigate={navigatePublic}/></PublicPageLayout>;
+  if (postRoute) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><PostDetailPage api={api} postId={postRoute[1]} onNavigate={navigatePublic} backPath={postDetailBackPath}/></PublicPageLayout>;
   const rsvpRoute = routePath.match(/^\/rsvp\/([a-f0-9]{64})$/i);
   if (rsvpRoute) return <GuestRsvpPage token={rsvpRoute[1]} api={api}/>;
   if (customerBookingRoute) {
@@ -7691,7 +7624,7 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
     return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><MyEventBookingsPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   }
   if(!user){
-    if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
+    if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} onNavigate={navigatePublic} showForgotPassword showSocialLogin={false} oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (routePath === '/register') return <><RegisterPage
       onRegister={registerPublic}
       registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
@@ -7737,6 +7670,10 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
           sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}
         />
         <div className="content">
+          {(slug === 'overview' || slug === 'users') && <nav className="dashboard-view-tabs" aria-label="Admin dashboard sections">
+            <button type="button" aria-current={slug === 'overview' ? 'page' : undefined} onClick={() => navigate('overview')}>Overview</button>
+            {hasAdminPermission(user, 'users.view') && <button type="button" aria-current={slug === 'users' ? 'page' : undefined} onClick={() => navigate('users')}>Users</button>}
+          </nav>}
           {globalError && <div className="alert error">{globalError}<button className="dismiss" onClick={() => setGlobalError('')}>{translate('dismiss', language)}</button></div>}
           {slug === 'posts' ? <AdminPosts/>
             : slug === 'account-settings' ? <DashboardSettings user={user}/>

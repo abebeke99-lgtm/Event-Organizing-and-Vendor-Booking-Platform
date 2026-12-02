@@ -37,3 +37,19 @@ test('vendor cards derive category, location, and description fallbacks from act
   assert.match(workspaceSource, /item\.services\?\.find\(\(service\) => service\.city\)/);
   assert.match(workspaceSource, /item\.services\?\.find\(\(service\) => service\.description\)/);
 });
+
+test('customer overview offers a My tickets tab and discovers real upcoming events', () => {
+  assert.match(workspaceSource, /aria-label="Customer dashboard sections"/);
+  assert.match(workspaceSource, />My tickets<\/button>/);
+  assert.match(workspaceSource, /\/platform\/events\?filter=upcoming&limit=5/);
+  assert.match(workspaceSource, /onBook\(`\/events\/\$\{event\.id\}`\)/);
+  assert.match(workspaceSource, /dashboardSummaryOnly/);
+});
+
+test('customer event discovery lets each account save and revisit events', () => {
+  assert.match(workspaceSource, /eventhub:customer-saved-events:\$\{userId\}/);
+  assert.match(workspaceSource, /window\.localStorage\.setItem\(savedEventsKey/);
+  assert.match(workspaceSource, /aria-label="Saved events"/);
+  assert.match(workspaceSource, /aria-pressed=\{savedEvents\.some/);
+  assert.match(workspaceSource, /No upcoming events are available right now/);
+});

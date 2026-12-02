@@ -128,6 +128,28 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     assert.equal(identity.database_name, 'eventhub');
   }
 
+  async function createPendingProviderFixture(email, fullName, phone) {
+    const providerRole = await database.runtimeAdapter.query(
+      `SELECT id FROM roles
+       WHERE LOWER(name) = 'provider' AND is_active = TRUE AND is_admin = FALSE
+       LIMIT 1`,
+    );
+    assert.equal(providerRole.rowCount, 1);
+    const inserted = await database.runtimeAdapter.query(
+      `INSERT INTO users
+         (full_name, email, phone, password_hash, status, email_verified,
+          registration_review_status, preferred_language, terms_accepted_at)
+       VALUES ($1, $2, $3, $4, 'pending', FALSE, 'pending', 'en', CURRENT_TIMESTAMP)
+       RETURNING id`,
+      [fullName, email, phone, await bcrypt.hash(password, 12)],
+    );
+    await database.runtimeAdapter.query(
+      'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)',
+      [inserted.rows[0].id, providerRole.rows[0].id],
+    );
+    return inserted.rows[0].id;
+  }
+
   async function cleanupFixtures() {
     await assertTestDatabaseIdentity();
     await database.runtimeAdapter.inTransaction(async (tx) => {
@@ -341,7 +363,6 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         email: customerEmail.toUpperCase(),
         phone: ethiopianPhone(phoneSuffix, '2'),
         password,
-        confirmPassword: password,
         accountType: 'Customer',
         acceptedTerms: true,
       }),
@@ -512,12 +533,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
       body: JSON.stringify({ email: customerEmail, code: deliveredVerificationCodes.get(customerEmail) }),
     });
     assert.equal(verificationReplay.status, 400);
-    const verificationCookie = cookiePair(validVerification, 'platform_session');
-    const verificationLogout = await fetch(`${baseUrl}/api/platform/logout`, {
-      method: 'POST',
-      headers: { Cookie: verificationCookie },
-    });
-    assert.equal(verificationLogout.status, 204);
+    assert.equal(validVerification.headers.get('set-cookie'), null);
     const duplicateApproval = await fetch(`${baseUrl}/api/admin/users/${userId}/registration-review`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Cookie: reviewAdminCookie },
@@ -617,7 +633,17 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         acceptedTerms: true,
       }),
     });
-    assert.equal(providerRegistration.status, 202);
+    assert.equal(providerRegistration.status, 400);
+    const publicProvider = await database.runtimeAdapter.query(
+      'SELECT id FROM users WHERE email = $1',
+      [providerSignupEmail],
+    );
+    assert.equal(publicProvider.rowCount, 0);
+    await createPendingProviderFixture(
+      providerSignupEmail,
+      'Neon Provider Review Fixture',
+      ethiopianPhone(phoneSuffix, '4'),
+    );
     const providerPending = await database.runtimeAdapter.query(
       'SELECT id FROM users WHERE email = $1 AND status = $2 AND registration_review_status = $3',
       [providerSignupEmail, 'pending', 'pending'],
@@ -697,7 +723,17 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         acceptedTerms: true,
       }),
     });
-    assert.equal(providerApprovalRegistration.status, 202);
+    assert.equal(providerApprovalRegistration.status, 400);
+    const publicProviderApproval = await database.runtimeAdapter.query(
+      'SELECT id FROM users WHERE email = $1',
+      [providerApprovalEmail],
+    );
+    assert.equal(publicProviderApproval.rowCount, 0);
+    await createPendingProviderFixture(
+      providerApprovalEmail,
+      'Neon Provider Approval Fixture',
+      ethiopianPhone(phoneSuffix, '8'),
+    );
     const providerAwaitingApproval = await database.runtimeAdapter.query(
       'SELECT id, email_verified FROM users WHERE email = $1 AND status = $2 AND registration_review_status = $3',
       [providerApprovalEmail, 'pending', 'pending'],
@@ -738,12 +774,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
       [providerAwaitingApproval.rows[0].id],
     );
     assert.equal(providerEmailState.rows[0].email_verified, true);
-    const providerVerificationCookie = cookiePair(providerVerification, 'platform_session');
-    const providerVerificationLogout = await fetch(`${baseUrl}/api/platform/logout`, {
-      method: 'POST',
-      headers: { Cookie: providerVerificationCookie },
-    });
-    assert.equal(providerVerificationLogout.status, 204);
+    assert.equal(providerVerification.headers.get('set-cookie'), null);
     assert.deepEqual(approvedProviderAudit.rows[0].details, {
       decision: 'approved',
       from: 'pending',
@@ -1019,7 +1050,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
       headers: { Cookie: `admin_session=${adminToken}` },
     });
     assert.equal(adminMe.status, 401);
-    assert.deepEqual(await adminMe.json(), { error: 'Authentication required.' });
+    assert.deepEqual(await adminMe.json(), { message: 'Unauthorized' });
     const adminLogout = await fetch(`${baseUrl}/api/auth/logout`, {
       method: 'POST',
       headers: { Cookie: `admin_session=${adminToken}` },

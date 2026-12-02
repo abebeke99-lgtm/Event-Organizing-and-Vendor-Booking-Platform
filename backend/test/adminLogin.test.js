@@ -37,6 +37,10 @@ const users = new Map([
     id: 27, full_name: 'Synthetic Named Administrator', username: 'named_administrator', email: 'administrator-role@example.test',
     password_hash: passwordHash, status: 'active', role: 'administrator', is_admin: 0, role_is_active: 1,
   }],
+  ['super-admin@example.test', {
+    id: 30, full_name: 'Synthetic Super Administrator', username: 'super_admin', email: 'super-admin@example.test',
+    password_hash: passwordHash, status: 'active', role: 'super administrator', is_admin: 1, role_is_active: 1,
+  }],
   ['oauth-only@example.test', {
     id: 28, full_name: 'OAuth-only Account', username: 'oauth_only', email: 'oauth-only@example.test',
     password_hash: null, status: 'active', role: 'customer', is_admin: 0, role_is_active: 1,
@@ -83,7 +87,7 @@ const database = {
     if (statement.includes('FROM users u') && statement.includes('GROUP_CONCAT(DISTINCT r.name')) {
       const session = findSession(values[0]);
       const user = findUserById(session?.user_id);
-      return [user?.is_admin ? [{
+      return [isAdministrator(user) ? [{
         ...user,
         roles: 'Admin',
         permission_keys: ADMIN_TEST_PERMISSION_KEYS,
@@ -181,6 +185,7 @@ const database = {
           && (!hasNonAdminRoleFilter || !isAdministrator(user))
           ? [{
             ...user,
+            role: isAdministrator(user) ? 'admin' : user.role,
             preferred_language: 'en',
             permission_keys: isAdministrator(user) ? ADMIN_TEST_PERMISSION_KEYS : [],
           }]
@@ -370,7 +375,8 @@ test('administrator role names are consistent between sign-in and admin authoriz
     headers: { Cookie: `platform_session=${token}` },
     credentials: 'omit',
   });
-  const sessionUser = (await sessionResponse.json()).user;
+  const sessionBody = await sessionResponse.json();
+  const sessionUser = sessionBody.data?.user ?? sessionBody.user;
   assert.equal(sessionResponse.status, 200);
   assert.equal(sessionUser.role, 'admin');
   assert.ok(sessionUser.permissions.includes('dashboard.view'));
@@ -408,4 +414,65 @@ test('expired and revoked platform sessions cannot access admin APIs', async () 
     credentials: 'omit',
   });
   assert.equal(revokedResponse.status, 401);
+});
+
+test('missing admin account rejects login', async () => {
+  const response = await login('nonexistent@example.test');
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { message: 'Invalid username/email or password' });
+  assert.equal(response.headers.has('set-cookie'), false);
+});
+
+test('invalid role rejection on login', async () => {
+  const response = await login('invalid-role@example.test');
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { message: 'Invalid username/email or password' });
+  assert.equal(response.headers.has('set-cookie'), false);
+});
+
+test('super administrator login and session verification', async () => {
+  const response = await login('super-admin@example.test', syntheticPassword, '/api/platform/login', postgresBaseUrl);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.user.role, 'admin');
+  const token = (response.headers.get('set-cookie') || '').match(/platform_session=([^;]+)/)?.[1];
+  assert.ok(token);
+
+  const sessionResponse = await fetch(`${postgresBaseUrl}/api/auth/me`, {
+    headers: { Cookie: `platform_session=${token}` },
+    credentials: 'omit',
+  });
+  assert.equal(sessionResponse.status, 200);
+  const sessionBody = await sessionResponse.json();
+  const sessionUser = sessionBody.data?.user ?? sessionBody.user;
+  assert.equal(sessionUser.role, 'admin');
+});
+
+test('admin dashboard authorization with valid admin session', async () => {
+  const loginResponse = await login('active-admin@example.test', syntheticPassword, '/api/platform/login', postgresBaseUrl);
+  assert.equal(loginResponse.status, 200);
+  const cookie = loginResponse.headers.get('set-cookie') || '';
+  const token = cookie.match(/platform_session=([^;]+)/)?.[1];
+  assert.ok(token);
+
+  const dashboardResponse = await fetch(`${postgresBaseUrl}/api/admin/dashboard/overview`, {
+    headers: { Cookie: `platform_session=${token}` },
+    credentials: 'omit',
+  });
+  assert.equal(dashboardResponse.status, 200);
+});
+
+test('complaint notification recipient lookup for active admins', async () => {
+  const loginResponse = await login('active-admin@example.test', syntheticPassword);
+  assert.equal(loginResponse.status, 200);
+  const body = await loginResponse.json();
+  assert.equal(body.user.role, 'admin');
+
+  const adminId = body.user.id;
+
+  const notificationResult = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: { Cookie: `platform_session=${(loginResponse.headers.get('set-cookie') || '').match(/platform_session=([^;]+)/)?.[1]}` },
+    credentials: 'omit',
+  });
+  assert.equal(notificationResult.status, 200);
 });

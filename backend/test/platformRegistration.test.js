@@ -130,40 +130,37 @@ function register(body, headers = {}) {
   });
 }
 
-test('Customer and Provider registration persist pending accounts without SMTP or OTP', async () => {
-  for (const [accountType, email, phone, ip] of [
-    ['customer', 'customer@example.test', '0986481821', '198.51.100.10'],
-    ['provider', 'provider@example.test', '0986481822', '198.51.100.11'],
-  ]) {
-    const password = 'StrongPass123!';
-    const response = await register({
-      fullName: `${accountType} Signup`,
-      email,
-      phone,
-      password,
-      accountType,
-    }, { 'X-Forwarded-For': ip });
-    const body = await response.json();
+test('Customer registration persists pending accounts without confirmation, SMTP, or OTP', async () => {
+  const email = 'customer@example.test';
+  const password = 'StrongPass123!';
+  const response = await register({
+    fullName: 'Customer Signup',
+    email,
+    phone: '0986481821',
+    password,
+    accountType: 'customer',
+    omitConfirmation: true,
+  }, { 'X-Forwarded-For': '198.51.100.10' });
+  const body = await response.json();
 
-    assert.equal(response.status, 202, JSON.stringify(body));
-    assert.deepEqual(body.data, {
-      registrationPending: true,
-      status: 'pending',
-      registrationReviewStatus: 'pending',
-      role: accountType,
-    });
-    assert.equal(response.headers.get('set-cookie'), null);
-    const user = database.usersByEmail.get(email);
-    assert.equal(user.status, 'pending');
-    assert.equal(user.email_verified, false);
-    assert.equal(user.registration_review_status, 'pending');
-    assert.equal(await bcrypt.compare(password, user.password_hash), true);
-    assert.equal(database.roleAssignments.at(-1).roleId, accountType === 'customer' ? 3 : 4);
-  }
+  assert.equal(response.status, 202, JSON.stringify(body));
+  assert.deepEqual(body.data, {
+    registrationPending: true,
+    status: 'pending',
+    registrationReviewStatus: 'pending',
+    role: 'customer',
+  });
+  assert.equal(response.headers.get('set-cookie'), null);
+  const user = database.usersByEmail.get(email);
+  assert.equal(user.status, 'pending');
+  assert.equal(user.email_verified, false);
+  assert.equal(user.registration_review_status, 'pending');
+  assert.equal(await bcrypt.compare(password, user.password_hash), true);
+  assert.equal(database.roleAssignments.at(-1).roleId, 3);
 
   assert.equal(emailSenderCalls, 0);
   assert.equal(otpGeneratorCalls, 0);
-  assert.equal(database.audits.length, 2);
+  assert.equal(database.audits.length, 1);
 });
 
 test('public availability exposes only whether email verification is configured', async () => {
@@ -174,17 +171,17 @@ test('public availability exposes only whether email verification is configured'
   assert.doesNotMatch(JSON.stringify(body), /SMTP_PASSWORD|OTP_EMAIL_SECRET/);
 });
 
-test('Provider registration requires a full name', async () => {
+test('Customer registration requires a full name', async () => {
   const response = await register({
     fullName: '',
-    email: 'provider-without-name@example.test',
+    email: 'customer-without-name@example.test',
     phone: '0986481831',
     password: 'StrongPass123!',
-    accountType: 'provider',
+    accountType: 'customer',
   }, { 'X-Forwarded-For': '198.51.100.40' });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).field, 'fullName');
-  assert.equal(database.usersByEmail.has('provider-without-name@example.test'), false);
+  assert.equal(database.usersByEmail.has('customer-without-name@example.test'), false);
 });
 
 test('pending registrations cannot sign in before administrator approval', async () => {
@@ -228,7 +225,7 @@ test('registration rejects duplicate email and phone values', async () => {
   assert.equal((await phoneResponse.json()).field, 'phone');
 });
 
-test('registration rejects missing confirmation, mismatched passwords, weak credentials, and invalid input', async () => {
+test('registration rejects provider roles, mismatched confirmation, weak credentials, and invalid input', async () => {
   const base = {
     fullName: 'Invalid Registration',
     email: 'invalid@example.test',
@@ -238,13 +235,14 @@ test('registration rejects missing confirmation, mismatched passwords, weak cred
     acceptedTerms: true,
   };
   const cases = [
-    { ...base, omitConfirmation: true },
     { ...base, confirmPassword: 'DifferentPass123!' },
     { ...base, password: 'NoNumber', confirmPassword: 'NoNumber' },
     { ...base, email: 'not-an-email' },
     { ...base, phone: '12345' },
     { ...base, acceptedTerms: false },
     { ...base, accountType: 'admin' },
+    { ...base, accountType: 'provider' },
+    { ...base, role: 'admin' },
     { ...base, unexpected_field: true },
   ];
 

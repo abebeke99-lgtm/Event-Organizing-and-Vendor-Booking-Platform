@@ -15,6 +15,10 @@ const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'ut
 const adminProfileSource = await readFile(new URL('../src/AdminProfile.jsx', import.meta.url), 'utf8');
 const loginSource = appSource.slice(
   appSource.indexOf('function LoginPage('),
+  appSource.indexOf('function EmailVerificationPage('),
+);
+const emailVerificationSource = appSource.slice(
+  appSource.indexOf('function EmailVerificationPage('),
   appSource.indexOf('function RegisterPage('),
 );
 const oauthButtonsSource = appSource.slice(
@@ -200,13 +204,18 @@ test('unified login includes localization without quick logins or developer cred
   assert.match(loginSource, /aria-label=\{t\(showPassword \? 'hidePassword' : 'showPassword'\)\}/);
   assert.match(loginSource, /REGISTRATION_PENDING_APPROVAL/);
   assert.match(loginSource, /EMAIL_VERIFICATION_REQUIRED/);
-  assert.match(loginSource, /'warning' : 'error'/);
-  assert.match(loginSource, /'status' : 'alert'/);
+  assert.match(loginSource, /error && <div/);
+  assert.match(loginSource, /translateText\(error, language\)/);
+  assert.match(loginSource, /isPendingApproval \|\| isEmailVerificationRequired \? 'warning' : 'error'/);
+  assert.match(loginSource, /isPendingApproval \|\| isEmailVerificationRequired \? 'status' : 'alert'/);
   assert.match(loginSource, /pendingVerificationStatus/);
   assert.match(loginSource, /pendingApprovalLoginMessage/);
-  assert.match(loginSource, /platform\/account\/verification\/resend/);
-  assert.match(loginSource, /platform\/account\/verification\/verify/);
-  assert.match(loginSource, /login-email-verification/);
+  assert.doesNotMatch(loginSource, /emailVerificationRequiredMessage|login-email-verification-message|href="\/verify-email"|onNavigate\('\/verify-email'\)/);
+  assert.doesNotMatch(loginSource, /login-email-verification-form|verification-code|verification-email|<section className="login-email-verification"/);
+  assert.match(emailVerificationSource, /platform\/account\/verification\/resend/);
+  assert.match(emailVerificationSource, /platform\/account\/verification\/verify/);
+  assert.match(emailVerificationSource, /login-email-verification/);
+  assert.match(appSource, /routePath === '\/verify-email'\) return <EmailVerificationPage onNavigate=\{navigatePublic\} \/>/);
   assert.match(loginSource, /disabled=\{busy\}/);
   assert.match(loginSource, /t\('rememberMe'\)/);
   assert.match(loginSource, /navigateBrowserPath\('\/forgot-password'\)/);
@@ -217,7 +226,7 @@ test('unified login includes localization without quick logins or developer cred
   assert.match(loginSource, /className="modern-login-card"/);
   assert.match(loginSource, /t\('signInSecurely'\)/);
   assert.match(loginSource, /t\('loginSubtitle'\)/);
-  assert.match(loginSource, /className=\{!administrator && !pendingLink \? 'visually-hidden' : undefined\}/);
+  assert.match(loginSource, /<span>\{t\('emailAddress'\)\}<\/span>/);
   assert.match(loginSource, /t\('loginHeading'\)/);
   assert.match(loginSource, /noValidate/);
   assert.match(loginSource, /login-loading-spinner/);
@@ -264,7 +273,20 @@ test('unified login includes localization without quick logins or developer cred
   assert.doesNotMatch(appSource, /function (?:Customer|Organizer|Vendor)Login/);
 });
 
-test('registration uses the shared layout with public roles and secure password confirmation', () => {
+test('public Customer and Provider login uses email and password without OAuth while Admin login remains unchanged', () => {
+  assert.match(appSource, /'\/login': <LoginPage[^>]*showSocialLogin=\{false\}/);
+  assert.match(appSource, /if \(routePath === '\/login'\) return <><LoginPage[^>]*showSocialLogin=\{false\}/);
+  assert.match(loginSource, /type="email" name="email" autoComplete=\{administrator \|\| pendingLink \? 'username' : 'email'\}/);
+  assert.match(loginSource, /placeholder=\{t\('loginEmailPlaceholder'\)\}/);
+  assert.match(loginSource, /nextFieldErrors\.email = t\('validEmailRequired'\)/);
+  assert.doesNotMatch(loginSource, /usernameOrEmail|validLoginIdentifier|isValidRegistrationPhone/);
+  assert.match(loginSource, /showSocialLogin = true/);
+  assert.match(loginSource, /\{showSocialLogin && <>[\s\S]*?<OAuthButtons/);
+  assert.match(appSource, /authenticatePlatformUser\(api, email, password, rememberMe\)/);
+  assert.match(appSource, /return <LoginPage onLogin=\{loginAdministrator\}[\s\S]*?administrator \/>/);
+});
+
+test('registration uses the shared layout for customer-only signup without password confirmation', () => {
   assert.match(registerSource, /languageSelector=\{<LanguageSelector\/>\}/);
   assert.match(registerSource, /className="registration-auth-layout\s/);
   assert.doesNotMatch(registerSource, /t\('registerAsRole'\)/);
@@ -276,12 +298,10 @@ test('registration uses the shared layout with public roles and secure password 
   assert.match(registrationValidationSource, /registrationPasswordRequired/);
   assert.match(registrationValidationSource, /registrationPasswordMinimum/);
   assert.match(registerSource, /accountType:\s*'customer'/);
-  assert.match(registerSource, /name="accountType"[\s\S]*value="customer"/);
-  assert.match(registerSource, /name="accountType"[\s\S]*value="provider"/);
-  assert.doesNotMatch(registerSource, /value="(?:organizer|vendor|admin)"/);
-  assert.match(registerSource, /name="confirmPassword"/);
-  assert.match(registrationValidationSource, /registrationConfirmPasswordRequired/);
-  assert.doesNotMatch(registerSource, /<progress|<small className="muted">\{t\('registrationPasswordRequirements'\)\}/);
+  assert.doesNotMatch(registerSource, /RoleRadio|registration-role-provider|name="accountType"|name="confirmPassword"/);
+  assert.doesNotMatch(registrationValidationSource, /accountType|confirmPassword/);
+  assert.match(registerSource, /registrationPasswordRequirements/);
+  assert.doesNotMatch(registerSource, /passwordRules\.map/);
   assert.doesNotMatch(registerSource, /OAuthButtons|oauth-divider/);
   assert.match(registrationValidationSource, /registrationPasswordMinimum/);
   assert.match(registrationValidationSource, /registrationPasswordTooLong/);

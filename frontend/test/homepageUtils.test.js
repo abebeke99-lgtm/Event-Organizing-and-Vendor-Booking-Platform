@@ -97,7 +97,7 @@ test('homepage venue cards use real venue records and matching published event i
 });
 
 test('homepage venue gallery uses the uploaded image assets', () => {
-  assert.equal(homepageVenueImagePaths.length, 9);
+  assert.equal(homepageVenueImagePaths.length, 8);
   assert.equal(new Set(homepageVenueImagePaths).size, homepageVenueImagePaths.length);
   assert.ok(homepageVenueImagePaths.every((path) => path.startsWith('/')));
   assert.deepEqual(homepageInspirationImages.map(({ src }) => src), [

@@ -188,6 +188,9 @@ export function mergeSystemSettings(rows = []) {
       settings[key] = parseStoredSystemSetting(key, row.setting_value);
     }
   }
+  if ((settings.office_latitude === '') !== (settings.office_longitude === '')) {
+    throw new Error('Stored office latitude and longitude must both be configured or both be empty.');
+  }
   return settings;
 }
 

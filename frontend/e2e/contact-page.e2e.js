@@ -224,7 +224,7 @@ test('Contact page responsive role and office-state matrix', async ({ page }) =>
     body: JSON.stringify({
       success: true,
       data: officeConfigured ? {
-        office_name: 'EventHub Office',
+        office_name: configuredContact.officeName,
         office_latitude: configuredContact.officeLatitude,
         office_longitude: configuredContact.officeLongitude,
         support_address: configuredContact.address,
@@ -261,6 +261,26 @@ test('Contact page responsive role and office-state matrix', async ({ page }) =>
           'href',
           'https://www.openstreetmap.org/copyright',
         );
+        const attribution = mapCanvas.locator('.leaflet-control-attribution');
+        await expect(attribution).toContainText('Leaflet');
+        await expect(attribution).toContainText('OpenStreetMap contributors');
+        const mapBounds = await page.locator('.google-office-map').first().boundingBox();
+        const attributionBounds = await attribution.boundingBox();
+        const zoomBounds = await mapCanvas.locator('.leaflet-control-zoom').boundingBox();
+        const searchBounds = await page.locator('.google-office-map-search').first().boundingBox();
+        const mapRight = mapBounds.x + mapBounds.width;
+        const mapBottom = mapBounds.y + mapBounds.height;
+        const attributionRight = attributionBounds.x + attributionBounds.width;
+        const attributionBottom = attributionBounds.y + attributionBounds.height;
+        const zoomRight = zoomBounds.x + zoomBounds.width;
+        const searchBottom = searchBounds.y + searchBounds.height;
+        expect(attributionBounds.x).toBeGreaterThanOrEqual(mapBounds.x);
+        expect(mapRight - attributionRight).toBeGreaterThanOrEqual(0);
+        expect(mapRight - attributionRight).toBeLessThanOrEqual(12);
+        expect(mapBottom - attributionBottom).toBeGreaterThanOrEqual(0);
+        expect(mapBottom - attributionBottom).toBeLessThanOrEqual(12);
+        expect(attributionBounds.x).toBeGreaterThanOrEqual(zoomRight);
+        expect(attributionBounds.y).toBeGreaterThanOrEqual(searchBottom);
         await expect(mapCanvas.locator('.leaflet-control-zoom-in')).toBeVisible();
         await expect(mapCanvas.locator('.leaflet-control-zoom-out')).toBeVisible();
         await mapCanvas.locator('.leaflet-control-zoom-in').click();
@@ -270,10 +290,15 @@ test('Contact page responsive role and office-state matrix', async ({ page }) =>
           await expect(officeMarker).toHaveCount(1);
           await expect(officeMarker).toHaveAttribute('title', /.+/);
           await expect(page.getByRole('button', { name: 'View Full Map' })).toBeEnabled();
+          const fullscreenBounds = await page.getByRole('button', { name: 'View Full Map' }).boundingBox();
+          expect(attributionBounds.y).toBeGreaterThanOrEqual(fullscreenBounds.y + fullscreenBounds.height);
           const directions = page.getByRole('link', { name: 'Get Directions' });
           await expect(directions).toHaveAttribute('target', '_blank');
           await expect(directions).toHaveAttribute('rel', 'noopener noreferrer');
           await expect(directions).toHaveAttribute('href', /destination=9\.03%2C38\.74/);
+          await expect(page.locator('.contact-location-office-bar')).toContainText(configuredContact.officeName);
+          await expect(page.locator('.contact-location-office-bar')).toContainText(configuredContact.address);
+          await expect(page.locator('.contact-location-status-chip')).toHaveCount(0);
           if (role.name === 'visitor' && viewport.width === 1280) {
             await page.getByRole('button', { name: 'View Full Map' }).click();
             await expect(page.getByRole('dialog', { name: 'View Full Map' })).toBeVisible();
@@ -339,8 +364,11 @@ test('Contact page responsive role and office-state matrix', async ({ page }) =>
           await expect(contactDetails.locator('.contact-detail-item')).toHaveCount(4);
         } else {
           await expect(mapCanvas.locator('.leaflet-marker-icon')).toHaveCount(0);
-          const officeCopy = page.locator('.contact-location-office-copy');
-          await expect(officeCopy.getByText('Office location is not configured yet.')).toBeVisible();
+          await expect(page.locator('.contact-location-office-bar')).toHaveCount(0);
+          await expect(page.getByText('EventHub Office', { exact: true })).toHaveCount(0);
+          await expect(page.getByText('Location not set', { exact: true })).toHaveCount(0);
+          await expect(page.getByText('Office location is not configured yet.', { exact: true })).toHaveCount(0);
+          await expect(page.getByText('The office location has not been configured yet.', { exact: true })).toHaveCount(0);
           await expect(page.getByRole('button', { name: 'View Full Map' })).toHaveCount(0);
           await expect(page.getByRole('link', { name: 'Get Directions' })).toHaveCount(0);
           await expect(page.locator('.contact-directions-panel')).toHaveCount(0);
@@ -424,7 +452,8 @@ test('Contact page responsive role and office-state matrix', async ({ page }) =>
   await expect(page.getByRole('combobox', { name: 'Change language' })).toBeVisible();
   await page.getByRole('combobox', { name: 'Change language' }).selectOption('am');
   await expect(page.getByRole('searchbox', { name: 'በካርታው ላይ ይፈልጉ' })).toHaveAttribute('placeholder', 'ቦታ ይፈልጉ...');
-  await expect(page.locator('.contact-location-office-copy')).toContainText('የቢሮ አድራሻ ገና አልተዋቀረም');
+  await expect(page.locator('.contact-location-office-bar')).toHaveCount(0);
+  await expect(page.getByText('የቢሮ አድራሻ ገና አልተዋቀረም', { exact: true })).toHaveCount(0);
   const localizedContactDetails = page.locator('.contact-details-panel');
   await expect(localizedContactDetails.getByRole('link', { name: configuredContact.email }))
     .toHaveAttribute('href', 'mailto:bekelea906@gmail.com');
@@ -593,6 +622,7 @@ test('administrator can save validated office coordinates and Contact uses the s
 
   await page.goto('/contact?e2e=admin-office-saved');
   await expect(page.locator('.contact-location-office-bar')).toContainText('10 Test Avenue, Addis Ababa');
+  await expect(page.locator('.contact-location-office-bar')).not.toContainText('EventHub Office');
   await expect(page.locator('.google-office-map-canvas .leaflet-marker-icon')).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Get Directions' })).toHaveAttribute('href', /destination=9\.03%2C38\.74/);
   await expect(page.locator('.contact-directions-panel')).toBeVisible();

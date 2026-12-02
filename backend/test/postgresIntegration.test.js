@@ -230,7 +230,7 @@ test('Neon PostgreSQL registration, login, session, and logout use persisted aut
     assert.equal(pendingUser.rows[0].registration_review_status, 'pending');
     await database.runtimeAdapter.query(
       `UPDATE users
-       SET status = 'active', registration_review_status = 'approved', registration_reviewed_at = NOW()
+       SET status = 'active', email_verified = TRUE, registration_review_status = 'approved', registration_reviewed_at = NOW()
        WHERE id = $1`,
       [pendingUser.rows[0].id],
     );

@@ -6,33 +6,34 @@ import { translate } from '../src/language.js';
 const componentSource = await readFile(new URL('../src/AdminUserManagement.jsx', import.meta.url), 'utf8');
 const componentCss = await readFile(new URL('../src/adminUserManagement.css', import.meta.url), 'utf8');
 
-test('create-user form includes credentials and optional FID without username or manual digital ID fields', () => {
+test('create-user form submits a password while retaining email verification and profile fields', () => {
   const createForm = componentSource.slice(
     componentSource.indexOf('function UserModal'),
     componentSource.indexOf('function ActionModal'),
   );
   assert.match(createForm, /adminUserPassword/);
-  assert.match(createForm, /adminUserConfirmPassword/);
+  assert.match(createForm, /adminUserInvitationPolicy/);
+  assert.doesNotMatch(createForm, /adminUserUsername|confirmPassword|set-password|setupUrl/i);
   assert.match(createForm, /adminUserFidNumber/);
   assert.match(createForm, /adminUserRole/);
-  assert.doesNotMatch(createForm, /username|um-digital-id-field|adminUserDigitalIdGenerated/);
+  assert.doesNotMatch(createForm, /password_hash|setupUrl|set-password|um-digital-id-field|adminUserDigitalIdGenerated/i);
   assert.doesNotMatch(createForm, /adminUserBusinessName|adminUserServiceCategory|business_name|category_id/);
-  assert.match(createForm, /showPassword \? 'text' : 'password'/);
-  assert.match(createForm, /adminUserCreateAccount/);
+  assert.match(componentSource, /adminUserCreated/);
   assert.match(createForm, /adminUserCancel/);
   assert.match(createForm, /maxLength: 160/);
   assert.match(createForm, /maxLength: 254/);
 });
 
-test('create-user form offers customer and provider roles but never administrator', () => {
+test('create-user form offers only canonical roles and gates Admin on backend assignability', () => {
   const createForm = componentSource.slice(
     componentSource.indexOf('function UserModal'),
     componentSource.indexOf('function ActionModal'),
   );
   assert.match(createForm, /roles\.map\(\(role\)/);
-  assert.match(componentSource, /\['customer', 'provider'\]\.includes/);
+  assert.match(componentSource, /\['admin', 'customer', 'provider'\]\.includes/);
+  assert.match(componentSource, /role\.is_assignable === true/);
   assert.match(componentSource, /roles\.map\(\(role\) => role\.id\)/);
-  assert.doesNotMatch(createForm, /adminUserRoleadmin/);
+  assert.match(componentSource, /name !== 'admin'/);
 });
 
 test('create-account modal uses responsive grid styles and translated role/loading labels', () => {
@@ -43,7 +44,6 @@ test('create-account modal uses responsive grid styles and translated role/loadi
   assert.match(createForm, /um-modal um-create-modal/);
   assert.match(createForm, /um-create-form/);
   assert.match(createForm, /um-modal-close/);
-  assert.match(createForm, /um-password-toggle/);
   assert.match(createForm, /um-profile-photo-uploader/);
   assert.match(createForm, /um-camera-capture/);
   assert.match(createForm, /adminUserCapturePhoto/);
@@ -51,8 +51,9 @@ test('create-account modal uses responsive grid styles and translated role/loadi
   assert.match(createForm, /adminUserAccountInformation/);
   assert.match(createForm, /adminUserAdditionalInformation/);
   assert.doesNotMatch(createForm, /um-digital-id-field/);
-  assert.match(componentCss, /\.um-create-modal\{[^}]*width:min\(760px,calc\(100vw - 32px\)\)[^}]*max-height:90vh/);
-  assert.match(componentCss, /\.um-create-form\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(componentCss, /\.um-create-modal\{[^}]*width:min\(700px,calc\(100vw - 32px\)\)[^}]*max-height:90vh/);
+  assert.match(componentCss, /\.um-create-modal\{[^}]*border-radius:20px/);
+  assert.match(componentCss, /\.um-create-form\{display:grid;flex:1 1 auto;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(componentCss, /\.um-create-form\{grid-template-columns:minmax\(0,1fr\)/);
   assert.equal(translate('adminUserChooseRole', 'en'), 'Choose a role');
   assert.equal(translate('adminUserChooseRole', 'am'), 'ሚና ይምረጡ');
@@ -62,10 +63,11 @@ test('create-account modal uses responsive grid styles and translated role/loadi
 
 test('create-account and invitation-management messages are localized in English and Amharic', () => {
   for (const key of [
-    'adminUserCreateAccount',
     'adminUserPassword',
-    'adminUserConfirmPassword',
-    'adminUserDigitalId',
+    'adminUserPasswordRequirements',
+    'adminUserInvitationPolicy',
+    'adminUserVerificationSent',
+    'adminUserVerificationEmailFailed',
     'adminUserChangePhoto',
     'adminUserCapturePhoto',
     'adminUserPhotoRequirements',
@@ -74,7 +76,6 @@ test('create-account and invitation-management messages are localized in English
     'adminUserAdditionalInformation',
     'adminUserFidNumber',
     'adminUserCreated',
-    'adminUserPasswordMismatch',
     'adminUserInviteEmailFailed',
     'adminUserResendInvitation',
     'adminUserStatusInvited',
@@ -84,11 +85,11 @@ test('create-account and invitation-management messages are localized in English
   }
 });
 
-test('invited accounts can be filtered separately from active and deactivated accounts', () => {
+test('verification-pending accounts can be filtered separately from active and deactivated accounts', () => {
   assert.match(componentSource, /const userFilterStatusOptions = \['pending', \.\.\.statusOptions\]/);
   assert.match(componentSource, /userFilterStatusOptions\.map\(\(status\)/);
-  assert.equal(translate('adminUserStatusPending', 'en'), 'Invited');
-  assert.equal(translate('adminUserStatusPending', 'am'), 'ግብዣ ተልኳል');
+  assert.equal(translate('adminUserStatusPending', 'en'), 'Verification pending');
+  assert.equal(translate('adminUserStatusPending', 'am'), 'ማረጋገጫ በመጠባበቅ ላይ');
 });
 
 test('delete confirmation wires safe callbacks, selected IDs, cancellation, and refresh', () => {

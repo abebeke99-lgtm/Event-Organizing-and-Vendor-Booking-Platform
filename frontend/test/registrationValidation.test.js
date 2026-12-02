@@ -6,9 +6,7 @@ const validForm = {
   fullName: 'Hana Bekele',
   email: 'hana@example.test',
   phone: '0986481821',
-  accountType: 'customer',
   password: 'StrongPass123',
-  confirmPassword: 'StrongPass123',
   acceptedTerms: true,
 };
 
@@ -22,47 +20,30 @@ test('registration password validation matches the backend policy without requir
   assert.equal(getRegistrationPasswordValidation('Aaa1é'.repeat(15)).errorKey, 'registrationPasswordTooLong');
 });
 
-test('registration requires matching password confirmation', () => {
-  assert.equal(validateRegistrationForm({ ...validForm, confirmPassword: '' }).confirmPassword, 'registrationConfirmPasswordRequired');
-  assert.equal(validateRegistrationForm({ ...validForm, confirmPassword: 'DifferentPass123' }).confirmPassword, 'passwordMismatch');
-  assert.equal(validateRegistrationForm(validForm).confirmPassword, '');
+test('public Customer registration requires no role selector or password confirmation', () => {
+  const errors = validateRegistrationForm(validForm);
+  assert.deepEqual(errors, {
+    fullName: '',
+    email: '',
+    phone: '',
+    password: '',
+    acceptedTerms: '',
+  });
+  assert.equal(Object.hasOwn(errors, 'accountType'), false);
+  assert.equal(Object.hasOwn(errors, 'confirmPassword'), false);
+  assert.equal(validateRegistrationForm({ ...validForm, acceptedTerms: false }).acceptedTerms, 'termsAcceptanceRequired');
 });
 
-test('registration permits only customer and provider roles', () => {
-  for (const accountType of ['customer', 'provider']) {
-    assert.equal(validateRegistrationForm({ ...validForm, accountType }).accountType, '');
-  }
+test('Customer registration requires a full name and email', () => {
   const errors = validateRegistrationForm({
     ...validForm,
     fullName: '',
-    email: 'invalid',
-    phone: '',
-    accountType: 'customer',
-    acceptedTerms: false,
+    email: '',
   });
   assert.equal(errors.fullName, 'registrationFullNameRequired');
-  assert.equal(errors.email, 'validEmailRequired');
-  assert.equal(errors.phone, 'validPhoneRequired');
-  assert.equal(errors.accountType, '');
-  assert.equal(errors.acceptedTerms, 'termsAcceptanceRequired');
-  assert.equal(validateRegistrationForm({ ...validForm, accountType: 'organizer' }).accountType, 'accountTypeRequired');
-  assert.equal(validateRegistrationForm({ ...validForm, accountType: 'vendor' }).accountType, 'accountTypeRequired');
-  assert.equal(validateRegistrationForm({ ...validForm, accountType: 'admin' }).accountType, 'accountTypeRequired');
-});
-
-test('customers and providers require a full name and email', () => {
-  for (const accountType of ['customer', 'provider']) {
-    const errors = validateRegistrationForm({
-      ...validForm,
-      accountType,
-      fullName: '',
-      email: '',
-    });
-    assert.equal(errors.fullName, 'registrationFullNameRequired');
-    assert.equal(errors.email, 'registrationEmailRequired');
-    assert.equal(validateRegistrationForm({ ...validForm, accountType, fullName: 'A' }).fullName, 'fullNameMinimum');
-    assert.equal(validateRegistrationForm({ ...validForm, accountType, email: 'invalid' }).email, 'validEmailRequired');
-  }
+  assert.equal(errors.email, 'registrationEmailRequired');
+  assert.equal(validateRegistrationForm({ ...validForm, fullName: 'A' }).fullName, 'fullNameMinimum');
+  assert.equal(validateRegistrationForm({ ...validForm, email: 'invalid' }).email, 'validEmailRequired');
 });
 
 test('phone validation accepts only local or international Ethiopian mobile formats', () => {

@@ -84,7 +84,7 @@ const categoryListSchema = z.object({
   sortBy: z.enum(['id', 'name', 'display_order', 'service_count', 'is_active', 'created_at']).default('display_order'),
   sortDirection: z.enum(['asc', 'desc']).default('asc'),
 }).strict();
-const bookingStatuses = ['requested', 'quoted', 'accepted', 'rejected', 'cancelled', 'completed', 'under_review'];
+const bookingStatuses = ['requested', 'quoted', 'accepted', 'confirmed', 'rejected', 'cancelled', 'completed', 'under_review'];
 const paymentStatuses = ['unpaid', 'pending', 'authorized', 'paid', 'failed', 'refunded', 'partially_refunded', 'refund_pending'];
 const bookingFilterShape = {
   q: z.string().trim().max(120).optional(),
@@ -1273,7 +1273,12 @@ router.post('/profile/password', asyncHandler(async (req, res) => {
   res.json({ message: 'Password changed. Other account sessions have been signed out.' });
 }));
 
-router.get('/profile/photo', asyncHandler(async (req, res) => getProfilePhoto(getDatabase(req), req.admin.id, res)));
+router.get('/profile/photo', asyncHandler(async (req, res) => getProfilePhoto(
+  getDatabase(req),
+  req.admin.id,
+  res,
+  req.app?.locals?.r2Storage || null,
+)));
 router.put('/profile/photo', profilePhotoParser, asyncHandler(async (req, res) => {
   const database = getDatabase(req);
   const mimeType = req.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
@@ -2225,6 +2230,118 @@ router.patch('/vendors/:id/verification', async (req, res, next) => {
   }
 });
 
+router.get('/provider-approvals', requirePermission('vendors.approve'), async (req, res, next) => {
+  const parsed = z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(20),
+    q: z.string().trim().max(120).optional(),
+  }).strict().safeParse(req.query);
+  if (!parsed.success) return sendError(res, parsed.error);
+  const { page, pageSize, q } = parsed.data;
+  const database = getDatabase(req);
+  const conditions = ['vp.approval_status = ?'];
+  const values = ['pending'];
+  if (q) {
+    conditions.push('(vp.business_name LIKE ? OR u.full_name LIKE ? OR u.email LIKE ?)');
+    values.push('%' + q + '%', '%' + q + '%', '%' + q + '%');
+  }
+  const where = ` WHERE ${conditions.join(' AND ')}`;
+  try {
+    const [[count]] = await database.execute(
+      `SELECT COUNT(*) AS total FROM vendor_profiles vp JOIN users u ON u.id = vp.user_id${where}`,
+      values,
+    );
+    const [rows] = await database.execute(
+      `SELECT vp.id, vp.user_id, vp.business_name, vp.category_id, sc.name AS category_name, vp.city, vp.description, vp.verification_status, vp.approval_status, vp.is_featured, vp.created_at, u.full_name AS owner_name, u.email, u.phone,
+              (SELECT COUNT(*) FROM vendor_verification_documents d WHERE d.vendor_id = vp.id) AS document_count
+       FROM vendor_profiles vp
+       JOIN users u ON u.id = vp.user_id
+       LEFT JOIN service_categories sc ON sc.id = vp.category_id
+       ${where}
+       ORDER BY vp.created_at DESC, vp.id DESC
+       LIMIT ? OFFSET ?`,
+      [...values, pageSize, (page - 1) * pageSize],
+    );
+    const [statusRows] = await database.execute(
+      `SELECT approval_status, COUNT(*) AS total FROM vendor_profiles GROUP BY approval_status`,
+    );
+    const counts = Object.fromEntries(
+      ['pending', 'approved', 'rejected'].map((key) => [key, 0]),
+    );
+    for (const row of statusRows) counts[row.approval_status] = Number(row.total);
+    res.json({
+      data: rows.map((row) => ({
+        ...row,
+        id: Number(row.id),
+        user_id: Number(row.user_id),
+        document_count: Number(row.document_count),
+      })),
+      pagination: { page, pageSize, total: Number(count.total) },
+      counts,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/provider-approvals/:id/approve', requirePermission('vendors.approve'), async (req, res, next) => {
+  const id = idSchema.safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: 'Provider ID is invalid.' });
+  const database = getDatabase(req);
+  try {
+    const [[vendor]] = await database.execute(
+      'SELECT vp.*, u.id AS user_id, u.email, u.full_name, u.status FROM vendor_profiles vp JOIN users u ON u.id = vp.user_id WHERE vp.id = ? FOR UPDATE',
+      [id.data],
+    );
+    if (!vendor) throw Object.assign(new Error('Provider not found.'), { status: 404 });
+    if (vendor.approval_status !== 'pending') throw Object.assign(new Error('This provider\'s approval has already been processed.'), { status: 409 });
+    await database.execute('UPDATE vendor_profiles SET approval_status = \'approved\' WHERE id = ?', [id.data]);
+    await database.execute('UPDATE users u SET status = \'active\' WHERE u.id = ?', [vendor.user_id]);
+    await writeAudit(database, {
+      actorId: req.admin.id,
+      action: 'vendor.approved',
+      entityType: 'vendor',
+      entityId: id.data,
+      details: { from: 'pending', to: 'approved' },
+      ip: req.ip,
+    });
+    res.json({ data: { id: vendor.id, approval_status: 'approved' } });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    next(error);
+  }
+});
+
+router.patch('/provider-approvals/:id/reject', requirePermission('vendors.approve'), async (req, res, next) => {
+  const id = idSchema.safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: 'Provider ID is invalid.' });
+  const reason = z.string().trim().min(5).max(500).safeParse(req.body?.reason);
+  if (!reason.success) return res.status(400).json({ error: 'A rejection reason of at least 5 characters is required.' });
+  const database = getDatabase(req);
+  try {
+    const [[vendor]] = await database.execute(
+      'SELECT vp.*, u.id AS user_id, u.email, u.full_name, u.status FROM vendor_profiles vp JOIN users u ON u.id = vp.user_id WHERE vp.id = ? FOR UPDATE',
+      [id.data],
+    );
+    if (!vendor) throw Object.assign(new Error('Provider not found.'), { status: 404 });
+    if (vendor.approval_status !== 'pending') throw Object.assign(new Error('This provider\'s approval has already been processed.'), { status: 409 });
+    await database.execute('UPDATE vendor_profiles SET approval_status = \'rejected\' WHERE id = ?', [id.data]);
+    await database.execute('UPDATE users u SET status = \'suspended\' WHERE u.id = ?', [vendor.user_id]);
+    await writeAudit(database, {
+      actorId: req.admin.id,
+      action: 'vendor.rejected',
+      entityType: 'vendor',
+      entityId: id.data,
+      details: { from: 'pending', to: 'rejected', reason: reason.data },
+      ip: req.ip,
+    });
+    res.json({ data: { id: vendor.id, approval_status: 'rejected' } });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    next(error);
+  }
+});
+
 const bookingSelect = `SELECT b.id, b.event_id, b.vendor_id, b.service_id, b.service_description,
   b.scheduled_date, b.quoted_amount, b.currency, b.status, b.moderation_reason, b.created_at,
   COALESCE(b.scheduled_date, e.start_date) AS event_start_date, e.title AS event_title,
@@ -2312,7 +2429,9 @@ function effectiveBookingDate(booking) {
 
 function bookingCanComplete(booking) {
   const scheduledDate = new Date(String(effectiveBookingDate(booking)).replace(' ', 'T'));
-  return !Number.isNaN(scheduledDate.getTime()) && scheduledDate <= new Date();
+  return booking.status === 'confirmed'
+    && !Number.isNaN(scheduledDate.getTime())
+    && scheduledDate <= new Date();
 }
 
 async function notifyBookingParties(db, booking, actorId, action, reason = '') {
@@ -2506,7 +2625,8 @@ router.patch('/bookings/:id/status', requirePermission('bookings.moderate'), asy
         requested: ['under_review', 'accepted', 'rejected', 'cancelled'],
         quoted: ['under_review', 'accepted', 'rejected', 'cancelled'],
         under_review: ['accepted', 'rejected', 'cancelled'],
-        accepted: ['cancelled', 'completed'],
+        accepted: ['cancelled'],
+        confirmed: ['cancelled', 'completed'],
       };
       if (!(transitions[booking.status] || []).includes(status)) {
         throw Object.assign(new Error(`Cannot change booking from ${booking.status} to ${status}.`), { status: 409 });

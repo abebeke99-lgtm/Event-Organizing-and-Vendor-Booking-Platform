@@ -4,8 +4,11 @@ import assert from 'node:assert/strict';
 import { summarizeCustomerOverview, ensureCustomerOwnership, isDuplicateFavorite } from '../src/lib/customerDashboard.js';
 
 test('summarises customer activity across events, bookings, quotations, and payments', () => {
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const twoWeeksFromNow = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const summary = summarizeCustomerOverview({
-    events: [{ date: '2026-12-01T16:00:00Z' }, { date: '2026-12-15T09:00:00Z' }, { date: '2026-11-01T18:00:00Z' }],
+    events: [{ date: tomorrow }, { date: twoWeeksFromNow }, { date: yesterday }],
     bookings: [
       { status: 'pending' },
       { status: 'confirmed' },

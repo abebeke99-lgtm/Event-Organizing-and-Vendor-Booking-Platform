@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
-import bcrypt from 'bcryptjs';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { createPostgresAdminRouter } from '../src/routes/postgresAdmin.js';
@@ -32,8 +31,14 @@ function createDatabase() {
   const audits = [];
   let nextId = 2;
   let nextInsertError = null;
+  let nextQueryError = null;
 
   async function query(sql, values = []) {
+    if (nextQueryError && sql.startsWith(nextQueryError.prefix)) {
+      const { error } = nextQueryError;
+      nextQueryError = null;
+      throw error;
+    }
     if (sql.includes('admin_sessions') && sql.includes('STRING_AGG(DISTINCT r.name')) {
       const adminRole = roles.get(assignments.get(adminId));
       return values.includes(hashToken(adminToken))
@@ -95,10 +100,12 @@ function createDatabase() {
         username: values[1],
         email: values[2],
         phone: values[3],
-        password_hash: values[4],
+        password_hash: null,
         digital_id: digitalId,
-        fid_number: values[5],
-        status: 'active',
+        fid_number: values[4],
+        status: 'pending',
+        email_verified: false,
+        registration_review_status: null,
         created_at: new Date(),
       });
       const { password_hash: _passwordHash, ...createdUser } = users.get(id);
@@ -203,6 +210,9 @@ function createDatabase() {
     setNextInsertError(error) {
       nextInsertError = error;
     },
+    setNextQueryError(prefix, error) {
+      nextQueryError = { prefix, error };
+    },
     setSuperAdmin(enabled) {
       assignments.set(adminId, enabled ? 5 : 1);
     },
@@ -220,11 +230,33 @@ function createDatabase() {
       return id;
     },
     query,
-    inTransaction: (work) => work({ query }),
+    async inTransaction(work) {
+      const usersBefore = new Map([...users].map(([id, user]) => [
+        id,
+        { ...user, ...(user.vendorProfile ? { vendorProfile: { ...user.vendorProfile } } : {}) },
+      ]));
+      const assignmentsBefore = new Map(assignments);
+      const tokensBefore = new Map([...tokens].map(([id, token]) => [id, { ...token }]));
+      const auditsBefore = audits.map((entry) => [...entry]);
+      const nextIdBefore = nextId;
+      try {
+        return await work({ query });
+      } catch (error) {
+        users.clear();
+        for (const [id, user] of usersBefore) users.set(id, user);
+        assignments.clear();
+        for (const [id, roleId] of assignmentsBefore) assignments.set(id, roleId);
+        tokens.clear();
+        for (const [id, token] of tokensBefore) tokens.set(id, token);
+        audits.splice(0, audits.length, ...auditsBefore);
+        nextId = nextIdBefore;
+        throw error;
+      }
+    },
   };
 }
 
-test('PostgreSQL admin creates active provider/customer accounts with hashed passwords and generated IDs', async (context) => {
+test('PostgreSQL admin creates pending accounts through mandatory email invitations', async (context) => {
   const database = createDatabase();
   const invitations = [];
   let configured = true;
@@ -261,15 +293,18 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
     body,
     token = adminToken,
     ip = `198.51.100.${nextRequestIp++}`,
-  } = {}) => fetch(`${baseUrl}${path}`, {
-    method,
-    headers: {
-      ...(token ? { Cookie: `${token === adminToken ? 'admin_session' : 'platform_session'}=${token}` } : {}),
-      'X-Forwarded-For': ip,
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
+  } = {}) => {
+    const requestBody = body;
+    return fetch(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        ...(token ? { Cookie: `${token === adminToken ? 'admin_session' : 'platform_session'}=${token}` } : {}),
+        'X-Forwarded-For': ip,
+        ...(requestBody ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(requestBody ? { body: JSON.stringify(requestBody) } : {}),
+    });
+  };
 
   test('PostgreSQL admin creates a user with an R2 profile photo and serves it to authorized admins', async (context) => {
     const database = createDatabase();
@@ -291,7 +326,13 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
     app.locals.databaseDialect = 'postgres';
     app.use(cookieParser());
     app.use(express.json());
-    app.use('/api/admin', createPostgresAdminRouter({ database, storage }));
+    app.use('/api/admin', createPostgresAdminRouter({
+      database,
+      storage,
+      emailConfigured: () => true,
+      emailSender: async () => {},
+      frontendUrl: 'https://eventhub.example.test',
+    }));
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     context.after(() => new Promise((resolve, reject) => {
@@ -301,10 +342,9 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
     const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin`;
     const form = new FormData();
     form.append('full_name', 'Photo Customer');
+    form.append('username', 'photo_customer');
     form.append('email', 'photo-customer@example.test');
     form.append('phone', '+12025550999');
-    form.append('password', 'StrongPass123');
-    form.append('confirm_password', 'StrongPass123');
     form.append('role_id', '2');
     form.append('profile_photo', new Blob([Buffer.from([0xff, 0xd8, 0xff, 0x01])], {
       type: 'image/jpeg',
@@ -318,9 +358,12 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
     assert.equal(createdResponse.status, 201);
     const created = (await createdResponse.json()).data;
     assert.match(created.digital_id, /^EH-[A-F0-9]{32}$/);
-    assert.equal(created.username, null);
+    assert.equal(created.username, 'photo_customer');
     assert.equal(created.has_profile_photo, true);
     const storedUser = database.users.get(created.id);
+    assert.equal(storedUser.status, 'pending');
+    assert.equal(storedUser.password_hash, null);
+    assert.equal(storedUser.email_verified, false);
     assert.equal(storedUser.profile_photo, undefined);
     assert.equal(typeof storedUser.profile_photo_object_key, 'string');
     assert.equal(storedObjects.size, 1);
@@ -338,9 +381,9 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
 
     const invalidForm = new FormData();
     invalidForm.append('full_name', 'Invalid Photo Customer');
+    invalidForm.append('username', 'invalid_photo_customer');
     invalidForm.append('email', 'invalid-photo-customer@example.test');
     invalidForm.append('phone', '+12025550998');
-    invalidForm.append('password', 'StrongPass123');
     invalidForm.append('role_id', '2');
     invalidForm.append('profile_photo', new Blob(['not an image'], { type: 'text/plain' }), 'invalid.txt');
     const invalidPhotoResponse = await fetch(`${baseUrl}/users`, {
@@ -354,6 +397,21 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
 
   assert.equal((await request('/users', { token: null })).status, 401);
 
+  const adminUser = database.users.get(adminId);
+  const adminPermissions = adminUser.permission_keys;
+  adminUser.permission_keys = [];
+  const noCreatePermission = await request('/users', {
+    method: 'POST',
+    body: {
+      full_name: 'Denied User',
+      username: 'denied_user',
+      email: 'denied-user@example.test',
+      role_id: 2,
+    },
+  });
+  assert.equal(noCreatePermission.status, 403);
+  adminUser.permission_keys = adminPermissions;
+
   const providerResponse = await request('/users', {
     method: 'POST',
     ip: '198.51.100.250',
@@ -362,8 +420,6 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       username: 'created_provider',
       email: 'provider@example.test',
       phone: '+12025550123',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
       fid_number: 'FID-ORG-123',
     },
@@ -372,19 +428,27 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
   const providerBody = await providerResponse.json();
   const providerId = providerBody.data.id;
   const provider = database.users.get(providerId);
-  assert.equal(provider.status, 'active');
+  assert.equal(provider.status, 'pending');
   assert.equal(database.assignments.get(providerId), 3);
-  assert.equal(typeof provider.password_hash, 'string');
-  assert.notEqual(provider.password_hash, 'StrongPass123');
-  assert.equal(await bcrypt.compare('StrongPass123', provider.password_hash), true);
+  assert.equal(provider.password_hash, null);
+  assert.equal(provider.email_verified, false);
+  assert.equal(provider.registration_review_status, null);
   assert.match(provider.digital_id, /^EH-[A-F0-9]{32}$/);
   assert.equal(provider.fid_number, 'FID-ORG-123');
+  assert.equal(provider.vendorProfile, undefined);
   assert.equal(providerBody.data.digital_id, provider.digital_id);
   assert.equal(providerBody.data.fid_number, provider.fid_number);
+  assert.equal(providerBody.data.status, 'pending');
   assert.equal(JSON.stringify(providerBody).includes('password_hash'), false);
-  assert.equal(JSON.stringify(providerBody).includes('StrongPass123'), false);
+  assert.equal(JSON.stringify(providerBody).includes('ShouldNotBeAccepted123!'), false);
+  assert.equal(JSON.stringify(providerBody).includes('confirmPassword'), false);
+  assert.equal(JSON.stringify(providerBody).includes('setupUrl'), false);
+  assert.equal(JSON.stringify(providerBody).includes('token'), false);
   assert.equal(provider.vendorProfile, undefined);
-  assert.equal(invitations.length, 0);
+  assert.equal(invitations.length, 1);
+  assert.equal(database.tokens.has(providerId), true);
+  assert.equal(providerBody.invitationSent, true);
+  assert.equal(JSON.stringify(providerBody).includes('password_hash'), false);
 
   const accountCountBeforeRetry = database.users.size;
   const repeatedProvider = await request('/users', {
@@ -395,8 +459,6 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       username: 'created_provider',
       email: 'provider@example.test',
       phone: '+12025550123',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
       fid_number: 'FID-ORG-123',
     },
@@ -415,8 +477,6 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       username: 'CREATED_PROVIDER',
       email: 'different-provider@example.test',
       phone: '+12025550130',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
     },
   });
@@ -438,8 +498,6 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       username: 'concurrent_username',
       email: 'concurrent-username@example.test',
       phone: '+12025550132',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
     },
   });
@@ -454,10 +512,9 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
     method: 'POST',
     body: {
       full_name: 'Duplicate Phone',
+      username: 'duplicate_phone',
       email: 'different-phone@example.test',
       phone: '+12025550123',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
     },
   });
@@ -476,10 +533,9 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
     method: 'POST',
     body: {
       full_name: 'Unique Error',
+      username: 'unique_error',
       email: 'unique-error@example.test',
       phone: '+12025550131',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
     },
   });
@@ -494,8 +550,6 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       username: 'created_provider_business',
       email: 'vendor@example.test',
       phone: '+12025550124',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
       business_name: 'Test Venue',
       category_id: 7,
@@ -505,7 +559,11 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
   const vendorBody = await vendorResponse.json();
   const vendor = database.users.get(vendorBody.data.id);
   assert.equal(database.assignments.get(vendor.id), 3);
+  assert.equal(vendor.status, 'pending');
+  assert.equal(vendor.password_hash, null);
+  assert.equal(vendor.email_verified, false);
   assert.deepEqual(vendor.vendorProfile, { business_name: 'Test Venue', category_id: 7 });
+  assert.equal(vendorBody.invitationSent, true);
 
   const customerResponse = await request('/users', {
     method: 'POST',
@@ -514,16 +572,42 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       username: 'created_customer',
       email: 'customer@example.test',
       phone: '+12025550125',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 2,
     },
   });
   assert.equal(customerResponse.status, 201);
   const customerBody = await customerResponse.json();
   assert.equal(database.assignments.get(customerBody.data.id), 2);
+  assert.equal(database.users.get(customerBody.data.id).status, 'pending');
+  assert.equal(database.users.get(customerBody.data.id).password_hash, null);
+  assert.equal(database.users.get(customerBody.data.id).email_verified, false);
+  assert.equal(database.tokens.has(customerBody.data.id), true);
+  assert.equal(customerBody.invitationSent, true);
+  assert.equal(database.users.get(customerBody.data.id).vendorProfile, undefined);
+
+  const accountCountBeforeRollback = database.users.size;
+  const tokenCountBeforeRollback = database.tokens.size;
+  const auditCountBeforeRollback = database.audits.length;
+  database.setNextQueryError('INSERT INTO user_roles', new Error('test-only role assignment failure'));
+  const failedRoleAssignment = await request('/users', {
+    method: 'POST',
+    body: {
+      full_name: 'Rolled Back Provider',
+      username: 'rolled_back_provider',
+      email: 'rolled-back-provider@example.test',
+      role_id: 3,
+    },
+  });
+  assert.equal(failedRoleAssignment.status, 500);
+  const failedRoleAssignmentBody = await failedRoleAssignment.json();
+  assert.equal(JSON.stringify(failedRoleAssignmentBody).includes('test-only role assignment failure'), false);
+  assert.equal(database.users.size, accountCountBeforeRollback);
+  assert.equal(database.tokens.size, tokenCountBeforeRollback);
+  assert.equal(database.audits.length, auditCountBeforeRollback);
+  assert.equal([...database.users.values()].some((user) => user.email === 'rolled-back-provider@example.test'), false);
 
   database.setSuperAdmin(true);
+  const accountCountBeforeAdminRole = database.users.size;
   const adminRole = await request('/users', {
     method: 'POST',
     body: {
@@ -531,16 +615,15 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       username: 'created_admin',
       email: 'created-admin@example.test',
       phone: '+12025550126',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 1,
     },
   });
-  assert.equal(adminRole.status, 201);
-  const adminRoleBody = await adminRole.json();
-  assert.equal(database.assignments.get(adminRoleBody.data.id), 1);
+  assert.equal(adminRole.status, 400);
+  assert.equal((await adminRole.json()).error, 'Choose a valid role for this account.');
+  assert.equal(database.users.size, accountCountBeforeAdminRole);
   database.setSuperAdmin(false);
 
+  const accountCountBeforePasswordErrors = database.users.size;
   const promotion = await request(`/users/${providerId}/role`, {
     method: 'PATCH',
     body: { role_id: 1 },
@@ -548,7 +631,7 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
   assert.equal(promotion.status, 403);
   assert.equal(database.assignments.get(providerId), 3);
 
-  const passwordMismatch = await request('/users', {
+  const directPassword = await request('/users', {
     method: 'POST',
     body: {
       full_name: 'Rejected Password',
@@ -556,11 +639,13 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       email: 'rejected@example.test',
       phone: '+12025550127',
       role_id: 3,
-      password: 'StrongPass123',
-      confirm_password: 'DifferentPass123',
+      password: 'ShouldNotBeAccepted123!',
+      confirmPassword: 'DifferentPass123!',
     },
   });
-  assert.equal(passwordMismatch.status, 400);
+  assert.equal(directPassword.status, 400);
+  assert.equal(database.users.size, accountCountBeforePasswordErrors);
+  assert.equal(database.users.size, accountCountBeforePasswordErrors);
 
   const missingRequired = await request('/users', {
     method: 'POST',
@@ -570,7 +655,7 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
   const missingRequiredBody = await missingRequired.json();
   assert.equal(missingRequiredBody.error, 'Invalid request data.');
   assert.ok(missingRequiredBody.details.some((detail) => detail.field === 'full_name'));
-  assert.ok(missingRequiredBody.details.some((detail) => detail.field === 'password'));
+  assert.ok(missingRequiredBody.details.some((detail) => detail.field === 'username'));
   const invalidEmail = await request('/users', {
     method: 'POST',
     body: {
@@ -578,8 +663,6 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       username: 'invalid_email',
       email: 'not-an-email',
       phone: '+12025550128',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
     },
   });
@@ -590,10 +673,9 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
     method: 'POST',
     body: {
       full_name: 'Invalid Phone',
+      username: 'invalid_phone',
       email: 'invalid-phone@example.test',
       phone: '12025550132',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
     },
   });
@@ -607,8 +689,6 @@ test('PostgreSQL admin creates active provider/customer accounts with hashed pas
       username: 'duplicate_email',
       email: 'PROVIDER@example.test',
       phone: '+12025550129',
-      password: 'StrongPass123',
-      confirm_password: 'StrongPass123',
       role_id: 3,
     },
   });

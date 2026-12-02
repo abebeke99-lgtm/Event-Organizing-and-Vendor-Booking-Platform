@@ -35,8 +35,9 @@ test('customer overview starts the summary and all section reads concurrently', 
     '/customer/events',
     '/customer/messages',
     '/customer/notifications',
+    '/customer/tasks',
   ]);
-  assert.equal(pending.size, 7);
+  assert.equal(pending.size, 8);
   assert.equal(pending.get('/customer/overview').owner, 'customer:42');
   assert.equal(pending.get('/customer/overview').signal, signal);
 
@@ -60,7 +61,7 @@ test('customer overview failure remains critical while secondary failures stay s
 
   await assert.rejects(requests.overview, /overview unavailable/);
   const secondaryResults = await requests.secondary;
-  assert.equal(secondaryResults.length, 6);
+  assert.equal(secondaryResults.length, 7);
   assert.equal(secondaryResults[1].status, 'rejected');
   assert.match(secondaryResults[1].reason.message, /services unavailable/);
 });

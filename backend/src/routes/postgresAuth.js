@@ -436,14 +436,7 @@ export function createPostgresAuthRouter({
     }
   });
 
-  router.post('/register', (req, res, next) => {
-    if (adminNamespace) {
-      return res.status(403).json({
-        error: 'Administrator accounts must be provisioned by an authorized Super Administrator.',
-      });
-    }
-    return next();
-  }, registrationLimiter, async (req, res, next) => {
+  router.post('/register', registrationLimiter, async (req, res, next) => {
     const requestStartedAt = performance.now();
     let activeStep = 'validation';
     const parsed = publicRegistrationSchema.safeParse(req.body || {});
@@ -481,7 +474,7 @@ export function createPostgresAuthRouter({
         });
       }
       activeRegistrations.add(registrationKey);
-      const roleName = parsed.data.accountType;
+      const roleName = 'customer';
 
       activeStep = 'duplicate-check';
       stepStartedAt = performance.now();
@@ -622,12 +615,16 @@ export function createPostgresAuthRouter({
           const expiryMinutes = Number(otpExpiryMinutes);
           const challenge = await inTransaction(database, async (tx) => {
             const found = await tx.query(
-              `SELECT id, full_name, email, status, email_verified, preferred_language
+              `SELECT id, full_name, email, status, email_verified, password_hash, preferred_language,
+                      registration_review_status
                FROM users WHERE LOWER(email) = $1 LIMIT 1 FOR UPDATE`,
               [parsed.data.email],
             );
             const user = found.rows[0];
-            if (!user || user.status !== 'active' || user.email_verified) return null;
+            const canVerifyPendingAdminAccount = user?.status === 'pending' && Boolean(user.password_hash);
+            if (!user || (user.status !== 'active' && !canVerifyPendingAdminAccount) || user.email_verified
+              || (user.registration_review_status != null
+                && user.registration_review_status !== 'approved')) return null;
             const recent = await tx.query(
               `SELECT id FROM account_verification_otps
                WHERE user_id = $1 AND created_at > NOW() - INTERVAL '60 seconds'
@@ -700,19 +697,23 @@ export function createPostgresAuthRouter({
           const result = await inTransaction(database, async (tx) => {
             const found = await tx.query(
               `SELECT otp.id, otp.user_id, otp.otp_hash, otp.expires_at, otp.attempts,
-                      u.status, u.email_verified, u.full_name, u.email, u.phone,
+                      u.status, u.email_verified, u.password_hash, u.registration_review_status,
+                      u.full_name, u.email, u.phone,
                       u.preferred_language, LOWER(r.name) AS role
                FROM account_verification_otps otp
                JOIN users u ON u.id = otp.user_id
                JOIN user_roles ur ON ur.user_id = u.id
-               JOIN roles r ON r.id = ur.role_id AND r.is_admin = FALSE AND r.is_active = TRUE
+               JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
                WHERE LOWER(u.email) = $1 AND otp.used_at IS NULL
                ORDER BY otp.created_at DESC LIMIT 1
                FOR UPDATE OF otp, u`,
               [parsed.data.email],
             );
             const challenge = found.rows[0];
-            if (!challenge || challenge.status !== 'active' || challenge.email_verified
+            const canVerifyPendingAdminAccount = challenge?.status === 'pending' && Boolean(challenge.password_hash);
+            if (!challenge || (challenge.status !== 'active' && !canVerifyPendingAdminAccount) || challenge.email_verified
+              || (challenge.registration_review_status != null
+                && challenge.registration_review_status !== 'approved')
               || new Date(challenge.expires_at).getTime() <= Date.now()
               || Number(challenge.attempts) >= 5) return null;
             if (!verifyPasswordResetCode(
@@ -736,10 +737,12 @@ export function createPostgresAuthRouter({
               [challenge.id],
             );
             await tx.query(
-              'UPDATE users SET email_verified = TRUE WHERE id = $1 AND email_verified = FALSE',
+              `UPDATE users
+               SET email_verified = TRUE,
+                   status = CASE WHEN status = 'pending' AND password_hash IS NOT NULL THEN 'active' ELSE status END
+               WHERE id = $1 AND email_verified = FALSE`,
               [challenge.user_id],
             );
-            const token = await createSession(tx, challenge.user_id);
             await writeAudit(tx, {
               actorId: challenge.user_id,
               action: 'auth.email_verified',
@@ -748,7 +751,6 @@ export function createPostgresAuthRouter({
               ip: req.ip,
             });
             return {
-              token,
               user: {
                 id: challenge.user_id,
                 name: challenge.full_name,
@@ -761,7 +763,6 @@ export function createPostgresAuthRouter({
             };
           });
           if (!result) return res.status(400).json({ error: 'Invalid or expired verification code.' });
-          setSessionCookie(res, result.token);
           return res.json({ data: { user: result.user } });
         } catch (error) {
           return next(error);
@@ -796,7 +797,7 @@ export function createPostgresAuthRouter({
           throw Object.assign(new Error('This invitation link has expired or has already been used.'), { status: 400 });
         }
         await tx.query(
-          "UPDATE users SET password_hash = $1, status = 'active' WHERE id = $2",
+          "UPDATE users SET password_hash = $1, status = 'active', email_verified = TRUE WHERE id = $2",
           [passwordHash, invitation.user_id],
         );
         await tx.query(
@@ -1160,9 +1161,7 @@ export function createPostgresAuthRouter({
       if (!['admin', 'provider', 'customer'].includes(role)) {
         return res.status(403).json({ message: 'This account role is not permitted to sign in.' });
       }
-      if (adminNamespace && role !== 'admin') {
-        return res.status(403).json({ message: 'Administrator access is required.' });
-      }
+      const administratorLogin = adminNamespace && role === 'admin';
       const providerCapabilities = role === 'provider'
         ? await loadProviderCapabilities(database, user.id)
         : undefined;
@@ -1171,7 +1170,7 @@ export function createPostgresAuthRouter({
         const lifetimeMs = parsed.data.rememberMe
           ? REMEMBERED_SESSION_LIFETIME_MS
           : SESSION_LIFETIME_MS;
-        const sessionToken = adminNamespace
+        const sessionToken = administratorLogin
           ? await createAdminSession(tx, user.id, lifetimeMs)
           : await createSession(tx, user.id, lifetimeMs);
         await writeAudit(tx, {
@@ -1183,7 +1182,7 @@ export function createPostgresAuthRouter({
         });
         return sessionToken;
       });
-      if (adminNamespace) setAdminSessionCookie(res, token, parsed.data.rememberMe);
+      if (administratorLogin) setAdminSessionCookie(res, token, parsed.data.rememberMe);
       else setSessionCookie(res, token, parsed.data.rememberMe);
       return res.json({
         user: {
@@ -1252,9 +1251,6 @@ export function createPostgresAuthRouter({
       const adminSession = adminNamespace && Boolean(req.cookies?.admin_session);
       const token = adminSession ? req.cookies.admin_session : req.cookies?.platform_session;
       if (!token) {
-        if (adminNamespace) {
-          return res.status(401).json({ error: 'Authentication required.' });
-        }
         return res.status(401).json({ message: 'Unauthorized' });
       }
       const result = await query(
@@ -1322,7 +1318,7 @@ export function createPostgresAuthRouter({
         if (!user) {
           clearSessionCookie(res);
           if (adminSession) res.clearCookie('admin_session', getCookieOptions());
-          return res.status(401).json({ error: 'Authentication required.' });
+          return res.status(401).json({ message: 'Unauthorized' });
         }
         if (!(user.is_admin || ['admin', 'administrator'].includes(user.role))) {
           return res.json({ user: null });

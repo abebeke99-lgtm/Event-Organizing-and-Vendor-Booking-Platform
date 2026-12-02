@@ -151,6 +151,10 @@ test('Neon customer complaints persist, enforce ownership, and store validated a
     );
     assert.deepEqual(creationState.rows.map((row) => row.action), ['created']);
 
+    const providerSessionResponse = await request('/api/platform/me', vendorToken);
+    assert.equal(providerSessionResponse.status, 200);
+    const providerSession = await providerSessionResponse.json();
+    assert.equal((providerSession.data?.user ?? providerSession.user).role, 'provider');
     const unauthorizedRole = await request('/api/customer/complaints', vendorToken);
     assert.equal(unauthorizedRole.status, 403);
     assert.equal((await request(`/api/customer/complaints/${complaintId}`, otherCustomerToken)).status, 404);

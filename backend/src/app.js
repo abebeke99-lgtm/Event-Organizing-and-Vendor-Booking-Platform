@@ -303,6 +303,11 @@ export function createApp({
     storage,
     emailConfigured: invitationEmailConfigured,
     emailSender: invitationEmailSender,
+    accountVerificationEmailSender,
+    emailConfiguration: accountVerificationEmailConfiguration,
+    verificationOtpGenerator,
+    otpHmacSecret: verificationOtpHmacSecret,
+    otpExpiryMinutes: verificationOtpExpiryMinutes,
     frontendUrl: process.env.FRONTEND_URL || process.env.WEB_ORIGIN,
   }));
   app.use('/api/admin', createPostgresAdminCatalogRouter({ database: normalizedDatabase }));
@@ -349,7 +354,7 @@ export function createApp({
     }));
   app.use('/api/platform/oauth', requirePlatformAvailable,
     createPostgresOAuthRouter({ database: normalizedDatabase }));
-  app.use('/api/auth', createPostgresAuthRouter({ database: normalizedDatabase }));
+  app.use('/api/auth', createPostgresAuthRouter({ database: normalizedDatabase, adminNamespace: true }));
   app.use((req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);

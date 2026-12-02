@@ -15,7 +15,6 @@ export function FormField({ id, label, required = false, error = '', className =
     </div>
   );
 }
-
 export function RegistrationInput({ id, name, type, value, onChange, onBlur, autoComplete, required = false, minLength, maxLength, inputMode, placeholder, error = '', Icon }) {
   const input = (
     <input
@@ -75,34 +74,6 @@ export function PasswordInput({ id, name, value, onChange, onBlur, autoComplete 
       >
         {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
       </button>
-    </div>
-  );
-}
-
-export function RoleRadio({ id, name, value, checked, onChange, label, description, Icon }) {
-  return (
-    <div className="min-w-0">
-      <input
-        id={id}
-        className="peer sr-only"
-        type="radio"
-        name={name}
-        value={value}
-        checked={checked}
-        onChange={onChange}
-        aria-label={label}
-        aria-describedby={description ? `${id}-description` : undefined}
-      />
-      <label
-        htmlFor={id}
-        className="registration-role-card flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:text-indigo-800 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:peer-checked:border-indigo-400 dark:peer-checked:bg-indigo-950 dark:peer-checked:text-indigo-200"
-      >
-        <span className="registration-role-icon"><Icon size={18} aria-hidden="true" /></span>
-        <span className="registration-role-copy">
-          <span>{label}</span>
-          {description && <small id={`${id}-description`}>{description}</small>}
-        </span>
-      </label>
     </div>
   );
 }

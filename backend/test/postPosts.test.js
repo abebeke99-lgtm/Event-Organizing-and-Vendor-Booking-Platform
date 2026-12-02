@@ -21,6 +21,8 @@ const publishedPost = {
   status: 'published',
   is_featured: true,
   author_id: null,
+  author_name: 'Post Provider',
+  business_name: 'EventHub Events',
   published_at: '2026-11-25T10:00:00.000Z',
   view_count: 7,
   created_at: '2026-11-25T09:00:00.000Z',
@@ -114,7 +116,7 @@ before(async () => {
         };
       }
       if (sql.startsWith('INSERT INTO posts')) {
-        const providerInsert = sql.includes('FALSE, $7');
+        const providerInsert = sql.includes("'draft', FALSE, $6, NULL");
         storedPost = {
           ...publishedPost,
           id: 10,
@@ -123,10 +125,10 @@ before(async () => {
           summary: values[2] || values[1].slice(0, 197),
           category: values[3],
           image_url: values[4],
-          status: values[5],
+          status: providerInsert ? 'draft' : values[5],
           is_featured: providerInsert ? false : values[6],
-          author_id: providerInsert ? values[6] : values[7],
-          published_at: values[5] === 'published' ? new Date().toISOString() : null,
+          author_id: providerInsert ? values[5] : values[7],
+          published_at: providerInsert ? null : values[5] === 'published' ? new Date().toISOString() : null,
           view_count: 0,
         };
         return { rows: [storedPost] };
@@ -154,6 +156,17 @@ before(async () => {
         }
         return { rows: storedPost ? [{ status: storedPost.status, published_at: storedPost.published_at }] : [] };
       }
+      if (sql.startsWith('WITH visible_post AS')) {
+        const current = storedPost || publishedPost;
+        return {
+          rows: current.status === 'published' ? [{
+            ...current,
+            author_name: current.author_name || 'Post Provider',
+            business_name: current.business_name || 'EventHub Events',
+            view_count: Number(current.view_count || 0) + 1,
+          }] : [],
+        };
+      }
       if (sql.startsWith('UPDATE posts SET view_count = view_count + 1')) {
         const current = storedPost || publishedPost;
         const updated = { ...current, view_count: Number(current.view_count || 0) + 1 };
@@ -161,7 +174,8 @@ before(async () => {
         return { rows: [updated] };
       }
       if (sql.startsWith('UPDATE posts SET title')) {
-        if (sql.includes('AND author_id = $8') && Number(storedPost?.author_id) !== Number(values[7])) {
+        const providerUpdate = sql.includes('AND author_id = $7');
+        if (providerUpdate && Number(storedPost?.author_id) !== Number(values[6])) {
           return { rows: [] };
         }
         storedPost = {
@@ -171,9 +185,10 @@ before(async () => {
           summary: values[2] || values[1].slice(0, 197),
           category: values[3],
           image_url: values[4] || storedPost.image_url,
-          status: values[5],
+          status: providerUpdate ? storedPost.status : values[5],
           is_featured: sql.includes('is_featured = $7') ? values[6] : storedPost.is_featured,
-          published_at: values[5] === 'published' ? storedPost.published_at || new Date().toISOString() : null,
+          published_at: providerUpdate ? storedPost.published_at
+            : values[5] === 'published' ? storedPost.published_at || new Date().toISOString() : null,
         };
         return { rows: [storedPost] };
       }
@@ -238,12 +253,34 @@ test('public feed returns published, featured-filtered posts with PostgreSQL pag
   const body = await response.json();
   assert.equal(body.data[0].id, 9);
   assert.equal(body.data[0].isFeatured, true);
+  assert.equal(body.data[0].authorName, 'Post Provider');
+  assert.equal(body.data[0].businessName, 'EventHub Events');
   assert.deepEqual(body.pagination, { page: 2, limit: 4, total: 1, totalPages: 1 });
   assert.equal(calls.length, 2);
   assert.match(calls[0].sql, /status = 'published'/);
-  assert.match(calls[0].sql, /published_at IS NOT NULL AND published_at <= NOW\(\)/);
-  assert.match(calls[0].sql, /is_featured DESC, published_at DESC/);
+  assert.match(calls[0].sql, /post\.published_at IS NOT NULL AND post\.published_at <= NOW\(\)/);
+  assert.match(calls[0].sql, /post\.is_featured DESC, post\.published_at DESC/);
   assert.deepEqual(calls[0].values, ['News', 4, 4]);
+});
+
+test('customer feed stays published-only and sorts by newest publication date', async () => {
+  calls.length = 0;
+  const response = await fetch(`${origin}/api/customer/posts?sort=latest`, {
+    headers: { Cookie: 'platform_session=customer-session' },
+  });
+  assert.equal(response.status, 200);
+  const listQuery = calls.find(({ sql }) => sql.startsWith('SELECT post.*'));
+  assert.ok(listQuery);
+  assert.match(listQuery.sql, /post\.status = 'published'/);
+  assert.match(listQuery.sql, /post\.published_at IS NOT NULL AND post\.published_at <= NOW\(\)/);
+  assert.match(listQuery.sql, /ORDER BY post\.published_at DESC, post\.id DESC/);
+
+  const invalidStatus = await fetch(`${origin}/api/customer/posts?status=draft`, {
+    headers: { Cookie: 'platform_session=customer-session' },
+  });
+  assert.equal(invalidStatus.status, 400);
+  const anonymousCustomerFeed = await fetch(`${origin}/api/customer/posts`);
+  assert.equal(anonymousCustomerFeed.status, 401);
 });
 
 test('public detail and customer GET expose only the read-only post handlers', async () => {
@@ -252,7 +289,9 @@ test('public detail and customer GET expose only the read-only post handlers', a
   const publicPost = (await publicResponse.json()).data;
   assert.equal(publicPost.description, 'Full post text');
   assert.equal(publicPost.viewCount, 8);
-  assert.ok(calls.some(({ sql }) => sql.startsWith('UPDATE posts SET view_count = view_count + 1')));
+  assert.equal(publicPost.businessName, 'EventHub Events');
+  assert.equal(publicPost.authorName, 'Post Provider');
+  assert.ok(calls.some(({ sql }) => sql.startsWith('WITH visible_post AS') && sql.includes('UPDATE posts SET view_count = view_count + 1')));
 
   const customerResponse = await fetch(`${origin}/api/customer/posts/9`, { headers: { Cookie: 'platform_session=customer-session' } });
   assert.equal(customerResponse.status, 200);
@@ -272,6 +311,16 @@ test('public detail and customer GET expose only the read-only post handlers', a
     assert.equal(response.status, 403);
     assert.deepEqual(await response.json(), { error: 'Access denied.' });
   }
+});
+
+test('public details hide draft, rejected, archived, and unpublished posts', async () => {
+  const originalPost = storedPost;
+  for (const status of ['draft', 'rejected', 'archived']) {
+    storedPost = { ...publishedPost, status, published_at: null };
+    const response = await fetch(`${origin}/api/public/posts/9`);
+    assert.equal(response.status, 404, `${status} posts must not be readable`);
+  }
+  storedPost = originalPost;
 });
 
 test('admin can create, edit, publish, feature, and delete an uploaded post', async () => {
@@ -375,16 +424,22 @@ test('post editors cannot publish or archive without the publish permission', as
   });
   assert.equal(archiveResponse.status, 403);
   assert.deepEqual(await archiveResponse.json(), { error: 'Access denied.' });
+
+  const publishResponse = await fetch(`${origin}/api/admin/posts/9/publish`, {
+    method: 'PATCH',
+    headers: editorCookie,
+  });
+  assert.equal(publishResponse.status, 403);
+  assert.deepEqual(await publishResponse.json(), { error: 'Access denied.' });
 });
 
 test('providers manage only their own posts and cannot feature them or bypass the posts permission', async () => {
   const providerCookie = { Cookie: 'platform_session=provider-session' };
-  const makeForm = (title, status = 'draft', featured) => {
+  const makeForm = (title, featured) => {
     const form = new FormData();
     form.set('title', title);
     form.set('description', `${title} description`);
     form.set('category', 'Announcement');
-    form.set('status', status);
     if (featured !== undefined) form.set('is_featured', String(featured));
     return form;
   };
@@ -398,8 +453,10 @@ test('providers manage only their own posts and cannot feature them or bypass th
   const created = (await createdResponse.json()).data;
   assert.equal(created.authorId, 21);
   assert.equal(created.isFeatured, false);
+  assert.equal(created.status, 'draft');
+  assert.equal(created.publishedAt, null);
   assert.ok(calls.some(({ sql, values }) => sql.startsWith('INSERT INTO posts')
-    && sql.includes('FALSE, $7') && values[6] === 21));
+    && sql.includes("'draft', FALSE, $6, NULL") && values[5] === 21));
   assert.equal(auditActors.at(-1), 21);
 
   const listResponse = await fetch(`${origin}/api/provider/posts`, { headers: providerCookie });
@@ -414,7 +471,9 @@ test('providers manage only their own posts and cannot feature them or bypass th
     body: makeForm('Updated provider announcement'),
   });
   assert.equal(editResponse.status, 200);
-  assert.equal((await editResponse.json()).data.title, 'Updated provider announcement');
+  const editedPost = (await editResponse.json()).data;
+  assert.equal(editedPost.title, 'Updated provider announcement');
+  assert.equal(editedPost.status, 'draft');
 
   const otherProviderCookie = { Cookie: 'platform_session=other-provider-session' };
   const otherProviderListResponse = await fetch(`${origin}/api/provider/posts`, { headers: otherProviderCookie });
@@ -426,7 +485,6 @@ test('providers manage only their own posts and cannot feature them or bypass th
   for (const [method, suffix, body] of [
     ['GET', `/${created.id}`],
     ['PUT', `/${created.id}`, makeForm('Unauthorized edit')],
-    ['PATCH', `/${created.id}/publish`],
     ['DELETE', `/${created.id}`],
   ]) {
     const response = await fetch(`${origin}/api/provider/posts${suffix}`, {
@@ -441,9 +499,18 @@ test('providers manage only their own posts and cannot feature them or bypass th
     method: 'PATCH',
     headers: providerCookie,
   });
-  assert.equal(publishResponse.status, 200);
-  assert.equal((await publishResponse.json()).data.status, 'published');
-  assert.equal(auditActors.at(-1), 21);
+  assert.equal(publishResponse.status, 403);
+  assert.equal((await publishResponse.json()).error, 'Only Administrators can publish posts.');
+  assert.equal(storedPost.status, 'draft');
+
+  const maliciousPublishForm = makeForm('Provider self-publish');
+  maliciousPublishForm.set('status', 'published');
+  const maliciousPublishResponse = await fetch(`${origin}/api/provider/posts`, {
+    method: 'POST',
+    headers: providerCookie,
+    body: maliciousPublishForm,
+  });
+  assert.equal(maliciousPublishResponse.status, 400);
 
   const featuredResponse = await fetch(`${origin}/api/provider/posts/${created.id}/feature`, {
     method: 'PATCH',
@@ -454,7 +521,7 @@ test('providers manage only their own posts and cannot feature them or bypass th
   const maliciousCreateResponse = await fetch(`${origin}/api/provider/posts`, {
     method: 'POST',
     headers: providerCookie,
-    body: makeForm('Provider featured post', 'draft', true),
+    body: makeForm('Provider featured post', true),
   });
   assert.equal(maliciousCreateResponse.status, 400);
 
@@ -468,7 +535,7 @@ test('providers manage only their own posts and cannot feature them or bypass th
 });
 
 test('posts migration adds persisted views and an archived lifecycle state', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/040_posts_archive_view_count.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/040_posts_archive_view_count.sql', import.meta.url), 'utf8');
   assert.match(migration, /ADD COLUMN view_count BIGINT NOT NULL DEFAULT 0/);
   assert.match(migration, /CHECK \(view_count >= 0\)/);
   assert.match(migration, /status IN \('draft', 'published', 'archived'\)/);

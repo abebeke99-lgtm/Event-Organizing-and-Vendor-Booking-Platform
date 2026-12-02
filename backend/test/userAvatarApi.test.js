@@ -14,9 +14,13 @@ const profiles = new Map(accounts.map(({ id }) => [id, { profile_photo: null, pr
 let profileQueryError;
 
 async function execute(sql, values = []) {
-  if (sql.startsWith('SELECT profile_photo, profile_photo_mime FROM users')) {
+  if (sql.startsWith('SELECT profile_photo, profile_photo_mime, profile_photo_object_key FROM users')) {
     if (profileQueryError) throw profileQueryError;
-    return [[profiles.get(values[0]) || { profile_photo: null, profile_photo_mime: null }]];
+    return [[profiles.get(values[0]) || {
+      profile_photo: null,
+      profile_photo_mime: null,
+      profile_photo_object_key: null,
+    }]];
   }
   if (sql.startsWith('UPDATE users SET profile_photo = $1')) {
     const profile = profiles.get(values[2]);

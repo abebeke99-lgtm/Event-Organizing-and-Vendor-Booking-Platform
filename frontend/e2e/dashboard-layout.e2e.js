@@ -302,3 +302,174 @@ test('role dashboards keep navigation, layout, and independent scrolling at ever
   expect(diagnostics.pageErrors).toEqual([]);
   expect(diagnostics.serverErrors).toEqual([]);
 });
+
+test('customer dashboard fills the viewport, scrolls independently, and toggles its drawer', async ({ page }) => {
+  test.setTimeout(60_000);
+  const session = {
+    id: 'layout-customer',
+    name: 'Layout Test Customer',
+    full_name: 'Layout Test Customer',
+    role: 'customer',
+    permissions: ['*'],
+  };
+  const pageErrors = [];
+
+  await page.addInitScript(() => localStorage.setItem('eventhub-language', 'en'));
+  await page.route('http://127.0.0.1:5173/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/me') {
+      return route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Authentication required.' }),
+      });
+    }
+
+    const data = path === '/api/platform/me'
+      ? { user: session }
+      : path.endsWith('/overview')
+        ? {
+          totalBookings: 4,
+          confirmedBookings: 2,
+          upcomingEvents: 1,
+          outstandingPayments: 0,
+          pendingQuotations: 1,
+          unreadMessages: 2,
+          unreadNotifications: 1,
+        }
+        : [];
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data, unreadCount: 0 }),
+    });
+  });
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  const viewports = [
+    { width: 1920, height: 1080 },
+    { width: 1280, height: 800 },
+    { width: 768, height: 800 },
+    { width: 375, height: 640 },
+    { width: 375, height: 420 },
+  ];
+
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await page.goto('/customer/dashboard', { waitUntil: 'domcontentloaded' });
+    const shell = page.locator('.customer-dashboard-shell');
+    const sidebar = page.locator('.customer-dashboard-shell .sidebar');
+    const nav = sidebar.locator('nav');
+    const main = page.locator('.customer-dashboard-shell .main-area');
+    const header = page.locator('.customer-dashboard-shell .dashboard-header');
+    const content = page.locator('.customer-dashboard-shell .content');
+    const account = page.locator('.customer-sidebar-account');
+
+    await expect(shell).toBeVisible();
+    await expect(sidebar).toHaveCount(1);
+    await expect(account).toBeVisible();
+    await expect(nav.locator('.nav-item')).toHaveCount(8);
+    await expect(header).toBeVisible();
+    await expect(content).toBeVisible();
+    await expect.poll(() => main.evaluate((element) => element.getBoundingClientRect().left))
+      .toBe(viewport.width > 800 ? 270 : 0);
+
+    const layout = await page.evaluate(() => {
+      const sidebarElement = document.querySelector('.customer-dashboard-shell .sidebar');
+      const mainElement = document.querySelector('.customer-dashboard-shell .main-area');
+      const headerElement = document.querySelector('.customer-dashboard-shell .dashboard-header');
+      const contentElement = document.querySelector('.customer-dashboard-shell .content');
+      const accountElement = document.querySelector('.customer-sidebar-account');
+      const bounds = (element) => {
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
+      };
+      return {
+        viewportWidth: document.documentElement.clientWidth,
+        viewportHeight: window.innerHeight,
+        documentWidth: document.documentElement.scrollWidth,
+        sidebar: bounds(sidebarElement),
+        main: bounds(mainElement),
+        header: bounds(headerElement),
+        content: bounds(contentElement),
+        account: bounds(accountElement),
+        navOverflow: getComputedStyle(sidebarElement.querySelector('nav')).overflowY,
+        contentOverflow: getComputedStyle(contentElement).overflowY,
+      };
+    });
+
+    expect(layout.documentWidth, `horizontal overflow at ${viewport.width}px`).toBeLessThanOrEqual(layout.viewportWidth);
+    expect(layout.sidebar.height).toBe(layout.viewportHeight);
+    expect(layout.account.bottom).toBeLessThanOrEqual(layout.sidebar.bottom);
+    expect(layout.sidebar.bottom - layout.account.bottom).toBeLessThan(80);
+    expect(layout.navOverflow).toBe('auto');
+    expect(layout.contentOverflow).toBe('auto');
+    expect(layout.main.height).toBe(layout.viewportHeight);
+    expect(layout.header.top).toBe(0);
+    expect(layout.content.top).toBeGreaterThanOrEqual(layout.header.bottom);
+
+    if (viewport.width > 800) {
+      expect(layout.sidebar.width).toBe(270);
+      expect(layout.main.left).toBe(layout.sidebar.right);
+      expect(layout.main.width).toBe(viewport.width - layout.sidebar.width);
+    } else {
+      expect(layout.main.left).toBe(0);
+      expect(layout.main.width).toBe(viewport.width);
+      expect(layout.sidebar.right).toBeLessThanOrEqual(layout.main.left + 1);
+    }
+
+    await content.evaluate((element) => {
+      const filler = document.createElement('div');
+      filler.setAttribute('aria-hidden', 'true');
+      filler.style.height = '1500px';
+      element.appendChild(filler);
+      element.scrollTop = element.scrollHeight;
+    });
+    const contentScroll = await content.evaluate((element) => ({
+      top: element.scrollTop,
+      maximum: element.scrollHeight - element.clientHeight,
+      headerTop: document.querySelector('.dashboard-header').getBoundingClientRect().top,
+    }));
+    expect(contentScroll.top).toBeGreaterThan(0);
+    expect(contentScroll.top).toBeGreaterThanOrEqual(contentScroll.maximum - 1);
+    expect(contentScroll.headerTop).toBe(0);
+
+    if (viewport.width === 375 && viewport.height === 420) {
+      const navScroll = await nav.evaluate((element) => {
+        const contentElement = document.querySelector('.customer-dashboard-shell .content');
+        const contentTop = contentElement.scrollTop;
+        const maximum = element.scrollHeight - element.clientHeight;
+        element.scrollTop = element.scrollHeight;
+        return {
+          top: element.scrollTop,
+          maximum,
+          contentTopBefore: contentTop,
+          contentTopAfter: contentElement.scrollTop,
+        };
+      });
+      expect(navScroll.maximum).toBeGreaterThan(0);
+      expect(navScroll.top).toBeGreaterThanOrEqual(navScroll.maximum - 1);
+      expect(navScroll.contentTopAfter).toBe(navScroll.contentTopBefore);
+    }
+
+    if (viewport.width <= 800) {
+      const toggle = page.locator('.customer-dashboard-shell .dashboard-sidebar-toggle');
+      await expect(toggle).toBeVisible();
+      await toggle.click();
+      await expect(sidebar).toHaveClass(/open/);
+      await expect(page.locator('.mobile-scrim.visible')).toBeVisible();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const scrim = page.locator('.mobile-scrim.visible');
+      const scrimBounds = await scrim.boundingBox();
+      await scrim.click({ position: { x: scrimBounds.width - 5, y: 5 } });
+      await expect(sidebar).not.toHaveClass(/open/);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await toggle.click();
+      await expect(sidebar).toHaveClass(/open/);
+      await page.keyboard.press('Escape');
+      await expect(sidebar).not.toHaveClass(/open/);
+    }
+  }
+
+  expect(pageErrors).toEqual([]);
+});

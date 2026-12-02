@@ -137,7 +137,7 @@ test('administrator cannot complete an accepted booking before its scheduled dat
       body: JSON.stringify({ status: 'completed' }),
     });
     assert.equal(response.status, 409);
-    assert.match((await response.json()).error, /before its scheduled date/i);
+    assert.match((await response.json()).error, /Cannot change booking from accepted to completed/i);
     const updatesAfter = database.statements.filter(({ sql }) => sql.startsWith('UPDATE bookings SET status = ?')).length;
     assert.equal(updatesAfter, updatesBefore);
   } finally {

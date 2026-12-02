@@ -20,7 +20,11 @@ their assigned permissions. Super Administrator status remains an internal
 privilege distinction: the dedicated `is_super_admin` role flag grants
 system-wide control, while ordinary Admin accounts are limited to their
 assigned permissions. The role distinction is not exposed as a fourth main
-role in user-facing navigation or role selection.
+role in user-facing navigation or role selection. The overview shows platform
+statistics and a table of Provider applications awaiting review. Pending
+applications must be moved into review before they can be approved, and
+approval actions require an administrator reason. The Users section lists
+registered accounts with their assigned role and account status.
 
 ## Provider dashboard
 
@@ -42,8 +46,12 @@ administrative workflows.
 
 Customers use `/customer/dashboard` for public event discovery and their own
 bookings, payment history, notifications, profile, and account settings.
-Customer APIs scope private records to the authenticated user. Customer
-sessions do not satisfy Admin or Provider route guards.
+The Overview includes upcoming events, a Discover events table with booking
+links, and a My tickets tab for confirmed and payment-due ticket reservations.
+Saved events are scoped to the signed-in customer in that browser's local
+storage; they are not synchronized across devices. Customer APIs scope private
+records to the authenticated user. Customer sessions do not satisfy Admin or
+Provider route guards.
 
 ## Main-role and permission mapping
 

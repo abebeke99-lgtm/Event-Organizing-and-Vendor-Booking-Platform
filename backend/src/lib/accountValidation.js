@@ -90,7 +90,7 @@ const publicRegistrationRoleSchema = z.preprocess(
     const role = value.trim().toLowerCase();
     return role;
   },
-  z.enum(['customer', 'provider']).default('customer'),
+  z.enum(['customer']).default('customer'),
 );
 
 export const publicRegistrationSchema = z.object({
@@ -99,13 +99,13 @@ export const publicRegistrationSchema = z.object({
   email: emailSchema,
   phone: registrationPhoneSchema,
   password: publicRegistrationPasswordSchema,
-  confirmPassword: z.string().min(1, 'Confirm your password.').max(128),
+  confirmPassword: z.string().min(1, 'Confirm your password.').max(128).optional(),
   accountType: publicRegistrationRoleSchema,
   acceptedTerms: z.literal(true, {
     error: 'You must accept the Terms and Conditions.',
   }),
 }).strict().superRefine((account, context) => {
-  if (account.password !== account.confirmPassword) {
+  if (account.confirmPassword !== undefined && account.password !== account.confirmPassword) {
     context.addIssue({
       code: 'custom',
       path: ['confirmPassword'],

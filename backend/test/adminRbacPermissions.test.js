@@ -19,6 +19,8 @@ test('administrator API paths map to the permissions used by their handlers', ()
     ['GET', '/api/admin/bookings', 'bookings.view'],
     ['GET', '/api/admin/bookings/export', 'bookings.export'],
     ['PATCH', '/api/admin/bookings/8/status', 'bookings.manage'],
+    ['POST', '/api/admin/users/8/resend-invite', 'users.edit'],
+    ['POST', '/api/admin/users/8/password-reset', 'users.edit'],
     ['GET', '/api/admin/settings', 'settings.view'],
     ['GET', '/api/users/me/avatar', 'profile.view'],
     ['POST', '/api/users/me/avatar', 'profile.edit'],

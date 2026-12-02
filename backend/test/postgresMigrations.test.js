@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { runPostgresMigrations, splitPostgresSqlStatements } from '../src/lib/postgresMigrate.js';
 
 test('standard migration command selects PostgreSQL and fails closed without its connection URL', () => {
-  const scriptPath = fileURLToPath(new URL('../scripts/migrate.js', import.meta.url));
+  const scriptPath = fileURLToPath(new URL('../../scripts/database/migrate.js', import.meta.url));
   const backendDirectory = fileURLToPath(new URL('../', import.meta.url));
   const result = spawnSync(process.execPath, [scriptPath], {
     cwd: backendDirectory,
@@ -29,7 +29,7 @@ test('standard migration command selects PostgreSQL and fails closed without its
 });
 
 test('standard migration command rejects MySQL rather than loading its migration path', () => {
-  const scriptPath = fileURLToPath(new URL('../scripts/migrate.js', import.meta.url));
+  const scriptPath = fileURLToPath(new URL('../../scripts/database/migrate.js', import.meta.url));
   const backendDirectory = fileURLToPath(new URL('../', import.meta.url));
   const result = spawnSync(process.execPath, [scriptPath], {
     cwd: backendDirectory,
@@ -48,8 +48,17 @@ test('standard migration command rejects MySQL rather than loading its migration
   assert.doesNotMatch(`${result.stdout}\n${result.stderr}`, /mysql2|MySQL migration/);
 });
 
+test('dashboard tasks migration is rerunnable and preserves owner-scoped task records', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/054_dashboard_tasks.sql', import.meta.url), 'utf8');
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS dashboard_tasks/i);
+  assert.match(migration, /user_id BIGINT NOT NULL REFERENCES users\(id\) ON DELETE CASCADE/i);
+  assert.match(migration, /CHECK \(status IN \('open', 'completed'\)\)/i);
+  assert.match(migration, /CREATE INDEX IF NOT EXISTS/i);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
 test('isolated Neon migration script refuses to run without explicit target and authorization', () => {
-  const scriptPath = fileURLToPath(new URL('../scripts/migrate-neon-test.js', import.meta.url));
+  const scriptPath = fileURLToPath(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url));
   const backendDirectory = fileURLToPath(new URL('../', import.meta.url));
   const invalidArguments = [
     [],
@@ -73,7 +82,7 @@ test('isolated Neon migration script refuses to run without explicit target and 
 });
 
 test('posts migration script requires the approved Neon target and additive migration authorization', () => {
-  const scriptPath = fileURLToPath(new URL('../scripts/migrate-posts.js', import.meta.url));
+  const scriptPath = fileURLToPath(new URL('../../scripts/database/migrate-posts.js', import.meta.url));
   const backendDirectory = fileURLToPath(new URL('../', import.meta.url));
   const result = spawnSync(process.execPath, [scriptPath], {
     cwd: backendDirectory,
@@ -88,7 +97,7 @@ test('posts migration script requires the approved Neon target and additive migr
 });
 
 test('database initialization selects PostgreSQL migrations without loading the MySQL schema path', () => {
-  const scriptPath = fileURLToPath(new URL('../scripts/db-init.js', import.meta.url));
+  const scriptPath = fileURLToPath(new URL('../../scripts/database/db-init.js', import.meta.url));
   const backendDirectory = fileURLToPath(new URL('../', import.meta.url));
   const result = spawnSync(process.execPath, [scriptPath], {
     cwd: backendDirectory,
@@ -109,7 +118,7 @@ test('database initialization selects PostgreSQL migrations without loading the 
 });
 
 test('database health check validates PostgreSQL configuration without trying MySQL', () => {
-  const scriptPath = fileURLToPath(new URL('../scripts/check-db.js', import.meta.url));
+  const scriptPath = fileURLToPath(new URL('../../scripts/database/check-db.js', import.meta.url));
   const backendDirectory = fileURLToPath(new URL('../', import.meta.url));
   const result = spawnSync(process.execPath, [scriptPath], {
     cwd: backendDirectory,
@@ -145,8 +154,8 @@ test('PostgreSQL SQL splitter preserves semicolons in strings and dollar-quoted 
 });
 
 test('full feature schema is additive and defines every legacy application table', async () => {
-  const initial = await readFile(new URL('../postgres/migrations/001_initial_schema.sql', import.meta.url), 'utf8');
-  const extension = await readFile(new URL('../postgres/migrations/002_full_feature_schema.sql', import.meta.url), 'utf8');
+  const initial = await readFile(new URL('../src/database/migrations/001_initial_schema.sql', import.meta.url), 'utf8');
+  const extension = await readFile(new URL('../src/database/migrations/002_full_feature_schema.sql', import.meta.url), 'utf8');
   const tables = new Set(
     [...`${initial}\n${extension}`.matchAll(/CREATE TABLE(?: IF NOT EXISTS)?\s+([a-z_]+)/gi)]
       .map((match) => match[1]),
@@ -157,7 +166,7 @@ test('full feature schema is additive and defines every legacy application table
 });
 
 test('initial PostgreSQL schema uses PostgreSQL types, constraints, and identity keys', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/001_initial_schema.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/001_initial_schema.sql', import.meta.url), 'utf8');
 
   assert.match(sql, /GENERATED BY DEFAULT AS IDENTITY/);
   assert.match(sql, /NUMERIC\(12,\s*2\)/);
@@ -170,7 +179,7 @@ test('initial PostgreSQL schema uses PostgreSQL types, constraints, and identity
 });
 
 test('homepage content migration is additive and stores durable image metadata', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/026_homepage_content.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/026_homepage_content.sql', import.meta.url), 'utf8');
 
   assert.match(sql, /CREATE TABLE homepage_content/);
   assert.match(sql, /image_data BYTEA/);
@@ -183,7 +192,7 @@ test('homepage content migration is additive and stores durable image metadata',
 });
 
 test('vendor dashboard permissions are assigned only to active vendor roles', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/008_vendor_dashboard_permissions.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/008_vendor_dashboard_permissions.sql', import.meta.url), 'utf8');
 
   assert.match(sql, /'services\.manage_own'/);
   assert.match(sql, /WHERE LOWER\(r\.name\) = 'vendor' AND r\.is_active = TRUE/);
@@ -192,14 +201,14 @@ test('vendor dashboard permissions are assigned only to active vendor roles', as
 });
 
 test('payment status width accommodates every PostgreSQL payment state without removing data', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/009_payment_status_width.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/009_payment_status_width.sql', import.meta.url), 'utf8');
 
   assert.match(sql, /ALTER TABLE payments\s+ALTER COLUMN status TYPE VARCHAR\(24\)/i);
   assert.doesNotMatch(sql, /DROP\s+TABLE|TRUNCATE|DELETE\s+FROM/i);
 });
 
 test('customer permissions are granted idempotently only to active customer roles', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/010_customer_dashboard_permissions.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/010_customer_dashboard_permissions.sql', import.meta.url), 'utf8');
 
   assert.match(sql, /'favorites\.manage_own'/);
   assert.match(sql, /'messages\.view_own'/);
@@ -211,11 +220,11 @@ test('customer permissions are granted idempotently only to active customer role
 });
 
 test('provider consolidation preserves legacy records and never rewrites administrator assignments', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/044_main_role_mapping.sql', import.meta.url), 'utf8');
-  const providerRoleSql = await readFile(new URL('../postgres/migrations/043_merge_organizer_vendor_to_provider.sql', import.meta.url), 'utf8');
-  const oauthRoleSql = await readFile(new URL('../postgres/migrations/046_provider_oauth_role.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/044_main_role_mapping.sql', import.meta.url), 'utf8');
+  const providerRoleSql = await readFile(new URL('../src/database/migrations/043_merge_organizer_vendor_to_provider.sql', import.meta.url), 'utf8');
+  const oauthRoleSql = await readFile(new URL('../src/database/migrations/046_provider_oauth_role.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
 
   assert.match(sql, /ADD COLUMN IF NOT EXISTS main_role VARCHAR\(16\)/i);
   assert.match(sql, /THEN 'admin'/i);
@@ -255,9 +264,9 @@ test('provider consolidation preserves legacy records and never rewrites adminis
 });
 
 test('username authentication migration is additive and enforces case-insensitive uniqueness', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/019_usernames_and_terms_acceptance.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseCheck = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/019_usernames_and_terms_acceptance.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseCheck = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
 
   assert.match(sql, /ADD COLUMN IF NOT EXISTS username VARCHAR\(32\)/i);
   assert.match(sql, /ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ/i);
@@ -269,8 +278,8 @@ test('username authentication migration is additive and enforces case-insensitiv
 });
 
 test('optional registration details migration allows absent names and emails without dropping data', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/031_optional_registration_details.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/031_optional_registration_details.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
 
   assert.match(migration, /ALTER COLUMN full_name DROP NOT NULL/i);
   assert.match(migration, /ALTER COLUMN email DROP NOT NULL/i);
@@ -279,9 +288,9 @@ test('optional registration details migration allows absent names and emails wit
 });
 
 test('phone uniqueness migration canonicalizes Ethiopian mobile numbers and enforces uniqueness', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/032_unique_user_phone.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/032_unique_user_phone.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
 
   assert.match(migration, /normalized\.phone ~ '\^0\[79\]\[0-9\]\{8\}\$'/);
   assert.match(migration, /normalized\.phone ~ '\^251\[79\]\[0-9\]\{8\}\$'/);
@@ -294,9 +303,9 @@ test('phone uniqueness migration canonicalizes Ethiopian mobile numbers and enfo
 });
 
 test('email verification migration adds its column before backfill and is enabled for isolated Neon validation', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/033_account_email_verification.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/033_account_email_verification.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
   const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
   const addColumnIndex = migration.indexOf('ADD COLUMN IF NOT EXISTS email_verified');
   const backfillIndex = migration.indexOf('UPDATE users');
@@ -316,9 +325,9 @@ test('email verification migration adds its column before backfill and is enable
 });
 
 test('R2 metadata migration keeps object metadata constrained and is enabled for isolated Neon validation', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/034_r2_file_metadata.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/034_r2_file_metadata.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
   const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
 
   assert.match(migration, /ALTER TABLE users\s+ADD COLUMN IF NOT EXISTS profile_photo_object_key TEXT/i);
@@ -337,9 +346,9 @@ test('R2 metadata migration keeps object metadata constrained and is enabled for
 });
 
 test('notification socket migration has a replaceable trigger and is enabled for isolated Neon validation', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/035_notification_socket_delivery.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/035_notification_socket_delivery.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
 
   assert.match(migration, /CREATE OR REPLACE FUNCTION notify_eventhub_notification_insert/i);
   assert.match(migration, /IF NEW\.user_id IS NOT NULL THEN/i);
@@ -354,10 +363,10 @@ test('notification socket migration has a replaceable trigger and is enabled for
 });
 
 test('office location migration is additive and included in PostgreSQL schema validation', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/037_eventhub_office_location.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/037_eventhub_office_location.sql', import.meta.url), 'utf8');
   const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
 
   assert.match(migration, /CREATE TABLE eventhub_office_location/i);
   assert.match(migration, /latitude DOUBLE PRECISION NOT NULL CHECK \(latitude BETWEEN -90 AND 90\)/i);
@@ -371,10 +380,10 @@ test('office location migration is additive and included in PostgreSQL schema va
 });
 
 test('dynamic RBAC migration defines permissions without promoting ordinary Admin roles', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/038_dynamic_admin_rbac.sql', import.meta.url), 'utf8');
-  const safeBootstrap = await readFile(new URL('../postgres/migrations/039_safe_super_admin_bootstrap.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/038_dynamic_admin_rbac.sql', import.meta.url), 'utf8');
+  const safeBootstrap = await readFile(new URL('../src/database/migrations/039_safe_super_admin_bootstrap.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
 
   assert.match(migration, /ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT FALSE/i);
   assert.match(migration, /uq_roles_single_super_admin/);
@@ -400,10 +409,10 @@ test('dynamic RBAC migration defines permissions without promoting ordinary Admi
 });
 
 test('admin permission migration removes only legacy wildcard grants and keeps granular assignment explicit', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/041_remove_legacy_admin_wildcard_grants.sql', import.meta.url), 'utf8');
-  const permissionSeed = await readFile(new URL('../postgres/migrations/038_dynamic_admin_rbac.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/041_remove_legacy_admin_wildcard_grants.sql', import.meta.url), 'utf8');
+  const permissionSeed = await readFile(new URL('../src/database/migrations/038_dynamic_admin_rbac.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
   const adminRoute = await readFile(new URL('../src/routes/postgresAdmin.js', import.meta.url), 'utf8');
 
   assert.match(permissionSeed, /'dashboard',\s*'Dashboard'/);
@@ -419,9 +428,9 @@ test('admin permission migration removes only legacy wildcard grants and keeps g
 });
 
 test('support contact defaults migrate only missing or blank settings', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/048_eventhub_support_contact_defaults.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/048_eventhub_support_contact_defaults.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
 
   assert.match(migration, /'support_phone', '\+251986481821'/);
   assert.match(migration, /'support_email', 'bekelea906@gmail\.com'/);
@@ -433,9 +442,9 @@ test('support contact defaults migrate only missing or blank settings', async ()
 });
 
 test('provider post permission is assigned idempotently and verified by isolated Neon checks', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/050_provider_post_permissions.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/050_provider_post_permissions.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
 
   assert.match(migration, /VALUES \('posts\.manage_own'/);
   assert.match(migration, /LOWER\(TRIM\(provider\.name\)\) = 'provider'/);
@@ -448,8 +457,8 @@ test('provider post permission is assigned idempotently and verified by isolated
 });
 
 test('user index migration targets normalized user-role relationships instead of a nonexistent users.role column', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/022_add_user_indexes.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/022_add_user_indexes.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
 
   assert.match(migration, /CREATE INDEX IF NOT EXISTS idx_user_roles_role_user\s+ON user_roles \(role_id, user_id\)/i);
   assert.doesNotMatch(migration, /users\s*\(\s*role\s*\)|idx_users_email_lower|idx_users_created_at/i);
@@ -457,9 +466,9 @@ test('user index migration targets normalized user-role relationships instead of
 });
 
 test('guest RSVP migration is additive, retains token privacy, and is enabled for isolated Neon testing', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/023_event_guest_rsvps.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/023_event_guest_rsvps.sql', import.meta.url), 'utf8');
   const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
   const route = await readFile(new URL('../src/routes/postgresEventGuests.js', import.meta.url), 'utf8');
 
   assert.match(sql, /CREATE TABLE IF NOT EXISTS event_guests/i);
@@ -477,8 +486,8 @@ test('guest RSVP migration is additive, retains token privacy, and is enabled fo
 });
 
 test('payment checkout migration adds only reconciliation fields and is enabled for isolated Neon testing', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/024_payment_checkout_reconciliation.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/024_payment_checkout_reconciliation.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
 
   assert.match(sql, /ADD COLUMN IF NOT EXISTS checkout_url TEXT/i);
   assert.match(sql, /ADD COLUMN IF NOT EXISTS provider_transaction_id VARCHAR\(190\)/i);
@@ -488,8 +497,8 @@ test('payment checkout migration adds only reconciliation fields and is enabled 
 });
 
 test('payment confirmation migration preserves booking records and permits application statuses', async () => {
-  const sql = await readFile(new URL('../postgres/migrations/025_booking_payment_confirmation_status.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../src/database/migrations/025_booking_payment_confirmation_status.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
 
   assert.match(sql, /DROP CONSTRAINT IF EXISTS bookings_status_check/i);
   assert.match(sql, /'confirmed'/);
@@ -499,15 +508,15 @@ test('payment confirmation migration preserves booking records and permits appli
 });
 
 test('homepage content migration is included and verified for isolated Neon testing', async () => {
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
 
   assert.match(migrationScript, /'026_homepage_content\.sql'/);
   assert.match(migrationScript, /!publicTableNames\.includes\('homepage_content'\)/);
 });
 
 test('featured homepage content migration backfills published records and is enabled for isolated Neon testing', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/027_homepage_content_featured.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/027_homepage_content_featured.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
 
   assert.match(migration, /ADD COLUMN is_featured BOOLEAN NOT NULL DEFAULT FALSE/i);
   assert.match(migration, /WHERE status = 'published'[\s\S]*published_at <= NOW\(\)[\s\S]*image_data IS NOT NULL/i);
@@ -518,8 +527,8 @@ test('featured homepage content migration backfills published records and is ena
 });
 
 test('posts migration seeds public updates and is included in isolated Neon verification', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/028_posts.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/028_posts.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
   const seedTitles = [
     'Welcome to EventHub',
     'Plan your celebration with confidence',
@@ -543,9 +552,9 @@ test('posts migration seeds public updates and is included in isolated Neon veri
 });
 
 test('posts archive and view-count migration is allowed and verified on isolated Neon only', async () => {
-  const migration = await readFile(new URL('../postgres/migrations/040_posts_archive_view_count.sql', import.meta.url), 'utf8');
-  const migrationScript = await readFile(new URL('../scripts/migrate-neon-test.js', import.meta.url), 'utf8');
-  const databaseChecker = await readFile(new URL('../scripts/check-neon-test-db.js', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../src/database/migrations/040_posts_archive_view_count.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
 
   assert.match(migration, /ADD COLUMN view_count BIGINT NOT NULL DEFAULT 0/i);
   assert.match(migration, /CHECK \(view_count >= 0\)/i);
@@ -559,6 +568,34 @@ test('posts archive and view-count migration is allowed and verified on isolated
   assert.match(databaseChecker, /'040_posts_archive_view_count\.sql'/);
   assert.match(databaseChecker, /posts_view_count_nonnegative/);
   assert.match(databaseChecker, /idx_posts_recommended/);
+});
+
+test('customer dashboard task migration is additive and included in isolated Neon verification', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/052_customer_dashboard_tasks.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS customer_dashboard_tasks/i);
+  assert.match(migration, /user_id BIGINT NOT NULL REFERENCES users\(id\) ON DELETE CASCADE/i);
+  assert.match(migration, /CHECK \(status IN \('open', 'completed'\)\)/i);
+  assert.match(migration, /idx_customer_dashboard_tasks_user_status_created/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(migrationScript, /'052_customer_dashboard_tasks\.sql'/);
+  assert.match(schema, /'customer_dashboard_tasks'/);
+  assert.match(databaseChecker, /customer_dashboard_tasks/);
+});
+
+test('passwordless invitation migration allows null hashes and is included in isolated Neon verification', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/053_allow_passwordless_invited_users.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /ALTER TABLE users\s+ALTER COLUMN password_hash DROP NOT NULL/i);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(migrationScript, /'053_allow_passwordless_invited_users\.sql'/);
+  assert.match(databaseChecker, /'053_allow_passwordless_invited_users\.sql'/);
+  assert.match(databaseChecker, /identityNullability\.get\('password_hash'\) !== 'YES'/);
 });
 
 test('PostgreSQL migration runner sorts files and records successful migrations transactionally', async () => {
@@ -596,6 +633,32 @@ test('PostgreSQL migration runner sorts files and records successful migrations 
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('default migration discovery uses the relocated migration directory and excludes rollback SQL', async () => {
+  const discoveredMigrations = [];
+  const database = {
+    migrationPool: {},
+    async inTransaction(work) {
+      return work({
+        async query(sql, values) {
+          if (sql.startsWith('SELECT migration_name')) {
+            discoveredMigrations.push(values[0]);
+            return { rowCount: 0, rows: [] };
+          }
+          return { rowCount: 1, rows: [] };
+        },
+      });
+    },
+  };
+
+  const appliedMigrations = await runPostgresMigrations(database);
+  assert.deepEqual(appliedMigrations, discoveredMigrations);
+  assert.ok(appliedMigrations.includes('001_initial_schema.sql'));
+  assert.ok(appliedMigrations.includes('054_dashboard_tasks.sql'));
+  assert.ok(appliedMigrations.includes('011_service_navigation_categories.sql'));
+  assert.equal(appliedMigrations.includes('011_restore_service_category_navigation.sql'), false);
+  assert.deepEqual(appliedMigrations, [...appliedMigrations].sort());
 });
 
 test('PostgreSQL migration runner skips already-applied migrations', async () => {

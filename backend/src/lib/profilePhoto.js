@@ -1,5 +1,7 @@
-export const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
-export const PROFILE_PHOTO_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+import { createR2ObjectKey, sha256Hex } from './r2Storage.js';
+
+export { createR2Storage, getR2Configuration } from './r2Storage.js';
+export { createR2ObjectKey, sha256Hex };
 
 export function validateProfilePhoto(mimeType, photo) {
   if (!PROFILE_PHOTO_MIME_TYPES.has(mimeType)) {
@@ -30,17 +32,31 @@ export function validateProfilePhoto(mimeType, photo) {
     : { valid: false, error: 'The selected file does not match its image format.' };
 }
 
-export async function getProfilePhoto(database, userId, res) {
+export const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
+export const PROFILE_PHOTO_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+export async function getProfilePhoto(database, userId, res, storage = null) {
   res.set({
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
   });
   const result = await database.query(
-    'SELECT profile_photo, profile_photo_mime FROM users WHERE id = $1',
+    'SELECT profile_photo, profile_photo_mime, profile_photo_object_key FROM users WHERE id = $1',
     [userId],
   );
   const photo = result.rows[0];
-  if (!photo?.profile_photo) return res.status(204).end();
+  if (!photo?.profile_photo && !photo?.profile_photo_object_key) return res.status(204).end();
+  if (photo.profile_photo_object_key && !storage) {
+    return res.status(503).json({ error: 'Profile photo storage is not configured.' });
+  }
+  if (photo.profile_photo_object_key) {
+    const object = await storage.getObject({ key: photo.profile_photo_object_key });
+    res.set({
+      'Content-Disposition': 'inline',
+      'Content-Type': photo.profile_photo_mime || object.contentType || 'application/octet-stream',
+    });
+    return res.send(object.body);
+  }
 
   res.set({
     'Content-Disposition': 'inline',
@@ -49,23 +65,81 @@ export async function getProfilePhoto(database, userId, res) {
   return res.send(photo.profile_photo);
 }
 
-export async function saveProfilePhoto(database, userId, req, res) {
-  const mimeType = req.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-  const validation = validateProfilePhoto(mimeType, req.body);
+export async function saveProfilePhoto(database, userId, req, res, storage = null) {
+  const mimeType = (req.file?.mimetype || req.get('content-type')?.split(';', 1)[0] || '')
+    .trim()
+    .toLowerCase();
+  const photo = req.file?.buffer || req.body;
+  const validation = validateProfilePhoto(mimeType, photo);
   if (!validation.valid) return res.status(400).json({ error: validation.error });
 
-  await database.query(
-    'UPDATE users SET profile_photo = $1, profile_photo_mime = $2 WHERE id = $3',
-    [req.body, mimeType, userId],
-  );
+  if (!storage) {
+    await database.query(
+      'UPDATE users SET profile_photo = $1, profile_photo_mime = $2 WHERE id = $3',
+      [photo, mimeType, userId],
+    );
+    return res.json({ message: 'Profile photo saved.' });
+  }
+
+  const objectKey = createR2ObjectKey('profile-photos', userId, mimeType);
+  await storage.putObject({
+    key: objectKey,
+    body: photo,
+    contentType: mimeType,
+  });
+  try {
+    await database.query(
+      `UPDATE users
+       SET profile_photo = NULL, profile_photo_mime = $1,
+           profile_photo_object_key = $2, profile_photo_sha256 = $3
+       WHERE id = $4`,
+      [mimeType, objectKey, sha256Hex(photo), userId],
+    );
+  } catch (error) {
+    try {
+      await storage.deleteObject({ key: objectKey });
+    } catch {
+      console.error('Failed to remove a new R2 profile photo after its database update failed.');
+    }
+    throw error;
+  }
+
   return res.json({ message: 'Profile photo saved.' });
 }
 
-export async function removeProfilePhoto(database, userId, res) {
-  await database.query(
-    'UPDATE users SET profile_photo = NULL, profile_photo_mime = NULL WHERE id = $1',
+export async function removeProfilePhoto(database, userId, res, storage = null) {
+  const result = await database.query(
+    'SELECT profile_photo_object_key FROM users WHERE id = $1',
     [userId],
   );
+  const objectKey = result.rows[0]?.profile_photo_object_key || null;
+  if (objectKey && !storage) {
+    return res.status(503).json({ error: 'Profile photo storage is not configured.' });
+  }
+
+  if (storage) {
+    await database.query(
+      `UPDATE users
+       SET profile_photo = NULL, profile_photo_mime = NULL,
+           profile_photo_object_key = NULL, profile_photo_sha256 = NULL
+       WHERE id = $1`,
+      [userId],
+    );
+  } else {
+    await database.query(
+      'UPDATE users SET profile_photo = NULL, profile_photo_mime = NULL WHERE id = $1',
+      [userId],
+    );
+  }
+
+  if (objectKey) {
+    try {
+      await storage.deleteObject({ key: objectKey });
+    } catch {
+      console.error('Failed to remove a deleted profile photo from Cloudflare R2.');
+      return res.status(503).json({ error: 'Profile photo was removed, but storage cleanup failed.' });
+    }
+  }
   return res.status(204).end();
 }
 

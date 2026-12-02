@@ -23,6 +23,13 @@ function EmptyState({ children }) {
   return <div className="empty panel"><strong>{children}</strong></div>;
 }
 
+function ProviderDashboardTabs({ view, onNavigate }) {
+  return <nav className="dashboard-view-tabs" aria-label="Provider dashboard sections">
+    <button type="button" aria-current={view === 'overview' ? 'page' : undefined} onClick={() => onNavigate('overview')}>Overview</button>
+    <button type="button" aria-current={view === 'requests' ? 'page' : undefined} onClick={() => onNavigate('requests')}>Booking requests</button>
+  </nav>;
+}
+
 function VendorMediaImage({ api, media, alt }) {
   const [url, setUrl] = useState('');
   useEffect(() => {
@@ -209,6 +216,7 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
 
   if (view === 'overview') return <section className="vendor-workspace">
     {feedback}<PageHeading eyebrow="BUSINESS OVERVIEW" title={`Welcome, ${user.full_name || user.name || 'Vendor'}`} description="Live service, booking, customer, and payment records for your vendor account." action={<button className="button secondary" type="button" onClick={onRefresh}>Refresh</button>} />
+    <ProviderDashboardTabs view={view} onNavigate={onNavigate}/>
     <div className="metric-grid"><article className="metric-card"><p>Total services</p><strong>{data.overview?.totalServices || 0}</strong><span>{data.overview?.activeServices || 0} published</span></article><article className="metric-card"><p>Bookings</p><strong>{data.overview?.totalBookings || 0}</strong><span>{data.overview?.pendingBookings || 0} pending requests</span></article><article className="metric-card"><p>Customers</p><strong>{data.overview?.totalCustomers || 0}</strong><span>{data.overview?.completedBookings || 0} completed</span></article><article className="metric-card"><p>Confirmed bookings</p><strong>{data.overview?.confirmedBookings || 0}</strong><span>{data.overview?.upcomingBookings || 0} upcoming events</span></article><article className="metric-card"><p>Paid earnings</p><strong>{money(data.overview?.totalEarnings)}</strong><span>{money(data.overview?.pendingPayouts)} pending / authorized</span></article><article className="metric-card"><p>Unread updates</p><strong>{(data.overview?.unreadMessages || 0) + (data.overview?.notifications || 0)}</strong><span>{data.overview?.unreadMessages || 0} messages · {data.overview?.notifications || 0} notifications</span></article></div>
     <div className="two-column-layout"><section className="panel"><div className="panel-header"><h3>New booking requests</h3><button className="button secondary small" type="button" onClick={() => onNavigate('requests')}>Open requests</button></div>{(data['booking-requests'] || []).slice(0, 5).map((booking) => <article className="list-card" key={booking.id}><div><strong>{booking.customer}</strong><small>{booking.service} · {formatDate(booking.date)}</small></div><span className="pill pending">{booking.status}</span></article>)}{!data['booking-requests']?.length && <EmptyState>No new booking requests.</EmptyState>}</section><section className="panel"><div className="panel-header"><h3>Recent notifications</h3><button className="button secondary small" type="button" onClick={() => onNavigate('notifications')}>View all</button></div>{(data.notifications || []).slice(0, 5).map((item) => <article className="list-card" key={item.id}><div><strong>{item.title}</strong><small>{item.message}</small></div><span className={`pill ${item.read ? 'inactive' : 'active'}`}>{item.read ? 'Read' : 'New'}</span></article>)}{!data.notifications?.length && <EmptyState>No recent notifications.</EmptyState>}</section></div>
   </section>;
@@ -356,10 +364,26 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
     const bookingPageCount = Math.max(1, Math.ceil(matchingBookings.length / pageSize));
     const filtered = matchingBookings.slice((bookingPage - 1) * pageSize, bookingPage * pageSize);
     const title = view === 'requests' ? 'Booking requests' : view === 'confirmed' ? 'Confirmed bookings' : 'Booking history';
-    return <section className="vendor-workspace">{feedback}<PageHeading eyebrow="BOOKING MANAGEMENT" title={title} description="Review event context, customer requirements, status, and agreed pricing." />
+    return <section className="vendor-workspace">{feedback}{view === 'requests' && <ProviderDashboardTabs view={view} onNavigate={onNavigate}/>}<PageHeading eyebrow="BOOKING MANAGEMENT" title={title} description="Review event context, customer requirements, status, and agreed pricing." />
       <div className="panel vendor-workspace-filters"><label className="field"><span>Search</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Customer, event, service, date" /></label><label className="field"><span>Status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">All statuses</option>{[...new Set(bookings.map((item) => statusKey(item.status)))].map((status) => <option value={status} key={status}>{status.replaceAll('_', ' ')}</option>)}</select></label></div>
       <div className="vendor-list-pagination"><span>{matchingBookings.length} bookings · page {bookingPage} of {bookingPageCount}</span><div><button className="button secondary small" type="button" disabled={bookingPage <= 1} onClick={() => setBookingPage((current) => current - 1)}>Previous</button><button className="button secondary small" type="button" disabled={bookingPage >= bookingPageCount} onClick={() => setBookingPage((current) => current + 1)}>Next</button></div></div>
-      <div className="vendor-booking-list">{filtered.map((booking) => <article className="panel vendor-booking-card" key={booking.id}><div><span className={`pill ${statusKey(booking.status)}`}>{booking.status}</span><h3>{booking.event || booking.eventTitle || `Booking #${booking.id}`}</h3><p>{booking.customer} · {booking.service} · {formatDate(booking.date)}</p><p>{money(booking.amount, booking.currency)}</p>{booking.eventLocation && <small>{booking.eventLocation}</small>}</div>{view === 'requests' && <div className="vendor-actions"><button className="button secondary small" type="button" disabled={busy} onClick={() => updateBooking(booking, 'under_review')}>Request details</button><button className="button small" type="button" disabled={busy} onClick={() => updateBooking(booking, 'accepted')}>Accept</button><label className="field"><span>Rejection reason</span><input minLength="5" maxLength="500" required value={bookingReasons[booking.id] || ''} onChange={(event) => setBookingReasons((current) => ({ ...current, [booking.id]: event.target.value }))} /></label><button className="button danger small" type="button" disabled={busy || (bookingReasons[booking.id] || '').trim().length < 5} onClick={() => updateBooking(booking, 'rejected')}>Reject</button></div>}{view === 'confirmed' && statusKey(booking.status) === 'accepted' && <button className="button secondary small" type="button" disabled={busy} onClick={() => updateBooking(booking, 'completed')}>Mark completed</button>}</article>)}{!filtered.length && <EmptyState>No bookings match this view.</EmptyState>}</div>
+      {view === 'requests' ? <div className="table-wrap vendor-request-table-wrap"><table className="vendor-request-table">
+        <thead><tr><th>Customer</th><th>Service</th><th>Event date</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>{filtered.map((booking) => <tr key={booking.id}>
+          <td>{booking.customer || 'Customer'}</td>
+          <td>{booking.service || 'Service'}{(booking.event || booking.eventTitle) && <small>{booking.event || booking.eventTitle}</small>}</td>
+          <td>{formatDate(booking.date)}</td>
+          <td>{money(booking.amount, booking.currency)}</td>
+          <td><span className={`pill ${statusKey(booking.status)}`}>{booking.status}</span></td>
+          <td><div className="vendor-actions">
+            <button className="button secondary small" type="button" disabled={busy} onClick={() => updateBooking(booking, 'under_review')}>Request details</button>
+            <button className="button small" type="button" disabled={busy} onClick={() => updateBooking(booking, 'accepted')}>Approve</button>
+            <label className="field"><span>Rejection reason</span><input minLength="5" maxLength="500" required value={bookingReasons[booking.id] || ''} onChange={(event) => setBookingReasons((current) => ({ ...current, [booking.id]: event.target.value }))} /></label>
+            <button className="button danger small" type="button" disabled={busy || (bookingReasons[booking.id] || '').trim().length < 5} onClick={() => updateBooking(booking, 'rejected')}>Reject</button>
+          </div></td>
+        </tr>)}</tbody>
+      </table>{!filtered.length && <EmptyState>No booking requests match this view.</EmptyState>}</div>
+        : <div className="vendor-booking-list">{filtered.map((booking) => <article className="panel vendor-booking-card" key={booking.id}><div><span className={`pill ${statusKey(booking.status)}`}>{booking.status}</span><h3>{booking.event || booking.eventTitle || `Booking #${booking.id}`}</h3><p>{booking.customer} · {booking.service} · {formatDate(booking.date)}</p><p>{money(booking.amount, booking.currency)}</p>{booking.eventLocation && <small>{booking.eventLocation}</small>}</div>{view === 'confirmed' && statusKey(booking.status) === 'confirmed' && <button className="button secondary small" type="button" disabled={busy} onClick={() => updateBooking(booking, 'completed')}>Mark completed</button>}</article>)}{!filtered.length && <EmptyState>No bookings match this view.</EmptyState>}</div>}
     </section>;
   }
 

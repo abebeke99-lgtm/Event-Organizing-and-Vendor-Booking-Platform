@@ -1,17 +1,30 @@
 import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import { z } from 'zod';
 import { normalizeDatabaseAdapter } from '../db.js';
 import { requireAdmin } from '../middleware/requireAdmin.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
-import { getPasswordResetEmailConfig, sendPasswordSetupEmail } from '../lib/passwordResetEmail.js';
+import {
+  getPasswordResetEmailConfig,
+  getSmtpDiagnostic,
+  isStrongOtpEmailSecret,
+  resolveOtpEmailSecret,
+  sendAccountVerificationOtpEmail,
+  sendPasswordResetOtpEmail,
+  sendPasswordSetupEmail,
+  validateEmailVerificationConfiguration,
+} from '../lib/passwordResetEmail.js';
 import { hashToken, newSessionToken } from '../lib/security.js';
-import { phoneSchema, usernameSchema } from '../lib/accountValidation.js';
+import { phoneSchema, publicRegistrationPasswordSchema } from '../lib/accountValidation.js';
+import { createPasswordResetCode, hashPasswordResetCode } from '../lib/passwordResetSecurity.js';
 import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
 import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
 import { dashboardDateRangeSchema, loadAdminDashboardOverview, resolveDashboardDateRange } from '../lib/dashboardFilters.js';
 import { createPostgresAdminProfileRouter } from './postgresAdminProfile.js';
+import { createPostgresDashboardTasksRouter } from './postgresDashboardTasks.js';
+import { createPasswordResetOtp, hashPasswordResetOtp } from '../lib/passwordResetOtp.js';
 import {
   ASSIGNABLE_PLATFORM_ROLES,
   ROLE_PERMISSION_MATRIX,
@@ -27,7 +40,7 @@ const emailSchema = z.string().trim().email().max(254).transform((email) => emai
 const createUserLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 10,
-  message: 'Too many account invitations. Please try again later.',
+  message: 'Too many account creation requests. Please try again later.',
 });
 const resendInviteLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -69,6 +82,27 @@ function statusError(message, status, field) {
     status,
     ...(field ? { field } : {}),
   });
+}
+
+async function generateUniqueUsername(client, email) {
+  const localPart = String(email).split('@')[0].toLowerCase();
+  let base = localPart
+    .replace(/[^a-z0-9_]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (base.length < 3) base = `user_${base || 'account'}`;
+  base = base.slice(0, 32).replace(/_+$/g, '') || 'eventhub_user';
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`eventhub:username:${base}`]);
+  for (let suffix = 0; suffix < 10000; suffix += 1) {
+    const tail = suffix ? `_${suffix}` : '';
+    const candidate = `${base.slice(0, 32 - tail.length)}${tail}`;
+    const existing = await client.query(
+      'SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+      [candidate],
+    );
+    if (!existing.rows.length) return candidate;
+  }
+  throw statusError('A unique username could not be generated for this email address.', 409, 'email');
 }
 
 const userUniqueConflicts = new Map([
@@ -242,6 +276,11 @@ export function createPostgresAdminRouter({
   storage = null,
   emailConfigured = () => Boolean(getPasswordResetEmailConfig()),
   emailSender = sendPasswordSetupEmail,
+  accountVerificationEmailSender = sendAccountVerificationOtpEmail,
+  emailConfiguration = getPasswordResetEmailConfig(),
+  verificationOtpGenerator = createPasswordResetCode,
+  otpHmacSecret = resolveOtpEmailSecret(),
+  otpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES,
   frontendUrl = process.env.FRONTEND_URL || process.env.WEB_ORIGIN,
 }) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
@@ -249,9 +288,67 @@ export function createPostgresAdminRouter({
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   const router = Router();
+  const getVerificationConfiguration = () => {
+    const environment = {
+      ...process.env,
+      OTP_EMAIL_SECRET: otpHmacSecret,
+      OTP_HMAC_SECRET: otpHmacSecret,
+      OTP_EXPIRY_MINUTES: String(otpExpiryMinutes ?? ''),
+    };
+    if (emailConfiguration && typeof emailConfiguration === 'object') {
+      Object.assign(environment, {
+        SMTP_HOST: emailConfiguration.host ?? '',
+        SMTP_PORT: emailConfiguration.port === undefined || emailConfiguration.port === null
+          ? ''
+          : String(emailConfiguration.port),
+        SMTP_USER: emailConfiguration.user ?? '',
+        SMTP_PASSWORD: emailConfiguration.password ?? '',
+        SMTP_FROM: emailConfiguration.from ?? '',
+        SMTP_SECURE: emailConfiguration.secure === undefined
+          ? ''
+          : String(emailConfiguration.secure),
+      });
+    }
+    return validateEmailVerificationConfiguration(environment);
+  };
+  const verificationCryptographyReady = () => {
+    const expiry = Number(otpExpiryMinutes);
+    return isStrongOtpEmailSecret(otpHmacSecret)
+      && Number.isInteger(expiry) && expiry >= 1 && expiry <= 30;
+  };
+  const sendVerificationOtp = async (challenge) => {
+    const expiryMinutes = Number(otpExpiryMinutes);
+    try {
+      await accountVerificationEmailSender({
+        email: challenge.user.email,
+        name: challenge.user.full_name,
+        otp: challenge.code,
+        language: challenge.user.preferred_language === 'am' ? 'am' : 'en',
+        expiryMinutes,
+      });
+    } catch (error) {
+      console.error('Account verification OTP delivery failed.', getSmtpDiagnostic(error));
+      try {
+        await database.query(
+          'UPDATE account_verification_otps SET used_at = NOW() WHERE id = $1 AND used_at IS NULL',
+          [challenge.id],
+        );
+      } catch (invalidationError) {
+        console.error(
+          'Failed to invalidate undelivered account verification code.',
+          invalidationError?.code || invalidationError?.name || 'DATABASE_ERROR',
+        );
+      }
+      throw statusError('The verification email could not be sent.', 503);
+    }
+  };
 
   router.use(requireAdmin);
   router.use(createPostgresAdminProfileRouter({ database }));
+  router.use('/dashboard/tasks', requirePermission('dashboard.view'), createPostgresDashboardTasksRouter({
+    database: normalizedDatabase,
+    resolveOwnerId: (req) => req.admin.id,
+  }));
 
   router.get('/dashboard/overview', requirePermission('dashboard.view'), async (req, res, next) => {
     const isAuthenticatedAdmin = Boolean(req.admin || (req.user && req.user.role === 'admin') || (req.user && req.user.is_admin));
@@ -975,7 +1072,7 @@ export function createPostgresAdminRouter({
       }
       const pageValues = [...values, pageSize, (page - 1) * pageSize];
       const rows = await database.query(
-        `SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number, u.status, u.created_at, u.last_login_at,
+        `        SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number, u.status, u.email_verified, u.created_at, u.last_login_at,
           u.registration_review_status, u.registration_reviewed_by, u.registration_reviewed_at,
           STRING_AGG(DISTINCT r.name, ', ' ORDER BY r.name) AS roles,
           MIN(r.id) FILTER (WHERE r.is_admin = FALSE) AS role_id,
@@ -1253,13 +1350,19 @@ export function createPostgresAdminRouter({
 
   router.post('/users', requirePermission('users.create'), createUserLimiter, parseUserProfilePhoto, async (req, res, next) => {
     const parsed = z.object({
-      full_name: z.string().trim().min(1).max(160),
-      username: usernameSchema,
+      full_name: z.string().trim().min(3).max(160),
       email: emailSchema,
-      phone: phoneSchema.optional().nullable().transform((value) => value || null),
+      phone: z.string().trim().max(40).nullable().optional()
+        .transform((value) => value || null)
+        .refine((value) => !value || /^(09\d{8}|\+2519\d{8})$/.test(value), {
+          message: 'Use 09XXXXXXXX or +2519XXXXXXXX.',
+        })
+        .transform((value) => value && value.startsWith('09') ? `+251${value.slice(1)}` : value),
+      password: publicRegistrationPasswordSchema,
       role_id: z.coerce.number().int().positive(),
       fid_number: z.string().trim().max(120).nullable().optional()
-        .transform((value) => value || null),
+        .transform((value) => value || null)
+        .refine((value) => !value || /^\d+$/.test(value), { message: 'FID number must contain digits only.' }),
       business_name: z.string().trim().min(1).max(160).optional(),
       category_id: z.coerce.number().int().positive().optional(),
     }).strict().safeParse(req.body);
@@ -1269,44 +1372,32 @@ export function createPostgresAdminRouter({
       if (!photoValidation.valid) return res.status(400).json({ error: photoValidation.error });
       if (!storage) return res.status(503).json({ error: 'Private file storage is unavailable.' });
     }
-    if (!emailConfigured()) {
+    const verificationConfiguration = getVerificationConfiguration();
+    if (!verificationCryptographyReady() || !verificationConfiguration.configured) {
       return res.status(503).json({
-        error: 'Account invitations are unavailable because email is not configured.',
-        code: 'INVITATION_EMAIL_UNAVAILABLE',
+        error: 'Email verification is not configured. Contact the platform administrator.',
+        code: 'EMAIL_VERIFICATION_UNAVAILABLE',
+        missingConfiguration: verificationConfiguration.missingOrInvalidVariables,
       });
     }
-    let setupUrl;
-    try {
-      const configuredFrontend = String(frontendUrl || '').split(',')[0].trim();
-      setupUrl = new URL('/set-password', configuredFrontend);
-      if (!['http:', 'https:'].includes(setupUrl.protocol)) throw new Error('Unsupported invitation URL protocol.');
-    } catch {
-      return res.status(503).json({
-        error: 'Account invitations are unavailable because the frontend URL is not configured.',
-        code: 'INVITATION_EMAIL_UNAVAILABLE',
-      });
-    }
-
     let pendingPhotoObjectKey = null;
-    const invitationToken = newSessionToken();
     try {
-      const username = parsed.data.username || null;
-      const created = await database.inTransaction(async (client) => {
-        await client.query('SELECT pg_advisory_xact_lock(hashtext(LOWER($1)))', [`${parsed.data.email}|${username}`]);
+      const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+      const result = await database.inTransaction(async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`eventhub:admin-user-email:${parsed.data.email}`]);
         const roleResult = await client.query(
           'SELECT id, name, is_admin, is_super_admin FROM roles WHERE id = $1 AND is_active = TRUE FOR UPDATE',
           [parsed.data.role_id],
         );
         const role = roleResult.rows[0];
         const roleName = String(role?.name || '').toLowerCase();
-        if (!role || (!role.is_admin && !['customer', 'provider'].includes(roleName))) {
+        const canonicalRoles = ['admin', 'customer', 'provider'];
+        if (!role || role.is_super_admin || !canonicalRoles.includes(roleName)
+          || Boolean(role.is_admin) !== (roleName === 'admin')) {
           throw statusError('Choose a valid role for this account.', 400);
         }
-        if (role.is_super_admin) {
-          throw statusError('The Super Administrator role cannot be assigned during account creation.', 403);
-        }
-        if (role.is_admin && !req.admin.is_super_admin) {
-          throw statusError('Only a Super Administrator can create an Administrator account.', 403);
+        if (roleName === 'admin' && !req.admin.is_super_admin) {
+          throw statusError('Only a Super Administrator can create Admin accounts.', 403);
         }
         const hasBusinessName = Boolean(parsed.data.business_name);
         const hasCategory = parsed.data.category_id !== undefined;
@@ -1327,12 +1418,7 @@ export function createPostgresAdminRouter({
         if (existing.rows.length) {
           throw statusError('An account with this email already exists.', 409, 'email');
         }
-        if (username) {
-          const existingUsername = await client.query('SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1', [username]);
-          if (existingUsername.rows.length) {
-            throw statusError('An account with this username already exists.', 409, 'username');
-          }
-        }
+        const username = await generateUniqueUsername(client, parsed.data.email);
         if (parsed.data.phone) {
           const existingPhone = await client.query('SELECT id FROM users WHERE phone = $1 LIMIT 1', [parsed.data.phone]);
           if (existingPhone.rows.length) {
@@ -1341,21 +1427,34 @@ export function createPostgresAdminRouter({
         }
         const userResult = await client.query(
           `INSERT INTO users (full_name, username, email, phone, password_hash, status, fid_number, email_verified)
-           VALUES ($1, $2, $3, $4, NULL, 'pending', $5, FALSE)
+           VALUES ($1, $2, $3, $4, $5, 'pending', $6, FALSE)
            RETURNING id, full_name, username, email, phone, digital_id, fid_number, status, created_at`,
           [
             parsed.data.full_name,
             username,
             parsed.data.email,
             parsed.data.phone,
+            passwordHash,
             parsed.data.fid_number,
           ],
         );
         const userId = userResult.rows[0].id;
-        await client.query(
-          `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used_at)
-           VALUES ($1, $2, $3, NULL)`,
-          [userId, hashToken(invitationToken), new Date(Date.now() + 24 * 60 * 60 * 1000)],
+        const verificationCode = verificationOtpGenerator();
+        if (!/^\d{6}$/.test(String(verificationCode))) {
+          throw new Error('The account verification code generator returned an invalid code.');
+        }
+        const verificationResult = await client.query(
+          `INSERT INTO account_verification_otps
+             (user_id, otp_hash, expires_at, ip, user_agent)
+           VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 minute'), $4, $5)
+           RETURNING id`,
+          [
+            userId,
+            hashPasswordResetCode(verificationCode, userId, otpHmacSecret),
+            Number(otpExpiryMinutes),
+            req.ip || null,
+            String(req.get('user-agent') || '').slice(0, 512) || null,
+          ],
         );
         if (req.file) {
           const contentType = req.file.mimetype.toLowerCase();
@@ -1388,30 +1487,36 @@ export function createPostgresAdminRouter({
           ip: req.ip,
         });
         return {
+          user: {
           ...userResult.rows[0],
           roles: role.name,
           role_id: role.id,
           bookings_count: 0,
           has_profile_photo: Boolean(req.file),
+          },
+          verification: {
+            id: verificationResult.rows[0].id,
+            code: verificationCode,
+            user: {
+              email: userResult.rows[0].email,
+              full_name: userResult.rows[0].full_name,
+              preferred_language: 'en',
+            },
+          },
         };
       });
       pendingPhotoObjectKey = null;
-      setupUrl.searchParams.set('token', invitationToken);
       try {
-        await emailSender({
-          email: created.email,
-          name: created.full_name,
-          setupUrl: setupUrl.href,
-        });
+        await sendVerificationOtp(result.verification);
       } catch {
         return res.status(503).json({
-          error: 'The account was created, but its invitation email could not be sent. Resend the invitation from User Management.',
-          code: 'INVITATION_EMAIL_FAILED',
+          error: 'The account was created, but its verification email could not be sent. Resend it from User Management.',
+          code: 'ACCOUNT_CREATED_VERIFICATION_EMAIL_FAILED',
           accountCreated: true,
-          data: { id: created.id },
+          data: { id: result.user.id },
         });
       }
-      return res.status(201).json({ data: created, invitationSent: true });
+      return res.status(201).json({ data: result.user, verificationSent: true });
     } catch (error) {
       if (typeof pendingPhotoObjectKey === 'string') {
         try {
@@ -1441,7 +1546,8 @@ export function createPostgresAdminRouter({
       const invitationToken = newSessionToken();
       const invite = await database.inTransaction(async (client) => {
         const result = await client.query(
-          `SELECT u.id, u.full_name, u.email, u.status, u.registration_review_status
+          `SELECT u.id, u.full_name, u.email, u.status, u.email_verified, u.password_hash,
+                  u.preferred_language, u.registration_review_status
            FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL FOR UPDATE`,
           [id.data],
         );
@@ -1449,6 +1555,53 @@ export function createPostgresAdminRouter({
         if (!user) throw statusError('User not found.', 404);
         if (user.status !== 'pending' || user.registration_review_status !== null) {
           throw statusError('Only invited accounts can receive a new invitation.', 409);
+        }
+        if (user.password_hash) {
+          if (user.email_verified) throw statusError('This account has already been verified.', 409);
+          const verificationConfiguration = getVerificationConfiguration();
+          if (!verificationCryptographyReady() || !verificationConfiguration.configured) {
+            throw statusError('Email verification is not configured. Contact the platform administrator.', 503);
+          }
+          const recent = await client.query(
+            `SELECT id FROM account_verification_otps
+             WHERE user_id = $1 AND created_at > NOW() - INTERVAL '60 seconds'
+             ORDER BY created_at DESC LIMIT 1`,
+            [user.id],
+          );
+          if (recent.rows[0]) throw statusError('A verification code was sent recently. Try again shortly.', 409);
+          await client.query(
+            `UPDATE account_verification_otps SET used_at = NOW()
+             WHERE user_id = $1 AND used_at IS NULL`,
+            [user.id],
+          );
+          const code = verificationOtpGenerator();
+          if (!/^\d{6}$/.test(String(code))) {
+            throw new Error('The account verification code generator returned an invalid code.');
+          }
+          const verificationResult = await client.query(
+            `INSERT INTO account_verification_otps
+               (user_id, otp_hash, expires_at, ip, user_agent)
+             VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 minute'), $4, $5)
+             RETURNING id`,
+            [
+              user.id,
+              hashPasswordResetCode(code, user.id, otpHmacSecret),
+              Number(otpExpiryMinutes),
+              req.ip || null,
+              String(req.get('user-agent') || '').slice(0, 512) || null,
+            ],
+          );
+          await writeAudit(client, {
+            actorId: req.admin.id,
+            action: 'user.verification_resent',
+            entityId: user.id,
+            details: {},
+            ip: req.ip,
+          });
+          return {
+            type: 'verification',
+            challenge: { id: verificationResult.rows[0].id, code, user },
+          };
         }
         await client.query(
           `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used_at)
@@ -1464,20 +1617,129 @@ export function createPostgresAdminRouter({
           details: {},
           ip: req.ip,
         });
-        return user;
+        return { type: 'invitation', user };
       });
+      if (invite.type === 'verification') {
+        try {
+          await sendVerificationOtp(invite.challenge);
+        } catch {
+          return res.status(503).json({
+            error: 'The verification email could not be sent. Check email settings and try again.',
+          });
+        }
+        return res.json({ message: 'Verification email sent.' });
+      }
       try {
         if (!emailConfigured()) throw new Error('Email is not configured.');
         const configuredFrontend = String(frontendUrl || '').split(',')[0].trim();
         const setupUrl = new URL('/set-password', configuredFrontend);
         setupUrl.searchParams.set('token', invitationToken);
-        await emailSender({ email: invite.email, name: invite.full_name, setupUrl: setupUrl.href });
+        await emailSender({ email: invite.user.email, name: invite.user.full_name, setupUrl: setupUrl.href });
       } catch {
         return res.status(503).json({
           error: 'The invitation email could not be sent. Check email settings and try again.',
         });
       }
       return res.json({ message: 'Invitation email sent.' });
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      return next(error);
+    }
+  });
+
+  router.post('/users/:id/password-reset', requirePermission('users.edit'), async (req, res, next) => {
+    const id = userIdSchema.safeParse(req.params.id);
+    if (!id.success || Object.keys(req.body || {}).length !== 0) {
+      return res.status(400).json({ error: 'A valid user ID is required.' });
+    }
+
+    const resetServices = req.app.locals.passwordReset || {};
+    const resetEmailConfigured = resetServices.emailConfigured
+      || (() => Boolean(getPasswordResetEmailConfig()));
+    if (!resetEmailConfigured()) {
+      return res.status(503).json({ error: 'Password reset email is temporarily unavailable.' });
+    }
+
+    try {
+      const { user, otp, otpHash } = await database.inTransaction(async (client) => {
+        const found = await client.query(
+          `SELECT id, full_name, email
+           FROM users
+           WHERE id = $1 AND deleted_at IS NULL
+           FOR UPDATE`,
+          [id.data],
+        );
+        const user = found.rows[0];
+        if (!user) throw statusError('User not found.', 404);
+
+        const cooldown = await client.query(
+          `SELECT last_sent_at > NOW() - INTERVAL '60 seconds' AS cooldown_active
+           FROM password_reset_otp_challenges
+           WHERE user_id = $1
+           FOR UPDATE`,
+          [id.data],
+        );
+        if (cooldown.rows[0]?.cooldown_active) {
+          throw statusError('A reset code was sent recently. Try again shortly.', 409);
+        }
+
+        const otp = (resetServices.otpGenerator || createPasswordResetOtp)();
+        const { hash: otpHash, salt: otpSalt } = await (
+          resetServices.otpHasher || hashPasswordResetOtp
+        )(otp);
+        await client.query(
+          `INSERT INTO password_reset_otp_challenges
+             (user_id, otp_hash, otp_salt, expires_at, failed_attempts, consumed_at,
+              reset_token_hash, reset_token_expires_at, reset_token_used_at, last_sent_at)
+           VALUES ($1, $2, $3, NOW() + INTERVAL '5 minutes', 0, NULL, NULL, NULL, NULL, NOW())
+           ON CONFLICT (user_id) DO UPDATE
+           SET otp_hash = EXCLUDED.otp_hash,
+               otp_salt = EXCLUDED.otp_salt,
+               expires_at = EXCLUDED.expires_at,
+               failed_attempts = 0,
+               consumed_at = NULL,
+               reset_token_hash = NULL,
+               reset_token_expires_at = NULL,
+               reset_token_used_at = NULL,
+               last_sent_at = NOW()`,
+          [id.data, otpHash, otpSalt],
+        );
+        await client.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [id.data]);
+        await writeAudit(client, {
+          actorId: req.admin.id,
+          action: 'user.password_reset_initiated',
+          entityId: id.data,
+          details: { email: user.email },
+          ip: req.ip,
+        });
+        return { user, otp, otpHash };
+      });
+
+      res.status(202).json({ message: 'A password reset verification code was sent to the user.' });
+      setImmediate(() => {
+        Promise.resolve()
+          .then(() => (resetServices.emailSender || sendPasswordResetOtpEmail)({
+            email: user.email,
+            name: user.full_name,
+            otp,
+          }))
+          .catch(async (error) => {
+            console.error('Password reset email delivery failed.', getSmtpDiagnostic(error));
+            try {
+              await database.query(
+                `UPDATE password_reset_otp_challenges
+                 SET expires_at = NOW(), consumed_at = NOW()
+                 WHERE user_id = $1 AND otp_hash = $2`,
+                [id.data, otpHash],
+              );
+            } catch (invalidationError) {
+              console.error(
+                'Failed to invalidate undelivered password reset code.',
+                invalidationError?.code || invalidationError?.name || 'DATABASE_ERROR',
+              );
+            }
+          });
+      });
     } catch (error) {
       if (error.status) return res.status(error.status).json({ error: error.message });
       return next(error);

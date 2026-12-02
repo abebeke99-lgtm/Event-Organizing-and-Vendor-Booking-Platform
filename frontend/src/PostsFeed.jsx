@@ -22,6 +22,10 @@ function viewCountLabel(value) {
   return Number.isFinite(value) ? `${new Intl.NumberFormat().format(value)} views` : 'Views unavailable';
 }
 
+function postPublisher(post) {
+  return post.businessName || post.authorName || 'EventHub';
+}
+
 function PostCard({ post, onOpen, featured = false }) {
   return <article className={`posts-card${featured ? ' posts-card-featured' : ''}`}>
     <button className="posts-card-link" type="button" onClick={() => onOpen(post)} aria-label={`Read ${post.title}`}>
@@ -29,6 +33,7 @@ function PostCard({ post, onOpen, featured = false }) {
       <div className="posts-card-content">
         <div className="posts-card-meta"><span className="posts-category">{post.category}</span><time dateTime={post.publishedAt || undefined}>{publishedDate(post.publishedAt)}</time></div>
         <h3>{post.title}</h3>
+        <span className="posts-card-publisher">By {postPublisher(post)}</span>
         <p>{post.summary || post.description}</p>
         <span className="posts-view-count" title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}><Eye size={14}/>{viewCountLabel(post.viewCount)}</span>
         <span className="posts-read-more">Read more <ArrowRight size={15}/></span>
@@ -51,13 +56,14 @@ export default function PostsFeed({
   api,
   endpoint = '/public/posts',
   limit = 9,
+  sort,
   compact = false,
   title = 'Featured Updates & Announcements',
   onNavigate,
   showHeading = true,
   showFilters = true,
   homepageSections = false,
-  user = null,
+  returnToCustomerUpdates = false,
 }) {
   const [posts, setPosts] = useState([]);
   const [category, setCategory] = useState('');
@@ -76,12 +82,19 @@ export default function PostsFeed({
 
   useEffect(() => {
     const controller = new AbortController();
+    if (homepageSections && !compact) {
+      setLoading(false);
+      setPosts([]);
+      setTotal(0);
+      return () => controller.abort();
+    }
     async function load() {
       setLoading(true);
       setError('');
       try {
         const params = new URLSearchParams({ page: '1', limit: String(limit) });
         if (category) params.set('category', category);
+        if (sort) params.set('sort', sort);
         const response = await api(`${endpoint}?${params}`, { signal: controller.signal });
         if (!Array.isArray(response?.data) || !response?.pagination) {
           throw new Error('Updates returned an invalid response. Please try again.');
@@ -99,7 +112,7 @@ export default function PostsFeed({
     }
     void load();
     return () => controller.abort();
-  }, [api, category, endpoint, limit, reloadKey]);
+  }, [api, category, compact, endpoint, homepageSections, limit, reloadKey, sort]);
 
   useEffect(() => {
     if (!homepageSections || compact) {
@@ -157,6 +170,7 @@ export default function PostsFeed({
     try {
       const params = new URLSearchParams({ page: String(nextPage), limit: String(limit) });
       if (category) params.set('category', category);
+      if (sort) params.set('sort', sort);
       const response = await api(`${endpoint}?${params}`);
       if (!Array.isArray(response?.data) || !response?.pagination) throw new Error('More updates could not be loaded.');
       setPosts((current) => [...current, ...response.data]);
@@ -177,8 +191,7 @@ export default function PostsFeed({
   }, [featured, ordinary]);
   const topIds = new Set([featured[0]?.id, ...sideCards.map((post) => post.id)].filter(Boolean));
   const regularPosts = posts.filter((post) => !topIds.has(post.id));
-  const openPost = (post) => onNavigate?.(`/posts/${post.id}`);
-  const navigateToCustomerUpdates = () => onNavigate?.('/customer/dashboard?view=updates');
+  const openPost = (post) => onNavigate?.(`/posts/${post.id}${returnToCustomerUpdates ? '?from=customer-updates' : ''}`);
 
   return <section id="homepage-featured-updates" className={`posts-feed-section${compact ? ' posts-feed-compact' : ''}`} aria-label={showHeading ? undefined : 'EventHub updates'} aria-labelledby={showHeading ? 'posts-feed-title' : undefined}>
     {showHeading && <header className="posts-feed-heading">
@@ -195,27 +208,24 @@ export default function PostsFeed({
           onOpen={openPost}
         />)}
       </div>
-      <header className="posts-all-heading"><h2>All Posts</h2><p>Browse every published EventHub update.</p></header>
     </>}
-    {showFilters && !compact && <nav className="posts-category-tabs" aria-label="Filter updates by category">
+    {showFilters && !compact && !homepageSections && <nav className="posts-category-tabs" aria-label="Filter updates by category">
       {['', ...POST_CATEGORIES].map((item) => <button key={item || 'all'} type="button" aria-pressed={category === item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item || 'All'}</button>)}
     </nav>}
-    {loading && <div className="posts-skeleton-grid" role="status" aria-label="Loading updates">
+    {!homepageSections && loading && <div className="posts-skeleton-grid" role="status" aria-label="Loading updates">
       {Array.from({ length: compact ? 3 : 4 }, (_, index) => <div className="posts-skeleton" key={index}><span/><span/><span/></div>)}
     </div>}
-    {!loading && error && <div className="homepage-content-state homepage-content-error" role="alert"><p>{error}</p><button className="button secondary small" type="button" onClick={() => setReloadKey((value) => value + 1)}>Try again</button></div>}
-    {!loading && !error && !posts.length && <div className="homepage-content-state" role="status"><strong>Nothing featured yet</strong><p>Check back soon for updates and announcements from EventHub.</p></div>}
-    {!loading && !error && posts.length > 0 && <>
+    {!homepageSections && !loading && error && <div className="homepage-content-state homepage-content-error" role="alert"><p>{error}</p><button className="button secondary small" type="button" onClick={() => setReloadKey((value) => value + 1)}>Try again</button></div>}
+    {!homepageSections && !loading && !error && !posts.length && <div className="homepage-content-state" role="status"><strong>No published updates yet</strong><p>Check back later for updates and announcements from EventHub.</p></div>}
+    {!homepageSections && !loading && !error && posts.length > 0 && <>
       {compact
         ? <div className="posts-compact-grid">{posts.slice(0, 3).map((post) => <PostCard key={post.id} post={post} onOpen={openPost}/>)}</div>
-        : homepageSections
-          ? <div className="posts-grid" aria-label="All published posts">{posts.map((post) => <PostCard key={post.id} post={post} onOpen={openPost}/>)}</div>
         : <>
           {featured.length > 0 && <div className="posts-featured-layout">
             <button type="button" className="posts-hero-card" onClick={() => openPost(featured[0])} aria-label={`Read ${featured[0].title}`}>
               <HomepageImage className="posts-hero-image" src={featured[0].imageUrl} alt={featured[0].title} fallbackLabel="Featured post image unavailable"/>
               <span className="posts-hero-overlay"/>
-              <span className="posts-hero-copy"><span className="posts-category">{featured[0].category}</span><span className="posts-hero-title">{featured[0].title}</span><span className="posts-hero-summary">{featured[0].summary || featured[0].description}</span><time dateTime={featured[0].publishedAt || undefined}>{publishedDate(featured[0].publishedAt)}</time></span>
+              <span className="posts-hero-copy"><span className="posts-category">{featured[0].category}</span><span className="posts-hero-title">{featured[0].title}</span><span className="posts-hero-publisher">By {postPublisher(featured[0])}</span><span className="posts-hero-summary">{featured[0].summary || featured[0].description}</span><time dateTime={featured[0].publishedAt || undefined}>{publishedDate(featured[0].publishedAt)}</time></span>
               <span className="posts-featured-mark"><Star size={15} fill="currentColor"/> Featured</span>
             </button>
             {sideCards.length > 0 && <div className="posts-featured-side">{sideCards.map((post) => <PostCard key={post.id} post={post} onOpen={openPost} featured={post.isFeatured}/>)}</div>}
@@ -225,27 +235,20 @@ export default function PostsFeed({
       {!compact && posts.length < total && <div className="posts-load-more-wrap"><button type="button" className="button secondary" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more'}</button></div>}
       {error && <p className="posts-inline-error" role="alert">{error}</p>}
     </>}
-    {homepageSections && !compact && user?.role === 'customer' && <div className="posts-customer-cta">
-      <p>Keep up with EventHub announcements from your customer dashboard.</p>
-      <button className="button secondary" type="button" onClick={navigateToCustomerUpdates}>Open Customer Updates</button>
-    </div>}
-    {homepageSections && !compact && !user && <div className="posts-customer-cta">
-      <p>Sign in or create a customer account to keep your EventHub activity in one place.</p>
-      <div>
-        <button className="button secondary" type="button" onClick={() => onNavigate?.('/login')}>Customer Login</button>
-        <button className="button" type="button" onClick={() => onNavigate?.('/register')}>Create Customer Account</button>
-      </div>
-    </div>}
   </section>;
 }
 
-export function PostDetailPage({ api, postId, onNavigate }) {
+export function PostDetailPage({ api, postId, onNavigate, backPath = '/' }) {
   const [post, setPost] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    setPost(null);
     api(`/public/posts/${encodeURIComponent(postId)}`, { signal: controller.signal })
       .then((response) => setPost(response?.data || null))
       .catch((issue) => {
@@ -253,15 +256,15 @@ export function PostDetailPage({ api, postId, onNavigate }) {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [api, postId]);
+  }, [api, postId, reloadKey]);
 
   return <article className="posts-detail-page">
-    <button className="button secondary small posts-back-button" type="button" onClick={() => onNavigate('/')}><ArrowLeft size={16}/>Back to updates</button>
+    <button className="button secondary small posts-back-button" type="button" onClick={() => onNavigate(backPath)}><ArrowLeft size={16}/>Back to updates</button>
     {loading && <div className="loading" role="status"><span className="spinner"/>Loading update…</div>}
-    {!loading && error && <div className="alert error" role="alert">{error}</div>}
+    {!loading && error && <div className="posts-detail-error" role="alert"><p>{error}</p><button className="button secondary small" type="button" onClick={() => setReloadKey((value) => value + 1)}>Try again</button></div>}
     {!loading && !error && post && <>
       <HomepageImage className="posts-detail-image" src={post.imageUrl} alt={post.title} fallbackLabel="Post image unavailable"/>
-      <div className="posts-detail-content"><div className="posts-card-meta"><span className="posts-category">{post.category}</span><time dateTime={post.publishedAt || undefined}>{publishedDate(post.publishedAt, 'long')}</time></div><h1>{post.title}</h1><p>{post.description}</p><p className="posts-view-count" title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}><Eye size={15}/>{viewCountLabel(post.viewCount)}</p></div>
+      <div className="posts-detail-content"><div className="posts-card-meta"><span className="posts-category">{post.category}</span><time dateTime={post.publishedAt || undefined}>{publishedDate(post.publishedAt, 'long')}</time></div><p className="posts-detail-publisher">Published by {postPublisher(post)}</p><h1>{post.title}</h1><p>{post.description}</p><p className="posts-view-count" title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}><Eye size={15}/>{viewCountLabel(post.viewCount)}</p></div>
     </>}
     {!loading && !error && !post && <div className="homepage-content-state" role="status"><strong>Update not found</strong><p>This post may no longer be published.</p></div>}
   </article>;

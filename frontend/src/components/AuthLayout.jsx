@@ -1,7 +1,8 @@
 ﻿import { useState } from 'react';
-import authBackground from '../assets/auth-bg.jpg';
 import { translate, useLanguage } from '../language.js';
 import BrandLogo from './common/BrandLogo.jsx';
+
+const authBackground = '/assets/auth-bg.jpg';
 
 export default function AuthLayout({ children, languageSelector, showBrandingContent = true, className = '' }) {
   const language = useLanguage();

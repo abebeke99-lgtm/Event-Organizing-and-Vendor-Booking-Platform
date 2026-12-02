@@ -21,21 +21,17 @@ const validRegistration = (overrides = {}) => {
   };
 };
 
-test('public registration accepts Customer and Provider but never Admin', () => {
-  for (const [accountType, expectedRole] of [
-    ['Customer', 'customer'],
-    ['customer', 'customer'],
-    ['Provider', 'provider'],
-    ['provider', 'provider'],
-  ]) {
+test('public registration only accepts Customer and rejects role manipulation', () => {
+  for (const accountType of ['Customer', 'customer']) {
     const result = parsePublicRegistration(validRegistration({ accountType }));
     assert.equal(result.success, true);
-    assert.equal(result.data.accountType, expectedRole);
+    assert.equal(result.data.accountType, 'customer');
   }
   assert.equal(parsePublicRegistration(validRegistration({ accountType: undefined })).data.accountType, 'customer');
-  for (const accountType of ['Vendor', 'Organizer', 'Admin', 'Other']) {
+  for (const accountType of ['Provider', 'provider', 'Vendor', 'Organizer', 'Admin', 'Other']) {
     assert.equal(parsePublicRegistration(validRegistration({ accountType })).success, false);
   }
+  assert.equal(parsePublicRegistration(validRegistration({ role: 'admin' })).success, false);
 });
 
 test('registration normalizes username, email, phone, and trims name', () => {
@@ -54,12 +50,11 @@ test('registration normalizes username, email, phone, and trims name', () => {
 });
 
 test('phone normalization accepts Ethiopian 07 and 09 formats and validates account phone values', () => {
-  const providerRegistration = parsePublicRegistration(validRegistration({
-    accountType: 'provider',
+  const customerRegistration = parsePublicRegistration(validRegistration({
     phone: ' (078) 648-1821 ',
   }));
-  assert.equal(providerRegistration.success, true);
-  assert.equal(providerRegistration.data.phone, '+251786481821');
+  assert.equal(customerRegistration.success, true);
+  assert.equal(customerRegistration.data.phone, '+251786481821');
   assert.equal(phoneSchema.parse('  +1 (202) 555-0199 '), '+12025550199');
   assert.equal(phoneSchema.parse('0986481821'), '+251986481821');
   assert.equal(phoneSchema.safeParse('555-0199').success, false);
@@ -86,10 +81,12 @@ test('registration enforces password complexity and required terms acceptance', 
   assert.equal(parsePublicRegistration(validRegistration({ password: 'ValidPass123!' })).success, true);
 });
 
-test('registration requires matching password confirmation', () => {
+test('registration permits omitted confirmation but rejects a supplied mismatch', () => {
   assert.equal(parsePublicRegistration(validRegistration({ confirmPassword: 'DifferentPass123!' })).success, false);
   const { confirmPassword, ...withoutConfirmation } = validRegistration();
-  assert.equal(parsePublicRegistration(withoutConfirmation).success, false);
+  const withoutConfirmationResult = parsePublicRegistration(withoutConfirmation);
+  assert.equal(withoutConfirmationResult.success, true);
+  assert.equal(Object.hasOwn(withoutConfirmationResult.data, 'confirmPassword'), false);
   assert.equal(confirmPassword, 'StrongPass123!');
 });
 

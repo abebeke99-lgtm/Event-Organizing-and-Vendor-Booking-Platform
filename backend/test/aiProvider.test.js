@@ -361,7 +361,7 @@ test('public chat is limited to 20 requests per minute per IP', async () => {
 });
 
 test('AI smoke test reports missing keys without printing environment values', () => {
-  const script = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'aiSmokeTest.js');
+  const script = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'development', 'aiSmokeTest.js');
   const result = spawnSync(process.execPath, [script], {
     cwd: resolve(process.cwd()),
     encoding: 'utf8',

@@ -1,4 +1,3 @@
-const PUBLIC_REGISTRATION_ROLES = new Set(['customer', 'provider']);
 const REGISTRATION_PHONE_PATTERN = /^(?:09\d{8}|\+2519\d{8})$/;
 
 export function isValidRegistrationPhone(value) {
@@ -36,11 +35,9 @@ export function getRegistrationPasswordValidation(password) {
 
 export function validateRegistrationForm(form) {
   const password = typeof form.password === 'string' ? form.password : '';
-  const confirmPassword = typeof form.confirmPassword === 'string' ? form.confirmPassword : '';
   const passwordValidation = getRegistrationPasswordValidation(password);
   const email = typeof form.email === 'string' ? form.email.trim() : '';
   const fullName = typeof form.fullName === 'string' ? form.fullName.trim() : '';
-  const accountType = typeof form.accountType === 'string' ? form.accountType.trim().toLowerCase() : '';
 
   return {
     fullName: !fullName
@@ -50,11 +47,7 @@ export function validateRegistrationForm(form) {
       ? 'registrationEmailRequired'
       : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? '' : 'validEmailRequired',
     phone: isValidRegistrationPhone(form.phone) ? '' : 'validPhoneRequired',
-    accountType: PUBLIC_REGISTRATION_ROLES.has(accountType) ? '' : 'accountTypeRequired',
     password: passwordValidation.errorKey,
-    confirmPassword: !confirmPassword
-      ? 'registrationConfirmPasswordRequired'
-      : confirmPassword === password ? '' : 'passwordMismatch',
     acceptedTerms: form.acceptedTerms === true ? '' : 'termsAcceptanceRequired',
   };
 }

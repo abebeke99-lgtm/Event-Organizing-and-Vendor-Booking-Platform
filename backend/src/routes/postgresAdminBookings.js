@@ -5,7 +5,7 @@ import { checkBookingDateAvailability, lockBookingVendor, releaseBookingDate, re
 import { loadSystemSettings } from '../lib/systemSettings.js';
 import { requirePermission } from '../middleware/rbac.js';
 
-const bookingStatuses = ['requested', 'under_review', 'quoted', 'accepted', 'rejected', 'cancelled', 'completed'];
+const bookingStatuses = ['requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'rejected', 'cancelled', 'completed'];
 const paymentStatuses = ['unpaid', 'pending', 'authorized', 'paid', 'failed', 'refunded', 'partially_refunded', 'refund_pending'];
 const idSchema = z.coerce.number().int().positive();
 const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -137,7 +137,9 @@ function dateValue(value) {
 
 function bookingCanComplete(booking) {
   const scheduledDate = dateValue(effectiveBookingDate(booking));
-  return !Number.isNaN(scheduledDate.valueOf()) && scheduledDate <= new Date();
+  return booking.status === 'confirmed'
+    && !Number.isNaN(scheduledDate.valueOf())
+    && scheduledDate <= new Date();
 }
 
 function bookingOutput(row) {
@@ -359,7 +361,8 @@ export function createPostgresAdminBookingsRouter({ database }) {
           requested: ['under_review', 'accepted', 'rejected', 'cancelled'],
           quoted: ['under_review', 'accepted', 'rejected', 'cancelled'],
           under_review: ['accepted', 'rejected', 'cancelled'],
-          accepted: ['cancelled', 'completed'],
+          accepted: ['cancelled'],
+          confirmed: ['cancelled', 'completed'],
         };
         if (!(transitions[booking.status] || []).includes(status)) {
           throw httpError(`Cannot change booking from ${booking.status} to ${status}.`, 409);

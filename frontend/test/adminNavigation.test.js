@@ -14,21 +14,22 @@ import {
 
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const overviewSource = await readFile(new URL('../src/AdminDashboardOverview.jsx', import.meta.url), 'utf8');
+const vendorVerificationSource = await readFile(new URL('../src/AdminVendorVerification.jsx', import.meta.url), 'utf8');
 const stylesSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const menuSource = appSource.slice(appSource.indexOf('const menuGroups = ['), appSource.indexOf('const menu ='));
 const sidebarSource = appSource.slice(appSource.indexOf('function Sidebar('), appSource.indexOf('const DashboardSidebar = Sidebar;'));
 const dashboardHeaderSource = appSource.slice(appSource.indexOf('function Navbar('), appSource.indexOf('const DashboardHeader = Navbar;'));
 
-test('administrator sidebar matches the requested sections without duplicate account actions', () => {
+test('administrator sidebar exposes the management sections without duplicate account actions', () => {
   const entries = [...menuSource.matchAll(/\['([^']+)',\s*'([^']+)'/g)];
   const slugs = entries.map(([, slug]) => slug);
   const expectedMainMenu = [
-    'overview', 'homepage-content', 'users', 'vendors', 'vendor-verification',
-    'categories', 'events', 'bookings', 'payments', 'refunds', 'reports',
+    'overview', 'homepage-content', 'posts', 'hero-images', 'users', 'vendors',
+    'vendor-verification', 'roles', 'categories', 'events', 'package-requests',
+    'bookings', 'payments', 'refunds', 'reviews', 'complaints', 'reports',
     'notifications', 'messages', 'settings', 'audit-logs',
   ];
   assert.match(menuSource, /id: 'main-menu',\s+label: 'nav\.admin\.mainMenu'/);
-  assert.doesNotMatch(menuSource, /\['posts',\s*'nav\.admin\.posts'/);
   assert.doesNotMatch(menuSource, /id: 'system-management'/);
   assert.deepEqual(slugs, expectedMainMenu);
   assert.equal(new Set(slugs).size, slugs.length);
@@ -68,7 +69,7 @@ test('administrator sidebar matches the requested sections without duplicate acc
   }
 });
 
-test('administrator sidebar omits posts while other sections retain permission filtering', () => {
+test('administrator sidebar filters each management section by its RBAC permission', () => {
   const entries = [...menuSource.matchAll(/\['([^']+)',\s*'([^']+)'/g)]
     .map(([, slug, label]) => [slug, label]);
   const fullAdmin = {
@@ -76,15 +77,18 @@ test('administrator sidebar omits posts while other sections retain permission f
     permissions: [
       'dashboard.view', 'posts.view', 'users.view', 'vendors.view', 'vendors.approve',
       'categories.view', 'events.view', 'bookings.view', 'payments.view', 'reports.view',
-      'notifications.view', 'contact.view', 'system.settings.manage', 'audit_logs.view', 'profile.view',
+      'notifications.view', 'contact.view', 'system.settings.manage', 'audit_logs.view',
+      'profile.view', 'roles.view', 'reviews.view',
     ],
   };
   const limitedAdmin = { role: 'administrator', permissions: ['dashboard.view', 'posts.view'] };
   const adminItems = filterAdminMenuItems(entries, fullAdmin);
   const limitedItems = filterAdminMenuItems(entries, limitedAdmin);
 
-  assert.equal(adminItems.length + Number(hasAdminPermission(fullAdmin, 'profile.view')), 16);
-  assert.deepEqual(limitedItems.map(([slug]) => slug), ['overview', 'homepage-content']);
+  assert.equal(adminItems.length + Number(hasAdminPermission(fullAdmin, 'profile.view')), 22);
+  assert.deepEqual(limitedItems.map(([slug]) => slug), [
+    'overview', 'homepage-content', 'posts', 'hero-images', 'reviews',
+  ]);
   assert.ok(limitedItems.length < adminItems.length);
 });
 
@@ -111,13 +115,14 @@ test('administrator renders one sidebar without a duplicate collapsed navigation
 });
 
 test('administrator sidebar supports expanded, collapsed, and mobile overlay states', () => {
-  assert.match(appSource, /useState\(\(\) => Object\.fromEntries\(groups\.map\(\(group\) => \[group\.id, group\.id === activeGroupId\]\)\)\)/);
+  assert.match(sidebarSource, /const \[expandedGroups, setExpandedGroups\] = useState\(\(\) => Object\.fromEntries\(groups\.map\(\(group\) => \[group\.id, group\.id === activeGroupId\]\)\)\);/);
   assert.match(dashboardHeaderSource, /aria-expanded=\{sidebarExpanded\}/);
   assert.match(appSource, /const shouldExpand = expandedGroups\[group\.id\] === false/);
   assert.match(stylesSource, /\.dashboard-admin-shell\.sidebar-collapsed \.nav-item span:not\(\.nav-dot\)\{display:none\}/);
-  assert.match(stylesSource, /\.dashboard-admin-shell\.sidebar-collapsed \.main-area,[\s\S]*?\.dashboard-role-shell\.sidebar-collapsed \.main-area\{margin-left:76px\}/);
+  assert.match(stylesSource, /--dashboard-sidebar-collapsed-width:76px;/);
+  assert.match(stylesSource, /\.dashboard-admin-shell\.sidebar-collapsed \.main-area,\s*\.dashboard-role-shell\.sidebar-collapsed \.main-area\{\s*width:calc\(100% - var\(--dashboard-sidebar-width\)\);\s*margin-left:var\(--dashboard-sidebar-width\);\s*\}/);
   assert.match(stylesSource, /@media\(max-width:760px\)[\s\S]*\.dashboard-admin-shell \.sidebar\.open,[\s\S]*\.dashboard-role-shell \.sidebar\.open\{transform:translateX\(0\)\}/);
-  assert.match(stylesSource, /@media\(max-width:760px\)[\s\S]*\.dashboard-role-shell \.main-area,[\s\S]*?\.dashboard-admin-shell\.sidebar-collapsed \.main-area\{margin-left:0\}/);
+  assert.match(stylesSource, /@media\(max-width:760px\)[\s\S]*?\.dashboard-admin-shell:not\(\.sidebar-collapsed\) \.main-area,[\s\S]*?\.dashboard-role-shell\.sidebar-collapsed \.main-area\{\s*width:100%;\s*margin-left:0;/);
 });
 
 test('all dashboard roles share the single header toggle', () => {
@@ -165,6 +170,16 @@ test('administrator overview waits for the initialized authenticated session', (
   assert.match(overviewSource, /authSessionState\?\.status === 'authenticated'/);
   assert.match(overviewSource, /if \(!isAuthenticated\) \{/);
   assert.doesNotMatch(overviewSource, /useAuthSessionSnapshot/);
+});
+
+test('administrator overview shows reviewable provider approvals with status-aware actions', () => {
+  assert.match(overviewSource, /<AdminVendorVerification management=\{false\} dashboard onNavigate=\{onNavigate\}\/>/);
+  assert.match(vendorVerificationSource, /aria-label="Provider applications awaiting approval"/);
+  assert.match(vendorVerificationSource, /<table className="admin-dashboard-provider-table">/);
+  assert.match(vendorVerificationSource, /status: applicationStatus/);
+  assert.match(vendorVerificationSource, /application\.verification_status === 'pending' \? 'under_review' : 'verified'/);
+  assert.match(vendorVerificationSource, /aria-labelledby="av-action-title"/);
+  assert.match(vendorVerificationSource, /await apiClient\.patch\(`\/admin\/vendor-verification\/\$\{selectedId\}\/status`/);
 });
 
 test('administrator menu and direct routes require the matching database permission', () => {

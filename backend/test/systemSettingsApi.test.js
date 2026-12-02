@@ -92,7 +92,17 @@ const database = {
   },
 };
 
-const app = createApp({ database });
+const app = createApp({
+  database,
+  accountVerificationEmailConfiguration: {
+    host: '',
+    port: '',
+    user: '',
+    password: '',
+    from: '',
+    secure: false,
+  },
+});
 const server = app.listen(0, '127.0.0.1');
 let baseUrl;
 

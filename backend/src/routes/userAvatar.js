@@ -6,10 +6,9 @@ import { requireAdmin } from '../middleware/requireAdmin.js';
 import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import {
   getProfilePhoto,
-  MAX_PROFILE_PHOTO_BYTES,
-  PROFILE_PHOTO_MIME_TYPES,
+  saveProfilePhoto,
   removeProfilePhoto,
-  validateProfilePhoto,
+  MAX_PROFILE_PHOTO_BYTES,
 } from '../lib/profilePhoto.js';
 
 const router = Router();
@@ -34,29 +33,19 @@ function parseAvatar(req, res, next) {
 
 router.get('/', requireAuthenticatedAccount, asyncHandler(async (req, res) => {
   const database = req.app?.locals?.database || pool;
-  return getProfilePhoto(database, req.user.id, res);
+  return getProfilePhoto(database, req.user.id, res, req.app?.locals?.r2Storage || null);
 }));
 
 router.post('/', requireAuthenticatedAccount, parseAvatar, asyncHandler(async (req, res) => {
-  const file = req.file;
-  if (!file) return res.status(400).json({ error: 'Choose an image to upload.' });
-  if (!PROFILE_PHOTO_MIME_TYPES.has(file.mimetype)) {
-    return res.status(400).json({ error: 'Choose a JPG, PNG, or WebP image.' });
-  }
-  const validation = validateProfilePhoto(file.mimetype, file.buffer);
-  if (!validation.valid) return res.status(400).json({ error: validation.error });
+  if (!req.file) return res.status(400).json({ error: 'Choose an image to upload.' });
 
   const database = req.app?.locals?.database || pool;
-  await database.query(
-    'UPDATE users SET profile_photo = $1, profile_photo_mime = $2 WHERE id = $3',
-    [file.buffer, file.mimetype, req.user.id],
-  );
-  return res.json({ message: 'Profile photo saved.' });
+  return saveProfilePhoto(database, req.user.id, req, res, req.app?.locals?.r2Storage || null);
 }));
 
 router.delete('/', requireAuthenticatedAccount, asyncHandler(async (req, res) => {
   const database = req.app?.locals?.database || pool;
-  return removeProfilePhoto(database, req.user.id, res);
+  return removeProfilePhoto(database, req.user.id, res, req.app?.locals?.r2Storage || null);
 }));
 
 export default router;

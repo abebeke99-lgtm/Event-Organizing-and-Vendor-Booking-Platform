@@ -2,13 +2,15 @@ import React from 'react';
 import { lazy } from 'react';
 import AdminDashboardLayout from './AdminDashboardLayout.jsx';
 import AdminDashboardOverview from '../../AdminDashboardOverview.jsx';
+import AdminUsersList from '../../components/dashboard/admin/AdminUsersList.jsx';
+
+const adminPages = {
+  overview: AdminDashboardOverview,
+  users: AdminUsersList,
+};
 
 function getAdminPage(slug) {
-  const pages = {
-    overview: AdminDashboardOverview,
-  };
-
-  return pages[slug] || AdminDashboardOverview;
+  return adminPages[slug] || AdminDashboardOverview;
 }
 
 function AdminDashboardPage({ initialSlug = 'overview' }) {

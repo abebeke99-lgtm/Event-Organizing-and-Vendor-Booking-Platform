@@ -226,6 +226,41 @@ test('PostgreSQL admin booking mutations validate transitions and check availabi
   }
 });
 
+test('PostgreSQL admin completion is available only for confirmed bookings after their scheduled date', async () => {
+  const database = createFakeDatabase();
+  const harness = createHarness(database);
+  const base = await harness.start();
+  try {
+    database.setBooking({
+      status: 'accepted',
+      scheduled_date: '2020-07-14 16:00:00',
+      start_date: '2020-07-14 16:00:00',
+    });
+    const awaitingPayment = await fetch(`${base}/bookings/21/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'completed' }),
+    });
+    assert.equal(awaitingPayment.status, 409);
+    assert.equal(database.statements.some(({ sql }) => sql.startsWith('UPDATE bookings')), false);
+
+    database.setBooking({ status: 'confirmed' });
+    const confirmedList = await fetch(`${base}/bookings?status=confirmed`);
+    assert.equal(confirmedList.status, 200);
+    assert.equal((await confirmedList.json()).data[0].can_complete, true);
+
+    const completed = await fetch(`${base}/bookings/21/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'completed' }),
+    });
+    assert.equal(completed.status, 200);
+    assert.equal(database.statements.some(({ sql }) => sql.startsWith('UPDATE bookings') && sql.includes('status')), true);
+  } finally {
+    await harness.stop();
+  }
+});
+
 test('Neon admin booking list, detail, export, transitions, rescheduling, and availability integration', {
   skip: process.env.RUN_NEON_INTEGRATION === 'true' ? false : 'Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.',
 }, async () => {

@@ -4,6 +4,8 @@ import apiClient from './api/axios.js';
 import { translate as translateKey, translateText as translatePhrase } from './language.js';
 import { formatCustomerMoney as money } from './customerMoney.js';
 import { buildCustomerPaymentReceipt } from './customerPaymentReceipt.js';
+import { MyEventBookingsPage } from './EventsExperience.jsx';
+import { MyTickets } from './components/dashboard/customer/MyTickets.jsx';
 import { clearComparedServices, getComparedServiceIds, getComparedVendorIds, toggleComparedService, toggleComparedVendor } from './navigationFeatureUtils.js';
 import ServiceCategoriesPage from './ServiceCategoriesPage.jsx';
 import { CustomerBookingsList } from './CustomerBookings.jsx';
@@ -135,6 +137,126 @@ function PageHeading({ eyebrow, title, description, action, className = '' }) {
 
 function EmptyState({ children }) {
   return <div className="empty panel"><strong>{children}</strong></div>;
+}
+
+function CustomerDiscoverEvents({ api, onBook, userId }) {
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [savedEvents, setSavedEvents] = useState([]);
+  const [savedEventsError, setSavedEventsError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const savedEventsKey = userId == null ? null : `eventhub:customer-saved-events:${userId}`;
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    api('/platform/events?filter=upcoming&limit=5')
+      .then((response) => {
+        if (active) setEvents(Array.isArray(response?.data) ? response.data : []);
+      })
+      .catch((issue) => {
+        if (active) setError(issue.message || 'Discover events could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [api, refreshKey]);
+
+  useEffect(() => {
+    setSavedEvents([]);
+    setSavedEventsError('');
+    if (!savedEventsKey) return;
+    try {
+      const storedEvents = window.localStorage.getItem(savedEventsKey);
+      const parsedEvents = storedEvents ? JSON.parse(storedEvents) : [];
+      if (!Array.isArray(parsedEvents)) throw new Error('Saved events have an invalid format.');
+      setSavedEvents(parsedEvents.filter((event) => (
+        event && Number.isSafeInteger(Number(event.id)) && Number(event.id) > 0 && typeof event.title === 'string'
+      )));
+    } catch (issue) {
+      setSavedEventsError(issue.message || 'Saved events could not be loaded.');
+    }
+  }, [savedEventsKey]);
+
+  function toggleSavedEvent(event) {
+    if (!savedEventsKey) {
+      setSavedEventsError('Sign in again to save events to your account.');
+      return;
+    }
+    const eventId = Number(event.id);
+    const isSaved = savedEvents.some((savedEvent) => Number(savedEvent.id) === eventId);
+    const nextSavedEvents = isSaved
+      ? savedEvents.filter((savedEvent) => Number(savedEvent.id) !== eventId)
+      : [{
+        id: eventId,
+        title: event.title,
+        type: event.type || 'Event',
+        startDate: event.startDate || event.start_date || '',
+        location: event.venue || event.location || event.city || '',
+        organizer: event.organizer_name || event.organizer || '',
+        startingPrice: event.startingPrice ?? null,
+        currency: event.currency || 'ETB',
+      }, ...savedEvents];
+    try {
+      window.localStorage.setItem(savedEventsKey, JSON.stringify(nextSavedEvents));
+      setSavedEvents(nextSavedEvents);
+      setSavedEventsError('');
+    } catch (issue) {
+      setSavedEventsError(issue.message || 'Saved events could not be updated.');
+    }
+  }
+
+  function getAvailableTickets(event) {
+    const ticketTypes = event.ticket_types || event.ticketTypes || [];
+    if (!ticketTypes.length) return 'Unlimited';
+    const totalSold = ticketTypes.reduce((sum, tt) => sum + (Number(tt.sold_quantity) || 0), 0);
+    const capacity = event.capacity != null ? Number(event.capacity) : null;
+    if (capacity === null) return 'Unlimited';
+    const available = capacity - totalSold;
+    return available > 0 ? `${available} remaining` : 'Sold out';
+  }
+
+  function getTicketPrice(event) {
+    const ticketTypes = event.ticket_types || event.ticketTypes || [];
+    if (!ticketTypes.length) return null;
+    const price = ticketTypes[0].price;
+    return price != null ? price : null;
+  }
+
+  return <section className="panel customer-overview-panel customer-discovery-panel">
+    <div className="panel-header"><h3><Sparkles size={17}/>Discover events</h3><button className="button secondary small" type="button" onClick={() => onBook('/events')}>Browse all events</button></div>
+    {error && <div className="alert error" role="alert">{error}<button className="text-action" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry</button></div>}
+    {savedEventsError && <div className="alert error" role="alert">{savedEventsError}</div>}
+    {loading ? <div className="loading" role="status"><span className="spinner"/>Loading events…</div>
+      : events.length ? <div className="customer-overview-table-wrap"><table className="customer-discover-events">
+        <thead><tr><th>Event</th><th>Date</th><th>Location</th><th>Organizer</th><th>Availability</th><th>Action</th></tr></thead>
+        <tbody>{events.map((event) => <tr key={event.id}>
+          <td><strong>{event.title}</strong><small>{event.type || 'Event'}</small></td>
+          <td>{formatDate(event.startDate || event.start_date)}</td>
+          <td>{event.venue || event.location || event.city || 'Location to be announced'}</td>
+          <td>{event.organizer_name || event.organizer || '—'}</td>
+          <td>{getAvailableTickets(event)}</td>
+          <td><div className="customer-discover-event-actions">
+            <button className="button small" type="button" onClick={() => onBook(`/events/${event.id}`)}>Book</button>
+            <button className="button secondary small" type="button" aria-pressed={savedEvents.some((savedEvent) => Number(savedEvent.id) === Number(event.id))} onClick={() => toggleSavedEvent(event)}>
+              {savedEvents.some((savedEvent) => Number(savedEvent.id) === Number(event.id)) ? 'Saved' : 'Save'}
+            </button>
+          </div></td>
+        </tr>)}</tbody>
+      </table></div> : <EmptyState>No upcoming events are available right now.</EmptyState>}
+    <section className="customer-saved-events" aria-label="Saved events">
+      <div className="customer-section-heading"><h3>Saved events</h3><span>{savedEvents.length} saved</span></div>
+      {savedEvents.length ? <div className="customer-overview-list">{savedEvents.map((event) => <article className="customer-overview-item" key={event.id}>
+        <span className="customer-overview-item-icon"><CalendarDays size={17}/></span>
+        <span className="customer-overview-event-copy"><strong>{event.title}</strong><small>{[event.type, event.location, event.startDate && formatDate(event.startDate)].filter(Boolean).join(' · ')}</small></span>
+        <button className="button secondary small" type="button" onClick={() => onBook(`/events/${event.id}`)}>View</button>
+        <button className="button secondary small" type="button" onClick={() => toggleSavedEvent(event)}>Remove</button>
+      </article>)}</div> : <EmptyState>Save an event from Discover events to find it here.</EmptyState>}
+    </section>
+  </section>;
 }
 
 function CustomerRequestModal({ item, events, user, api, mutate, busy, onClose }) {
@@ -374,9 +496,14 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
   const reviews = Array.isArray(data?.reviews) ? data.reviews.filter(Boolean) : [];
   const notifications = Array.isArray(data?.notifications) ? data.notifications.filter(Boolean) : [];
   const complaints = Array.isArray(data?.complaints) ? data.complaints.filter(Boolean) : [];
+  const tasks = Array.isArray(data?.tasks) ? data.tasks.filter(Boolean) : [];
   const profile = data?.profile ?? EMPTY_OBJECT;
   const overview = data?.overview ?? EMPTY_OBJECT;
   const [busy, setBusy] = useState(false);
+  const [overviewTab, setOverviewTab] = useState('overview');
+  useEffect(() => {
+    if (view !== 'overview') setOverviewTab('overview');
+  }, [view]);
   const [comparisonSelection] = useState(() => {
     try { return { ids: getComparedVendorIds(), error: '' }; }
     catch (issue) { return { ids: [], error: issue.message || 'Saved comparison data could not be read.' }; }
@@ -421,8 +548,16 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
   const [refundForm, setRefundForm] = useState(null);
   const [profileForm, setProfileForm] = useState({ fullName: profile.fullName || user.full_name || user.name || '', phone: profile.phone || user.phone || '' });
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '' });
+  const [contactMessageForm, setContactMessageForm] = useState({
+    full_name: user.full_name || user.name || '',
+    email: user.email || '',
+    phone: user.phone || '',
+    inquiry_type: 'general_inquiry',
+    message: '',
+  });
   const [supportForm, setSupportForm] = useState({ bookingId: '', category: 'general_inquiry', subject: '', details: '' });
   const [supportReplies, setSupportReplies] = useState({});
+  const [taskTitle, setTaskTitle] = useState('');
 
   useEffect(() => {
     setProfileForm({ fullName: profile.fullName || user.full_name || user.name || '', phone: profile.phone || user.phone || '' });
@@ -787,7 +922,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     }
   }
 
-  if (view === 'updates') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="EVENTHUB NEWSROOM" title="Updates & Announcements" description="The latest news, announcements, event highlights, and offers from EventHub."/><PostsFeed api={api} endpoint="/customer/posts" limit={9} onNavigate={onNavigatePublic}/></section>;
+  if (view === 'updates') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="EVENTHUB NEWSROOM" title="Updates & Announcements" description="The latest news, announcements, event highlights, and offers from EventHub."/><PostsFeed api={api} endpoint="/customer/posts" limit={9} sort="latest" returnToCustomerUpdates showHeading={false} onNavigate={onNavigatePublic}/></section>;
 
   if (view === 'overview') {
     const paidTotals = Array.isArray(overview.totalPaidByCurrency) ? overview.totalPaidByCurrency : [];
@@ -803,16 +938,54 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     const summaryCards = [
       ['Total bookings', overview.totalBookings, ClipboardList, 'View all requests', 'bookings'],
       ['Completed events', overview.completedEvents, BadgeCheck, 'Events marked complete', 'events'],
-      ['Payments', paymentTotalLabel, CreditCard, `${overview.paidPaymentCount || 0} successful transactions`, 'payments'],
+      ['Paid items', overview.paidPaymentCount, CreditCard, paymentTotalLabel, 'payments'],
+      ['Wishlist', overview.wishlistCount, Star, 'Saved providers and services', 'favorites'],
+      ['Open tasks', overview.openTasks, ClipboardList, 'Tasks left to do', 'overview'],
       ['Pending requests', (Number(overview.pendingBookings) || 0) + (Number(overview.pendingQuotations) || 0), Clock3, 'Bookings and quotes awaiting a response', 'bookings'],
       ['Upcoming events', overview.upcomingEvents, CalendarDays, 'Your scheduled events', 'events'],
     ];
+    const overviewTabs = <nav className="dashboard-view-tabs" aria-label="Customer dashboard sections">
+      <button type="button" aria-current={overviewTab === 'overview' ? 'page' : undefined} onClick={() => setOverviewTab('overview')}>Overview</button>
+      <button type="button" aria-current={overviewTab === 'tickets' ? 'page' : undefined} onClick={() => setOverviewTab('tickets')}>My tickets</button>
+    </nav>;
+
+    if (overviewTab === 'tickets') {
+      return <section className="customer-workspace">{feedback}
+        <PageHeading eyebrow="YOUR EVENT SPACE" title="My tickets" description="Review confirmed reservations and tickets awaiting payment." />
+        {overviewTabs}
+        <MyEventBookingsPage api={api} onNavigate={onNavigatePublic} embedded dashboardSummaryOnly/>
+      </section>;
+    }
 
     return <section className="customer-workspace">{feedback}
       <PageHeading className="customer-overview-heading" eyebrow="YOUR EVENT SPACE" title={`Welcome back, ${user.full_name || user.name || 'Customer'}!`} description="Everything you need to plan, book, and keep up with your events." action={<div className="customer-overview-actions"><button className="button customer-overview-cta" type="button" onClick={() => onNavigate('services')}><Sparkles size={16}/>Discover services<ArrowUpRight size={15}/></button><span className="customer-overview-illustration" aria-hidden="true"><CalendarDays/><Sparkles/></span></div>} />
+      {overviewTabs}
       <div className="metric-grid customer-overview-metrics">{summaryCards.map(([label, value, Icon, description, target]) => <button className="metric-card customer-overview-stat" key={label} type="button" onClick={() => onNavigate(target)} aria-label={`${label}: ${value ?? 0}. ${description}`}><span className="customer-overview-stat-icon"><Icon size={18}/></span><span className="customer-overview-stat-copy"><span className="customer-overview-stat-label">{label}</span><strong>{value ?? 0}</strong><span className="customer-overview-stat-detail">{description}</span></span><ArrowUpRight className="customer-overview-stat-arrow" size={16}/></button>)}</div>
-      <PostsFeed api={api} endpoint="/customer/posts" limit={3} compact title="Featured Updates & Announcements" onNavigate={onNavigatePublic}/>
+      <PostsFeed api={api} endpoint="/customer/posts" limit={3} sort="latest" compact title="Latest Updates & Announcements" returnToCustomerUpdates onNavigate={onNavigatePublic}/>
       <div className="customer-overview-grid">
+        <section className="panel customer-overview-panel">
+          <div className="panel-header"><h3><ClipboardList size={17}/>To-do list</h3></div>
+          <form className="customer-task-form" onSubmit={async (event) => {
+            event.preventDefault();
+            const title = taskTitle.trim();
+            if (!title) return;
+            const result = await mutate(() => api('/customer/tasks', {
+              method: 'POST',
+              body: JSON.stringify({ title }),
+            }), 'Task added.');
+            if (result) setTaskTitle('');
+          }}>
+            <label className="field"><span>Add a task</span><input value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} maxLength={160} required aria-label="Task title"/></label>
+            <button className="button" type="submit" disabled={busy || !taskTitle.trim()}>Add task</button>
+          </form>
+          {tasks.length ? <ul className="customer-task-list">{tasks.map((task) => <li key={task.id}>
+            <label><input type="checkbox" checked={task.status === 'completed'} disabled={busy} onChange={(event) => void mutate(() => api(`/customer/tasks/${task.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ status: event.target.checked ? 'completed' : 'open' }),
+            }), event.target.checked ? 'Task completed.' : 'Task reopened.')}/><span className={task.status === 'completed' ? 'customer-task-completed' : ''}>{task.title}</span></label>
+            <button className="icon-button" type="button" aria-label={`Delete task: ${task.title}`} disabled={busy} onClick={() => void mutate(() => api(`/customer/tasks/${task.id}`, { method: 'DELETE' }), 'Task deleted.')}><Trash2 size={16}/></button>
+          </li>)}</ul> : <EmptyState>No tasks yet. Add one to keep your event planning on track.</EmptyState>}
+        </section>
         <section className="panel customer-overview-panel">
           <div className="panel-header"><h3><CalendarDays size={17}/>Upcoming events</h3><button className="button secondary small" type="button" onClick={() => onNavigate('events')}>View all</button></div>
           {upcomingEvents.length ? <div className="customer-overview-list">{upcomingEvents.map((event) => <button className="customer-overview-item customer-overview-event" type="button" key={event.id} onClick={() => onNavigate('events')}><CustomerEventImage event={event}/><span className="customer-overview-event-copy"><strong>{event.title}</strong><small>{[event.type, event.venue, event.city || event.location].filter(Boolean).join(' · ') || 'Event'} · {formatDate(event.startDate || event.date)}</small></span><span className={`pill ${statusClass(event.status)}`}>{event.status}</span></button>)}</div> : <EmptyState>No upcoming events.</EmptyState>}
@@ -834,6 +1007,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
           {notifications.length ? <div className="customer-overview-list">{notifications.slice(0, 5).map((item) => <button className="customer-overview-item customer-overview-message" type="button" key={item.id} onClick={() => onNavigate('notifications')}><span className="customer-overview-item-icon"><Bell size={17}/></span><span className="customer-overview-message-copy"><strong>{item.title}</strong><small>{item.message}</small><small>{formatDate(item.createdAt)}</small></span><span className={`pill ${item.read ? 'inactive' : 'active'}`}>{item.read ? 'Read' : 'New'}</span></button>)}</div> : <EmptyState>No notifications.</EmptyState>}
         </section>
       </div>
+      <CustomerDiscoverEvents api={api} onBook={onNavigatePublic} userId={user.id}/>
       <section className="panel customer-overview-panel customer-discovery-panel"><div className="panel-header"><h3><Sparkles size={17}/>Quick discovery</h3><button className="button secondary small" type="button" onClick={() => onNavigate('categories')}>Service categories</button></div><div className="customer-quick-services">{services.slice(0, 4).map((service) => <article className="customer-service-card" key={service.id}><strong>{service.title}</strong><small>{service.vendorName} · {service.category}</small><span>{money(service.price, service.currency)}</span><button className="button secondary small" type="button" onClick={() => onNavigate('services')}>View services</button></article>)}</div>{!services.length && <EmptyState>No published services are available.</EmptyState>}</section>
     </section>;
   }
@@ -1033,7 +1207,28 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     {notifications.map((item) => <article className={`panel customer-message ${item.read ? '' : 'unread'}`} key={item.id}><div><strong>{item.title}</strong><small>{item.type} · {formatDate(item.createdAt)}</small><p>{item.message}</p></div><div className="customer-actions">{item.relatedType === 'booking' && <button className="button secondary small" type="button" onClick={() => onNavigate('bookings')}>Open booking</button>}{item.relatedType === 'event' && <button className="button secondary small" type="button" onClick={() => onNavigate('events')}>Open event</button>}{item.relatedType === 'complaint' && <button className="button secondary small" type="button" onClick={() => onNavigate('support')}>Open support</button>}{item.relatedType === 'quotation' && <button className="button secondary small" type="button" onClick={() => onNavigate('quotations')}>Open quotation</button>}{item.relatedType === 'payment' && <button className="button secondary small" type="button" onClick={() => onNavigate('payments')}>Open payment</button>}{!item.read && <button className="button secondary small" type="button" disabled={busy} onClick={() => mutate(() => api(`/customer/notifications/${item.id}/read`, { method: 'POST' }), 'Notification marked as read.')}><Bell size={14}/> Mark read</button>}</div></article>)}{!notifications.length && <EmptyState>No notifications yet.</EmptyState>}
   </section>;
 
-  if (view === 'support') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="HELP AND SUPPORT" title="Customer support" description="Create a private support ticket, track its status, and reply while the case is open." action={<button className="button secondary" type="button" onClick={() => onNavigatePublic('/about/faqs')}>View FAQs</button>} />
+  if (view === 'support') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="HELP AND SUPPORT" title="Contact Us" description="Send a message to EventHub Support or follow up on one of your private support tickets." action={<button className="button secondary" type="button" onClick={() => onNavigatePublic('/about/faqs')}>View FAQs</button>} />
+    <form className="panel customer-workspace-form" onSubmit={(event) => {
+      event.preventDefault();
+      mutate(async () => {
+        const result = await api('/contact', {
+          method: 'POST',
+          body: JSON.stringify(contactMessageForm),
+        });
+        setContactMessageForm((current) => ({ ...current, message: '' }));
+        return result;
+      }, (result) => `Message sent to support. Reference: ${result?.data?.reference || 'unavailable'}.`);
+    }}>
+      <h3>Send a message to support</h3>
+      <div className="customer-form-grid">
+        <label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={contactMessageForm.full_name} onChange={(event) => setContactMessageForm((current) => ({ ...current, full_name: event.target.value }))} /></label>
+        <label className="field"><span>Email</span><input type="email" required maxLength="254" value={contactMessageForm.email} onChange={(event) => setContactMessageForm((current) => ({ ...current, email: event.target.value }))} /></label>
+        <label className="field"><span>Phone (optional)</span><input type="tel" maxLength="40" value={contactMessageForm.phone} onChange={(event) => setContactMessageForm((current) => ({ ...current, phone: event.target.value }))} /></label>
+        <label className="field"><span>Topic</span><select value={contactMessageForm.inquiry_type} onChange={(event) => setContactMessageForm((current) => ({ ...current, inquiry_type: event.target.value }))}>{SUPPORT_CATEGORIES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+        <label className="field customer-form-wide"><span>Message</span><textarea required minLength="20" maxLength="2500" value={contactMessageForm.message} onChange={(event) => setContactMessageForm((current) => ({ ...current, message: event.target.value }))} /></label>
+      </div>
+      <button className="button" disabled={busy || contactMessageForm.message.trim().length < 20}>{busy ? 'Sending...' : 'Send message'}</button>
+    </form>
     <form className="panel customer-workspace-form" onSubmit={(event) => {
       event.preventDefault();
       mutate(async () => {
@@ -1050,7 +1245,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
         return result;
       }, 'Support ticket submitted.');
     }}>
-      <h3>Create a support ticket</h3>
+      <h3>Create a private support ticket</h3>
       <div className="customer-form-grid">
         <label className="field"><span>Category</span><select value={supportForm.category} onChange={(event) => setSupportForm((current) => ({ ...current, category: event.target.value }))}>{SUPPORT_CATEGORIES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
         <label className="field"><span>Related booking (optional)</span><select value={supportForm.bookingId} onChange={(event) => setSupportForm((current) => ({ ...current, bookingId: event.target.value }))}><option value="">Not related to a booking</option>{bookings.map((booking) => <option value={booking.id} key={booking.id}>{booking.eventTitle} · {booking.vendorName}</option>)}</select></label>
@@ -1093,7 +1288,24 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
   </section>;
 
   if (view === 'profile') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="ACCOUNT" title="My Profile" description="Review and update your personal details." />
-    <div className="two-column-layout"><form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { const response = await api('/customer/profile', { method: 'PATCH', body: JSON.stringify(profileForm) }); const savedPhone = response?.data?.phone || ''; setProfileForm((current) => ({ ...current, phone: savedPhone })); onUserChange?.((current) => current ? { ...current, full_name: profileForm.fullName, name: profileForm.fullName, phone: savedPhone } : current); return response; }, 'Profile updated.'); }}><h3>Personal information</h3><label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={profileForm.fullName} onChange={(event) => setProfileForm((current) => ({ ...current, fullName: event.target.value }))} /></label><label className="field"><span>Email</span><input value={profile.email || user.email || ''} disabled /></label><label className="field"><span>Phone</span><input type="tel" maxLength="40" value={profileForm.phone} onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))} /></label><div className="customer-account-meta"><span>Account status: <strong>{profile.status || user.status || 'active'}</strong></span><span>Registered: <strong>{profile.createdAt ? formatDate(profile.createdAt) : 'Not available'}</strong></span></div><p className="muted">Email changes require a separate verification flow and are not available here. Update your profile photo from the header.</p><button className="button" disabled={busy}>{busy ? 'Saving...' : 'Save profile'}</button></form></div>
+    <div className="two-column-layout">
+      <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { const response = await api('/customer/profile', { method: 'PATCH', body: JSON.stringify(profileForm) }); const savedPhone = response?.data?.phone || ''; setProfileForm((current) => ({ ...current, phone: savedPhone })); onUserChange?.((current) => current ? { ...current, full_name: profileForm.fullName, name: profileForm.fullName, phone: savedPhone } : current); return response; }, 'Profile updated.'); }}>
+        <h3>Personal information</h3>
+        <label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={profileForm.fullName} onChange={(event) => setProfileForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
+        <label className="field"><span>Email</span><input value={profile.email || user.email || ''} disabled /></label>
+        <label className="field"><span>Phone</span><input type="tel" maxLength="40" value={profileForm.phone} onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))} /></label>
+        <div className="customer-account-meta"><span>Account status: <strong>{profile.status || user.status || 'active'}</strong></span><span>Registered: <strong>{profile.createdAt ? formatDate(profile.createdAt) : 'Not available'}</strong></span></div>
+        <p className="muted">Email changes require a separate verification flow and are not available here. Update your profile photo from the header.</p>
+        <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Save profile'}</button>
+      </form>
+      <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { await api('/customer/profile/password', { method: 'POST', body: JSON.stringify(passwordForm) }); setPasswordForm({ currentPassword: '', newPassword: '' }); }, 'Password updated.'); }}>
+        <h3>Change password</h3>
+        <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" required value={passwordForm.currentPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))} /></label>
+        <label className="field"><span>New password</span><input type="password" autoComplete="new-password" required minLength="12" maxLength="16" value={passwordForm.newPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, newPassword: event.target.value }))} /></label>
+        <small>Use 12–16 characters and no more than 72 UTF-8 bytes.</small>
+        <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</button>
+      </form>
+    </div>
   </section>;
 
   if (view === 'account-settings') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="ACCOUNT" title="Account Settings" description="Manage your password and sign-in security." />

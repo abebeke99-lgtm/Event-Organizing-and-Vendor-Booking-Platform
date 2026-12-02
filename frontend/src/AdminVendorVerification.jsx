@@ -46,7 +46,11 @@ function availableActions(status) {
   return [];
 }
 
-export default function AdminVendorVerification({ management = window.location.pathname === '/admin/vendors' } = {}) {
+export default function AdminVendorVerification({
+  management = window.location.pathname === '/admin/vendors',
+  dashboard = false,
+  onNavigate,
+} = {}) {
   const focusId = new URLSearchParams(window.location.search).get('focus');
   const [applications, setApplications] = useState([]);
   const [counts, setCounts] = useState({});
@@ -67,23 +71,37 @@ export default function AdminVendorVerification({ management = window.location.p
     setLoading(true);
     setError('');
     try {
-      const response = await apiClient.get('/admin/vendor-verification', {
-        params: { page, pageSize, ...(status ? { status } : {}), ...(search ? { q: search } : {}) },
-      });
-      setApplications(response.data.data);
-      setCounts(response.data.counts || {});
-      setPagination(response.data.pagination);
+      const requestParams = { page, pageSize, ...(search ? { q: search } : {}) };
+      const responses = dashboard
+        ? await Promise.all(['pending', 'under_review'].map((applicationStatus) => (
+          apiClient.get('/admin/vendor-verification', {
+            params: { ...requestParams, status: applicationStatus },
+          })
+        )))
+        : [await apiClient.get('/admin/vendor-verification', {
+          params: { ...requestParams, ...(status ? { status } : {}) },
+        })];
+      const rows = dashboard
+        ? responses.flatMap((response) => response.data.data)
+        : responses[0].data.data;
+      setApplications(rows);
+      setCounts(dashboard
+        ? Object.assign({}, ...responses.map((response) => response.data.counts || {}))
+        : responses[0].data.counts || {});
+      setPagination(dashboard
+        ? { page: 1, total: rows.length, totalPages: 1 }
+        : responses[0].data.pagination);
       setSelectedId((current) => (
-        response.data.data.some((item) => String(item.id) === String(current))
+        rows.some((item) => String(item.id) === String(current))
           ? current
-          : response.data.data[0]?.id ?? null
+          : rows[0]?.id ?? null
       ));
     } catch (issue) {
       setError(issue.message || 'Vendor applications could not be loaded.');
     } finally {
       setLoading(false);
     }
-  }, [search, status]);
+  }, [dashboard, search, status]);
 
   const loadDetail = useCallback(async (id) => {
     if (!id) {
@@ -108,7 +126,7 @@ export default function AdminVendorVerification({ management = window.location.p
   }, [loadApplications]);
 
   useEffect(() => {
-    loadDetail(selectedId);
+    if (!dashboard) loadDetail(selectedId);
   }, [loadDetail, selectedId]);
 
   const selectedApplication = useMemo(
@@ -139,12 +157,57 @@ export default function AdminVendorVerification({ management = window.location.p
       });
       setAction(null);
       await loadApplications(pagination.page);
-      await loadDetail(selectedId);
+      if (!dashboard) await loadDetail(selectedId);
     } catch (issue) {
       setError(issue.message || 'The verification action could not be completed.');
     } finally {
       setSaving(false);
     }
+  }
+
+  if (dashboard) {
+    return <section className="panel admin-dashboard-provider-approvals" aria-label="Provider applications awaiting approval">
+      <header className="dashboard-section-heading">
+        <div><h3>Providers awaiting approval</h3><p className="muted">Review applications before approving providers.</p></div>
+        {onNavigate && <button type="button" className="button secondary small" onClick={() => onNavigate('vendor-verification')}>View all applications</button>}
+      </header>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {loading ? <div className="loading" role="status"><span className="spinner"/>Loading provider applications…</div>
+        : applications.length ? <div className="table-wrap">
+          <table className="admin-dashboard-provider-table">
+            <thead><tr><th>Provider</th><th>Owner</th><th>Submitted</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>{applications.map((application) => <tr key={application.id}>
+              <td><strong>{application.business_name}</strong><small>{application.category_name || 'No category'}</small></td>
+              <td>{application.owner_name || application.email}</td>
+              <td>{formatDate(application.created_at)}</td>
+              <td><span className={`av-status ${application.verification_status}`}>{statusLabel(application.verification_status)}</span></td>
+              <td><button
+                type="button"
+                className="button small"
+                disabled={saving}
+                onClick={() => {
+                  setSelectedId(application.id);
+                  beginAction(
+                    application.verification_status === 'pending' ? 'under_review' : 'verified',
+                    application.verification_status === 'pending' ? 'Start review' : 'Approve application',
+                  );
+                }}
+              >{saving && String(selectedId) === String(application.id)
+                ? 'Saving…'
+                : application.verification_status === 'pending' ? 'Start review' : 'Approve'}</button></td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <div className="empty"><strong>No provider applications are awaiting approval.</strong></div>}
+      {action && <div className="av-modal-backdrop" role="presentation">
+        <form className="av-action-dialog panel" role="dialog" aria-modal="true" aria-labelledby="av-action-title" onSubmit={submitAction}>
+          <p className="eyebrow">CONFIRM VERIFICATION ACTION</p>
+          <h3 id="av-action-title">{action.label}</h3>
+          <p>This action will update the provider’s account, create an audit record, and notify the provider.</p>
+          <label className="field"><span>Required reason</span><textarea rows="4" minLength="5" maxLength="1000" required value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Record the checks performed and the basis for this decision."/></label>
+          <div className="av-dialog-actions"><button type="button" className="button secondary" disabled={saving} onClick={() => setAction(null)}>Cancel</button><button type="submit" className="button" disabled={saving || reason.trim().length < 5}>{saving ? 'Saving…' : 'Confirm action'}</button></div>
+        </form>
+      </div>}
+    </section>;
   }
 
   async function toggleFeatured() {

@@ -8,8 +8,8 @@ import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
 import { splitPostgresSqlStatements } from '../src/lib/postgresMigrate.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
 
-const migrationUrl = new URL('../postgres/migrations/011_service_navigation_categories.sql', import.meta.url);
-const additiveMigrationUrl = new URL('../postgres/migrations/013_seed_public_service_categories.sql', import.meta.url);
+const migrationUrl = new URL('../src/database/migrations/011_service_navigation_categories.sql', import.meta.url);
+const additiveMigrationUrl = new URL('../src/database/migrations/013_seed_public_service_categories.sql', import.meta.url);
 const expectedCategories = [
   'Photography',
   'Videography',
@@ -265,7 +265,7 @@ test('Neon service category migrations preserve existing IDs and custom mappings
     assert.equal(missingImage.status, 404);
 
     const rollbackSql = await readFile(
-      new URL('../postgres/rollback/011_restore_service_category_navigation.sql', import.meta.url),
+      new URL('../src/database/rollback/011_restore_service_category_navigation.sql', import.meta.url),
       'utf8',
     );
     for (const statement of splitPostgresSqlStatements(rollbackSql)) {

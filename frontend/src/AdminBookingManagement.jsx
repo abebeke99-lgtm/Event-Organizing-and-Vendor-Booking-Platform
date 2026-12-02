@@ -4,7 +4,7 @@ import apiClient from './api/axios.js';
 import './adminBookingManagement.css';
 
 const initialPagination = { page: 1, pageSize: 20, total: 0 };
-const bookingStatuses = ['requested', 'under_review', 'quoted', 'accepted', 'rejected', 'cancelled', 'completed'];
+const bookingStatuses = ['requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'rejected', 'cancelled', 'completed'];
 const paymentStatuses = ['unpaid', 'pending', 'authorized', 'paid', 'failed', 'refunded', 'partially_refunded', 'refund_pending'];
 
 function errorText(error) {
@@ -206,7 +206,9 @@ export default function AdminBookingManagement() {
     if (['requested', 'under_review', 'quoted'].includes(booking.status)) {
       actions.push(['accepted', 'Confirm'], ['rejected', 'Reject'], ['cancelled', 'Cancel']);
     } else if (booking.status === 'accepted') {
-      actions.push(['completed', 'Complete', Number(booking.can_complete) !== 1], ['cancelled', 'Cancel'], ['reschedule', 'Reschedule']);
+      actions.push(['cancelled', 'Cancel'], ['reschedule', 'Reschedule']);
+    } else if (booking.status === 'confirmed') {
+      actions.push(['completed', 'Complete', Number(booking.can_complete) !== 1], ['cancelled', 'Cancel']);
     }
     if (['requested', 'under_review', 'quoted'].includes(booking.status)) actions.push(['reschedule', 'Reschedule']);
     return actions;

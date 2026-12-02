@@ -1,5 +1,12 @@
 .vendor-workspace { display: grid; gap: 16px; min-width: 0; }
 .vendor-workspace-heading { margin-bottom: 0; }
+.vendor-request-table-wrap { max-width: 100%; overflow-x: auto; }
+.vendor-request-table { width: 100%; min-width: 980px; border-collapse: collapse; text-align: left; }
+.vendor-request-table th, .vendor-request-table td { padding: 11px 9px; border-bottom: 1px solid var(--line, #e7eaf1); vertical-align: top; }
+.vendor-request-table th { color: var(--ink, #17233a); font-size: 12px; }
+.vendor-request-table td { color: var(--muted, #758198); font-size: 12px; }
+.vendor-request-table td small { display: block; margin-top: 4px; }
+.vendor-request-table .field { min-width: 170px; margin: 0; }
 .vendor-workspace-filters { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(130px, 1fr)); gap: 12px; align-items: end; padding: 16px; }
 .vendor-list-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted, #667085); font-size: 13px; }
 .vendor-list-pagination > div { display: flex; gap: 8px; }

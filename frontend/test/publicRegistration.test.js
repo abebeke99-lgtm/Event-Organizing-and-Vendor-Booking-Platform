@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { translate } from '../src/language.js';
+import { getRegistrationPasswordValidation, validateRegistrationForm } from '../src/registrationValidation.js';
 
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const languageSource = await readFile(new URL('../src/language.js', import.meta.url), 'utf8');
@@ -19,10 +20,10 @@ const providerDashboardStart = appSource.indexOf('function ProviderDashboard');
 const providerDashboardEnd = appSource.indexOf('function Overview', providerDashboardStart);
 const providerDashboardSource = appSource.slice(providerDashboardStart, providerDashboardEnd);
 
-test('public registration defaults to customer and limits account choices to customer and provider', () => {
+test('public registration only renders customer fields and excludes role selection and password confirmation', () => {
   const fields = [...registrationSource.matchAll(/name="(fullName|email|phone|accountType|password|acceptedTerms)"/g)]
     .map((match) => match[1]);
-  assert.deepEqual(fields, ['fullName', 'email', 'phone', 'accountType', 'accountType', 'password', 'acceptedTerms']);
+  assert.deepEqual(fields, ['fullName', 'email', 'phone', 'password', 'acceptedTerms']);
   assert.match(registrationSource, /label=\{t\('registrationFullName'\)\}/);
   assert.doesNotMatch(registrationSource, /registrationFullNameOptional/);
   assert.match(registrationSource, /name="fullName"[\s\S]*type="text"[\s\S]*required/);
@@ -33,17 +34,12 @@ test('public registration defaults to customer and limits account choices to cus
   assert.match(registrationSource, /registrationPhonePlaceholder/);
   assert.match(registrationSource, /name="phone"[\s\S]*type="tel"[\s\S]*?required/);
   assert.match(registrationSource, /name="acceptedTerms"[\s\S]*type="checkbox"[\s\S]*?required/);
-  assert.match(registrationSource, /accountType:\s*'customer'/);
-  assert.match(registrationSource, /name="accountType"[\s\S]*value="customer"/);
-  assert.match(registrationSource, /name="accountType"[\s\S]*value="provider"/);
-  assert.doesNotMatch(registrationSource, /value="(?:organizer|vendor|admin)"/);
-  assert.match(registrationSource, /name="confirmPassword"/);
+  assert.doesNotMatch(registrationSource, /RoleRadio|registration-role-provider|name="accountType"|name="confirmPassword"/);
   assert.doesNotMatch(registrationSource, /value="vendor"/);
   assert.match(registrationSource, /acceptedTerms: false/);
   assert.match(registrationSource, /registerNow/);
   assert.match(registrationSource, /alreadyHaveAccount/);
   assert.match(registrationSource, /<PasswordInput[\s\S]*name="password"/);
-  assert.match(registrationSource, /passwordRules\.map/);
   assert.match(registrationSource, /className="registration-form grid grid-cols-1 gap-4 sm:grid-cols-2"/);
   assert.match(registrationSource, /className="flex min-h-11 items-start gap-3/);
   assert.match(registrationSource, /href="\/terms" target="_blank" rel="noopener noreferrer"/);
@@ -54,8 +50,8 @@ test('public registration defaults to customer and limits account choices to cus
   assert.match(registrationSource, /Icon=\{LockKeyhole\}/);
   assert.match(registrationSource, /registrationNamePlaceholder/);
   assert.match(registrationSource, /registrationEmailPlaceholder/);
-  assert.match(registrationSource, /registrationCustomerDescription/);
-  assert.match(registrationSource, /registrationProviderDescription/);
+  assert.match(registrationSource, /registrationPasswordRequirements/);
+  assert.doesNotMatch(registrationSource, /passwordRules\.map|registrationPasswordRule/);
   assert.match(registrationSource, /onClick=\{\(\) => navigateBrowserPath\('\/login'\)\}/);
   assert.match(registrationSource, /<AuthHomeLink \/>/);
   assert.match(registrationSource, /showBrandingContent=\{false\}/);
@@ -73,24 +69,46 @@ test('public registration defaults to customer and limits account choices to cus
   assert.match(registrationComponentsSource, /export function PasswordInput/);
   assert.match(registrationComponentsSource, /type="button"[\s\S]*aria-label=\{visible \? hideLabel : showLabel\}/);
   assert.match(registrationComponentsSource, /setVisible\(\(current\) => !current\)/);
-  assert.match(registrationComponentsSource, /export function RoleRadio/);
-  assert.match(registrationComponentsSource, /className="peer sr-only"/);
-  assert.match(registrationComponentsSource, /peer-checked:border-indigo-600/);
+  assert.doesNotMatch(registrationComponentsSource, /export function RoleRadio/);
 });
 
-test('public registration submits its selected role and requires pending admin review', () => {
+test('public registration always requests Customer and requires pending admin review', () => {
   assert.match(registrationSource, /accountType:\s*'customer'/);
-  assert.match(registrationSource, /accountType: form\.accountType/);
-  assert.match(registrationHandlerSource, /accountType,[\s\S]*acceptedTerms/);
+  assert.match(registrationHandlerSource, /accountType: 'customer'/);
   assert.match(registrationHandlerSource, /registrationPending/);
   assert.match(registrationHandlerSource, /registrationReviewStatus !== 'pending'/);
+  assert.match(registrationHandlerSource, /response\.data\.role !== 'customer'/);
   assert.match(registrationHandlerSource, /api\('\/platform\/register'/);
 });
 
-test('registration request sends password confirmation and terms without exposing SMTP settings', () => {
-  assert.match(registrationHandlerSource, /confirmPassword,[\s\S]*accountType,[\s\S]*acceptedTerms/);
+test('registration request omits password confirmation and sends legal acceptance without exposing SMTP settings', () => {
+  assert.doesNotMatch(registrationSource, /confirmPassword/);
+  assert.doesNotMatch(registrationHandlerSource, /confirmPassword/);
   assert.match(registrationHandlerSource, /JSON\.stringify\(\{/);
+  assert.match(registrationHandlerSource, /acceptedTerms/);
   assert.doesNotMatch(registrationHandlerSource, /SMTP_HOST|SMTP_PASSWORD|username|termsAccepted/);
+});
+
+test('Customer registration validation keeps password rules and required terms without role or confirmation inputs', () => {
+  const validForm = {
+    fullName: 'Hana Bekele',
+    email: 'hana@example.test',
+    phone: '0986481821',
+    password: 'StrongPass123',
+    acceptedTerms: true,
+  };
+  assert.deepEqual(validateRegistrationForm(validForm), {
+    fullName: '',
+    email: '',
+    phone: '',
+    password: '',
+    acceptedTerms: '',
+  });
+  assert.equal(validateRegistrationForm({ ...validForm, acceptedTerms: false }).acceptedTerms, 'termsAcceptanceRequired');
+  for (const password of ['Short1', 'lowercase12', 'UPPERCASE12', 'NoNumber!']) {
+    assert.ok(getRegistrationPasswordValidation(password).errorKey);
+  }
+  assert.equal(getRegistrationPasswordValidation('StrongPass123').errorKey, '');
 });
 
 test('successful registration only shows pending review and never authenticates the new account', () => {

@@ -122,19 +122,20 @@ test('contact directions use configured coordinates and are absent when no offic
   assert.match(getGoogleMapsLinks({ latitude: 9.03, longitude: 38.74 }).directions, /destination=9\.03%2C38\.74/);
 });
 
-test('unconfigured contact map retains the office card with a clear location status', () => {
+test('unconfigured contact map omits office placeholders and preserves admin configuration access', () => {
   const contactPageSource = appSource.slice(
     appSource.indexOf('function ContactPage'),
     appSource.indexOf('function AuthHomeLink'),
   );
   assert.match(appSource, /mainRoleForRole\(user\?\.role\) === 'admin' && hasAdminPermission\(user, 'system\.settings\.manage'\)/);
   assert.match(contactPageSource, /<GoogleOfficeMap\s+location=\{officeLocation\}/);
-  assert.ok(contactPageSource.includes('{officeAddress || t(\'officeLocationNotConfiguredYet\')}'));
-  assert.match(contactPageSource, /contact-location-office-bar/);
-  assert.match(contactPageSource, /officeLocationNotConfiguredYet/);
-  assert.match(contactPageSource, /contact-status-chip \$\{officeLocationConfigured \? 'is-configured' : 'is-pending'\}/);
-  assert.doesNotMatch(contactPageSource, /contactMapOfficeNotConfigured|contact-map-notice/);
-  assert.doesNotMatch(languageSource, /contactMapOfficeNotConfigured/);
+  assert.match(contactPageSource, /officeLocationConfigured && \(officeName \|\| officeAddress\)/);
+  assert.match(contactPageSource, /!officeLocationConfigured && canManageOfficeLocation/);
+  assert.doesNotMatch(contactPageSource, /officeLocationNotConfiguredYet|contactLocationAdminNotice|locationNotSet|contact-directions-unavailable/);
+  assert.match(mapSource, /attribution:.*OpenStreetMap contributors/);
+  assert.match(stylesSource, /\.google-office-map-canvas \.leaflet-control-attribution/);
+  assert.doesNotMatch(stylesSource, /\.google-office-map-attribution/);
+  assert.doesNotMatch(languageSource, /officeLocationNotConfiguredYet|contactLocationAdminNotice|locationNotSet/);
 });
 
 test('admins can reach office settings from Contact and see saved configuration status', () => {

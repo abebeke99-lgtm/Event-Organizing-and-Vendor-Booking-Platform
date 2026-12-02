@@ -13,13 +13,11 @@ import './adminUserManagement.css';
 
 const emptyForm = {
   full_name: '',
-  username: '',
   email: '',
   phone: '',
   role_id: '',
-  fid_number: '',
   password: '',
-  confirm_password: '',
+  fid_number: '',
 };
 const statusOptions = ['active', 'suspended'];
 const userFilterStatusOptions = ['pending', ...statusOptions];
@@ -39,7 +37,7 @@ function statusLabel(status, registrationReviewStatus, emailVerified = true) {
   if (registrationReviewStatus === 'pending') return translate('adminUserRegistrationPendingReview');
   if (registrationReviewStatus === 'approved') return translate('adminUserRegistrationApproved');
   if (registrationReviewStatus === 'rejected') return translate('adminUserRegistrationRejected');
-  if (status === 'pending') return translate('adminUserStatusInvited');
+  if (status === 'pending') return translate('adminUserStatusPending');
   if (status === 'active' && emailVerified === false) return translate('adminUserEmailVerificationRequired');
   return translate(`adminUserStatus${status.charAt(0).toUpperCase()}${status.slice(1)}`);
 }
@@ -340,8 +338,6 @@ function UserModal({
   loadRoles,
   busy,
   uploadProgress,
-  showPassword,
-  setShowPassword,
   setFormErrors,
   updateForm,
   onSubmit,
@@ -354,6 +350,10 @@ function UserModal({
   const cameraVideoRef = useRef(null);
   const mountedRef = useRef(true);
   const [cameraStream, setCameraStream] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [touchedFields, setTouchedFields] = useState({});
+  const dialogRef = useRef(null);
+  const closeModalRef = useRef(null);
   const photoPreview = form._profilePhotoPreview || '';
   useEffect(() => () => {
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
@@ -380,6 +380,37 @@ function UserModal({
       if (video.srcObject === cameraStream) video.srcObject = null;
     };
   }, [cameraStream, setFormErrors]);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+    const previouslyFocused = document.activeElement;
+    dialog.querySelector('.um-modal-close')?.focus();
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeModalRef.current?.();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = [...dialog.querySelectorAll(
+        'button:not([disabled]), input:not([disabled]):not([type="file"]), select:not([disabled])',
+      )];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      previouslyFocused?.focus?.();
+    };
+  }, []);
 
   function setProfilePhoto(file) {
     if (!file) return;
@@ -458,20 +489,50 @@ function UserModal({
     setClosing(true);
     closeTimer.current = window.setTimeout(onClose, 160);
   }
+  closeModalRef.current = closeModal;
 
-  const formField = (name, label, options = {}) => React.createElement('label', { className: 'um-form-field' },
+  function validateField(name, value = form[name]) {
+    const errors = validateCreateUserForm(
+      { ...form, [name]: value },
+      translate,
+      roles.map((role) => role.id),
+    );
+    setFormErrors((current) => {
+      const next = { ...current };
+      if (errors[name]) next[name] = errors[name];
+      else delete next[name];
+      return next;
+    });
+  }
+
+  function updateField(name, value) {
+    updateForm(name, value);
+    if (touchedFields[name] || formErrors[name]) {
+      setTouchedFields((current) => ({ ...current, [name]: true }));
+      validateField(name, value);
+    }
+  }
+
+  const formField = (name, label, options = {}) => React.createElement('label', { className: 'um-form-field', htmlFor: `um-${name}` },
     React.createElement('span', null, label),
     React.createElement('input', {
+      id: `um-${name}`,
       name,
       value: form[name] || '',
-      onChange: (event) => updateForm(name, event.target.value),
+      onChange: (event) => {
+        if (isCreate) updateField(name, event.target.value);
+        else updateForm(name, event.target.value);
+      },
+      onBlur: isCreate ? () => {
+        setTouchedFields((current) => ({ ...current, [name]: true }));
+        validateField(name);
+      } : undefined,
       'aria-invalid': Boolean(formErrors[name]),
       'aria-describedby': formErrors[name] ? `um-error-${name}` : undefined,
       ...options,
     }),
     formErrors[name] && React.createElement('small', { id: `um-error-${name}`, className: 'um-field-error' }, formErrors[name]),
   );
-
   return React.createElement('div', {
     className: isCreate
       ? `um-backdrop um-create-backdrop${closing ? ' is-closing' : ''}`
@@ -482,6 +543,7 @@ function UserModal({
       className: isCreate
         ? `um-modal um-create-modal${closing ? ' is-closing' : ''}`
         : 'um-modal',
+      ref: dialogRef,
       role: 'dialog',
       'aria-modal': 'true',
       'aria-labelledby': 'um-user-modal-title',
@@ -514,6 +576,8 @@ function UserModal({
               React.createElement('strong', null, photoPreview ? translate('adminUserPhotoSelected') : translate('adminUserPhotoDefault')),
               React.createElement('span', null, translate('adminUserPhotoRequirements')),
               React.createElement('input', {
+                id: 'um-profile-photo',
+                name: 'profilePhoto',
                 ref: photoInputRef,
                 type: 'file',
                 accept: 'image/jpeg,image/png,image/webp',
@@ -592,14 +656,6 @@ function UserModal({
           autoComplete: 'name',
           placeholder: translate('adminUserFullNamePlaceholder'),
         }),
-        isCreate && formField('username', translate('adminUserUsername'), {
-          required: true,
-          minLength: 3,
-          maxLength: 32,
-          autoComplete: 'username',
-          placeholder: translate('adminUserUsernamePlaceholder'),
-          pattern: '[A-Za-z0-9_]+',
-        }),
         formField('email', translate('adminUserEmailAddress'), {
           required: true,
           maxLength: 254,
@@ -617,18 +673,62 @@ function UserModal({
         isCreate && React.createElement(React.Fragment, null,
           React.createElement('div', { className: 'um-form-section-title' }, translate('adminUserAccountInformation')),
           React.createElement('p', { className: 'um-invitation-policy' }, translate('adminUserInvitationPolicy')),
-          React.createElement('label', { className: 'um-form-field' },
+          React.createElement('label', { className: 'um-form-field', htmlFor: 'um-password' },
+            React.createElement('span', null, translate('adminUserPassword')),
+            React.createElement('div', { className: 'um-password-input' },
+              React.createElement('input', {
+                id: 'um-password',
+                name: 'password',
+                type: showPassword ? 'text' : 'password',
+                value: form.password || '',
+                onChange: (event) => updateField('password', event.target.value),
+                onBlur: () => {
+                  setTouchedFields((current) => ({ ...current, password: true }));
+                  validateField('password');
+                },
+                required: true,
+                minLength: 8,
+                maxLength: 128,
+                autoComplete: 'new-password',
+                'aria-invalid': Boolean(formErrors.password),
+                'aria-describedby': formErrors.password
+                  ? 'um-password-requirements um-error-password'
+                  : 'um-password-requirements',
+              }),
+              React.createElement('button', {
+                type: 'button',
+                className: 'um-password-toggle',
+                onClick: () => setShowPassword((current) => !current),
+                'aria-label': translate(showPassword ? 'adminUserHidePassword' : 'adminUserShowPassword'),
+                'aria-pressed': showPassword,
+              }, React.createElement(showPassword ? EyeOff : Eye, { size: 17, 'aria-hidden': true })),
+            ),
+            React.createElement('small', { id: 'um-password-requirements', className: 'um-password-hint' },
+              translate('adminUserPasswordRequirements')),
+            formErrors.password && React.createElement('small', {
+              id: 'um-error-password',
+              className: 'um-field-error',
+              role: 'alert',
+            }, formErrors.password),
+          ),
+          React.createElement('label', { className: 'um-form-field', htmlFor: 'um-role_id' },
            React.createElement('span', null, translate('adminUserRole')),
            rolesError && React.createElement('small', { className: 'um-field-error', role: 'alert' }, rolesError),
            rolesError && React.createElement('button', { type: 'button', className: 'um-retry-button', onClick: loadRoles, disabled: rolesLoading }, translate('adminUserRetry')),
            React.createElement('span', { className: 'um-select-wrap' },
              React.createElement('select', {
+               id: 'um-role_id',
                name: 'role_id',
                value: form.role_id,
                disabled: rolesLoading,
                required: true,
-               onChange: (event) => updateForm('role_id', event.target.value),
+               onChange: (event) => updateField('role_id', event.target.value),
+               onBlur: () => {
+                 setTouchedFields((current) => ({ ...current, role_id: true }));
+                 validateField('role_id');
+               },
                'aria-invalid': Boolean(formErrors.role_id),
+               'aria-describedby': formErrors.role_id ? 'um-error-role_id' : undefined,
              },
                React.createElement('option', { value: '' }, translate(rolesLoading ? 'adminUserLoadingRoles' : 'adminUserChooseRole')),
                roles.map((role) => React.createElement('option', {
@@ -638,43 +738,17 @@ function UserModal({
              ),
              React.createElement(ChevronDown, { size: 16, 'aria-hidden': true }),
            ),
-           formErrors.role_id && React.createElement('small', { className: 'um-field-error' }, formErrors.role_id),
-           React.createElement('div', { className: 'um-form-row' },
-             React.createElement('label', { className: 'um-form-field' },
-               React.createElement('span', null, translate('adminUserPassword')),
-               React.createElement('input', {
-                 name: 'password',
-                 type: 'password',
-                 value: form.password || '',
-                 onChange: (event) => updateForm('password', event.target.value),
-                 'aria-invalid': Boolean(formErrors.password),
-                 autocomplete: 'new-password',
-                 required: true,
-                 minLength: 12,
-                 maxLength: 16,
-                 pattern: '.{12,16}',
-               }),
-               formErrors.password && React.createElement('small', { className: 'um-field-error' }, formErrors.password)),
-             React.createElement('label', { className: 'um-form-field' },
-               React.createElement('span', null, translate('adminUserConfirmPassword')),
-               React.createElement('input', {
-                 name: 'confirm_password',
-                 type: 'password',
-                 value: form.confirm_password || '',
-                 onChange: (event) => updateForm('confirm_password', event.target.value),
-                 'aria-invalid': Boolean(formErrors.confirm_password),
-                 autocomplete: 'confirm-password',
-                 required: true,
-                 minLength: 12,
-                 maxLength: 16,
-                 pattern: '.{12,16}',
-               }),
-               formErrors.confirm_password && React.createElement('small', { className: 'um-field-error' }, formErrors.confirm_password)),
-           ),
+           formErrors.role_id && React.createElement('small', {
+             id: 'um-error-role_id',
+             className: 'um-field-error',
+             role: 'alert',
+           }, formErrors.role_id),
          ),
          React.createElement('div', { className: 'um-form-section-title' }, translate('adminUserAdditionalInformation')),
           formField('fid_number', `${translate('adminUserFidNumber')} (${translate('adminUserOptional')})`, {
             maxLength: 120,
+            inputMode: 'numeric',
+            pattern: '[0-9]*',
           }),
         ),
         React.createElement('div', { className: 'um-modal-actions' },
@@ -708,25 +782,25 @@ function ActionModal({ actionModal, actionForm, busy, filterRoles, updateActionF
       React.createElement('h3', null, isRole ? translate('adminUserChangeRole') : translate('adminUserChangeStatus')),
       React.createElement('form', { onSubmit },
         isRole
-          ? React.createElement('label', { className: 'um-form-field' },
+          ? React.createElement('label', { className: 'um-form-field', htmlFor: 'um-action-role' },
             React.createElement('span', null, translate('adminUserRole')),
-            React.createElement('select', { value: actionForm.role_id, onChange: (event) => updateActionForm('role_id', event.target.value) },
+            React.createElement('select', { id: 'um-action-role', name: 'role_id', value: actionForm.role_id, onChange: (event) => updateActionForm('role_id', event.target.value) },
               React.createElement('option', { value: '' }, translate('adminUserChooseRole')),
               filterRoles.filter((role) => !role.is_admin
               && ['customer', 'provider'].includes(String(role.name).toLowerCase())).map((role) => React.createElement('option', { key: role.id, value: role.id }, displayRoles(role.name))),
             ),
           )
           : React.createElement(React.Fragment, null,
-            React.createElement('label', { className: 'um-form-field' },
+            React.createElement('label', { className: 'um-form-field', htmlFor: 'um-action-status' },
               React.createElement('span', null, translate('adminUserStatus')),
-              React.createElement('select', { value: actionForm.status, onChange: (event) => updateActionForm('status', event.target.value) },
+              React.createElement('select', { id: 'um-action-status', name: 'status', value: actionForm.status, onChange: (event) => updateActionForm('status', event.target.value) },
                 React.createElement('option', { value: 'active' }, translate('adminUserStatusActive')),
                 React.createElement('option', { value: 'suspended' }, translate('adminUserStatusSuspended')),
               ),
             ),
-            React.createElement('label', { className: 'um-form-field' },
+            React.createElement('label', { className: 'um-form-field', htmlFor: 'um-action-reason' },
               React.createElement('span', null, translate('adminUserReason')),
-              React.createElement('textarea', { value: actionForm.reason, onChange: (event) => updateActionForm('reason', event.target.value), required: true }),
+              React.createElement('textarea', { id: 'um-action-reason', name: 'reason', value: actionForm.reason, onChange: (event) => updateActionForm('reason', event.target.value), required: true }),
             ),
           ),
         React.createElement('div', { className: 'um-modal-actions' },
@@ -864,8 +938,19 @@ function AdminUserManagement(props) {
           ? payload.data
           : (Array.isArray(payload) ? payload : []);
         setFilterRoles(allRoles);
-        setRoles(allRoles.filter((role) => role && role.is_active
-          && ['customer', 'provider'].includes(String(role.name || '').toLowerCase())));
+        const availableRoles = allRoles.filter((role) => {
+          const name = String(role?.name || '').toLowerCase();
+          return role?.is_active
+            && ['admin', 'customer', 'provider'].includes(name)
+            && (name !== 'admin' || (role.is_assignable === true && !role.is_super_admin));
+        });
+        setRoles(availableRoles);
+        const customer = availableRoles.find((role) => String(role.name).toLowerCase() === 'customer');
+        if (customer) {
+          setForm((current) => current.role_id
+            ? current
+            : { ...current, role_id: String(customer.id) });
+        }
       })
       .catch((issue) => {
         const message = (issue && issue.message) || translate('adminUserRolesLoadFailed');
@@ -914,12 +999,6 @@ function AdminUserManagement(props) {
 
   function updateForm(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
-    setFormErrors((current) => {
-      if (!current[field]) return current;
-      const next = { ...current };
-      delete next[field];
-      return next;
-    });
   }
 
   function updateActionForm(field, value) {
@@ -949,7 +1028,8 @@ function AdminUserManagement(props) {
 
   function startCreate() {
     if (!canCreateUser) return;
-    setForm(emptyForm);
+    const customer = roles.find((role) => String(role.name).toLowerCase() === 'customer');
+    setForm({ ...emptyForm, role_id: customer ? String(customer.id) : '' });
     setFormErrors({});
     setCreatedDigitalId('');
     setUploadProgress(0);
@@ -985,7 +1065,11 @@ function AdminUserManagement(props) {
       const allowedRoleIds = roles.map((role) => role.id);
       const validationErrors = validateCreateUserForm(form, translate, allowedRoleIds);
       setFormErrors(validationErrors);
-      if (Object.keys(validationErrors).length) return;
+      if (Object.keys(validationErrors).length) {
+        const firstInvalidField = Object.keys(validationErrors)[0];
+        window.requestAnimationFrame(() => document.getElementById(`um-${firstInvalidField}`)?.focus());
+        return;
+      }
     }
     saveInFlight.current = true;
     setBusy(true);
@@ -1013,19 +1097,23 @@ function AdminUserManagement(props) {
         }
         const response = await apiClient.post('/admin/users', payload, requestOptions);
         setCreatedDigitalId(response.data.data.digital_id);
-        setNotice(translate('adminUserInvitationSent'));
+        setNotice(response.data.verificationSent
+          ? translate('adminUserVerificationSent')
+          : translate('adminUserCreated'));
+        setForm(emptyForm);
+        setModal(null);
+        await loadUsers(pagination.page, filters, pagination.pageSize);
       } else {
         delete basePayload.username;
         delete basePayload.email;
         delete basePayload.role_id;
         delete basePayload.password;
-        delete basePayload.confirm_password;
         delete basePayload.fid_number;
         await apiClient.patch(`/admin/users/${modal.user.id}`, basePayload);
         setNotice(translate('adminUserUpdated'));
+        setModal(null);
+        await loadUsers(pagination.page, filters, pagination.pageSize);
       }
-      setModal(null);
-      await loadUsers(pagination.page, filters, pagination.pageSize);
     } catch (issue) {
       if (modal?.type === 'create' && issue.status === 409
         && (issue.field === 'email' || /email|ኢሜይል/i.test(issue.message || ''))) {
@@ -1033,9 +1121,6 @@ function AdminUserManagement(props) {
       } else if (modal?.type === 'create' && issue.status === 409
         && (issue.field === 'phone' || /phone|ስልክ/i.test(issue.message || ''))) {
         setFormErrors((current) => ({ ...current, phone: translate('adminUserPhoneExists') }));
-      } else if (modal?.type === 'create' && issue.status === 409
-        && (issue.field === 'username' || /username/i.test(issue.message || ''))) {
-        setFormErrors((current) => ({ ...current, username: translate('adminUserUsernameExists') }));
       } else if (modal?.type === 'create' && Array.isArray(issue.details)) {
         setFormErrors((current) => ({
           ...current,
@@ -1046,10 +1131,11 @@ function AdminUserManagement(props) {
         setError(issue.message || 'Please correct the highlighted fields.');
       } else if (modal?.type === 'create' && issue.status === 400 && /profile photo|image|photo/i.test(issue.message || '')) {
         setFormErrors((current) => ({ ...current, _upload: issue.message }));
-      } else if (modal?.type === 'create' && issue.code === 'INVITATION_EMAIL_FAILED') {
+      } else if (modal?.type === 'create' && issue.code === 'ACCOUNT_CREATED_VERIFICATION_EMAIL_FAILED') {
+        setForm(emptyForm);
         setModal(null);
-        setError(translate('adminUserInviteEmailFailed'));
         await loadUsers(pagination.page, filters, pagination.pageSize);
+        setError(translate('adminUserVerificationEmailFailed'));
       } else {
         setError(issue.message || 'The user could not be saved.');
       }
@@ -1397,9 +1483,11 @@ function AdminUserManagement(props) {
     ),
 
     React.createElement('form', { className: 'um-filters panel', onSubmit: applyFilters },
-      React.createElement('label', { className: 'um-search' },
+      React.createElement('label', { className: 'um-search', htmlFor: 'um-user-search' },
         React.createElement(Search, { size: 16 }),
         React.createElement('input', {
+          id: 'um-user-search',
+          name: 'search',
           'aria-label': translate('adminUserSearch'),
           placeholder: translate('adminUserSearchPlaceholder'),
           maxLength: 120,
@@ -1408,9 +1496,11 @@ function AdminUserManagement(props) {
         }),
         React.createElement('button', { type: 'submit' }, translate('adminUserSearch'))
       ),
-      React.createElement('label', { className: 'um-filter' },
+      React.createElement('label', { className: 'um-filter', htmlFor: 'um-user-filter-role' },
         React.createElement('span', null, translate('adminUserRole')),
         React.createElement('select', {
+          id: 'um-user-filter-role',
+          name: 'role',
           value: filters.role,
           onChange: (e) => changeFilter('role', e.target.value)
         },
@@ -1420,9 +1510,11 @@ function AdminUserManagement(props) {
             .map((role) => React.createElement('option', { key: role.name, value: role.name }, displayRoles(role.name)))
         )
       ),
-      React.createElement('label', { className: 'um-filter' },
+      React.createElement('label', { className: 'um-filter', htmlFor: 'um-user-filter-status' },
         React.createElement('span', null, translate('adminUserStatusFilter')),
         React.createElement('select', {
+          id: 'um-user-filter-status',
+          name: 'status',
           value: filters.status,
           onChange: (e) => changeFilter('status', e.target.value)
         },
@@ -1430,9 +1522,11 @@ function AdminUserManagement(props) {
           userFilterStatusOptions.map((status) => React.createElement('option', { key: status, value: status }, statusLabel(status)))
         )
       ),
-      React.createElement('label', { className: 'um-filter' },
+      React.createElement('label', { className: 'um-filter', htmlFor: 'um-user-filter-registration-review' },
         React.createElement('span', null, translate('adminUserRegistrationReviewFilter')),
         React.createElement('select', {
+          id: 'um-user-filter-registration-review',
+          name: 'registrationReviewStatus',
           value: filters.registrationReviewStatus,
           onChange: (e) => changeFilter('registrationReviewStatus', e.target.value)
         },
@@ -1443,26 +1537,32 @@ function AdminUserManagement(props) {
           }, translate(`adminUserRegistration${status.charAt(0).toUpperCase()}${status.slice(1)}`)))
         )
       ),
-      React.createElement('label', { className: 'um-filter' },
+      React.createElement('label', { className: 'um-filter', htmlFor: 'um-user-filter-date-from' },
         React.createElement('span', null, translate('adminUserRegisteredFrom')),
         React.createElement('input', {
+          id: 'um-user-filter-date-from',
+          name: 'dateFrom',
           type: 'date', value: filters.dateFrom,
           max: filters.dateTo || undefined,
           onChange: (e) => changeFilter('dateFrom', e.target.value)
         }
         )
       ),
-      React.createElement('label', { className: 'um-filter' },
+      React.createElement('label', { className: 'um-filter', htmlFor: 'um-user-filter-date-to' },
         React.createElement('span', null, translate('adminUserRegisteredTo')),
         React.createElement('input', {
+          id: 'um-user-filter-date-to',
+          name: 'dateTo',
           type: 'date', value: filters.dateTo, min: filters.dateFrom || undefined,
           onChange: (e) => changeFilter('dateTo', e.target.value)
         }
         )
       ),
-      React.createElement('label', { className: 'um-filter' },
+      React.createElement('label', { className: 'um-filter', htmlFor: 'um-user-sort-by' },
         React.createElement('span', null, translate('adminUserSortBy')),
         React.createElement('select', {
+          id: 'um-user-sort-by',
+          name: 'sortBy',
           value: `${filters.sortBy}:${filters.sortDirection}`,
           onChange: (e) => {
             const parts = (e.target.value || '').split(':');
@@ -1496,9 +1596,11 @@ function AdminUserManagement(props) {
             loading ? 'Updating user list…' : `${pagination.total.toLocaleString()} account${pagination.total === 1 ? '' : 's'} found`
           )
         ),
-        React.createElement('label', { className: 'um-page-size' },
+        React.createElement('label', { className: 'um-page-size', htmlFor: 'um-user-page-size' },
           'Rows ',
           React.createElement('select', {
+            id: 'um-user-page-size',
+            name: 'pageSize',
             value: pagination.pageSize,
             onChange: (e) => {
               const pageSize = Number(e.target.value);
@@ -1556,8 +1658,6 @@ function AdminUserManagement(props) {
       rolesLoading,
       busy,
       uploadProgress,
-      showPassword,
-      setShowPassword,
       setFormErrors,
       updateForm,
       onSubmit: saveUser,

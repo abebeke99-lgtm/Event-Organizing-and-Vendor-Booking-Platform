@@ -42,7 +42,7 @@ test('one global header renders navigation and the new shortcuts reach working c
   assert.match(homepageFeedSource, /id="homepage-featured-updates"/);
 });
 
-test('About routes render one dedicated view without the removed closing banner', () => {
+test('About routes render one dedicated view without the removed closing banner', async () => {
   assert.match(aboutPageSource, /pageKey === '' && <>/);
   assert.match(aboutPageSource, /t\('aboutPageTitle'\)/);
   assert.match(aboutPageSource, /t\('aboutPageIntro'\)/);
@@ -71,6 +71,7 @@ test('About routes render one dedicated view without the removed closing banner'
     assert.ok(aboutPageSource.includes(contentKey), `missing About content: ${contentKey}`);
   }
   assert.match(appSource, /import aboutHeroImage from '\.\/assets\/auth-bg\.jpg'/);
+  assert.ok((await readFile(new URL('../src/assets/auth-bg.jpg', import.meta.url))).length > 0);
   assert.match(aboutPageSource, /alt={t\('aboutHeroImageAlt'\)}/);
   assert.match(styleSource, /\.about-hero\{display:grid/);
   assert.match(styleSource, /@media\(max-width:600px\)\{[\s\S]*?\.about-page \.about-step-grid/);

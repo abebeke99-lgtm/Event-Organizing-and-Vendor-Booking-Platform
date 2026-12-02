@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const migrationDirectory = fileURLToPath(new URL('../../postgres/migrations/', import.meta.url));
+const migrationDirectory = fileURLToPath(new URL('../database/migrations/', import.meta.url));
 
 export function splitPostgresSqlStatements(sql = '') {
   const statements = [];

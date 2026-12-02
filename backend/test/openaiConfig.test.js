@@ -98,7 +98,7 @@ console.log(JSON.stringify({
 });
 
 test('backend startup script loads its environment from both supported working directories', () => {
-  const startScript = resolve(backendDirectory, 'scripts', 'start.js');
+  const startScript = resolve(repositoryRoot, 'scripts', 'development', 'start.js');
 
   for (const cwd of [repositoryRoot, backendDirectory]) {
     const result = spawnSync(process.execPath, [startScript], {

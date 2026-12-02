@@ -7,14 +7,7 @@ const allowedProfilePhotoTypes = new Set(['image/jpeg', 'image/png', 'image/webp
 
 function isValidPhoneNumber(value) {
   const phone = String(value ?? '').trim();
-  const compact = phone.replace(/[\s().-]/g, '');
-  const normalized = /^0[79]\d{8}$/.test(compact)
-    ? `+251${compact.slice(1)}`
-    : /^251[79]\d{8}$/.test(compact)
-      ? `+${compact}`
-      : compact;
-  return phone.length <= 40
-    && /^\+(?:251[79]\d{8}|(?!251)[1-9]\d{7,14})$/.test(normalized);
+  return phone.length <= 40 && /^(09\d{8}|\+2519\d{8})$/.test(phone);
 }
 
 export function buildUserManagementRequestParams(page, pageSize, filters) {
@@ -80,23 +73,17 @@ export function updateUserManagementQuery(search, filters) {
 
 export function validateCreateUserForm(form, translate, allowedRoleIds = null) {
   const errors = {};
-  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   const fullName = String(form.full_name ?? '').trim();
-  const username = String(form.username ?? '').trim();
   const email = String(form.email ?? '').trim();
-  const password = String(form.password ?? '').trim();
-  const confirmPassword = String(form.confirm_password ?? '').trim();
   const phone = String(form.phone ?? '').trim();
-
+  const password = String(form.password ?? '');
   if (!fullName) {
     errors.full_name = translate('adminUserFullNameRequired');
+  } else if (fullName.length < 3) {
+    errors.full_name = translate('adminUserFullNameMinLength');
   } else if (fullName.length > 160) {
     errors.full_name = translate('adminUserFullNameTooLong');
-  }
-  if (!username) {
-    errors.username = translate('adminUserUsernameRequired');
-  } else if (username.length < 3 || username.length > 32 || !/^[A-Za-z0-9_]+$/.test(username)) {
-    errors.username = translate('adminUserUsernameInvalid');
   }
   if (!email) {
     errors.email = translate('adminUserEmailRequired');
@@ -105,15 +92,15 @@ export function validateCreateUserForm(form, translate, allowedRoleIds = null) {
   } else if (!emailPattern.test(email)) {
     errors.email = translate('adminUserEmailInvalid');
   }
-  if (!password) {
-    errors.password = translate('adminUserPasswordRequired');
-  } else if (password.length < 12 || password.length > 16) {
-    errors.password = translate('adminUserPasswordLength');
-  } else if (password !== confirmPassword) {
-    errors.confirm_password = translate('adminUserPasswordsDoNotMatch');
-  }
   if (phone && !isValidPhoneNumber(phone)) {
     errors.phone = translate('adminUserPhoneInvalid');
+  }
+  if (!password) {
+    errors.password = translate('adminUserPasswordRequired');
+  } else if (password.length < 8 || password.length > 128
+    || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)
+    || new TextEncoder().encode(password).length > 72) {
+    errors.password = translate('adminUserPasswordWeak');
   }
   if (!form.role_id) {
     errors.role_id = translate('adminUserAccountTypeRequired');
@@ -124,6 +111,8 @@ export function validateCreateUserForm(form, translate, allowedRoleIds = null) {
   const fidNumber = String(form.fid_number || '').trim();
   if (fidNumber.length > 120) {
     errors.fid_number = translate('adminUserFidNumberTooLong');
+  } else if (fidNumber && !/^\d+$/.test(fidNumber)) {
+    errors.fid_number = translate('adminUserFidNumberInvalid');
   }
   return errors;
 }

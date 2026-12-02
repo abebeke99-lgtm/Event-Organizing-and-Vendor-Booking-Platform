@@ -1,5 +1,4 @@
 export const homepageVenueImagePaths = [
-  '/im1/images.jfif',
   '/images.jfif',
   '/images%20(1).jfif',
   '/images%20(2).jfif',

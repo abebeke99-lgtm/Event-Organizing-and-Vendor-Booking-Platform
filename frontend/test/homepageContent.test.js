@@ -40,7 +40,7 @@ test('homepage content management has an administrator route and the public home
   const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
   const homepage = app.slice(app.indexOf('function PublicOverview('), app.indexOf('function PublicPageLayout('));
   assert.doesNotMatch(homepage, /api\('\/platform\/categories'|homepage-welcome-badge|homepage-quick-categories|homepage-hero-content[\s\S]*?className="cta-row"/);
-  assert.match(homepage, /<PostsFeed api=\{api\}[^>]*showHeading=\{false\} showFilters homepageSections user=\{user\}/);
+  assert.match(homepage, /<PostsFeed api=\{api\}[^>]*showHeading=\{false\} showFilters homepageSections\/>/);
   assert.doesNotMatch(homepage, /HomepageVenueCarousel|HomepageTrustStrip|HomepageEventsSection|PopularVendors|servicePackages/);
 
   const admin = await readFile(new URL('../src/AdminHomepageContent.jsx', import.meta.url), 'utf8');
@@ -53,20 +53,19 @@ test('homepage content management has an administrator route and the public home
   assert.match(admin, /checked=\{form\.isFeatured\}/);
 
   const customer = await readFile(new URL('../src/CustomerWorkspace.jsx', import.meta.url), 'utf8');
-  assert.match(customer, /<PostsFeed api=\{api\} endpoint="\/customer\/posts" limit=\{3\} compact title="Featured Updates & Announcements"/);
+  assert.match(customer, /<PostsFeed api=\{api\} endpoint="\/customer\/posts" limit=\{3\} sort="latest" compact title="Latest Updates & Announcements"/);
   assert.match(customer, /PostsFeed api=\{api\} endpoint="\/customer\/posts"/);
 
   const postsFeed = await readFile(new URL('../src/PostsFeed.jsx', import.meta.url), 'utf8');
   assert.match(postsFeed, /showHeading = true/);
   assert.match(postsFeed, /showFilters = true/);
   assert.match(postsFeed, /\{showHeading && <header className="posts-feed-heading">/);
-  assert.match(postsFeed, /\{showFilters && !compact && <nav className="posts-category-tabs"/);
+  assert.match(postsFeed, /\{showFilters && !compact && !homepageSections && <nav className="posts-category-tabs"/);
   assert.match(postsFeed, /featured: \{ featured: 'true', sort: 'latest' \}/);
   assert.match(postsFeed, /latest: \{ sort: 'latest' \}/);
   assert.match(postsFeed, /recommended: \{ sort: 'recommended' \}/);
   assert.match(postsFeed, /title=\{`?\$\{key\[0\]\.toUpperCase/);
-  assert.match(postsFeed, /All Posts/);
-  assert.match(postsFeed, /Create Customer Account/);
+  assert.doesNotMatch(postsFeed, /All Posts|All published posts|Create Customer Account/);
   assert.match(postsFeed, /viewCountLabel/);
 
   const adminPosts = await readFile(new URL('../src/AdminPosts.jsx', import.meta.url), 'utf8');

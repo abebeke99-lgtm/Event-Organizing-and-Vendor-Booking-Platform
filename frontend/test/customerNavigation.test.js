@@ -11,17 +11,27 @@ import { publicMarketplaceMessages } from '../src/i18n/modules/publicMarketplace
 test('customer sidebar exposes only the requested destinations in order', () => {
   assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ id }) => id), [
     'overview',
-    'browse-events',
+    'updates',
+    'vendors',
+    'services',
+    'categories',
+    'events',
+    'guests',
     'bookings',
+    'tickets',
+    'history',
+    'favorites',
+    'quotations',
     'payments',
-    'messages',
-    'notifications',
+    'reviews',
+    'support',
     'profile',
-    'account-settings',
   ]);
 });
 
 test('new customer sidebar labels are localized in English and Amharic', () => {
+  assert.equal(publicMarketplaceMessages.en['nav.customer.posts'], 'Posts and Announcements');
+  assert.equal(publicMarketplaceMessages.am['nav.customer.posts'], 'ልጥፎች እና ማስታወቂያዎች');
   assert.equal(publicMarketplaceMessages.en['nav.customer.payments'], 'Payments');
   assert.equal(publicMarketplaceMessages.en['nav.customer.myProfile'], 'My Profile');
   assert.equal(publicMarketplaceMessages.am['nav.customer.payments'], 'ክፍያዎች');

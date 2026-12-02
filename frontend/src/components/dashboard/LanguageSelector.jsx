@@ -1,10 +1,12 @@
+import { useId } from 'react';
 import { useLanguage, setLanguage, translate } from '../language.js';
 
 function DashboardLanguageSelector({ showIcon = true }) {
   const language = useLanguage();
+  const selectorId = useId();
   return (
     <span className="language-picker-wrap">
-      <label className="language-picker">
+      <label className="language-picker" htmlFor={selectorId}>
         <span className="visually-hidden">{translate('languageLabel', language)}</span>
         {showIcon && <svg className="language-picker-flag" viewBox="0 0 60 30" aria-hidden="true" focusable="false">
           <rect width="60" height="30" fill="#012169" />
@@ -15,6 +17,8 @@ function DashboardLanguageSelector({ showIcon = true }) {
         </svg>}
         {showIcon && <svg className="languages" size={16} aria-hidden="true" focusable="true"><path d="M30 5l9 6-9 6-9-6 9-6Z"/></svg>}
         <select
+          id={selectorId}
+          name="language"
           value={language}
           aria-label={translate('languageLabel', language)}
           onChange={(e) => setLanguage(e.target.value)}

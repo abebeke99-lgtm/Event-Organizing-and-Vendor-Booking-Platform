@@ -1888,7 +1888,7 @@ router.patch('/bookings/:id/status', requirePlatformUser, async (req, res, next)
         requested: ['under_review', 'accepted', 'rejected'],
         under_review: ['quoted', 'accepted', 'rejected'],
         quoted: ['accepted', 'rejected'],
-        accepted: ['completed'],
+        confirmed: ['completed'],
       };
       if (isVendor && nextStatus === 'accepted'
         && settings.booking_confirmation_workflow === 'administrator_approval') {
@@ -2251,7 +2251,8 @@ CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 
     if (!Number(user.role_is_active)) {
       return res.status(403).json({ message: 'This account role is inactive. Contact support for assistance.' });
     }
-    const mainRole = Number(user.is_admin) ? 'admin' : getMainRoleName(user.role);
+    let mainRole = getMainRoleName(user.role);
+    if (!mainRole && Number(user.is_admin)) mainRole = 'admin';
     if (!mainRole) {
       return res.status(403).json({ message: 'This account role is not permitted to sign in.' });
     }
@@ -2345,9 +2346,25 @@ router.patch('/preferences/language', requirePlatformUser, asyncHandler(async (r
   res.json({ data: { language: parsed.data.language } });
 }));
 
-router.get('/profile/photo', requirePlatformUser, asyncHandler(async (req, res) => getProfilePhoto(pool, req.platformUser.id, res)));
-router.put('/profile/photo', requirePlatformUser, profilePhotoParser, asyncHandler(async (req, res) => saveProfilePhoto(pool, req.platformUser.id, req, res)));
-router.delete('/profile/photo', requirePlatformUser, asyncHandler(async (req, res) => removeProfilePhoto(pool, req.platformUser.id, res)));
+router.get('/profile/photo', requirePlatformUser, asyncHandler(async (req, res) => getProfilePhoto(
+  pool,
+  req.platformUser.id,
+  res,
+  req.app?.locals?.r2Storage || null,
+)));
+router.put('/profile/photo', requirePlatformUser, profilePhotoParser, asyncHandler(async (req, res) => saveProfilePhoto(
+  pool,
+  req.platformUser.id,
+  req,
+  res,
+  req.app?.locals?.r2Storage || null,
+)));
+router.delete('/profile/photo', requirePlatformUser, asyncHandler(async (req, res) => removeProfilePhoto(
+  pool,
+  req.platformUser.id,
+  res,
+  req.app?.locals?.r2Storage || null,
+)));
 
 router.post('/password-recovery', passwordRecoveryLimiter, async (req, res) => {
   const parsed = emailSchema.safeParse(req.body?.email);

@@ -23,6 +23,7 @@ export const postgresApplicationTables = Object.freeze([
   'vendor_availability',
   'favorites',
   'customer_service_favorites',
+  'customer_dashboard_tasks',
   'events',
   'event_media',
   'event_history',

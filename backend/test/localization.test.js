@@ -36,6 +36,30 @@ test('translates known backend messages and keeps unknown messages unchanged', (
   assert.equal(translateMessage('Authentication required.', 'en'), 'Authentication required.');
 });
 
+test('translates customer task API errors into Amharic', () => {
+  for (const [message, expected] of [
+    ['Only Administrators can publish posts.', 'ልጥፎችን ማተም የሚችሉት አስተዳዳሪዎች ብቻ ናቸው።'],
+    ['Enter a task title up to 160 characters.', 'እስከ 160 ቁምፊ የሚደርስ የተግባር ርዕስ ያስገቡ።'],
+    ['Choose a valid task status.', 'ትክክለኛ የተግባር ሁኔታ ይምረጡ።'],
+    ['Task not found.', 'ተግባሩ አልተገኘም።'],
+    ['A valid task ID is required.', 'ትክክለኛ የተግባር መለያ ያስፈልጋል።'],
+  ]) {
+    assert.equal(translateMessage(message, 'am'), expected);
+    assert.equal(translateMessage(message, 'en'), message);
+  }
+});
+
+test('translates administrator account creation errors into Amharic', () => {
+  assert.equal(
+    translateMessage('Too many account creation requests. Please try again later.', 'am'),
+    'በጣም ብዙ የመለያ መፍጠሪያ ጥያቄዎች ቀርበዋል። እባክዎ ቆይተው ይሞክሩ።',
+  );
+  assert.equal(
+    translateMessage('Account creation is unavailable because email verification is not configured.', 'am'),
+    'የኢሜይል ማረጋገጫ ስላልተዋቀረ መለያ መፍጠር አይቻልም።',
+  );
+});
+
 test('localizes response errors and validation details without mutating API payloads', () => {
   const body = {
     error: 'Invalid email or password.',

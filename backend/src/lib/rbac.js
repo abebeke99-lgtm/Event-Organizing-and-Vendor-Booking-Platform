@@ -233,7 +233,7 @@ export function getAdminRequestPermission(req) {
   if (/^\/users\/\d+\/(?:activity|profile-photo)(?:\/|$)/.test(pathname)) return 'users.view';
   if (/^\/users\/\d+\/role$/.test(pathname)) return 'users.manage';
   if (/^\/users\/\d+\/status$/.test(pathname)) return 'users.edit';
-  if (/^\/users\/\d+\/resend-invite$/.test(pathname)) return 'users.edit';
+  if (/^\/users\/\d+\/(?:resend-invite|password-reset)$/.test(pathname)) return 'users.edit';
   if (/^\/users(?:\/|$)/.test(pathname)) return actionFor('users');
   if (/^\/dashboard(?:\/|$)/.test(pathname)) return 'dashboard.view';
   if (/^\/reports(?:\/|$)/.test(pathname)) return actionFor('reports');

@@ -19,13 +19,16 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
   const suffix = randomUUID();
   const organizerEmail = `pg-booking-organizer-${suffix}@example.invalid`;
   const customerEmail = `pg-booking-customer-${suffix}@example.invalid`;
+  const secondCustomerEmail = `pg-booking-customer-b-${suffix}@example.invalid`;
   const vendorEmail = `pg-booking-vendor-${suffix}@example.invalid`;
   const token = randomUUID() + randomUUID();
   const customerToken = randomUUID() + randomUUID();
+  const secondCustomerToken = randomUUID() + randomUUID();
   const app = createApp({ database: database.runtimeAdapter, databaseDialect: 'postgres' });
   const server = app.listen(0, '127.0.0.1');
   let organizerId;
   let customerId;
+  let secondCustomerId;
   let vendorUserId;
   let vendorId;
   let categoryId;
@@ -36,6 +39,7 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
   const budgetCategoryIds = [];
   const expenseIds = [];
   const taskIds = [];
+  const customerTaskIds = [];
   const complaintIds = [];
   let customerEventId;
   let customerBookingId;
@@ -64,7 +68,13 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
         );
       }
     }
-    const userIds = [organizerId, customerId, vendorUserId].filter(Boolean);
+    const userIds = [organizerId, customerId, secondCustomerId, vendorUserId].filter(Boolean);
+    if (customerTaskIds.length) {
+      await database.runtimeAdapter.query(
+        'DELETE FROM customer_dashboard_tasks WHERE id = ANY($1::bigint[])',
+        [customerTaskIds],
+      );
+    }
     if (customerPaymentId) {
       await database.runtimeAdapter.query('DELETE FROM refund_requests WHERE payment_id = $1', [customerPaymentId]);
       await database.runtimeAdapter.query('DELETE FROM payment_history WHERE payment_id = $1', [customerPaymentId]);
@@ -199,26 +209,44 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
 
     const users = (await database.runtimeAdapter.query(
       `INSERT INTO users (full_name, email, password_hash, email_verified)
-       VALUES ($1, $2, $3, TRUE), ($4, $5, $6, TRUE), ($7, $8, $9, TRUE) RETURNING id, email`,
+       VALUES ($1, $2, $3, TRUE), ($4, $5, $6, TRUE), ($7, $8, $9, TRUE),
+              ($10, $11, $12, TRUE) RETURNING id, email`,
       [
         'Neon booking organizer', organizerEmail, 'integration-only-not-a-password',
         'Neon booking vendor', vendorEmail, 'integration-only-not-a-password',
         'Neon booking customer', customerEmail, 'integration-only-not-a-password',
+        'Neon booking customer B', secondCustomerEmail, 'integration-only-not-a-password',
       ],
     )).rows;
     const userIdsByEmail = new Map(users.map((user) => [user.email, user.id]));
     organizerId = userIdsByEmail.get(organizerEmail);
     vendorUserId = userIdsByEmail.get(vendorEmail);
     customerId = userIdsByEmail.get(customerEmail);
+    secondCustomerId = userIdsByEmail.get(secondCustomerEmail);
     await database.runtimeAdapter.query(
-      'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2), ($3, $4), ($5, $6)',
-      [organizerId, organizerRole.id, vendorUserId, vendorRole.id, customerId, customerRole.id],
+      'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)',
+      [organizerId, organizerRole.id, vendorUserId, vendorRole.id, customerId, customerRole.id, secondCustomerId, customerRole.id],
+    );
+    const legacyVendorRole = await database.runtimeAdapter.query(
+      "SELECT id FROM roles WHERE LOWER(name) = 'vendor' ORDER BY is_active DESC LIMIT 1",
+    );
+    assert.ok(legacyVendorRole.rows[0], 'the legacy vendor role must exist for accurate provider capability fixtures');
+    await database.runtimeAdapter.query(
+      `INSERT INTO provider_role_migration_history
+         (user_id, legacy_role_id, provider_role_id, provider_assignment_preexisting)
+       VALUES ($1, $2, $3, FALSE)`,
+      [vendorUserId, legacyVendorRole.rows[0].id, vendorRole.id],
     );
     await database.runtimeAdapter.query(
       `INSERT INTO user_sessions (token_hash, user_id, expires_at)
        VALUES ($1, $2, NOW() + INTERVAL '1 hour'), ($3, $4, NOW() + INTERVAL '1 hour'),
-              ($5, $6, NOW() + INTERVAL '1 hour')`,
-      [hashToken(token), organizerId, hashToken(`${token}-vendor`), vendorUserId, hashToken(customerToken), customerId],
+              ($5, $6, NOW() + INTERVAL '1 hour'), ($7, $8, NOW() + INTERVAL '1 hour')`,
+      [
+        hashToken(token), organizerId,
+        hashToken(`${token}-vendor`), vendorUserId,
+        hashToken(customerToken), customerId,
+        hashToken(secondCustomerToken), secondCustomerId,
+      ],
     );
     const startDate = new Date(Date.now() + 10 * 86400000).toISOString();
     const fixtures = await database.inTransaction(async (client) => {
@@ -380,6 +408,7 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
       { name: 'events', path: '/api/customer/events', sessionToken: customerToken },
       { name: 'messages', path: '/api/customer/messages', sessionToken: customerToken },
       { name: 'notifications', path: '/api/customer/notifications', sessionToken: customerToken },
+      { name: 'tasks', path: '/api/customer/tasks', sessionToken: customerToken },
     ]);
 
     await database.runtimeAdapter.query(
@@ -403,9 +432,78 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
       outstandingPayments: 0,
       paidPaymentCount: 0,
       totalPaidByCurrency: [],
+      wishlistCount: 0,
+      openTasks: 0,
     });
     assert.equal((await request('/api/customer/overview', `${token}-vendor`)).status, 403);
     assert.equal((await fetch(`${baseUrl}/api/customer/overview`)).status, 401);
+    const invalidCustomerTask = await request('/api/customer/tasks', customerToken, {
+      method: 'POST',
+      body: JSON.stringify({ title: '   ' }),
+    });
+    assert.equal(invalidCustomerTask.status, 400);
+    const customerTaskResponse = await request('/api/customer/tasks', customerToken, {
+      method: 'POST',
+      body: JSON.stringify({ title: `Customer task ${suffix}` }),
+    });
+    assert.equal(customerTaskResponse.status, 201);
+    const customerTaskId = (await customerTaskResponse.json()).data.id;
+    customerTaskIds.push(customerTaskId);
+    const persistedCustomerTask = await database.runtimeAdapter.query(
+      'SELECT user_id, title, status FROM customer_dashboard_tasks WHERE id = $1',
+      [customerTaskId],
+    );
+    assert.equal(Number(persistedCustomerTask.rows[0].user_id), Number(customerId));
+    assert.equal(persistedCustomerTask.rows[0].status, 'open');
+
+    const completedCustomerTask = await request(`/api/customer/tasks/${customerTaskId}`, customerToken, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'completed' }),
+    });
+    assert.equal(completedCustomerTask.status, 200);
+    const reopenedCustomerTask = await request(`/api/customer/tasks/${customerTaskId}`, customerToken, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'open' }),
+    });
+    assert.equal(reopenedCustomerTask.status, 200);
+    assert.equal((await reopenedCustomerTask.json()).data.status, 'open');
+    assert.equal((await request(`/api/customer/tasks/${customerTaskId}`, customerToken, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'invalid' }),
+    })).status, 400);
+
+    const secondCustomerTaskResponse = await request('/api/customer/tasks', secondCustomerToken, {
+      method: 'POST',
+      body: JSON.stringify({ title: `Customer B task ${suffix}` }),
+    });
+    assert.equal(secondCustomerTaskResponse.status, 201);
+    const secondCustomerTaskId = (await secondCustomerTaskResponse.json()).data.id;
+    customerTaskIds.push(secondCustomerTaskId);
+    const [customerTaskList, secondCustomerTaskList, crossCustomerUpdate, crossCustomerDelete] = await Promise.all([
+      request('/api/customer/tasks', customerToken),
+      request('/api/customer/tasks', secondCustomerToken),
+      request(`/api/customer/tasks/${secondCustomerTaskId}`, customerToken, {
+        method: 'PATCH', body: JSON.stringify({ status: 'completed' }),
+      }),
+      request(`/api/customer/tasks/${secondCustomerTaskId}`, customerToken, { method: 'DELETE' }),
+    ]);
+    assert.deepEqual((await customerTaskList.json()).data.map((task) => task.id), [customerTaskId]);
+    assert.ok((await secondCustomerTaskList.json()).data.some((task) => task.id === secondCustomerTaskId));
+    assert.equal(crossCustomerUpdate.status, 404);
+    assert.equal(crossCustomerDelete.status, 404);
+
+    const refreshedCustomerToken = randomUUID() + randomUUID();
+    await database.runtimeAdapter.query(
+      `INSERT INTO user_sessions (token_hash, user_id, expires_at)
+       VALUES ($1, $2, NOW() + INTERVAL '1 hour')`,
+      [hashToken(refreshedCustomerToken), customerId],
+    );
+    const refreshedCustomerTasks = await request('/api/customer/tasks', refreshedCustomerToken);
+    assert.equal(refreshedCustomerTasks.status, 200);
+    assert.ok((await refreshedCustomerTasks.json()).data.some(
+      (task) => task.id === customerTaskId && task.status === 'open',
+    ));
+
     const customerAvailabilityDate = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
     const [customerVendors, customerServices, customerCategories, customerEvents] = await Promise.all([
       request(`/api/customer/vendors?sort=recently-added&availableDate=${customerAvailabilityDate}`, token),
@@ -469,6 +567,33 @@ test('Neon PostgreSQL booking, quotation, and availability workflows persist and
       assert.equal((await request(`/api/customer/saved-services/${serviceId}`, customerToken, { method: 'DELETE' })).status, 204);
     };
     await Promise.all([favoriteFlow(), savedServiceFlow()]);
+    await request('/api/customer/favorites', customerToken, {
+      method: 'POST', body: JSON.stringify({ vendorId }),
+    }).then((response) => assert.equal(response.status, 201));
+    await request('/api/customer/saved-services', customerToken, {
+      method: 'POST', body: JSON.stringify({ serviceId }),
+    }).then((response) => assert.equal(response.status, 201));
+    const customerDashboardCounts = await request('/api/customer/overview', customerToken);
+    assert.equal(customerDashboardCounts.status, 200);
+    const customerDashboardSummary = (await customerDashboardCounts.json()).data;
+    assert.equal(customerDashboardSummary.totalBookings, 1);
+    assert.equal(customerDashboardSummary.wishlistCount, 2);
+    assert.equal(customerDashboardSummary.paidPaymentCount, 1);
+    assert.equal(customerDashboardSummary.openTasks, 1);
+    assert.equal((await request(`/api/customer/tasks/${customerTaskId}`, refreshedCustomerToken, {
+      method: 'DELETE',
+    })).status, 204);
+    const deletedCustomerTask = await database.runtimeAdapter.query(
+      'SELECT id FROM customer_dashboard_tasks WHERE id = $1',
+      [customerTaskId],
+    );
+    assert.equal(deletedCustomerTask.rowCount, 0);
+    assert.equal((await request('/api/customer/tasks', refreshedCustomerToken)).status, 200);
+    assert.equal((await request(`/api/customer/tasks/${secondCustomerTaskId}`, secondCustomerToken, {
+      method: 'DELETE',
+    })).status, 204);
+    await request(`/api/customer/favorites/${vendorId}`, customerToken, { method: 'DELETE' });
+    await request(`/api/customer/saved-services/${serviceId}`, customerToken, { method: 'DELETE' });
 
     const [created, budgetBefore] = await Promise.all([
       request('/api/platform/bookings', token, {

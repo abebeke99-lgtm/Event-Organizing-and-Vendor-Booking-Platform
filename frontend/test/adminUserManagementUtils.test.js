@@ -14,9 +14,8 @@ const key = (value) => value;
 const validForm = {
   full_name: 'Taylor Example',
   email: 'taylor@example.test',
-  phone: '+1 (202) 555-0123',
-  password: 'StrongPass123!',
-  confirm_password: 'StrongPass123!',
+  phone: '+251912345678',
+  password: 'SecurePass123',
   role_id: '4',
 };
 
@@ -46,7 +45,6 @@ test('user-management query parsing applies defaults and rejects invalid filters
     sortDirection: 'desc',
   });
 });
-
 test('user-management query parsing and updates preserve valid filters and unrelated parameters', () => {
   const filters = parseUserManagementQuery(
     '?q=vendor&status=active&registrationReviewStatus=pending&role=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc&focus=42&tab=users',
@@ -81,14 +79,12 @@ test('user-list API params exclude UI-only focus state and match the strict back
   });
 });
 
-test('create-user validation reports required, format, password, and phone errors', () => {
+test('create-user validation reports required, format, and phone errors', () => {
   const errors = validateCreateUserForm({
     ...validForm,
     full_name: ' ',
     email: 'not-an-email',
     phone: '12x',
-    password: 'weak',
-    confirm_password: 'different',
     role_id: '',
   }, key);
 
@@ -96,24 +92,20 @@ test('create-user validation reports required, format, password, and phone error
     full_name: 'adminUserFullNameRequired',
     email: 'adminUserEmailInvalid',
     phone: 'adminUserPhoneInvalid',
-    password: 'adminUserPasswordRequirements',
-    confirm_password: 'adminUserPasswordMismatch',
     role_id: 'adminUserAccountTypeRequired',
   });
 });
 
-test('create-user validation requires a phone and accepts an optional FID number', () => {
+test('create-user validation accepts optional phone and FID values', () => {
   assert.deepEqual(validateCreateUserForm({ ...validForm, fid_number: '' }, key, ['2', '3', '4']), {});
-  assert.deepEqual(validateCreateUserForm({ ...validForm, phone: '' }, key, ['2', '3', '4']), {
-    phone: 'adminUserPhoneRequired',
-  });
+  assert.deepEqual(validateCreateUserForm({ ...validForm, phone: '' }, key, ['2', '3', '4']), {});
 });
 
-test('create-user validation matches backend phone normalization and account field limits', () => {
-  for (const phone of ['0912345678', '251912345678', '+251912345678', '+12025550123']) {
+test('create-user validation accepts only the required Ethiopian phone formats and field limits', () => {
+  for (const phone of ['0912345678', '+251912345678']) {
     assert.equal(validateCreateUserForm({ ...validForm, phone }, key, ['4']).phone, undefined);
   }
-  for (const phone of ['12025550123', '+25191234567', '+12025550123456789']) {
+  for (const phone of ['251912345678', '+25191234567', '+12025550123', '0712345678']) {
     assert.equal(validateCreateUserForm({ ...validForm, phone }, key, ['4']).phone, 'adminUserPhoneInvalid');
   }
   assert.deepEqual(validateCreateUserForm({
@@ -127,17 +119,18 @@ test('create-user validation matches backend phone normalization and account fie
   });
 });
 
-test('administrator creation excludes the administrator role while allowing customer accounts', () => {
+test('administrator creation accepts only the roles exposed by the authorized role list', () => {
   const errors = validateCreateUserForm({ ...validForm, role_id: '5' }, key, ['2', '3', '4']);
   assert.deepEqual(errors, { role_id: 'adminUserRoleNotAllowed' });
-  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '2' }, key, ['2', '3', '4']), {});
+  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '1' }, key, ['1', '2', '3', '4']), {});
+  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '2' }, key, ['1', '2', '3', '4']), {});
 });
 
 test('role fields validate with localized messages', () => {
   const errors = validateCreateUserForm({
     ...validForm,
     role_id: '5',
-  }, (messageKey) => translate(messageKey, 'am'), ['2', '3', '4']);
+  }, (messageKey) => translate(messageKey, 'am'), ['1', '2', '3', '4']);
   assert.match(errors.role_id, /ደንበኛ|የዝግጅት|ይምረጡ/);
 });
 
@@ -155,24 +148,19 @@ test('profile photo validation enforces supported image types and the 5 MB limit
   assert.equal(validateProfilePhotoFile(null, key), '');
 });
 
-test('new accounts can authenticate by email without an administrator-entered username', () => {
-  assert.equal(Object.prototype.hasOwnProperty.call(validForm, 'username'), false);
+test('create-account validation checks password strength, numeric FID, and role without a username field', () => {
   assert.deepEqual(validateCreateUserForm(validForm, key, ['4']), {});
-});
-
-test('role validation rejects unauthorized administrator accounts', () => {
-  for (const roleId of ['2', '3', '4']) {
-    assert.equal(validateCreateUserForm({ ...validForm, role_id: roleId }, key, ['2', '3', '4']).role_id, undefined);
-  }
-  assert.equal(validateCreateUserForm({ ...validForm, role_id: '1' }, key, ['2', '3', '4']).role_id, 'adminUserRoleNotAllowed');
-});
-
-test('password validation accepts multibyte values within the bcrypt UTF-8 byte limit', () => {
-  const password = `${'Ä'.repeat(12)}aA1`;
-  const errors = validateCreateUserForm({
+  assert.deepEqual(validateCreateUserForm({
     ...validForm,
-    password,
-    confirm_password: password,
-  }, key, ['4']);
-  assert.deepEqual(errors, {});
+    full_name: 'Al',
+    password: 'weak',
+    fid_number: 'D/F123',
+  }, key, ['4']), {
+    full_name: 'adminUserFullNameMinLength',
+    password: 'adminUserPasswordWeak',
+    fid_number: 'adminUserFidNumberInvalid',
+  });
+  assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '1' }, key, ['2', '3', '4']), {
+    role_id: 'adminUserRoleNotAllowed',
+  });
 });

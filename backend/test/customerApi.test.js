@@ -164,6 +164,8 @@ function createDatabase() {
         outstanding_payments: '25.50',
         paid_payment_count: 0,
         total_paid_by_currency: [],
+        wishlist_count: 0,
+        open_task_count: 0,
       }], []];
     }
     if (sql.includes('WITH vendor_candidates AS')) {
@@ -268,6 +270,8 @@ test('customer overview qualifies booking status and returns dashboard counts', 
     outstandingPayments: 25.5,
     paidPaymentCount: 0,
     totalPaidByCurrency: [],
+    wishlistCount: 0,
+    openTasks: 0,
   });
   assert.ok(database.statements.some(({ sql }) => sql.includes('WITH booking_summary AS')));
 });

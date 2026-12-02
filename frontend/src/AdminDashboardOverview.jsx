@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -15,6 +15,7 @@ import apiClient from './api/axios.js';
 import { hasAdminPermission } from './adminNavigation.js';
 import { formatUpcomingEventDate, parseDashboardDate } from './dashboardUtils.js';
 import { translate, useLanguage } from './language.js';
+import DashboardTaskList from './components/dashboard/DashboardTaskList.jsx';
 
 const presets = [
   ['today', 'Today'],
@@ -25,6 +26,7 @@ const presets = [
   ['yearly', 'Yearly'],
   ['custom', 'Custom Range'],
 ];
+const AdminVendorVerification = lazy(() => import('./AdminVendorVerification.jsx'));
 
 function isoDate(date) {
   return date.toISOString().slice(0, 10);
@@ -114,6 +116,7 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
   }, [data]);
   const isAuthenticated = authSessionState?.status === 'authenticated';
   const canViewFinancials = hasAdminPermission(authSessionState?.user, 'payments.view');
+  const canVerifyVendors = hasAdminPermission(authSessionState?.user, 'vendors.verify');
   const canManageSystemSettings = hasAdminPermission(authSessionState?.user, 'system.settings.manage');
   const [emailVerificationStatus, setEmailVerificationStatus] = useState('pending');
 
@@ -324,6 +327,11 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
         onClick={() => onNavigate(metric.target)}
       />)}
     </section>
+    {canVerifyVendors && <section className="admin-dashboard-approvals">
+      <Suspense fallback={<div className="loading" role="status"><span className="spinner"/>Loading provider applications…</div>}>
+        <AdminVendorVerification management={false} dashboard onNavigate={onNavigate}/>
+      </Suspense>
+    </section>}
     {canViewFinancials && <section className="panel dashboard-sales">
       <div className="dashboard-section-heading"><div><h3>Revenue</h3><p className="muted">Successful paid payments grouped by currency</p></div></div>
       {(data.revenue || []).length === 0
@@ -435,5 +443,6 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
         {hasAdminPermission(authSessionState?.user, 'notifications.view') && <button type="button" className="button secondary" onClick={() => onNavigate('notifications')}>View notifications</button>}
       </article>
     </section>
+    <DashboardTaskList endpoint="/admin/dashboard/tasks" />
   </div>;
 }

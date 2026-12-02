@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readSeedConfiguration, SeedConfigurationError } from '../scripts/seed.js';
+import { readSeedConfiguration, SeedConfigurationError } from '../../scripts/database/seed.js';
 
 const adminTestPassword = ['A', 'a', '1', 'x'.repeat(11)].join('');
 const sampleTestPassword = ['A', 'a', '1', 'x'.repeat(21)].join('');

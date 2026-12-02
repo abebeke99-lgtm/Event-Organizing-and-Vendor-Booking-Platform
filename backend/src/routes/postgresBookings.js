@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { normalizeDatabaseAdapter } from '../db.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { requirePermission } from '../middleware/rbac.js';
-import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
+import { requirePlatformRole, requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import { loadSystemSettings } from '../lib/systemSettings.js';
 import { mapBookingRecord } from '../lib/marketplace.js';
 import { mapDatabaseEvent } from '../lib/eventCatalog.js';
@@ -32,6 +32,7 @@ import {
 } from '../lib/complaintAttachments.js';
 import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
 import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
+import { createPostgresDashboardTasksRouter } from './postgresDashboardTasks.js';
 
 const activeBookingStatuses = ['requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'in_progress'];
 const reservedBookingStatuses = ['accepted', 'confirmed', 'in_progress'];
@@ -94,6 +95,7 @@ function vendorStatusLabel(status) {
     under_review: 'Under Review',
     quoted: 'Quoted',
     accepted: 'Accepted',
+    confirmed: 'Confirmed',
     rejected: 'Rejected',
     cancelled: 'Cancelled',
     completed: 'Completed',
@@ -140,6 +142,10 @@ function createPostgresPlatformRouter({ database, storage = null }) {
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   const router = Router();
+  router.use('/dashboard-tasks', requirePlatformRole('provider'), createPostgresDashboardTasksRouter({
+    database: normalizedDatabase,
+    resolveOwnerId: (req) => req.platformUser.id,
+  }));
 
   router.post('/events/:id/media', requirePlatformUser, eventImageUpload, asyncHandler(async (req, res) => {
     if (!canManageOwnEvent(req.platformUser)) {
@@ -668,7 +674,7 @@ function createPostgresPlatformRouter({ database, storage = null }) {
         requested: ['under_review', 'accepted', 'rejected'],
         under_review: ['quoted', 'accepted', 'rejected'],
         quoted: ['accepted', 'rejected'],
-        accepted: ['completed'],
+        confirmed: ['completed'],
       };
       const customerTransitions = {
         requested: ['cancelled'], under_review: ['cancelled'], quoted: ['cancelled'], accepted: ['cancelled'],
@@ -1084,6 +1090,19 @@ function createPostgresCustomerRouter({ database }) {
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   const router = Router();
+  const taskIdSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+  const customerTaskSchema = z.object({
+    title: z.string().trim().min(1).max(160),
+  }).strict();
+  const customerTaskStatusSchema = z.object({
+    status: z.enum(['open', 'completed']),
+  }).strict();
+  const requireCustomerRole = (req, res, next) => {
+    if (req.platformUser?.role !== 'customer') {
+      return res.status(403).json({ error: 'Customer access is required.' });
+    }
+    return next();
+  };
 
   router.get('/overview', requirePlatformUser, asyncHandler(async (req, res) => {
     const result = await database.query(
@@ -1137,15 +1156,28 @@ function createPostgresCustomerRouter({ database }) {
          JOIN bookings b ON b.id = p.booking_id
          JOIN events e ON e.id = b.event_id
          WHERE e.organizer_id = $1
+       ),
+       wishlist_summary AS (
+         SELECT
+           (SELECT COUNT(*) FROM favorites WHERE user_id = $1)
+           + (SELECT COUNT(*) FROM customer_service_favorites WHERE user_id = $1)
+             AS wishlist_count
+       ),
+       task_summary AS (
+         SELECT COUNT(*) FILTER (WHERE status = 'open')::int AS open_task_count
+         FROM customer_dashboard_tasks WHERE user_id = $1
        )
        SELECT booking_summary.*, event_summary.*, quotation_summary.*,
-              message_summary.*, notification_summary.*, payment_summary.*
+              message_summary.*, notification_summary.*, payment_summary.*,
+              wishlist_summary.*, task_summary.*
        FROM booking_summary
        CROSS JOIN event_summary
        CROSS JOIN quotation_summary
        CROSS JOIN message_summary
        CROSS JOIN notification_summary
-       CROSS JOIN payment_summary`,
+       CROSS JOIN payment_summary
+       CROSS JOIN wishlist_summary
+       CROSS JOIN task_summary`,
       [req.platformUser.id],
     );
     const row = result.rows[0];
@@ -1164,8 +1196,92 @@ function createPostgresCustomerRouter({ database }) {
         outstandingPayments: Number(row.outstanding_payments),
         paidPaymentCount: Number(row.paid_payment_count),
         totalPaidByCurrency: row.total_paid_by_currency,
+        wishlistCount: Number(row.wishlist_count),
+        openTasks: Number(row.open_task_count),
       },
     });
+  }));
+
+  router.get('/tasks', requirePlatformUser, requireCustomerRole, asyncHandler(async (req, res) => {
+    const result = await database.query(
+      `SELECT id, title, status, created_at, updated_at
+       FROM customer_dashboard_tasks
+       WHERE user_id = $1
+       ORDER BY created_at DESC, id DESC`,
+      [req.platformUser.id],
+    );
+    return res.json({
+      success: true,
+      data: result.rows.map((row) => ({
+        id: Number(row.id),
+        title: row.title,
+        status: row.status,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })),
+    });
+  }));
+
+  router.post('/tasks', requirePlatformUser, requireCustomerRole, asyncHandler(async (req, res) => {
+    const parsed = customerTaskSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Enter a task title up to 160 characters.' });
+    }
+    const result = await database.query(
+      `INSERT INTO customer_dashboard_tasks (user_id, title)
+       VALUES ($1, $2)
+       RETURNING id, title, status, created_at, updated_at`,
+      [req.platformUser.id, parsed.data.title],
+    );
+    const row = result.rows[0];
+    return res.status(201).json({
+      success: true,
+      data: {
+        id: Number(row.id),
+        title: row.title,
+        status: row.status,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      },
+    });
+  }));
+
+  router.patch('/tasks/:id', requirePlatformUser, requireCustomerRole, asyncHandler(async (req, res) => {
+    const id = taskIdSchema.safeParse(req.params.id);
+    const parsed = customerTaskStatusSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      return res.status(400).json({ error: 'Choose a valid task status.' });
+    }
+    const result = await database.query(
+      `UPDATE customer_dashboard_tasks
+       SET status = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2 AND user_id = $3
+       RETURNING id, title, status, created_at, updated_at`,
+      [parsed.data.status, id.data, req.platformUser.id],
+    );
+    const row = result.rows[0];
+    if (!row) return res.status(404).json({ error: 'Task not found.' });
+    return res.json({
+      success: true,
+      data: {
+        id: Number(row.id),
+        title: row.title,
+        status: row.status,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      },
+    });
+  }));
+
+  router.delete('/tasks/:id', requirePlatformUser, requireCustomerRole, asyncHandler(async (req, res) => {
+    const id = taskIdSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'A valid task ID is required.' });
+    const result = await database.query(
+      'DELETE FROM customer_dashboard_tasks WHERE id = $1 AND user_id = $2 RETURNING id',
+      [id.data, req.platformUser.id],
+    );
+    if (!result.rows[0]) return res.status(404).json({ error: 'Task not found.' });
+    return res.status(204).end();
   }));
 
   router.get('/events', requirePlatformUser, asyncHandler(async (req, res) => {
@@ -2375,7 +2491,7 @@ function createPostgresVendorRouter({ database }) {
     ));
     return res.json({ success: true, data: rows.map((row) => ({
       ...mapQuote(row),
-      status: vendorStatusLabel(row.status),
+      status: row.status === 'accepted' ? 'Awaiting payment' : vendorStatusLabel(row.status),
       customer: row.customer_name || 'Customer pending',
     })) });
   }));
@@ -2391,7 +2507,7 @@ function createPostgresVendorRouter({ database }) {
               u.full_name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
               (SELECT p.status FROM payments p WHERE p.booking_id = b.id ORDER BY p.created_at DESC LIMIT 1) AS payment_status
        FROM bookings b JOIN events e ON e.id = b.event_id JOIN users u ON u.id = e.organizer_id
-       WHERE b.vendor_id = $1 AND b.status IN ('accepted', 'completed')
+       WHERE b.vendor_id = $1 AND b.status IN ('accepted', 'confirmed')
        ORDER BY e.start_date DESC`,
       [vendor.id],
     ));

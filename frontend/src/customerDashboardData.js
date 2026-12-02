@@ -1,5 +1,5 @@
 const ENDPOINTS_BY_VIEW = {
-  overview: ['overview', 'vendors', 'services', 'bookings', 'events', 'messages', 'notifications'],
+  overview: ['overview', 'vendors', 'services', 'bookings', 'events', 'messages', 'notifications', 'tasks'],
   'browse-events': [],
   vendors: ['categories', 'favorites', 'events'],
   services: ['categories', 'favorites', 'events', 'saved-services'],

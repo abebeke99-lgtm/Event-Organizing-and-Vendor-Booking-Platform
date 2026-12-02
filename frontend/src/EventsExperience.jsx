@@ -281,13 +281,16 @@ export function EventDetailsPage({ eventId, user, api, onNavigate }) {
   </main>;
 }
 
-export function MyEventBookingsPage({ api, onNavigate }) {
+export function MyEventBookingsPage({ api, onNavigate, embedded = false, dashboardSummaryOnly = false }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const visibleBookings = dashboardSummaryOnly
+    ? bookings.filter((item) => ['confirmed', 'pending_payment'].includes(String(item.bookingStatus).toLowerCase()))
+    : bookings;
 
   async function loadBookings() {
     setLoading(true);
@@ -317,17 +320,18 @@ export function MyEventBookingsPage({ api, onNavigate }) {
     }
   }
 
-  return <main className="page-shell my-event-bookings">
-    <div className="section-header"><div><p className="eyebrow">CUSTOMER</p><h1>My Event Bookings</h1><p className="muted">Review ticket reservations and their payment status.</p></div><button className="button secondary" onClick={() => onNavigate('/events')}>Browse Events</button></div>
+  const Container = embedded ? 'section' : 'main';
+  return <Container className="page-shell my-event-bookings" aria-label={embedded ? 'My tickets' : undefined}>
+    <div className="section-header"><div><p className="eyebrow">CUSTOMER</p><h1>{embedded ? 'My tickets' : 'My Event Bookings'}</h1><p className="muted">Review ticket reservations and their payment status.</p></div>{!embedded && <button className="button secondary" onClick={() => onNavigate('/events')}>Browse Events</button>}</div>
     {error && <div className="alert error" role="alert">{error}<button className="button secondary small" onClick={loadBookings}>Retry</button></div>}
-    {loading ? <div className="loading" role="status"><span className="spinner" />Loading bookings…</div> : bookings.length === 0 ? <div className="empty panel"><strong>No event bookings yet</strong><span>When you reserve event tickets, they will appear here.</span><button className="button" onClick={() => onNavigate('/events')}>Discover events</button></div> : <div className="ticket-booking-list">
-      {bookings.map((item) => <article className="panel ticket-booking-item" key={item.id}>
+    {loading ? <div className="loading" role="status"><span className="spinner" />Loading bookings…</div> : visibleBookings.length === 0 ? <div className="empty panel"><strong>{dashboardSummaryOnly ? 'No confirmed or payment-due tickets yet' : 'No event bookings yet'}</strong><span>When you reserve event tickets, they will appear here.</span><button className="button" onClick={() => onNavigate('/events')}>Discover events</button></div> : <div className="ticket-booking-list">
+      {visibleBookings.map((item) => <article className="panel ticket-booking-item" key={item.id}>
         <div><span className="event-category">{item.ticketName}</span><h2>{item.eventTitle}</h2><p>{formatEventDate(item.startDate) || 'Date to be announced'} · {item.location || 'Location to be announced'}</p></div>
         <dl><div><dt>Reference</dt><dd>{item.reference}</dd></div><div><dt>Tickets</dt><dd>{item.quantity}</dd></div><div><dt>Total</dt><dd>{Number(item.totalAmount) === 0 ? 'ETB 0' : formatEventBudget(item.totalAmount)}</dd></div><div><dt>Payment</dt><dd>{Number(item.unitPrice) === 0 ? t('noPaymentRequired') : item.paymentStatus}</dd></div><div><dt>Booking</dt><dd>{item.bookingStatus.replaceAll('_', ' ')}</dd></div></dl>
         <div className="ticket-booking-actions"><button className="button secondary small" onClick={() => onNavigate(`/events/${item.eventId}`)}>Event details</button>{(item.bookingStatus === 'pending_payment' || Number(item.unitPrice) === 0 && item.bookingStatus === 'confirmed' && new Date(item.startDate).getTime() > Date.now()) && <button className="button danger small" disabled={busyId === item.id} onClick={() => cancelBooking(item.id)}>{busyId === item.id ? 'Cancelling…' : Number(item.unitPrice) === 0 ? t('cancelFreeRegistration') : 'Cancel reservation'}</button>}</div>
       </article>)}
     </div>}
-  </main>;
+  </Container>;
 }
 
 const emptyOrganizerEvent = {

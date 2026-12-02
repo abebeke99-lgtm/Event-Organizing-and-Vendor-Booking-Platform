@@ -144,10 +144,11 @@ async function execute(queryText, values = []) {
       created_at: '2026-10-30 10:00:00',
     }]];
   }
-  if (sql.startsWith('SELECT profile_photo, profile_photo_mime FROM users')) {
+  if (sql.startsWith('SELECT profile_photo, profile_photo_mime, profile_photo_object_key FROM users')) {
     return [[{
       profile_photo: profile.profile_photo,
       profile_photo_mime: profile.profile_photo_mime,
+      profile_photo_object_key: profile.profile_photo_object_key || null,
     }]];
   }
   if (sql.startsWith('SELECT id, full_name, phone FROM users')) {

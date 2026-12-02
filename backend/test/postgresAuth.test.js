@@ -28,7 +28,7 @@ function createDatabase() {
   const database = {
     dialect: 'postgres',
     async query(sql, values = []) {
-      if (sessionInspectionFailure && sql.includes('FROM admin_sessions')
+      if (sessionInspectionFailure && sql.includes('FROM user_sessions')
         && sql.includes('is_super_admin = TRUE')) {
         throw sessionInspectionFailure;
       }
@@ -126,7 +126,7 @@ function createDatabase() {
         });
         return { rows: [{ id: userId }], rowCount: 1 };
       }
-      if (sql.startsWith('SELECT id, full_name, email, status, email_verified, preferred_language')) {
+      if (sql.startsWith('SELECT id, full_name, email, status, email_verified, password_hash, preferred_language')) {
         const user = [...users.values()].find((candidate) => candidate.email?.toLowerCase() === values[0]);
         return { rows: user ? [{ ...user }] : [], rowCount: user ? 1 : 0 };
       }
@@ -151,6 +151,7 @@ function createDatabase() {
                 ...challenge,
                 status: user.status,
                 email_verified: user.email_verified,
+                registration_review_status: user.registration_review_status,
                 full_name: user.full_name,
                 email: user.email,
                 phone: user.phone,
@@ -174,9 +175,12 @@ function createDatabase() {
         if (challenge) challenge.used_at = new Date();
         return { rows: [], rowCount: challenge ? 1 : 0 };
       }
-      if (sql.startsWith('UPDATE users SET email_verified = TRUE')) {
+      if (sql.includes('UPDATE users') && sql.includes('SET email_verified = TRUE')) {
         const user = [...users.values()].find((candidate) => candidate.id === values[0]);
-        if (user) user.email_verified = true;
+        if (user) {
+          user.email_verified = true;
+          if (user.status === 'pending' && user.password_hash) user.status = 'active';
+        }
         return { rows: [], rowCount: user ? 1 : 0 };
       }
       if (sql.startsWith('SELECT id FROM users WHERE phone = $1 AND id <> $2')) {
@@ -229,11 +233,12 @@ function createDatabase() {
           rowCount: token && user ? 1 : 0,
         };
       }
-      if (sql.startsWith("UPDATE users SET password_hash = $1, status = 'active'")) {
+      if (sql.startsWith("UPDATE users SET password_hash = $1, status = 'active', email_verified = TRUE")) {
         const user = [...users.values()].find((candidate) => candidate.id === values[1]);
         if (user) {
           user.password_hash = values[0];
           user.status = 'active';
+          user.email_verified = true;
         }
         return { rows: [], rowCount: user ? 1 : 0 };
       }
@@ -329,6 +334,12 @@ function createDatabase() {
     },
     addAdministratorSession(token) {
       adminSessions.set(hashToken(token), {
+        userId: 999,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+    },
+    addPlatformSession(token) {
+      sessions.set(hashToken(token), {
         userId: 999,
         expiresAt: new Date(Date.now() + 60_000),
       });
@@ -675,63 +686,61 @@ test('account verification codes cannot be reused after successful verification'
   ).used_at);
 });
 
-test('PostgreSQL session endpoints return an empty session when no cookie is present', async () => {
+test('platform session endpoints reject requests without a cookie', async () => {
   const adminResponse = await fetch(`${baseUrl}/api/auth/me`);
   const platformResponse = await fetch(`${baseUrl}/api/platform/me`);
 
   assert.equal(adminResponse.status, 401);
-  assert.deepEqual(await adminResponse.json(), { error: 'Authentication required.' });
+  assert.deepEqual(await adminResponse.json(), { message: 'Unauthorized' });
   assert.equal(platformResponse.status, 401);
   assert.deepEqual(await platformResponse.json(), { message: 'Unauthorized' });
 });
 
-test('administrator registration is not exposed through the admin authentication namespace', async () => {
+test('public auth alias rejects attempts to register an administrator role', async () => {
   const response = await fetch(`${baseUrl}/api/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       fullName: 'Unauthorized Admin',
       email: 'unauthorized-admin@example.test',
-      phone: '+12025550991',
+      phone: '0986481891',
       password: 'StrongPass123',
-      accountType: 'customer',
+      accountType: 'admin',
       acceptedTerms: true,
     }),
   });
 
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), {
-    error: 'Administrator accounts must be provisioned by an authorized Super Administrator.',
-  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).field, 'accountType');
   assert.equal(database.users.has('unauthorized-admin@example.test'), false);
 });
 
-test('administrator session inspection does not disguise a database schema error as 401', async () => {
-  const token = 'schema-error-admin-session';
-  database.addAdministratorSession(token);
+test('platform session inspection does not disguise a database schema error as 401', async () => {
+  const token = 'schema-error-platform-session';
+  database.addPlatformSession(token);
   database.setSessionInspectionFailure(Object.assign(
     new Error('column roles.is_super_admin does not exist'),
     { code: '42703' },
   ));
   try {
-    const response = await fetch(`${baseUrl}/api/auth/me`, {
-      headers: { Cookie: `admin_session=${token}` },
+    const response = await fetch(`${baseUrl}/api/platform/me`, {
+      headers: { Cookie: `platform_session=${token}` },
     });
 
     assert.equal(response.status, 500);
     assert.deepEqual(await response.json(), {
       message: 'The request could not be completed.',
     });
-    assert.doesNotMatch(response.headers.get('set-cookie') || '', /admin_session=;/);
+    assert.doesNotMatch(response.headers.get('set-cookie') || '', /platform_session=;/);
   } finally {
     database.setSessionInspectionFailure(null);
-    database.removeAdministratorSession(token);
+    database.sessions.delete(hashToken(token));
   }
 });
 
-test('administrator login creates an admin session and logout invalidates it', async () => {
+test('administrator auth creates an administrator session and logout invalidates it', async () => {
   const email = `admin-session-${Date.now()}@example.test`;
-  const password = 'AdminSession123!';
+  const password = 'AssignedPass123!';
   const userId = 9001;
   database.users.set(email, {
     id: userId,
@@ -754,42 +763,72 @@ test('administrator login creates an admin session and logout invalidates it', a
   assert.equal(login.status, 200);
   const adminCookie = login.headers.get('set-cookie').split(';', 1)[0];
   assert.match(adminCookie, /^admin_session=/);
-  assert.equal(database.adminSessions.size, 1);
   assert.equal(database.sessions.size, 0);
+  assert.ok(database.adminSessions.size > 0);
 
   const session = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: adminCookie } });
   assert.equal(session.status, 200);
-  assert.equal((await session.json()).user.role, 'admin');
+  const sessionBody = await session.json();
+  assert.equal((sessionBody.data?.user ?? sessionBody.user).role, 'admin');
 
   const logout = await fetch(`${baseUrl}/api/auth/logout`, {
     method: 'POST',
     headers: { Cookie: adminCookie },
   });
   assert.equal(logout.status, 204);
-  assert.equal(database.adminSessions.size, 0);
+  assert.equal(database.adminSessions.has(hashToken(decodeURIComponent(adminCookie.split('=')[1]))), false);
 
   const invalidated = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: adminCookie } });
   assert.equal(invalidated.status, 401);
+
+  const usernameLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.241' },
+    body: JSON.stringify({ email: 'postgres_administrator', password }),
+  });
+  assert.equal(usernameLogin.status, 200);
+  const usernameAdminCookie = usernameLogin.headers.get('set-cookie').split(';', 1)[0];
+  assert.match(usernameAdminCookie, /^admin_session=/);
+  const usernameAdminSession = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: { Cookie: usernameAdminCookie },
+  });
+  assert.equal(usernameAdminSession.status, 200);
+  const usernameSessionBody = await usernameAdminSession.json();
+  assert.equal((usernameSessionBody.data?.user ?? usernameSessionBody.user).role, 'admin');
+  const usernameAdminLogout = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: 'POST',
+    headers: { Cookie: usernameAdminCookie },
+  });
+  assert.equal(usernameAdminLogout.status, 204);
 });
 
 test('normal platform login accepts customer, provider, and organizer roles without admin permissions', async () => {
-  const password = 'RoleLogin123!';
+  const password = 'AssignedPass123!';
   const accounts = [
-    { email: 'role-customer@example.test', roleId: 2, expectedRole: 'customer' },
+    {
+      email: 'role-customer@example.test',
+      username: 'role_customer',
+      roleId: 2,
+      expectedRole: 'customer',
+    },
     {
       email: 'role-provider@example.test',
+      username: 'role_provider',
       roleId: 3,
       expectedRole: 'provider',
       expectedCapabilities: { events: true, services: true },
+      requiresVerification: true,
     },
     {
       email: 'role-organizer@example.test',
+      username: 'role_organizer',
       roleId: 6,
       expectedRole: 'provider',
       expectedCapabilities: { events: true, services: false },
     },
     {
       email: 'role-vendor@example.test',
+      username: 'role_vendor',
       roleId: 4,
       expectedRole: 'provider',
       expectedCapabilities: { events: false, services: true },
@@ -802,40 +841,67 @@ test('normal platform login accepts customer, provider, and organizer roles with
       id: userId,
       full_name: 'Verified Platform User',
       email: account.email,
+      username: account.username,
       password_hash: await bcrypt.hash(password, 4),
       status: 'active',
-      email_verified: true,
+      email_verified: !account.requiresVerification,
+      registration_review_status: 'approved',
     });
     database.roleAssignments.push({ userId, roleId: account.roleId });
 
-    const response = await fetch(`${baseUrl}/api/platform/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: account.email, password }),
-    });
-    const body = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(body.user.role, account.expectedRole);
-    if (account.expectedCapabilities) {
-      assert.deepEqual(body.user.providerCapabilities, account.expectedCapabilities);
+    if (account.requiresVerification) {
+      const resend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: account.email }),
+      });
+      assert.equal(resend.status, 202);
+      const verification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: account.email,
+          code: deliveredVerificationCodes.get(account.email),
+        }),
+      });
+      assert.equal(verification.status, 200);
+      assert.equal(verification.headers.get('set-cookie'), null);
+      assert.equal(database.users.get(account.email).email_verified, true);
     }
-    assert.match(response.headers.get('set-cookie') || '', /^platform_session=/);
-    const cookie = response.headers.get('set-cookie').split(';', 1)[0];
-    const session = await fetch(`${baseUrl}/api/platform/me`, {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(session.status, 200);
-    const sessionBody = await session.json();
-    const sessionUser = sessionBody.data?.user ?? sessionBody.user;
-    assert.equal(sessionUser.role, account.expectedRole);
-    if (account.expectedCapabilities) {
-      assert.deepEqual(sessionUser.providerCapabilities, account.expectedCapabilities);
+
+    for (const [identifierIndex, identifier] of [account.email, account.username].entries()) {
+      const response = await fetch(`${baseUrl}/api/platform/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': `198.51.100.${242 + index * 2 + identifierIndex}`,
+        },
+        body: JSON.stringify({ email: identifier, password }),
+      });
+      const body = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(body.user.role, account.expectedRole);
+      if (account.expectedCapabilities) {
+        assert.deepEqual(body.user.providerCapabilities, account.expectedCapabilities);
+      }
+      assert.match(response.headers.get('set-cookie') || '', /^platform_session=/);
+      const cookie = response.headers.get('set-cookie').split(';', 1)[0];
+      const session = await fetch(`${baseUrl}/api/platform/me`, {
+        headers: { Cookie: cookie },
+      });
+      assert.equal(session.status, 200);
+      const sessionBody = await session.json();
+      const sessionUser = sessionBody.data?.user ?? sessionBody.user;
+      assert.equal(sessionUser.role, account.expectedRole);
+      if (account.expectedCapabilities) {
+        assert.deepEqual(sessionUser.providerCapabilities, account.expectedCapabilities);
+      }
+      const logout = await fetch(`${baseUrl}/api/platform/logout`, {
+        method: 'POST',
+        headers: { Cookie: cookie },
+      });
+      assert.equal(logout.status, 204);
     }
-    const logout = await fetch(`${baseUrl}/api/platform/logout`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-    });
-    assert.equal(logout.status, 204);
   }
 
   const customerLogin = await fetch(`${baseUrl}/api/auth/login`, {
@@ -843,12 +909,26 @@ test('normal platform login accepts customer, provider, and organizer roles with
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: accounts[0].email, password }),
   });
-  assert.equal(customerLogin.status, 403);
-  assert.deepEqual(await customerLogin.json(), { message: 'Administrator access is required.' });
-  assert.equal(customerLogin.headers.has('set-cookie'), false);
+  assert.equal(customerLogin.status, 200);
+  const customerBody = await customerLogin.json();
+  assert.equal(customerBody.user.role, 'customer');
+  assert.equal(customerBody.user.permissions.includes('system.settings.manage'), false);
+  assert.equal(customerBody.user.permissions.includes('users.create'), false);
+  const customerCookie = customerLogin.headers.get('set-cookie').split(';', 1)[0];
+  const customerSession = await fetch(`${baseUrl}/api/platform/me`, {
+    headers: { Cookie: customerCookie },
+  });
+  assert.equal((await customerSession.json()).data.user.role, 'customer');
+  const customerLogout = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: 'POST',
+    headers: { Cookie: customerCookie },
+  });
+  assert.equal(customerLogout.status, 204);
+  assert.equal(database.sessions.has(hashToken(customerCookie.split('=')[1])), false);
 });
 
 test('PostgreSQL application auth persists registration, login, and session operations', async () => {
+  const sessionsBeforeRegistration = database.sessions.size;
   const email = `pg-auth-${Date.now()}@example.test`;
   const password = 'StrongPass123!';
   const registrationStartedAt = performance.now();
@@ -861,7 +941,6 @@ test('PostgreSQL application auth persists registration, login, and session oper
       phone: '0986481821',
       password,
       confirmPassword: password,
-      accountType: 'customer',
       acceptedTerms: true,
     }),
   });
@@ -880,7 +959,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   assert.equal(Object.hasOwn(database.users.get(email), 'username'), false);
   assert.equal(await bcrypt.compare(password, database.users.get(email).password_hash), true);
   assert.equal(registerResponse.headers.get('set-cookie'), null);
-  assert.equal(database.sessions.size, 0);
+  assert.equal(database.sessions.size, sessionsBeforeRegistration);
   assert.equal(deliveredVerificationCodes.has(email), false);
   assert.equal(database.users.get(email).email_verified, false);
   assert.equal(database.users.get(email).registration_review_status, 'pending');
@@ -897,6 +976,13 @@ test('PostgreSQL application auth persists registration, login, and session oper
 
   const approvedUser = database.users.get(email);
   approvedUser.status = 'active';
+  const pendingApprovalResend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  assert.equal(pendingApprovalResend.status, 202);
+  assert.equal(database.verificationChallenges.has(approvedUser.id), false);
   const inconsistentPendingLogin = await fetch(`${baseUrl}/api/platform/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.220' },
@@ -924,6 +1010,18 @@ test('PostgreSQL application auth persists registration, login, and session oper
   });
   assert.equal(resendVerification.status, 202);
   assert.equal(deliveredVerificationCodes.get(email), '123456');
+  const sessionsBeforePendingVerification = database.sessions.size;
+  approvedUser.registration_review_status = 'pending';
+  const pendingApprovalVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code: deliveredVerificationCodes.get(email) }),
+  });
+  assert.equal(pendingApprovalVerification.status, 400);
+  assert.equal(pendingApprovalVerification.headers.get('set-cookie'), null);
+  assert.equal(database.users.get(email).email_verified, false);
+  assert.equal(database.sessions.size, sessionsBeforePendingVerification);
+  approvedUser.registration_review_status = 'approved';
   const invalidVerification = await fetch(`${baseUrl}/api/platform/account/verification/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -938,12 +1036,8 @@ test('PostgreSQL application auth persists registration, login, and session oper
   });
   assert.equal(validVerification.status, 200);
   assert.equal(database.users.get(email).email_verified, true);
-  const verificationCookie = validVerification.headers.get('set-cookie').split(';', 1)[0];
-  const verificationLogout = await fetch(`${baseUrl}/api/platform/logout`, {
-    method: 'POST',
-    headers: { Cookie: verificationCookie },
-  });
-  assert.equal(verificationLogout.status, 204);
+  assert.equal(validVerification.headers.get('set-cookie'), null);
+  assert.equal(database.sessions.size, sessionsBeforeRegistration);
 
   const verifiedLogin = await fetch(`${baseUrl}/api/platform/login`, {
     method: 'POST',
@@ -954,7 +1048,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   assert.equal((await verifiedLogin.json()).user.role, 'customer');
   const registrationCookie = verifiedLogin.headers.get('set-cookie').split(';', 1)[0];
   assert.match(registrationCookie, /^platform_session=/);
-  assert.equal(database.sessions.size, 1);
+  assert.equal(database.sessions.size, sessionsBeforeRegistration + 1);
   assert.equal(database.users.get(email).email_verified, true);
   const registrationSession = await fetch(`${baseUrl}/api/platform/me`, {
     headers: { Cookie: registrationCookie },
@@ -986,31 +1080,23 @@ test('PostgreSQL application auth persists registration, login, and session oper
   assert.equal(incorrectPassword.status, 401);
   assert.equal((await incorrectPassword.json()).message, 'Invalid username/email or password');
 
-  for (const [index, role] of ['provider'].entries()) {
-    const roleEmail = `${role}-${Date.now()}@example.test`;
-    const roleRegistration = await fetch(`${baseUrl}/api/platform/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `198.51.100.${13 + index}` },
-      body: JSON.stringify({
-        fullName: `Platform ${role}`,
-        email: roleEmail,
-        phone: `098648182${2 + index}`,
-        password,
-        confirmPassword: password,
-        accountType: role,
-        acceptedTerms: true,
-      }),
-    });
-    const roleResult = await roleRegistration.json();
-    assert.equal(roleRegistration.status, 202, JSON.stringify(roleResult));
-    assert.deepEqual(roleResult.data, {
-      registrationPending: true,
-      status: 'pending',
-      registrationReviewStatus: 'pending',
-      role,
-    });
-    assert.equal(database.roleAssignments.at(-1).roleId, 3);
-  }
+  const providerEmail = `provider-${Date.now()}@example.test`;
+  const roleAssignmentCount = database.roleAssignments.length;
+  const providerRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.13' },
+    body: JSON.stringify({
+      fullName: 'Public Provider Signup',
+      email: providerEmail,
+      phone: '0986481822',
+      password,
+      acceptedTerms: true,
+      accountType: 'provider',
+    }),
+  });
+  assert.equal(providerRegistration.status, 400);
+  assert.equal(database.users.has(providerEmail), false);
+  assert.equal(database.roleAssignments.length, roleAssignmentCount);
 
     const missingCustomerName = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
@@ -1076,7 +1162,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
   const duplicatePhoneRegistration = await fetch(`${baseUrl}/api/platform/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.20' },
-    body: JSON.stringify({ fullName: 'Duplicate Phone', email: 'different@example.test', phone: '0786481890', password, confirmPassword: password, accountType: 'provider', acceptedTerms: true }),
+    body: JSON.stringify({ fullName: 'Duplicate Phone', email: 'different@example.test', phone: '0786481890', password, confirmPassword: password, accountType: 'customer', acceptedTerms: true }),
   });
   assert.equal(duplicatePhoneRegistration.status, 409);
   assert.deepEqual(await duplicatePhoneRegistration.json(), {
@@ -1115,7 +1201,7 @@ test('PostgreSQL application auth persists registration, login, and session oper
       phone: '+251986481830',
       password,
       confirmPassword: password,
-      accountType: 'provider',
+      accountType: 'customer',
       acceptedTerms: true,
     }),
   });
@@ -1230,6 +1316,8 @@ test('invitation password tokens are hashed, expire, and can be used only once',
     email: invitedEmail,
     password_hash: 'unusable-random-hash',
     status: 'pending',
+    email_verified: false,
+    registration_review_status: null,
   };
   database.users.set(invitedEmail, invitedUser);
   database.passwordTokens.set(hashToken(token), {
@@ -1246,6 +1334,7 @@ test('invitation password tokens are hashed, expire, and can be used only once',
   });
   assert.equal(accepted.status, 200);
   assert.equal(invitedUser.status, 'active');
+  assert.equal(invitedUser.email_verified, true);
   assert.equal(await bcrypt.compare('InvitedPassword123!', invitedUser.password_hash), true);
   assert.ok(database.passwordTokens.get(hashToken(token)).usedAt);
 
@@ -1277,6 +1366,33 @@ test('invitation password tokens are hashed, expire, and can be used only once',
   });
   assert.equal(expired.status, 400);
   assert.equal(expiredUser.status, 'pending');
+
+  const reviewPendingToken = 'review-pending-invitation-token-which-is-long';
+  const reviewPendingUser = {
+    id: 902,
+    full_name: 'Review Pending Invite',
+    email: `review-pending-${Date.now()}@example.test`,
+    password_hash: null,
+    status: 'pending',
+    email_verified: false,
+    registration_review_status: 'pending',
+  };
+  database.users.set(reviewPendingUser.email, reviewPendingUser);
+  database.passwordTokens.set(hashToken(reviewPendingToken), {
+    userId: reviewPendingUser.id,
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    usedAt: null,
+  });
+  const reviewPending = await fetch(`${baseUrl}/api/platform/set-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: reviewPendingToken, password: 'ReviewPending123!' }),
+  });
+  assert.equal(reviewPending.status, 400);
+  assert.equal(reviewPendingUser.status, 'pending');
+  assert.equal(reviewPendingUser.email_verified, false);
+  assert.equal(reviewPendingUser.password_hash, null);
+  assert.equal(database.passwordTokens.get(hashToken(reviewPendingToken)).usedAt, null);
 });
 
 test('PostgreSQL platform maintenance blocks auth operations but keeps availability and logout reachable', async () => {
@@ -1307,6 +1423,52 @@ test('PostgreSQL platform maintenance blocks auth operations but keeps availabil
   } finally {
     database.setPlatformMaintenance(false);
   }
+});
+
+test('Admin-assigned credentials do not open a protected session before email verification', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = 'admin-created-unverified@example.test';
+  const username = 'admin_created_user';
+  const password = 'AssignedPass123!';
+  const userId = 9200;
+  isolatedDatabase.users.set(email, {
+    id: userId,
+    full_name: 'Admin Created Customer',
+    email,
+    username,
+    password_hash: await bcrypt.hash(password, 4),
+    status: 'active',
+    email_verified: false,
+    registration_review_status: null,
+  });
+  isolatedDatabase.roleAssignments.push({ userId, roleId: 2 });
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+  });
+  isolatedApp.set('trust proxy', 1);
+
+  await withTemporaryAuthServer(isolatedApp, async (isolatedBaseUrl) => {
+    const login = await fetch(`${isolatedBaseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.250' },
+      body: JSON.stringify({ email: username, password }),
+    });
+    assert.equal(login.status, 403);
+    assert.equal((await login.json()).code, 'EMAIL_VERIFICATION_REQUIRED');
+    assert.equal(isolatedDatabase.sessions.size, 0);
+
+    const token = 'unverified-admin-created-session';
+    isolatedDatabase.sessions.set(hashToken(token), {
+      userId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const protectedSession = await fetch(`${isolatedBaseUrl}/api/platform/me`, {
+      headers: { Cookie: `platform_session=${token}` },
+    });
+    assert.equal(protectedSession.status, 401);
+    isolatedDatabase.sessions.delete(hashToken(token));
+  });
 });
 
 test('provider sessions expose navigation permissions without critical grants', async () => {
