@@ -78,11 +78,28 @@ test('create-account and invitation-management messages are localized in English
     'adminUserCreated',
     'adminUserInviteEmailFailed',
     'adminUserResendInvitation',
+    'adminUserResendEmailGeneric',
+    'adminUserResendVerificationFailed',
+    'adminUserResendRateLimited',
+    'adminUserVerificationUnavailable',
+    'adminUserEmailVerified',
+    'adminUserEmailUnverified',
     'adminUserStatusInvited',
   ]) {
     assert.ok(translate(key, 'en'));
     assert.ok(translate(key, 'am'));
   }
+});
+
+test('user table shows verification state and a resend action only for unverified accounts', () => {
+  assert.match(componentSource, /user\.email_verified === false && React\.createElement\('button'/);
+  assert.match(componentSource, /onClick: \(\) => onResendVerification\(user\)/);
+  assert.match(componentSource, /translate\('adminUserEmailUnverified'\)/);
+  assert.match(componentSource, /translate\('adminUserEmailVerified'\)/);
+  assert.match(componentSource, /translate\('adminUserEmailVerification'\)/);
+  assert.match(componentSource, /onResendVerification: resendInvitation/);
+  assert.match(componentSource, /autoComplete: 'new-password'/);
+  assert.match(componentSource, /autoComplete: 'off'/);
 });
 
 test('verification-pending accounts can be filtered separately from active and deactivated accounts', () => {

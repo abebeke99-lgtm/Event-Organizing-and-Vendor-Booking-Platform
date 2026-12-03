@@ -50,6 +50,7 @@ import {
   authenticateAdministrator,
   authenticatePlatformUser,
   dashboardPathForRole,
+  postLoginRedirectForRole,
   mainRoleForRole,
   getAdministratorSessionExpiredRedirect,
 } from './adminAuthentication.js';
@@ -545,10 +546,11 @@ function oauthNoticeFromPath(path, language) {
     invalid_identity: 'oauthIdentityInvalid',
     email_verification_required: 'oauthVerifiedEmailRequired',
     account_conflict: 'oauthAccountConflict',
+    admin_login_required: 'oauthAdminLoginRequired',
     registration_disabled: 'oauthRegistrationDisabled',
     provider_unavailable: 'oauthProviderUnavailable',
     admin_account_not_found: 'oauthAdminAccountNotFound',
-    frontend_unavailable: 'oauthProviderUnavailable',
+    frontend_unavailable: 'oauthFrontendUnavailable',
     session_expired: 'oauthSessionExpired',
     account_unavailable: 'oauthAccountUnavailable',
   };
@@ -4046,16 +4048,63 @@ function LoginPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState('');
+  const [verificationNotice, setVerificationNotice] = useState('');
   const [accountNotFound, setAccountNotFound] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const registrationSucceeded = queryParams.get('registered') === '1';
   const passwordResetSucceeded = queryParams.get('passwordReset') === '1';
+  const emailVerificationSucceeded = queryParams.get('emailVerified') === '1';
   const sessionExpired = queryParams.get('sessionExpired') === '1';
   const [loginSuccessful, setLoginSuccessful] = useState(false);
   const [loginRole, setLoginRole] = useState('');
   const [loginContinuation, setLoginContinuation] = useState('');
+  const [oauthAvailability, setOAuthAvailability] = useState({ status: 'loading', providers: [] });
+  const [oauthAvailabilityAttempt, setOAuthAvailabilityAttempt] = useState(0);
   const isPendingApproval = errorCode === 'REGISTRATION_PENDING_APPROVAL';
   const isEmailVerificationRequired = errorCode === 'EMAIL_VERIFICATION_REQUIRED';
+  useEffect(() => {
+    if (!showSocialLogin) return undefined;
+    const controller = new AbortController();
+    setOAuthAvailability({ status: 'loading', providers: [] });
+    api('/platform/oauth/providers', { signal: controller.signal })
+      .then((response) => {
+        const providers = getConfiguredOAuthProviders(response);
+        setOAuthAvailability({
+          status: providers.length ? 'available' : 'unconfigured',
+          providers,
+        });
+      })
+      .catch((issue) => {
+        if (issue?.name === 'AbortError') return;
+        const status = issue?.code === 'INVALID_OAUTH_PROVIDER_RESPONSE'
+          ? 'invalid'
+          : issue?.response ? 'discovery_failed' : 'unreachable';
+        setOAuthAvailability({ status, providers: [] });
+      });
+    return () => controller.abort();
+  }, [showSocialLogin, oauthAvailabilityAttempt]);
+  async function resendVerificationEmail() {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError(t('validEmailRequired'));
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setVerificationNotice('');
+    try {
+      await api('/platform/account/verification/resend', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      setVerificationNotice(t('emailVerificationResent'));
+    } catch (issue) {
+      setError(issue.status === 429
+        ? t('emailVerificationRateLimited')
+        : translateText(issue.message || t('emailVerificationResendError'), language));
+    } finally {
+      setBusy(false);
+    }
+  }
   useEffect(() => {
     if (!loginSuccessful) return;
     const notification = document.createElement('div');
@@ -4106,6 +4155,7 @@ function LoginPage({
     setBusy(true);
     setError('');
     setErrorCode('');
+    setVerificationNotice('');
     setAccountNotFound(false);
     try {
       if (pendingLink && onOAuthLink) await onOAuthLink(email, password);
@@ -4143,6 +4193,7 @@ function LoginPage({
       && <div className={`alert ${queryParams.get('oauth') === 'link_required' ? 'error' : 'success'}`} role={queryParams.get('oauth') === 'link_required' ? 'alert' : 'status'}>{oauthNotice}</div>}
     {registrationSucceeded && <div className="alert success" role="status">{t('registrationSuccess')}</div>}
     {passwordResetSucceeded && <div className="alert success" role="status">{t('passwordResetLoginSuccess')}</div>}
+    {emailVerificationSucceeded && <div className="alert success" role="status">{t('emailVerificationVerified')}</div>}
     {sessionExpired && <div className="alert error" role="alert">{t('runtimeSessionExpired')}</div>}
     {pendingLink && <p className="oauth-link-note">{t(administrator ? 'oauthAdminLinkPasswordNote' : 'oauthAccountLinkPasswordNote')}</p>}
     {error && <div
@@ -4152,11 +4203,20 @@ function LoginPage({
     >{isPendingApproval && <strong>{t('registrationAccountStatus')}: {t('pendingVerificationStatus')}</strong>}
       {isPendingApproval
         ? t('pendingApprovalLoginMessage')
-        : translateText(error, language)}{accountNotFound
+        : isEmailVerificationRequired
+          ? t('emailVerificationLoginRequired')
+          : translateText(error, language)}{accountNotFound
       && <> <a className="text-link" href="/register" onClick={(event) => {
         event.preventDefault();
         navigateBrowserPath('/register');
       }}>{t('createAccountAction')}</a></>}</div>}
+    {isEmailVerificationRequired && <button
+      type="button"
+      className="text-link"
+      disabled={busy}
+      onClick={() => void resendVerificationEmail()}
+    >{busy ? t('emailVerificationResending') : t('emailVerificationResend')}</button>}
+    {verificationNotice && <div className="alert success" role="status">{verificationNotice}</div>}
     <form className="login-form" noValidate onSubmit={submit}>
       <label className="auth-field" htmlFor="login-email">
         <span>{t('emailAddress')}</span>
@@ -4198,11 +4258,22 @@ function LoginPage({
           <X size={16} aria-hidden="true" />
         </button>
       </div>}
-      <OAuthButtons
+      {oauthAvailability.status === 'available' && <OAuthButtons
+        allowedProviders={oauthAvailability.providers}
         intent={administrator ? 'admin-login' : 'login'}
         labelMode={administrator ? 'provider' : 'continue'}
         rememberMe={rememberMe}
-      />
+      />}
+      {oauthAvailability.status === 'loading' && <p className="oauth-status-note" role="status">{t('oauthCheckingAvailability')}</p>}
+      {oauthAvailability.status === 'unconfigured' && <p className="oauth-status-note" role="status">{t('oauthNotConfigured')}</p>}
+      {['invalid', 'discovery_failed', 'unreachable'].includes(oauthAvailability.status) && <div className="alert warning oauth-status-note" role="status">
+        <span>{t(oauthAvailability.status === 'invalid'
+          ? 'oauthProviderResponseInvalid'
+          : oauthAvailability.status === 'discovery_failed'
+            ? 'oauthDiscoveryFailed'
+            : 'oauthServiceUnreachable')}</span>
+        <button type="button" className="text-link" onClick={() => setOAuthAvailabilityAttempt((attempt) => attempt + 1)}>{t('oauthRetry')}</button>
+      </div>}
     </>}
     {!administrator && <div className="login-account-links">
       <span>{t('noAccount')}</span>
@@ -4219,11 +4290,56 @@ function LoginPage({
 function EmailVerificationPage({ onNavigate = navigateBrowserPath }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
-  const [email, setEmail] = useState(() => new URLSearchParams(window.location.search).get('email') || '');
+  const searchParams = new URLSearchParams(window.location.search);
+  const hashParams = new URLSearchParams(window.location.hash.slice(1));
+  const [email, setEmail] = useState(() => searchParams.get('email') || '');
+  const verificationToken = useRef(hashParams.get('token') || '');
+  const linkVerificationStarted = useRef(false);
+  const redirectTimer = useRef(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [verified, setVerified] = useState(false);
+
+  function finishVerification(verifiedEmail) {
+    setVerified(true);
+    setError('');
+    setNotice(t('emailVerificationVerified'));
+    redirectTimer.current = setTimeout(() => {
+      onNavigate(`/login?emailVerified=1&email=${encodeURIComponent(verifiedEmail)}`);
+    }, 1400);
+  }
+
+  useEffect(() => () => clearTimeout(redirectTimer.current), []);
+
+  useEffect(() => {
+    if (!verificationToken.current) return;
+    const currentUrl = new URL(window.location.href);
+    currentUrl.hash = '';
+    window.history.replaceState(window.history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+  }, []);
+
+  async function verifyLink() {
+    if (!verificationToken.current || linkVerificationStarted.current || busy) return;
+    linkVerificationStarted.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await api('/platform/account/verification/verify-link', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim(), token: verificationToken.current }),
+      });
+      finishVerification(email.trim());
+    } catch (issue) {
+      linkVerificationStarted.current = false;
+      setError(issue.status === 400
+        ? t('emailVerificationLinkInvalid')
+        : translateText(issue.message || t('emailVerificationLinkInvalid'), language));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function resendCode() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -4240,7 +4356,9 @@ function EmailVerificationPage({ onNavigate = navigateBrowserPath }) {
       });
       setNotice(t('emailVerificationResent'));
     } catch (issue) {
-      setError(translateText(issue.message || t('emailVerificationResendError'), language));
+      setError(issue.status === 429
+        ? t('emailVerificationRateLimited')
+        : translateText(issue.message || t('emailVerificationResendError'), language));
     } finally {
       setBusy(false);
     }
@@ -4264,8 +4382,7 @@ function EmailVerificationPage({ onNavigate = navigateBrowserPath }) {
         method: 'POST',
         body: JSON.stringify({ email: email.trim(), code }),
       });
-      setNotice(t('emailVerificationSent'));
-      onNavigate(`/login?email=${encodeURIComponent(email.trim())}`);
+      finishVerification(email.trim());
     } catch (issue) {
       setError(translateText(issue.message || t('emailVerificationInvalid'), language));
     } finally {
@@ -4281,7 +4398,8 @@ function EmailVerificationPage({ onNavigate = navigateBrowserPath }) {
       </header>
       {error && <p className="alert error" role="alert">{error}</p>}
       {notice && <p className="alert success" role="status">{notice}</p>}
-      <form className="login-form" noValidate onSubmit={verifyCode}>
+      {verificationToken.current && !verified && <button className="button login-button" type="button" disabled={busy} onClick={() => void verifyLink()}>{busy ? t('emailVerificationProcessing') : t('emailVerificationConfirm')}</button>}
+      {!verificationToken.current && !verified && <form className="login-form" noValidate onSubmit={verifyCode}>
         <label className="auth-field" htmlFor="verification-email">
           <span>{t('emailAddress')}</span>
           <input id="verification-email" name="email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
@@ -4291,8 +4409,8 @@ function EmailVerificationPage({ onNavigate = navigateBrowserPath }) {
           <input id="verification-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
         </label>
         <button className="button login-button" type="submit" disabled={busy}>{busy ? t('emailVerificationChecking') : t('emailVerificationConfirm')}</button>
-      </form>
-      <button className="text-link" type="button" disabled={busy} onClick={() => void resendCode()}>{busy ? t('emailVerificationResending') : t('emailVerificationResend')}</button>
+      </form>}
+      {!verified && <button className="text-link" type="button" disabled={busy} onClick={() => void resendCode()}>{busy ? t('emailVerificationResending') : t('emailVerificationResend')}</button>}
       <div className="auth-home-footer"><AuthHomeLink /></div>
     </AuthCard>
   </AuthLayout>;
@@ -4526,7 +4644,7 @@ function RegisterPage({
           onChange={(event) => updateFormField('password', event.target.value)}
           onBlur={() => validateField('password')}
         />
-        <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">{t('registrationPasswordRequirements')}</p>
+        <p className="mt-2 text-xs text-gray-600 dark:text-gray-300" data-testid="password-requirements">{t('registrationPasswordRequirements')}</p>
       </FormField>
       <div className="registration-terms sm:col-span-2">
         <label htmlFor="registration-terms" className="flex min-h-11 items-start gap-3 text-sm leading-6 text-slate-700 dark:text-slate-200">
@@ -4776,7 +4894,7 @@ function ForgotPasswordPage({ onSubmit, onVerify, onReset }) {
         <div className="registration-password-field">
           <label className="field" htmlFor="reset-new-password"><span>{t('newPassword')}</span><div className="password-input-wrap"><input id="reset-new-password" name="reset-new-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength="8" maxLength="128" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={Boolean(validationAttempted && !passwordRequirements.every(Boolean))} /><button className="password-visibility" type="button" aria-label={showPassword ? t('hidePassword') : t('showPassword')} onClick={() => setShowPassword((shown) => !shown)}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></label>
         </div>
-        <div className="password-strength" aria-live="polite"><span>{t('passwordStrength')}</span><strong className={`strength-${strength >= 4 ? 'strong' : strength >= 2 ? 'medium' : 'weak'}`}>{t(strength >= 4 ? 'strengthStrong' : strength >= 2 ? 'strengthMedium' : 'strengthWeak')}</strong></div>
+        <div className="password-strength" aria-live="polite" data-testid="password-strength-indicator"><span>{t('passwordStrength')}</span><strong className={`strength-${strength >= 4 ? 'strong' : strength >= 2 ? 'medium' : 'weak'}`}>{t(strength >= 4 ? 'strengthStrong' : strength >= 2 ? 'strengthMedium' : 'strengthWeak')}</strong></div>
         <div className="registration-confirm-field"><label className="field" htmlFor="reset-confirm-password"><span>{t('confirmPassword')}</span><div className="password-input-wrap"><input id="reset-confirm-password" name="reset-confirm-password" type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" maxLength="128" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} aria-invalid={Boolean(validationAttempted && confirmPassword !== password)} /><button className="password-visibility" type="button" aria-label={showConfirmPassword ? t('hidePassword') : t('showPassword')} onClick={() => setShowConfirmPassword((shown) => !shown)}>{showConfirmPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></label></div>
       </>}
       <button className="button login-button" type="submit" disabled={busy || (step === 1 && !email.trim()) || (step === 2 && otp.some((digit) => !digit))}>
@@ -7342,7 +7460,7 @@ export default function App(){
     setUser(platformUser);setPortal(role);setGlobalError('');setShowLogin(false);
     const continuation = sessionStorage.getItem('eventhub_after_login');
     sessionStorage.removeItem('eventhub_after_login');
-    navigatePublic(continuation || dashboardPathForRole(role));
+    navigatePublic(postLoginRedirectForRole(role, continuation));
     return { user: platformUser, role, continuation, redirected: true };
   }
   async function loginAdministrator(email, password, rememberMe=false) {
@@ -7471,7 +7589,7 @@ export default function App(){
     '/services': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServicesPage onNavigate={navigatePublic} user={user} currentPath={currentPath} /></PublicPageLayout>,
     '/service-categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>,
     '/categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CategoriesPage onNavigate={navigatePublic} /></PublicPageLayout>,
-    '/login': <LoginPage onLogin={loginPublic} onNavigate={navigatePublic} showForgotPassword showSocialLogin={false} oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
+    '/login': <LoginPage onLogin={loginPublic} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
     '/register': <RegisterPage
       onRegister={registerPublic}
       registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
@@ -7624,7 +7742,7 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
     return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><MyEventBookingsPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   }
   if(!user){
-    if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} onNavigate={navigatePublic} showForgotPassword showSocialLogin={false} oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
+    if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (routePath === '/register') return <><RegisterPage
       onRegister={registerPublic}
       registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}

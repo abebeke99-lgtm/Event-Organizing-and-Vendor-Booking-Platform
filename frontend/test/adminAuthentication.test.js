@@ -6,6 +6,7 @@ import {
   authenticateAdministrator,
   authenticatePlatformUser,
   dashboardPathForRole,
+  postLoginRedirectForRole,
   mainRoleForRole,
   getAdministratorSessionExpiredRedirect,
   getAdministratorRouteRedirect,
@@ -48,6 +49,18 @@ test('administrator login verifies the shared-auth session before returning an a
   assert.deepEqual(user, sessionUser);
   assert.equal(calls[0][0], '/auth/login');
   assert.equal(calls[1][0], '/auth/me');
+});
+
+test('administrator login accepts named and super-administrator roles', async () => {
+  for (const role of ['administrator', 'super administrator', 'super_admin']) {
+    const loginUser = { id: 12, email: 'admin@example.test', role };
+    const sessionUser = { ...loginUser, role: 'admin', status: 'active', roles: ['Admin'] };
+    const user = await authenticateAdministrator(async (...args) => {
+      return args[0] === '/auth/login' ? { user: loginUser } : { user: sessionUser };
+    }, loginUser.email, 'synthetic-password');
+
+    assert.deepEqual(user, sessionUser);
+  }
 });
 
 test('administrator login rejects a mismatched, missing, or non-admin authenticated session', async () => {
@@ -173,6 +186,10 @@ test('login routes each role to its own dashboard', () => {
   assert.equal(dashboardPathForRole('provider'), '/provider/dashboard');
   assert.equal(dashboardPathForRole('customer'), '/customer/dashboard');
   assert.equal(dashboardPathForRole('unknown'), '/login');
+  assert.equal(postLoginRedirectForRole('customer', '/my-bookings'), '/customer/dashboard');
+  assert.equal(postLoginRedirectForRole('customer', ''), '/customer/dashboard');
+  assert.equal(postLoginRedirectForRole('provider', '/vendor-application'), '/vendor-application');
+  assert.equal(postLoginRedirectForRole('provider', ''), '/provider/dashboard');
   assert.deepEqual(
     ['super_administrator', 'administrator', 'organizer', 'vendor', 'customer', 'unknown']
       .map(mainRoleForRole),

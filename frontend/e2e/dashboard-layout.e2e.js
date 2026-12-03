@@ -229,7 +229,7 @@ test('role dashboards keep navigation, layout, and independent scrolling at ever
         }
       }
       if (viewport.width === 1440) {
-        const expectedLinkCounts = { admin: 16, customer: 17, provider: 23 };
+        const expectedLinkCounts = { admin: 21, customer: 16, provider: 23 };
         await expect(page.locator('.sidebar nav .nav-item')).toHaveCount(expectedLinkCounts[role.name]);
         if (role.name === 'provider') {
           const providerLinks = [];
@@ -368,7 +368,7 @@ test('customer dashboard fills the viewport, scrolls independently, and toggles 
     await expect(shell).toBeVisible();
     await expect(sidebar).toHaveCount(1);
     await expect(account).toBeVisible();
-    await expect(nav.locator('.nav-item')).toHaveCount(8);
+    await expect(nav.locator('.nav-item')).toHaveCount(16);
     await expect(header).toBeVisible();
     await expect(content).toBeVisible();
     await expect.poll(() => main.evaluate((element) => element.getBoundingClientRect().left))

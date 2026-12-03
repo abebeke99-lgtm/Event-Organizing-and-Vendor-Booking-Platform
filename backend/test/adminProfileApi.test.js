@@ -23,6 +23,7 @@ let profile = {
   phone: '555-0101',
   preferred_language: 'en',
   status: 'active',
+  email_verified: true,
   created_at: '2024-01-02 10:00:00',
   roles: 'Admin',
   permission_keys: ADMIN_TEST_PERMISSION_KEYS,
@@ -41,6 +42,7 @@ async function execute(queryText, values = []) {
       preferred_language: profile.preferred_language,
       password_hash: passwordHash,
       status: profile.status,
+      email_verified: profile.email_verified,
       has_admin_role: 1,
       has_active_admin_role: 1,
     } : null].filter(Boolean)];
@@ -52,6 +54,7 @@ async function execute(queryText, values = []) {
       email: profile.email,
       password_hash: passwordHash,
       status: profile.status,
+      email_verified: profile.email_verified,
       role: 'admin',
       is_admin: 1,
       role_is_active: 1,

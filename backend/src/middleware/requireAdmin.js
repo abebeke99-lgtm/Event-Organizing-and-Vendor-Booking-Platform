@@ -40,6 +40,7 @@ if (isPostgres) {
         LEFT JOIN role_permissions rp ON rp.role_id = r.id
         LEFT JOIN permissions p ON p.id = rp.permission_id
         WHERE u.status = 'active'
+          AND u.email_verified = TRUE
           AND (u.registration_review_status IS NULL OR u.registration_review_status = 'approved')
           AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
           AND r.is_active = TRUE
@@ -58,6 +59,7 @@ if (isPostgres) {
      JOIN user_roles ur ON ur.user_id = u.id
      JOIN roles r ON r.id = ur.role_id
      WHERE u.status = 'active'
+       AND u.email_verified = TRUE
        AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
        AND r.is_active = TRUE
        AND (${clauses.join(' OR ')})
@@ -77,7 +79,7 @@ async function hasActivePlatformSession(req) {
        JOIN users u ON u.id = s.user_id AND u.status = 'active'
        JOIN user_roles ur ON ur.user_id = u.id
        JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
-       WHERE s.token_hash = $1 AND s.expires_at > NOW()
+       WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.email_verified = TRUE
        LIMIT 1`,
       [hashToken(req.cookies.platform_session)],
     );
@@ -90,7 +92,7 @@ async function hasActivePlatformSession(req) {
      JOIN users u ON u.id = s.user_id AND u.status = 'active'
      JOIN user_roles ur ON ur.user_id = u.id
      JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
-     WHERE s.token_hash = ? AND s.expires_at > NOW()
+     WHERE s.token_hash = ? AND s.expires_at > NOW() AND u.email_verified = TRUE
      LIMIT 1`,
     [hashToken(req.cookies.platform_session)],
   );

@@ -11,7 +11,7 @@ const passwordHash = await bcrypt.hash(syntheticPassword, 4);
 const users = new Map([
   ['active-admin@example.test', {
     id: 21, full_name: 'Synthetic Admin', username: 'active_admin', email: 'active-admin@example.test',
-    password_hash: passwordHash, status: 'active', role: 'admin', is_admin: 1, role_is_active: 1,
+    password_hash: passwordHash, status: 'active', email_verified: true, role: 'admin', is_admin: 1, role_is_active: 1,
   }],
   ['inactive-admin@example.test', {
     id: 22, full_name: 'Inactive Admin', username: 'inactive_admin', email: 'inactive-admin@example.test',
@@ -23,23 +23,41 @@ const users = new Map([
   }],
   ['customer@example.test', {
     id: 24, full_name: 'Synthetic Customer', username: 'synthetic_customer', email: 'customer@example.test',
-    password_hash: passwordHash, status: 'active', role: 'customer', is_admin: 0, role_is_active: 1,
+    password_hash: passwordHash, status: 'active', email_verified: true, registration_review_status: 'approved',
+    role: 'customer', is_admin: 0, role_is_active: 1,
   }],
   ['organizer@example.test', {
     id: 25, full_name: 'Synthetic Organizer', username: 'synthetic_organizer', email: 'organizer@example.test',
-    password_hash: passwordHash, status: 'active', role: 'organizer', is_admin: 0, role_is_active: 1,
+    password_hash: passwordHash, status: 'active', email_verified: true, registration_review_status: 'approved',
+    role: 'organizer', is_admin: 0, role_is_active: 1,
   }],
   ['vendor@example.test', {
     id: 26, full_name: 'Synthetic Vendor', username: 'synthetic_vendor', email: 'vendor@example.test',
-    password_hash: passwordHash, status: 'active', role: 'vendor', is_admin: 0, role_is_active: 1,
+    password_hash: passwordHash, status: 'active', email_verified: true, registration_review_status: 'approved',
+    role: 'vendor', is_admin: 0, role_is_active: 1,
+  }],
+  ['unverified-customer@example.test', {
+    id: 31, full_name: 'Unverified Customer', username: 'unverified_customer', email: 'unverified-customer@example.test',
+    password_hash: passwordHash, status: 'active', email_verified: false, registration_review_status: 'approved',
+    role: 'customer', is_admin: 0, role_is_active: 1,
+  }],
+  ['pending-provider@example.test', {
+    id: 32, full_name: 'Pending Provider', username: 'pending_provider', email: 'pending-provider@example.test',
+    password_hash: passwordHash, status: 'active', email_verified: true, registration_review_status: 'pending',
+    role: 'provider', is_admin: 0, role_is_active: 1,
+  }],
+  ['unverified-admin@example.test', {
+    id: 33, full_name: 'Unverified Admin', username: 'unverified_admin', email: 'unverified-admin@example.test',
+    password_hash: passwordHash, status: 'active', email_verified: false, registration_review_status: 'approved',
+    role: 'admin', is_admin: 1, role_is_active: 1,
   }],
   ['administrator-role@example.test', {
     id: 27, full_name: 'Synthetic Named Administrator', username: 'named_administrator', email: 'administrator-role@example.test',
-    password_hash: passwordHash, status: 'active', role: 'administrator', is_admin: 0, role_is_active: 1,
+    password_hash: passwordHash, status: 'active', email_verified: true, role: 'administrator', is_admin: 0, role_is_active: 1,
   }],
   ['super-admin@example.test', {
     id: 30, full_name: 'Synthetic Super Administrator', username: 'super_admin', email: 'super-admin@example.test',
-    password_hash: passwordHash, status: 'active', role: 'super administrator', is_admin: 1, role_is_active: 1,
+    password_hash: passwordHash, status: 'active', email_verified: true, role: 'super administrator', is_admin: 1, role_is_active: 1,
   }],
   ['oauth-only@example.test', {
     id: 28, full_name: 'OAuth-only Account', username: 'oauth_only', email: 'oauth-only@example.test',
@@ -274,11 +292,11 @@ test('one platform login endpoint maps legacy roles to the three main roles with
   }
 });
 
-test('deprecated administrator login endpoint aliases the unified endpoint', async () => {
+test('administrator login establishes an administrator session', async () => {
   const response = await login('active-admin@example.test', syntheticPassword, '/api/auth/login');
   assert.equal(response.status, 200);
   assert.equal((await response.json()).user.role, 'admin');
-  assert.match(response.headers.get('set-cookie') || '', /platform_session=/);
+  assert.match(response.headers.get('set-cookie') || '', /admin_session=/);
 });
 
 test('both session inspection endpoints accept the same admin session', async () => {
@@ -303,6 +321,21 @@ test('inactive accounts and inactive roles receive clear errors', async () => {
   const inactiveRole = await login('inactive-role@example.test');
   assert.equal(inactiveRole.status, 403);
   assert.match((await inactiveRole.json()).message, /role is inactive/i);
+});
+
+test('legacy platform login blocks unverified and pending accounts before creating a session', async () => {
+  const previousSessionCount = sessions.size;
+  for (const [email, code] of [
+    ['unverified-customer@example.test', 'EMAIL_VERIFICATION_REQUIRED'],
+    ['unverified-admin@example.test', 'EMAIL_VERIFICATION_REQUIRED'],
+    ['pending-provider@example.test', 'REGISTRATION_PENDING_APPROVAL'],
+  ]) {
+    const response = await login(email);
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, code);
+    assert.equal(response.headers.has('set-cookie'), false);
+  }
+  assert.equal(sessions.size, previousSessionCount);
 });
 
 test('incorrect or unknown credentials do not create a session', async () => {

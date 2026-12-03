@@ -12,8 +12,9 @@ export async function authenticateAdministrator(request, email, password, rememb
     body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe }),
   });
   const loginUser = loginResponse?.user;
+  const loginRole = mainRoleForRole(loginUser?.role);
   if (!loginUser || loginUser.id == null || typeof loginUser.email !== 'string'
-    || String(loginUser.role).toLowerCase() !== 'admin') {
+    || loginRole !== 'admin') {
     if (loginUser) await request('/auth/logout', { method: 'POST' });
     throw new Error('The server did not confirm an active administrator account.');
   }
@@ -36,14 +37,15 @@ export async function authenticateAdministrator(request, email, password, rememb
   const roles = typeof sessionUser?.roles === 'string'
     ? sessionUser.roles.split(',').map((role) => role.trim())
     : sessionUser?.roles;
+  const sessionRole = mainRoleForRole(sessionUser?.role);
   if (!sessionUser
     || String(sessionUser.id) !== String(loginUser.id)
     || typeof sessionUser.email !== 'string'
     || sessionUser.email.toLowerCase() !== loginUser.email.toLowerCase()
-    || String(sessionUser.role).toLowerCase() !== 'admin'
+    || sessionRole !== 'admin'
     || sessionUser.status !== 'active'
     || !Array.isArray(roles)
-    || !roles.some((role) => typeof role === 'string' && role.toLowerCase() === 'admin')) {
+    || !roles.some((role) => mainRoleForRole(role) === 'admin')) {
     await request('/auth/logout', { method: 'POST' });
     throw new Error('The administrator session could not be verified.');
   }
@@ -99,6 +101,12 @@ export function dashboardPathForRole(role) {
     customer: '/customer/dashboard',
   };
   return paths[mainRoleForRole(role)] || '/login';
+}
+
+export function postLoginRedirectForRole(role, continuation) {
+  const dashboardPath = dashboardPathForRole(role);
+  if (mainRoleForRole(role) === 'customer') return dashboardPath;
+  return continuation || dashboardPath;
 }
 
 export function getAdministratorRouteRedirect(path, user) {

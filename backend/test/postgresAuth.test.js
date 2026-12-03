@@ -114,11 +114,12 @@ function createDatabase() {
         return { rows: [], rowCount: 1 };
       }
       if (sql.startsWith('INSERT INTO account_verification_otps')) {
-        const [userId, otpHash, expiryMinutes] = values;
+        const [userId, otpHash, verificationTokenHash, expiryMinutes] = values;
         verificationChallenges.set(userId, {
           id: userId,
           user_id: userId,
           otp_hash: otpHash,
+          verification_token_hash: verificationTokenHash,
           expires_at: new Date(Date.now() + Number(expiryMinutes) * 60_000),
           created_at: new Date(),
           attempts: 0,
@@ -283,7 +284,7 @@ function createDatabase() {
         const sessionEligible = user
           && user.status === 'active'
           && (user.registration_review_status == null || user.registration_review_status === 'approved')
-          && (isAdminSession || user.email_verified || role === 'admin');
+          && user.email_verified;
         return {
           rows: sessionEligible
             ? [{
@@ -488,11 +489,10 @@ test('resend reports delivery failure and never claims the code was sent', async
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.226' },
       body: JSON.stringify({ email }),
     });
-    assert.equal(resend.status, 503);
-    const body = await resend.json();
-    assert.equal(body.code, 'EMAIL_DELIVERY_FAILED');
-    assert.match(body.error, /could not deliver/i);
-    assert.doesNotMatch(body.error, /sent/i);
+    assert.equal(resend.status, 202);
+    assert.deepEqual(await resend.json(), {
+      message: 'If verification is required for this account, check its inbox for instructions.',
+    });
     assert.equal(isolatedDatabase.users.get(email).email_verified, false);
   });
 });
@@ -528,10 +528,9 @@ test('verification email delivery failure leaves the approved account unverified
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.221' },
       body: JSON.stringify({ email }),
     });
-    assert.equal(response.status, 503);
+    assert.equal(response.status, 202);
     assert.deepEqual(await response.json(), {
-      code: 'EMAIL_DELIVERY_FAILED',
-      error: 'We could not deliver the verification email. Please try again later.',
+      message: 'If verification is required for this account, check its inbox for instructions.',
     });
   });
 
@@ -686,12 +685,127 @@ test('account verification codes cannot be reused after successful verification'
   ).used_at);
 });
 
-test('platform session endpoints reject requests without a cookie', async () => {
+test('verification resend is generic and verification links expire and can be used once', async () => {
+  const isolatedDatabase = createDatabase();
+  const emails = [];
+  const tokens = ['A'.repeat(43), 'B'.repeat(43)];
+  let tokenIndex = 0;
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+    accountVerificationEmailConfiguration: testSmtpConfiguration,
+    accountVerificationFrontendUrl: 'https://eventhub.example.test',
+    accountVerificationEmailSender: async (message) => emails.push(message),
+    verificationOtpGenerator: () => '123456',
+    verificationTokenGenerator: () => tokens[tokenIndex++],
+    verificationOtpHmacSecret: 'test-account-verification-secret-32-bytes',
+    verificationOtpExpiryMinutes: '10',
+  });
+
+  await withTemporaryAuthServer(isolatedApp, async (baseUrl) => {
+    const email = 'link-verification@example.test';
+    const registration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.228' },
+      body: JSON.stringify(registrationPayload(email, '0986481884')),
+    });
+    assert.equal(registration.status, 202);
+    const user = isolatedDatabase.users.get(email);
+    user.status = 'active';
+    user.registration_review_status = 'approved';
+
+    const resend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.228' },
+      body: JSON.stringify({ email }),
+    });
+    assert.equal(resend.status, 202);
+    assert.deepEqual(await resend.json(), {
+      message: 'If verification is required for this account, check its inbox for instructions.',
+    });
+    assert.equal(
+      new URLSearchParams(new URL(emails[0].verificationUrl).hash.slice(1)).get('token'),
+      tokens[0],
+    );
+
+    const verifyLink = (token, address) => fetch(`${baseUrl}/api/platform/account/verification/verify-link`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.228' },
+      body: JSON.stringify({ email: address, token }),
+    });
+    assert.equal((await verifyLink(tokens[0], email)).status, 200);
+    assert.equal((await verifyLink(tokens[0], email)).status, 400);
+
+    const expiredEmail = 'expired-link-verification@example.test';
+    const expiredRegistration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.229' },
+      body: JSON.stringify(registrationPayload(expiredEmail, '0986481885')),
+    });
+    assert.equal(expiredRegistration.status, 202);
+    const expiredUser = isolatedDatabase.users.get(expiredEmail);
+    expiredUser.status = 'active';
+    expiredUser.registration_review_status = 'approved';
+    const expiredResend = await fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.229' },
+      body: JSON.stringify({ email: expiredEmail }),
+    });
+    assert.equal(expiredResend.status, 202);
+    isolatedDatabase.verificationChallenges.get(expiredUser.id).expires_at = new Date(Date.now() - 1);
+    assert.equal((await verifyLink(tokens[1], expiredEmail)).status, 400);
+    assert.equal(expiredUser.email_verified, false);
+  });
+});
+
+test('verification resend uses the same generic response for existing and unknown emails', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = 'generic-verification-response@example.test';
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+    accountVerificationEmailConfiguration: testSmtpConfiguration,
+    accountVerificationEmailSender: async () => {},
+    verificationOtpGenerator: () => '123456',
+    verificationOtpHmacSecret: 'test-account-verification-secret-32-bytes',
+    verificationOtpExpiryMinutes: '10',
+  });
+
+  await withTemporaryAuthServer(isolatedApp, async (baseUrl) => {
+    const registration = await fetch(`${baseUrl}/api/platform/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.230' },
+      body: JSON.stringify(registrationPayload(email, '0986481886')),
+    });
+    assert.equal(registration.status, 202);
+    const user = isolatedDatabase.users.get(email);
+    user.status = 'active';
+    user.registration_review_status = 'approved';
+
+    const request = (address) => fetch(`${baseUrl}/api/platform/account/verification/resend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.230' },
+      body: JSON.stringify({ email: address }),
+    });
+    const existing = await request(email);
+    const unknown = await request('not-registered@example.test');
+    assert.equal(existing.status, 202);
+    assert.equal(unknown.status, 202);
+    const existingBody = await existing.json();
+    const unknownBody = await unknown.json();
+    assert.deepEqual(existingBody, unknownBody);
+    assert.deepEqual(existingBody, {
+      message: 'If verification is required for this account, check its inbox for instructions.',
+    });
+  });
+});
+
+test('administrator session check returns empty state and platform session check rejects no cookie', async () => {
   const adminResponse = await fetch(`${baseUrl}/api/auth/me`);
   const platformResponse = await fetch(`${baseUrl}/api/platform/me`);
 
-  assert.equal(adminResponse.status, 401);
-  assert.deepEqual(await adminResponse.json(), { message: 'Unauthorized' });
+  assert.equal(adminResponse.status, 200);
+  assert.deepEqual(await adminResponse.json(), { user: null });
   assert.equal(platformResponse.status, 401);
   assert.deepEqual(await platformResponse.json(), { message: 'Unauthorized' });
 });
@@ -800,6 +914,51 @@ test('administrator auth creates an administrator session and logout invalidates
     headers: { Cookie: usernameAdminCookie },
   });
   assert.equal(usernameAdminLogout.status, 204);
+});
+
+test('unverified administrators cannot log in or reuse an existing administrator session', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = 'unverified-administrator@example.test';
+  const password = 'AssignedPass123!';
+  const userId = 9002;
+  isolatedDatabase.users.set(email, {
+    id: userId,
+    full_name: 'Unverified Administrator',
+    email,
+    username: 'unverified_administrator',
+    password_hash: await bcrypt.hash(password, 4),
+    status: 'active',
+    email_verified: false,
+    registration_review_status: 'approved',
+  });
+  isolatedDatabase.roleAssignments.push({ userId, roleId: 5 });
+
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+  });
+  await withTemporaryAuthServer(isolatedApp, async (isolatedBaseUrl) => {
+    const login = await fetch(`${isolatedBaseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(login.status, 403);
+    assert.equal((await login.json()).code, 'EMAIL_VERIFICATION_REQUIRED');
+    assert.equal(login.headers.get('set-cookie'), null);
+    assert.equal(isolatedDatabase.adminSessions.size, 0);
+
+    const token = 'pre-existing-unverified-admin-session';
+    isolatedDatabase.adminSessions.set(hashToken(token), {
+      userId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const session = await fetch(`${isolatedBaseUrl}/api/auth/me`, {
+      headers: { Cookie: `admin_session=${token}` },
+    });
+    assert.equal(session.status, 401);
+    isolatedDatabase.adminSessions.delete(hashToken(token));
+  });
 });
 
 test('normal platform login accepts customer, provider, and organizer roles without admin permissions', async () => {

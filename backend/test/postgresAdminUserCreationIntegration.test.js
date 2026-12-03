@@ -24,6 +24,7 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
   const customerEmail = `customer-create-${suffix}@example.invalid`;
   const rollbackEmail = `rollback-provider-${suffix}@example.invalid`;
   const providerEmail = `provider-create-${suffix}@example.invalid`;
+  const adminTargetEmail = `created-admin-${suffix}@example.invalid`;
   const adminToken = randomBytes(32).toString('hex');
   const limitedAdminToken = randomBytes(32).toString('hex');
   const superAdminToken = randomBytes(32).toString('hex');
@@ -35,6 +36,7 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
   const verificationEmailMessages = [];
   let failNextRoleAssignment = false;
   let server;
+  let reconnectedDatabase;
   const originalFrontendUrl = process.env.FRONTEND_URL;
 
   try {
@@ -56,12 +58,18 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
          AND LOWER(TRIM(name)) = 'admin'
        ORDER BY id LIMIT 1`,
     );
+    const superAdminRole = await database.runtimeAdapter.query(
+      `SELECT id FROM roles
+         WHERE is_active = TRUE AND is_admin = TRUE AND is_super_admin = TRUE
+         ORDER BY id LIMIT 1`,
+    );
     const platformRoleIds = new Map(platformRoles.rows.map((role) => [role.name, role.id]));
     assert.ok(userCreationPermission.rows[0], 'the existing users.create permission must be seeded');
     assert.ok(userViewPermission.rows[0], 'the existing users.view permission must be seeded');
     assert.ok(platformRoleIds.has('customer'), 'the canonical Customer role must exist');
     assert.ok(platformRoleIds.has('provider'), 'the canonical Provider role must exist');
     assert.ok(adminRole.rows[0], 'the canonical Admin role must exist');
+    assert.ok(superAdminRole.rows[0], 'the existing Super Administrator role must exist');
 
     await database.runtimeAdapter.inTransaction(async (client) => {
       for (const [label, permission] of [
@@ -81,14 +89,6 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
           [roleId, permission.id],
         );
       }
-
-      const superAdminRole = await client.query(
-        `INSERT INTO roles (name, description, is_admin, is_super_admin, is_active)
-         VALUES ($1, 'Temporary isolated Super Administrator test role', TRUE, TRUE, TRUE)
-         RETURNING id`,
-        [`integration-super-admin-${suffix}`],
-      );
-      adminRoleIds.push(superAdminRole.rows[0].id);
 
       const createRoleId = adminRoleIds[0];
       const viewOnlyRoleId = adminRoleIds[1];
@@ -192,6 +192,11 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: identifier, password }),
     });
+    const adminLogin = (identifier, password = accountPassword) => fetch(`${origin}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: identifier, password }),
+    });
     const payload = (roleId, email, providerDetails = {}) => ({
       full_name: 'Invited Test Account',
       email,
@@ -209,6 +214,23 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, code: verificationCode(email) }),
     });
+    const assertCredentialsNotExposed = (body) => {
+      const serialized = JSON.stringify(body);
+      assert.equal(serialized.includes('password_hash'), false);
+      assert.equal(serialized.includes(accountPassword), false);
+      assert.equal(serialized.includes('resetSessionToken'), false);
+    };
+
+    const regularAdminSession = await fetch(`${origin}/api/auth/me`, {
+      headers: { Cookie: `admin_session=${adminToken}` },
+    });
+    const superAdminSession = await fetch(`${origin}/api/auth/me`, {
+      headers: { Cookie: `admin_session=${superAdminToken}` },
+    });
+    assert.equal(regularAdminSession.status, 200);
+    assert.equal((await regularAdminSession.json()).user.is_super_admin, false);
+    assert.equal(superAdminSession.status, 200);
+    assert.equal((await superAdminSession.json()).user.is_super_admin, true);
 
     assert.equal((await request(payload(platformRoleIds.get('customer'), customerEmail))).status, 401);
     assert.equal((await request(
@@ -246,6 +268,25 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     assert.equal(customer.registration_review_status, null);
     assert.match(customer.digital_id, /^EH-[A-F0-9]{32}$/);
     assert.match(customer.username, /^customer_create_/);
+    reconnectedDatabase = createPostgresDatabase(environment);
+    const reconnectedIdentity = await reconnectedDatabase.verifyRuntimeConnection();
+    assert.equal(reconnectedIdentity.database_name, 'eventhub');
+    const persistedCustomer = await reconnectedDatabase.runtimeAdapter.query(
+      `SELECT u.id, u.password_hash, u.status, u.email_verified, LOWER(r.name) AS role
+       FROM users u
+       JOIN user_roles ur ON ur.user_id = u.id
+       JOIN roles r ON r.id = ur.role_id
+       WHERE u.email = $1`,
+      [customerEmail],
+    );
+    assert.equal(persistedCustomer.rowCount, 1);
+    assert.equal(persistedCustomer.rows[0].id, customer.id);
+    assert.equal(persistedCustomer.rows[0].role, 'customer');
+    assert.equal(persistedCustomer.rows[0].status, 'pending');
+    assert.equal(persistedCustomer.rows[0].email_verified, false);
+    assert.match(persistedCustomer.rows[0].password_hash, /^\$2[aby]\$/);
+    await reconnectedDatabase.close();
+    reconnectedDatabase = null;
     const customerOtp = await database.runtimeAdapter.query(
       'SELECT otp_hash, used_at FROM account_verification_otps WHERE user_id = $1',
       [customer.id],
@@ -256,7 +297,7 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
       'SELECT id FROM password_reset_tokens WHERE user_id = $1',
       [customer.id],
     )).rows.length, 0);
-    assert.equal((await platformLogin(customerEmail)).status, 401);
+    assert.equal((await platformLogin(customerEmail)).status, 403);
     const customerVerification = await verifyAccount(customerEmail);
     assert.equal(customerVerification.status, 200);
     assert.equal(customerVerification.headers.has('set-cookie'), false);
@@ -267,15 +308,34 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     assert.equal(updatedCustomer.rows[0].status, 'active');
     assert.equal(updatedCustomer.rows[0].email_verified, true);
     assert.equal(updatedCustomer.rows[0].password_hash, customer.password_hash);
+    await database.runtimeAdapter.query(
+      "UPDATE users SET status = 'suspended' WHERE id = $1",
+      [customer.id],
+    );
+    assert.equal((await platformLogin(customerEmail)).status, 403);
+    await database.runtimeAdapter.query(
+      "UPDATE users SET status = 'active' WHERE id = $1",
+      [customer.id],
+    );
+    assert.equal((await platformLogin(customerEmail, 'IncorrectPassword123')).status, 401);
     const customerLogin = await platformLogin(customerEmail);
     assert.equal(customerLogin.status, 200);
     assert.match(customerLogin.headers.get('set-cookie') || '', /^platform_session=/);
+    assertCredentialsNotExposed(await customerLogin.json());
     const customerCookie = customerLogin.headers.get('set-cookie').split(';', 1)[0];
     const customerSession = await fetch(`${origin}/api/platform/me`, {
       headers: { Cookie: customerCookie },
     });
     assert.equal(customerSession.status, 200);
-    assert.equal((await customerSession.json()).data.user.role, 'customer');
+    const customerSessionBody = await customerSession.json();
+    assert.equal(customerSessionBody.data.user.role, 'customer');
+    assertCredentialsNotExposed(customerSessionBody);
+    const customerSessionToken = decodeURIComponent(customerCookie.split('=', 2)[1]);
+    const customerSessionRecord = await database.runtimeAdapter.query(
+      'SELECT id FROM user_sessions WHERE token_hash = $1',
+      [hashToken(customerSessionToken)],
+    );
+    assert.equal(customerSessionRecord.rowCount, 1);
     const customerProfile = await fetch(`${origin}/api/customer/profile`, {
       headers: { Cookie: customerCookie },
     });
@@ -284,6 +344,22 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
       headers: { Cookie: customerCookie },
     });
     assert.equal(customerProviderOverview.status, 403);
+    await database.runtimeAdapter.query(
+      "UPDATE user_sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1",
+      [hashToken(customerSessionToken)],
+    );
+    assert.equal((await fetch(`${origin}/api/platform/me`, {
+      headers: { Cookie: customerCookie },
+    })).status, 401);
+    const customerLogout = await fetch(`${origin}/api/platform/logout`, {
+      method: 'POST',
+      headers: { Cookie: customerCookie },
+    });
+    assert.equal(customerLogout.status, 204);
+    assert.equal((await database.runtimeAdapter.query(
+      'SELECT id FROM user_sessions WHERE token_hash = $1',
+      [hashToken(customerSessionToken)],
+    )).rowCount, 0);
 
     failNextRoleAssignment = true;
     const rollbackResponse = await request(
@@ -352,21 +428,35 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     assert.equal(provider.email_verified, false);
     assert.equal(provider.registration_review_status, null);
     assert.match(provider.digital_id, /^EH-[A-F0-9]{32}$/);
+    assert.equal((await platformLogin(providerEmail)).status, 403);
     const providerVerification = await verifyAccount(providerEmail);
     assert.equal(providerVerification.status, 200);
     assert.equal((await database.runtimeAdapter.query(
       'SELECT status, email_verified FROM users WHERE id = $1',
       [provider.id],
     )).rows[0].status, 'active');
+    await database.runtimeAdapter.query(
+      "UPDATE users SET status = 'suspended' WHERE id = $1",
+      [provider.id],
+    );
+    assert.equal((await platformLogin(providerEmail)).status, 403);
+    await database.runtimeAdapter.query(
+      "UPDATE users SET status = 'active' WHERE id = $1",
+      [provider.id],
+    );
+    assert.equal((await platformLogin(providerEmail, 'IncorrectPassword123')).status, 401);
     const providerLogin = await platformLogin(providerEmail);
     assert.equal(providerLogin.status, 200);
     assert.match(providerLogin.headers.get('set-cookie') || '', /^platform_session=/);
+    assertCredentialsNotExposed(await providerLogin.json());
     const providerCookie = providerLogin.headers.get('set-cookie').split(';', 1)[0];
     const providerSession = await fetch(`${origin}/api/platform/me`, {
       headers: { Cookie: providerCookie },
     });
     assert.equal(providerSession.status, 200);
-    assert.equal((await providerSession.json()).data.user.role, 'provider');
+    const providerSessionBody = await providerSession.json();
+    assert.equal(providerSessionBody.data.user.role, 'provider');
+    assertCredentialsNotExposed(providerSessionBody);
     const providerOverview = await fetch(`${origin}/api/vendor/overview`, {
       headers: { Cookie: providerCookie },
     });
@@ -375,8 +465,15 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
       headers: { Cookie: providerCookie },
     });
     assert.equal(providerAdminUsers.status, 403);
+    const providerLogout = await fetch(`${origin}/api/platform/logout`, {
+      method: 'POST',
+      headers: { Cookie: providerCookie },
+    });
+    assert.equal(providerLogout.status, 204);
+    assert.equal((await fetch(`${origin}/api/platform/me`, {
+      headers: { Cookie: providerCookie },
+    })).status, 401);
 
-    const adminTargetEmail = `created-admin-${suffix}@example.invalid`;
     const adminResponse = await request(
       payload(adminRole.rows[0].id, adminTargetEmail),
       `admin_session=${superAdminToken}`,
@@ -398,10 +495,38 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     assert.match(createdAdmin.password_hash, /^\$2[aby]\$/);
     assert.equal(createdAdmin.status, 'pending');
     assert.equal(createdAdmin.email_verified, false);
+    assert.equal((await adminLogin(adminTargetEmail)).status, 403);
     assert.equal((await verifyAccount(adminTargetEmail)).status, 200);
-    const createdAdminLogin = await platformLogin(adminTargetEmail);
+    await database.runtimeAdapter.query(
+      "UPDATE users SET status = 'suspended' WHERE id = $1",
+      [createdAdmin.id],
+    );
+    assert.equal((await adminLogin(adminTargetEmail)).status, 403);
+    await database.runtimeAdapter.query(
+      "UPDATE users SET status = 'active' WHERE id = $1",
+      [createdAdmin.id],
+    );
+    assert.equal((await adminLogin(adminTargetEmail, 'IncorrectPassword123')).status, 401);
+    const createdAdminLogin = await adminLogin(adminTargetEmail);
     assert.equal(createdAdminLogin.status, 200);
     assert.match(createdAdminLogin.headers.get('set-cookie') || '', /^admin_session=/);
+    assertCredentialsNotExposed(await createdAdminLogin.json());
+    const createdAdminCookie = createdAdminLogin.headers.get('set-cookie').split(';', 1)[0];
+    const createdAdminSession = await fetch(`${origin}/api/auth/me`, {
+      headers: { Cookie: createdAdminCookie },
+    });
+    assert.equal(createdAdminSession.status, 200);
+    const createdAdminSessionBody = await createdAdminSession.json();
+    assert.equal(createdAdminSessionBody.user.is_super_admin, false);
+    assertCredentialsNotExposed(createdAdminSessionBody);
+    const createdAdminLogout = await fetch(`${origin}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: createdAdminCookie },
+    });
+    assert.equal(createdAdminLogout.status, 204);
+    assert.equal((await fetch(`${origin}/api/auth/me`, {
+      headers: { Cookie: createdAdminCookie },
+    })).status, 401);
 
     const roleAssignments = await database.runtimeAdapter.query(
       `SELECT u.email, LOWER(TRIM(r.name)) AS role
@@ -439,6 +564,7 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
         server.closeAllConnections();
       });
     }
+    if (reconnectedDatabase) await reconnectedDatabase.close();
     try {
       const fixtureEmails = [
         adminEmail,
@@ -448,7 +574,7 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
         customerEmail,
         rollbackEmail,
         providerEmail,
-        `created-admin-${suffix}@example.invalid`,
+        adminTargetEmail,
       ];
       const matchingUsers = await database.runtimeAdapter.query(
         'SELECT id FROM users WHERE email = ANY($1::text[])',

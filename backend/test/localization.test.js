@@ -58,6 +58,14 @@ test('translates administrator account creation errors into Amharic', () => {
     translateMessage('Account creation is unavailable because email verification is not configured.', 'am'),
     'የኢሜይል ማረጋገጫ ስላልተዋቀረ መለያ መፍጠር አይቻልም።',
   );
+  for (const message of [
+    'Provider ID is invalid.',
+    'A rejection reason of at least 5 characters is required.',
+    'This account is inactive. Contact support for assistance.',
+  ]) {
+    assert.notEqual(translateMessage(message, 'am'), message);
+    assert.equal(translateMessage(message, 'en'), message);
+  }
 });
 
 test('localizes response errors and validation details without mutating API payloads', () => {

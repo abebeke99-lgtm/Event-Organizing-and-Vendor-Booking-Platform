@@ -16,11 +16,6 @@ import { getMainRoleName } from '../lib/rbac.js';
 const stateLifetimeMs = 10 * 60 * 1000;
 const supportedProviders = new Set(['google', 'microsoft']);
 const adminProviders = new Set(['google', 'microsoft']);
-const oauthLimiter = createAuthRateLimiter({
-  windowMs: 15 * 60 * 1000,
-  limit: 20,
-  message: 'Too many social sign-in attempts. Please try again later.',
-});
 const providerService = createOAuthProviderService();
 
 function query(database, sql, values = []) {
@@ -86,7 +81,8 @@ function clearPendingAdminCookie(res) {
 }
 
 function oauthErrorRedirect(providerService, intent, code, provider) {
-  const path = intent === 'link' ? '/account/connections'
+  const path = code === 'admin_login_required' ? '/admin/login'
+    : intent === 'link' ? '/account/connections'
     : intent === 'admin-login' ? '/admin/login' : '/login';
   const query = {
     oauth: 'error',
@@ -120,7 +116,7 @@ async function getPlatformUser(database, req) {
 async function getPrimaryRole(database, userId) {
   const result = await query(
     database,
-    `SELECT u.id, u.full_name, u.email, u.status, LOWER(r.name) AS role, r.is_admin,
+    `SELECT u.id, u.full_name, u.email, u.status, u.email_verified, LOWER(r.name) AS role, r.is_admin,
             r.is_active AS role_is_active
      FROM users u
      JOIN user_roles ur ON ur.user_id = u.id
@@ -168,6 +164,8 @@ async function completeLogin(database, req, identity, state, oauthService) {
     if (linked.rows[0]) {
       user = await getPrimaryRole(tx, linked.rows[0].id);
       if (!user) throw new OAuthProviderError('account_unavailable');
+      if (user.role === 'admin') throw new OAuthProviderError('admin_login_required');
+      if (user.email_verified !== true) throw new OAuthProviderError('email_verification_required');
       await tx.query(
         `UPDATE oauth_identities SET provider_email = $3, email_verified = $4, updated_at = NOW()
          WHERE provider = $1 AND provider_subject = $2`,
@@ -183,6 +181,10 @@ async function completeLogin(database, req, identity, state, oauthService) {
       if (emailCollision.rows[0]) {
         const existingUser = await getPrimaryRole(tx, emailCollision.rows[0].id);
         if (!existingUser) throw new OAuthProviderError('account_unavailable');
+        if (existingUser.role === 'admin') throw new OAuthProviderError('admin_login_required');
+        if (existingUser.email_verified !== true) {
+          throw new OAuthProviderError('email_verification_required');
+        }
         const pendingToken = randomToken();
         await tx.query(
           `DELETE FROM oauth_pending_admin_links
@@ -221,7 +223,6 @@ async function completeLogin(database, req, identity, state, oauthService) {
       };
     }
 
-    await tx.query('UPDATE users SET email_verified = TRUE WHERE id = $1', [user.id]);
     await tx.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
     const sessionToken = await createSession(tx, user.id, rememberMe);
     await tx.query(
@@ -241,7 +242,7 @@ async function completeAdminLogin(database, req, res, identity, rememberMe, oaut
   if (!adminProviders.has(identity.provider)) throw new OAuthProviderError('provider_unavailable');
   const linked = await query(
     database,
-    `SELECT u.id, u.full_name, u.email, u.status, r.is_active AS role_is_active
+    `SELECT u.id, u.full_name, u.email, u.status, u.email_verified, r.is_active AS role_is_active
      FROM oauth_identities oi
      JOIN users u ON u.id = oi.user_id
      JOIN user_roles ur ON ur.user_id = u.id
@@ -256,6 +257,9 @@ async function completeAdminLogin(database, req, res, identity, rememberMe, oaut
   if (administrator) {
     if (administrator.status !== 'active' || !administrator.role_is_active) {
       throw new OAuthProviderError('account_unavailable');
+    }
+    if (administrator.email_verified !== true) {
+      throw new OAuthProviderError('email_verification_required');
     }
     const sessionToken = await withTransaction(database, async (tx) => {
       await tx.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [administrator.id]);
@@ -276,7 +280,7 @@ async function completeAdminLogin(database, req, res, identity, rememberMe, oaut
   }
   const existingAdmin = await query(
     database,
-    `SELECT u.id, u.email
+    `SELECT u.id, u.email, u.email_verified
      FROM users u
      JOIN user_roles ur ON ur.user_id = u.id
      JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
@@ -287,6 +291,9 @@ async function completeAdminLogin(database, req, res, identity, rememberMe, oaut
   );
   if (!existingAdmin.rows[0]) {
     return oauthErrorRedirect(oauthService, 'admin-login', 'admin_account_not_found', identity.provider);
+  }
+  if (existingAdmin.rows[0].email_verified !== true) {
+    throw new OAuthProviderError('email_verification_required');
   }
 
   const alreadyLinked = await query(
@@ -369,6 +376,11 @@ export function createPostgresOAuthRouter({
     throw new TypeError('A PostgreSQL database adapter is required for OAuth.');
   }
   const router = Router();
+  const oauthLimiter = createAuthRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    message: 'Too many social sign-in attempts. Please try again later.',
+  });
 
   router.get('/providers', (_req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -548,7 +560,7 @@ export function createPostgresOAuthRouter({
       );
       const pending = result.rows[0];
       const linkedUser = pending ? await getPrimaryRole(database, pending.user_id) : null;
-      if (!pending || pending.status !== 'active' || !linkedUser
+      if (!pending || pending.status !== 'active' || !linkedUser || linkedUser.email_verified !== true
         || !await bcrypt.compare(password, pending.password_hash)) {
         return res.status(401).json({ error: 'Invalid email or password.' });
       }

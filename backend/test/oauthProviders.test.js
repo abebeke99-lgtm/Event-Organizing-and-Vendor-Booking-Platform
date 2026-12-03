@@ -6,6 +6,7 @@ test('only providers with complete callback and credential configuration are adv
   const service = createOAuthProviderService({
     environment: {
       NODE_ENV: 'production',
+      FRONTEND_URL: 'https://frontend.example.test',
       GOOGLE_CLIENT_ID: 'google-client',
       GOOGLE_CLIENT_SECRET: 'google-secret',
       GOOGLE_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/google/callback',
@@ -21,6 +22,66 @@ test('only providers with complete callback and credential configuration are adv
     { id: 'google', configured: true, status: 'configured' },
     { id: 'microsoft', configured: true, status: 'configured' },
   ]);
+});
+
+test('providers are unavailable without a valid frontend redirect origin', () => {
+  const service = createOAuthProviderService({
+    environment: {
+      NODE_ENV: 'production',
+      GOOGLE_CLIENT_ID: 'google-client',
+      GOOGLE_CLIENT_SECRET: 'google-secret',
+      GOOGLE_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/google/callback',
+      MICROSOFT_CLIENT_ID: 'microsoft-client',
+      MICROSOFT_CLIENT_SECRET: 'microsoft-secret',
+      MICROSOFT_TENANT_ID: '11111111-2222-4333-8444-555555555555',
+      MICROSOFT_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/microsoft/callback',
+    },
+  });
+  assert.deepEqual(service.getEnabledProviders(), []);
+  assert.deepEqual(service.getProviderStatuses().map(({ status }) => status), [
+    'not_configured',
+    'not_configured',
+  ]);
+});
+
+test('missing credentials and callback URL mismatches disable only the affected provider', () => {
+  const environment = {
+    NODE_ENV: 'development',
+    FRONTEND_URL: 'http://127.0.0.1:5173',
+    GOOGLE_CLIENT_ID: 'google-client',
+    GOOGLE_CLIENT_SECRET: 'google-secret',
+    GOOGLE_CALLBACK_URL: 'http://127.0.0.1:4000/api/platform/oauth/google/callback',
+    MICROSOFT_CLIENT_ID: 'microsoft-client',
+    MICROSOFT_CLIENT_SECRET: 'microsoft-secret',
+    MICROSOFT_TENANT_ID: '11111111-2222-4333-8444-555555555555',
+    MICROSOFT_CALLBACK_URL: 'http://127.0.0.1:4000/api/platform/oauth/microsoft/callback',
+  };
+  const missingGoogleSecret = createOAuthProviderService({
+    environment: { ...environment, GOOGLE_CLIENT_SECRET: '' },
+  });
+  assert.deepEqual(missingGoogleSecret.getEnabledProviders(), ['microsoft']);
+
+  const invalidMicrosoftCallback = createOAuthProviderService({
+    environment: {
+      ...environment,
+      MICROSOFT_CALLBACK_URL: 'http://127.0.0.1:4000/api/platform/oauth/google/callback',
+    },
+  });
+  assert.deepEqual(invalidMicrosoftCallback.getEnabledProviders(), ['google']);
+});
+
+test('OAuth redirects can use the first configured WEB_ORIGIN when FRONTEND_URL is absent', () => {
+  const service = createOAuthProviderService({
+    environment: {
+      NODE_ENV: 'production',
+      WEB_ORIGIN: 'https://frontend.example.test,https://admin.example.test',
+      GOOGLE_CLIENT_ID: 'google-client',
+      GOOGLE_CLIENT_SECRET: 'google-secret',
+      GOOGLE_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/google/callback',
+    },
+  });
+  assert.deepEqual(service.getEnabledProviders(), ['google']);
+  assert.equal(service.getFrontendUrl('/login'), 'https://frontend.example.test/login');
 });
 
 test('Google authorization requires state, nonce, and an S256 PKCE challenge', () => {

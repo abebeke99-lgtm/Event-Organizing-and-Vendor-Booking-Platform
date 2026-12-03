@@ -114,8 +114,8 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         [adminRoleId],
       );
       const admin = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('Postgres Admin Integration', $1, 'integration-only-not-a-login-hash', 'active')
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('Postgres Admin Integration', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved')
          RETURNING id`,
         [adminEmail],
       );
@@ -126,8 +126,8 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         [hashToken(adminToken), adminId],
       );
       const membershipUser = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('RBAC Assignment Integration User', $1, 'integration-only-not-a-login-hash', 'active')
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('RBAC Assignment Integration User', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved')
          RETURNING id`,
         [`pg-role-member-${suffix}@example.invalid`],
       );
@@ -456,12 +456,10 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     const userForm = new FormData();
     Object.entries({
       full_name: 'Postgres Admin Created User',
-      username: `pg_created_${phoneSuffix}`,
       email: `pg-user-${suffix}@example.invalid`,
-      phone: `+1555${phoneSuffix}`,
+      phone: `09${phoneSuffix}`,
       password: 'StrongPass123!',
-      confirmPassword: 'StrongPass123!',
-      fid_number: `FID-${suffix}`,
+      fid_number: `${phoneSuffix}${phoneSuffix}`,
       role_id: String(providerRole.id),
     }).forEach(([key, value]) => userForm.append(key, value));
     const photoBytes = Buffer.from([0xff, 0xd8, 0xff, 0x01, 0x02]);
@@ -800,8 +798,8 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         );
         rosterChangeAdminRoleId = role.rows[0].id;
         const user = await client.query(
-          `INSERT INTO users (full_name, email, password_hash, status)
-           VALUES ('Postgres Announcement Roster Admin', $1, 'integration-only-not-a-login-hash', 'active')
+           `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+           VALUES ('Postgres Announcement Roster Admin', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved')
            RETURNING id`,
           [`pg-announcement-roster-${suffix}@example.invalid`],
         );
@@ -1114,8 +1112,8 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         [secondAdminRoleId],
       );
       const secondUser = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('Postgres Secondary Admin', $1, 'integration-only-not-a-login-hash', 'active')
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('Postgres Secondary Admin', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved')
          RETURNING id`,
         [`pg-secondary-admin-${suffix}@example.invalid`],
       );

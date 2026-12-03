@@ -33,8 +33,8 @@ test('Neon administrator profile APIs update profiles, rotate passwords, and ver
     });
 
     userId = (await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash)
-       VALUES ($1, $2, $3) RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, email_verified)
+       VALUES ($1, $2, $3, TRUE) RETURNING id`,
       ['Neon administrator profile integration', email, await bcrypt.hash('CurrentPass123!', 12)],
     )).rows[0].id;
     await database.runtimeAdapter.query(

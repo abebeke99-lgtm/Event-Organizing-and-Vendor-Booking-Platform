@@ -95,6 +95,7 @@ function UserRowActions({
   onChangeRole,
   onSuspend,
   onResetPassword,
+  onResendVerification,
   onDelete,
   onReviewRegistration,
 }) {
@@ -117,11 +118,14 @@ function UserRowActions({
       'aria-label': `Change role for ${user.full_name}`, disabled: busy || isAdmin,
       onClick: () => onChangeRole(user)
     }, React.createElement(Shield, { size: 15 })),
-    user.status === 'pending' && !user.registration_review_status && React.createElement('button', {
-      type: 'button', title: 'Resend invitation',
-      'aria-label': `Resend invitation for ${user.full_name}`, disabled: busy,
-      onClick: () => onSuspend(user)
-    }, React.createElement(Mail, { size: 15 })),
+    user.email_verified === false && React.createElement('button', {
+      type: 'button',
+      className: 'um-resend-email-button',
+      title: translate('adminUserResendInvitation'),
+      'aria-label': `${translate('adminUserResendInvitation')} ${user.full_name}`,
+      disabled: busy,
+      onClick: () => onResendVerification(user),
+    }, React.createElement(Mail, { size: 14 }), translate('adminUserResendInvitation')),
     pendingRegistration && React.createElement(React.Fragment, null,
       React.createElement('button', {
         type: 'button',
@@ -660,7 +664,7 @@ function UserModal({
           required: true,
           maxLength: 254,
           type: 'email',
-          autoComplete: 'email',
+          autoComplete: 'off',
           disabled: !isCreate,
           placeholder: translate('adminUserEmailPlaceholder'),
         }),
@@ -1136,6 +1140,8 @@ function AdminUserManagement(props) {
         setModal(null);
         await loadUsers(pagination.page, filters, pagination.pageSize);
         setError(translate('adminUserVerificationEmailFailed'));
+      } else if (issue.code === 'EMAIL_VERIFICATION_UNAVAILABLE') {
+        setError(translate('adminUserVerificationUnavailable'));
       } else {
         setError(issue.message || 'The user could not be saved.');
       }
@@ -1224,9 +1230,17 @@ function AdminUserManagement(props) {
     setNotice('');
     try {
       await apiClient.post(`/admin/users/${user.id}/resend-invite`, {});
-      setNotice(translate('adminUserInvitationResent'));
+      setNotice(translate('adminUserResendEmailGeneric'));
     } catch (issue) {
-      setError(issue.status === 503 ? translate('adminUserInviteEmailFailed') : issue.message || translate('adminUserInviteResendFailed'));
+      if (issue.code === 'EMAIL_VERIFICATION_UNAVAILABLE') {
+        setError(translate('adminUserVerificationUnavailable'));
+      } else if (issue.status === 429 || issue.code === 'VERIFICATION_RESEND_RATE_LIMITED') {
+        setError(translate('adminUserResendRateLimited'));
+      } else if (issue.code === 'ACCOUNT_VERIFICATION_EMAIL_FAILED') {
+        setError(translate('adminUserResendVerificationFailed'));
+      } else {
+        setError(issue.message || translate('adminUserInviteResendFailed'));
+      }
     } finally {
       setBusy(false);
     }
@@ -1368,6 +1382,11 @@ function AdminUserManagement(props) {
       React.createElement('td', null, React.createElement('span', {
         className: `pill ${user.registration_review_status || user.status}`,
       }, statusLabel(user.status, user.registration_review_status, user.email_verified))),
+      React.createElement('td', null, user.email_verified === true
+        ? translate('adminUserEmailVerified')
+        : user.email_verified === false
+          ? translate('adminUserEmailUnverified')
+          : '—'),
       React.createElement('td', null, displayDate(user.created_at)),
       React.createElement('td', null, Number(user.bookings_count || 0)),
       React.createElement('td', null,
@@ -1382,6 +1401,7 @@ function AdminUserManagement(props) {
     onChangeRole: startRoleChange,
     onSuspend: startStatusChange,
     onResetPassword: initiatePasswordReset,
+    onResendVerification: resendInvitation,
     onDelete: openDeleteConfirmation,
     onReviewRegistration: reviewRegistration,
   }));
@@ -1400,6 +1420,7 @@ function AdminUserManagement(props) {
               React.createElement('th', null, translate('adminUserLastLogin')),
               React.createElement('th', null, translate('adminUserRole')),
               React.createElement('th', null, 'Status'),
+              React.createElement('th', null, translate('adminUserEmailVerification')),
               React.createElement('th', null, 'Registered'),
               React.createElement('th', null, 'Bookings'),
               React.createElement('th', null, 'Actions')
@@ -1626,6 +1647,7 @@ function AdminUserManagement(props) {
               React.createElement('th', null, translate('adminUserLastLogin')),
               React.createElement('th', null, translate('adminUserRole')),
               React.createElement('th', null, 'Status'),
+              React.createElement('th', null, translate('adminUserEmailVerification')),
               React.createElement('th', null, 'Registered'),
               React.createElement('th', null, 'Bookings'),
               React.createElement('th', null, 'Actions')

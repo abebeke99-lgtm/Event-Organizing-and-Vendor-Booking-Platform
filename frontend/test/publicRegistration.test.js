@@ -202,5 +202,9 @@ test('signup and pending-review labels are translated in English and Amharic', (
 test('provider sign-in remains on the login page while signup provider labels are removed', () => {
   const loginSource = appSource.slice(appSource.indexOf('function LoginPage'), registrationStart);
   assert.match(loginSource, /<OAuthButtons/);
+  assert.match(loginSource, /getConfiguredOAuthProviders\(response\)/);
+  assert.match(loginSource, /oauthAvailability\.status === 'unconfigured'/);
+  assert.match(loginSource, /allowedProviders={oauthAvailability\.providers}/);
+  assert.doesNotMatch(appSource, /showSocialLogin=\{false\}/);
   assert.doesNotMatch(languageSource, /oauthSignUpGoogle|oauthSignUpMicrosoft/);
 });

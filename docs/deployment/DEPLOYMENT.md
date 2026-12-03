@@ -22,14 +22,15 @@ In the Render Dashboard, open the service's **Environment** page. Confirm the fi
 
 These settings are **optional**:
 
-- `FRONTEND_URL`: public frontend URL used in email links. Set to `https://infobekele.netlify.app`.
+- `FRONTEND_URL`: public frontend URL used in email links and OAuth callback redirects. Set one frontend origin (for example `https://infobekele.netlify.app`). If omitted, OAuth redirects use the first origin in `WEB_ORIGIN`.
 - Google and Microsoft sign-in are optional. Configure these server-only variables after creating an OAuth/OIDC app in each provider console:
   - Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`
   - Microsoft Entra ID: `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID`, `MICROSOFT_CALLBACK_URL`
   - Local callback URLs must be exactly `http://127.0.0.1:4000/api/platform/oauth/google/callback` and `http://127.0.0.1:4000/api/platform/oauth/microsoft/callback`. Register those exact URIs in Google Cloud Console and Azure Portal; `localhost` is not interchangeable with `127.0.0.1`.
   - Production callback URLs must be `https://<api-host>/api/platform/oauth/google/callback` and `https://<api-host>/api/platform/oauth/microsoft/callback`, with `<api-host>` replaced by the deployed API host. The values in the provider consoles and backend environment must match exactly.
   - Google Cloud Console: add the Google URI to the OAuth client’s authorized redirect URIs. Azure Portal: add the Microsoft URI as a **Web** platform redirect URI and use a single-tenant app matching `MICROSOFT_TENANT_ID`.
-  - Both providers use OIDC state, nonce, and PKCE, and credentials remain on the backend. `GET /api/platform/oauth/providers` reports configuration status; this does not prove a complete provider flow. Public registration uses the selected Customer or Provider role, respects `public_registration_enabled`, and cannot assign Admin. Existing matching accounts must confirm their password before provider linking. Password sessions last 8 hours, or 30 days when Remember me is selected.
+  - Both providers use OIDC state, nonce, and PKCE, and credentials remain on the backend. `GET /api/platform/oauth/providers` reports configuration status; this does not prove a complete provider flow. OAuth login does not create accounts or assign roles; unlinked identities use the standard registration flow, which cannot assign Admin. Existing matching accounts must confirm their password before provider linking. Password sessions last 8 hours, or 30 days when Remember me is selected.
+  - Login buttons are shown only when the provider credentials, exact callback URL, and a valid frontend redirect origin are configured. When neither provider is configured, email/password login remains available.
   - Instagram is not offered as a general consumer authentication provider.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURE`: configure valid SMTP delivery for password-reset and password-change emails. Keep credentials private.
 - `OTP_EMAIL_SECRET`: required private random secret of at least 32 bytes used to HMAC reset and verification codes. Set it in Render's secret environment settings and local `backend/.env`; never commit it or put it in a `VITE_*` setting. `OTP_HMAC_SECRET` is accepted only as a legacy alias and must match when both are set.

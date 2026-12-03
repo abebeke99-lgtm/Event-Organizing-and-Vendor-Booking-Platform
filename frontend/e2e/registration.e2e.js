@@ -106,11 +106,12 @@ test('registration is responsive and completes the email verification workflow',
   await languageSelector.selectOption('en');
 
   const password = page.getByRole('textbox', { name: 'Password', exact: true });
-  const passwordLengthRule = page.getByRole('list', { name: 'Password strength' }).getByText('At least 8 characters');
+  const passwordStrengthRule = page.locator('[data-testid="password-strength-indicator"]');
+  const passwordRequirements = page.locator('[data-testid="password-requirements"]');
   await password.fill('a');
-  await expect(passwordLengthRule).toHaveClass(/text-gray-600/);
+  await expect(passwordRequirements).toHaveClass(/text-gray-600/);
   await password.fill('Abcd1234');
-  await expect(passwordLengthRule).toHaveClass(/text-emerald-700/);
+  await expect(passwordRequirements).toHaveClass(/text-emerald-700/);
   await page.getByRole('button', { name: 'Show password' }).first().click();
   await expect(password).toHaveAttribute('type', 'text');
   await page.getByRole('button', { name: 'Hide password' }).first().click();

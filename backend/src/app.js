@@ -103,8 +103,10 @@ export function createApp({
   accountVerificationEmailSender,
   accountVerificationEmailConfiguration,
   verificationOtpGenerator,
+  verificationTokenGenerator,
   verificationOtpHmacSecret = resolveOtpEmailSecret(),
   verificationOtpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES,
+  accountVerificationFrontendUrl = process.env.FRONTEND_URL || process.env.WEB_ORIGIN,
   paymentProvider = null,
   paymentProviders = null,
   storage = null,
@@ -245,15 +247,6 @@ export function createApp({
     app.use('/api/about', requirePlatformAvailable, aboutRoutes);
     app.use('/api/vendor', requirePlatformAvailable, requireProviderCapability('services'), vendorRoutes);
     app.use('/api/customer', requirePlatformAvailable, requirePlatformRole('customer'), customerRoutes);
-    app.use('/api/auth', createAuthRouter({
-      database: normalizedDatabase,
-      emailConfigured,
-      emailSender,
-      passwordHasher,
-      otpGenerator,
-      otpHasher,
-      otpVerifier,
-    }));
     app.use('/api/admin/about', requireAdmin, adminAboutRoutes);
     app.use('/api/admin/contact', requireAdmin, adminContactRoutes);
     app.use('/api/admin/hero-slides', requireHeroSlideAdmin, adminHeroSlidesRoutes);
@@ -306,6 +299,7 @@ export function createApp({
     accountVerificationEmailSender,
     emailConfiguration: accountVerificationEmailConfiguration,
     verificationOtpGenerator,
+    verificationTokenGenerator,
     otpHmacSecret: verificationOtpHmacSecret,
     otpExpiryMinutes: verificationOtpExpiryMinutes,
     frontendUrl: process.env.FRONTEND_URL || process.env.WEB_ORIGIN,
@@ -349,6 +343,8 @@ export function createApp({
       accountVerificationEmailSender,
       emailConfiguration: accountVerificationEmailConfiguration,
       verificationOtpGenerator,
+      verificationTokenGenerator,
+      verificationFrontendUrl: accountVerificationFrontendUrl,
       otpHmacSecret: verificationOtpHmacSecret,
       otpExpiryMinutes: verificationOtpExpiryMinutes,
     }));

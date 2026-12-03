@@ -55,21 +55,21 @@ test('Neon admin catalog routes enforce private verification access and manage c
       );
       memberRoleId = memberRole.rows[0].id;
       const admin = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('Catalog Integration Admin', $1, 'integration-only-not-a-login-hash', 'active') RETURNING id`,
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('Catalog Integration Admin', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved') RETURNING id`,
         [adminEmail],
       );
       adminId = admin.rows[0].id;
       userIds.push(adminId);
       const member = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('Catalog Integration Member', $1, 'integration-only-not-a-login-hash', 'active') RETURNING id`,
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('Catalog Integration Member', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved') RETURNING id`,
         [memberEmail],
       );
       userIds.push(member.rows[0].id);
       const vendor = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('Catalog Integration Vendor', $1, 'integration-only-not-a-login-hash', 'active') RETURNING id`,
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('Catalog Integration Vendor', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved') RETURNING id`,
         [vendorEmail],
       );
       userIds.push(vendor.rows[0].id);

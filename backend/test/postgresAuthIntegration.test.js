@@ -216,8 +216,8 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
 
     const adminPasswordHash = await bcrypt.hash(password, 4);
     const admin = await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash, status)
-       VALUES ($1, $2, $3, 'active') RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, status, email_verified)
+       VALUES ($1, $2, $3, 'active', TRUE) RETURNING id`,
       ['Neon Registration Notification Admin', adminEmail, adminPasswordHash],
     );
     await database.runtimeAdapter.query(

@@ -1,6 +1,6 @@
 # EventHub SMTP setup
 
-EventHub sends registration and password-recovery verification codes through the backend SMTP transport. Public registration intentionally remains unavailable until email verification is configured; do not disable that requirement.
+EventHub sends registration, account-verification codes and single-use verification links, and password-recovery codes through the backend SMTP transport. Verification links expire with the configured OTP lifetime and are invalidated after use or resend. Password sign-in and authenticated sessions for Admin, Customer, and Provider accounts require a verified email. Public registration intentionally remains unavailable until email verification is configured; do not disable that requirement.
 
 ## Recommended provider: Resend
 
@@ -24,6 +24,7 @@ Use the example in `backend/.env.example` as a template only. Its sender domain 
 3. Publish the exact DNS records Resend provides and wait for the domain to show as verified. A verified subdomain requires the `SMTP_FROM` address to use that same subdomain.
 4. Create an API key with **Sending access** (optionally restrict it to the verified domain). Copy it once into the backend secret store as `SMTP_PASSWORD`.
 5. Set the SMTP variables, `OTP_EMAIL_SECRET` (at least 32 bytes), and `OTP_EXPIRY_MINUTES` in the backend environment. `OTP_HMAC_SECRET` is accepted only as a legacy alias; if both names are set they must contain the same value. Set them in the hosting provider's backend environment for a deployed site; frontend environment variables do not configure backend mail.
+   Set `FRONTEND_URL` or `WEB_ORIGIN` to the frontend origin so verification emails can construct their secure link.
 6. Restart/redeploy the backend, then run `npm --workspace backend run smtp:check` from the repository root (or `npm run smtp:check` from `backend`). This checks configuration, DNS, connection, TLS, and authentication without sending mail.
 7. To test submission, set `SMTP_TEST_TO` to an authorized test inbox and run `npm run smtp:check -- --submit`. The recipient address is never printed. Start with one message and inspect the provider's email log. SMTP acceptance proves submission, not inbox delivery.
 

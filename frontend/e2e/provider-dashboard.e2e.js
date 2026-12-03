@@ -84,7 +84,8 @@ test('Edge opens the login page and redirects unauthenticated dashboard access',
     expect(health.ok()).toBeTruthy();
     const adminSession = await page.request.get('/api/auth/me');
     const platformSession = await page.request.get('/api/platform/me');
-    expect(adminSession.status()).toBe(401);
+    expect(adminSession.status()).toBe(200);
+    expect(await adminSession.json()).toEqual({ user: null });
     expect(platformSession.status()).toBe(401);
 
     await page.goto('/admin/login');

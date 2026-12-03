@@ -35,9 +35,12 @@ import {
   validateEmailVerificationConfiguration,
 } from '../lib/passwordResetEmail.js';
 import {
+  createAccountVerificationToken,
   createPasswordResetCode,
+  hashAccountVerificationToken,
   hashPasswordResetCode,
   hashPasswordResetEmailKey,
+  verifyAccountVerificationToken,
   verifyPasswordResetCode,
 } from '../lib/passwordResetSecurity.js';
 
@@ -332,6 +335,8 @@ export function createPostgresAuthRouter({
   otpHmacSecret = resolveOtpEmailSecret(),
   otpExpiryMinutes = process.env.OTP_EXPIRY_MINUTES,
   verificationOtpGenerator = createPasswordResetCode,
+  verificationTokenGenerator = createAccountVerificationToken,
+  verificationFrontendUrl = process.env.FRONTEND_URL || process.env.WEB_ORIGIN,
   accountVerificationEmailSender = sendAccountVerificationOtpEmail,
   resetOtpEmailSender = sendPasswordResetOtpEmail,
   passwordChangedEmailSender = sendPasswordChangedEmail,
@@ -398,7 +403,7 @@ export function createPostgresAuthRouter({
         if (user.status !== 'active') {
           const message = user.status === 'pending'
             ? 'This account is pending verification. Complete account verification before signing in.'
-            : 'This account is inactive. Contact support for assistance.';
+            : req.t('This account is inactive. Contact support for assistance.');
           return res.status(403).json({ message });
         }
         return res.json({ data: { userId: user.id } });
@@ -593,8 +598,11 @@ export function createPostgresAuthRouter({
     const verificationSchema = verificationRequestSchema.extend({
       code: z.string().regex(/^\d{6}$/),
     }).strict();
+    const verificationLinkSchema = verificationRequestSchema.extend({
+      token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    }).strict();
     const genericVerificationResponse = {
-      message: 'If this account requires verification, a code has been sent.',
+      message: 'If verification is required for this account, check its inbox for instructions.',
     };
 
     router.post('/account/verification/resend',
@@ -641,20 +649,37 @@ export function createPostgresAuthRouter({
             if (!/^\d{6}$/.test(String(code))) {
               throw new Error('The account verification code generator returned an invalid code.');
             }
+            const token = verificationTokenGenerator();
+            if (!/^[A-Za-z0-9_-]{43}$/.test(String(token))) {
+              throw new Error('The account verification token generator returned an invalid token.');
+            }
             const inserted = await tx.query(
               `INSERT INTO account_verification_otps
-                 (user_id, otp_hash, expires_at, ip, user_agent)
-               VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 minute'), $4, $5)
+                 (user_id, otp_hash, verification_token_hash, expires_at, ip, user_agent)
+               VALUES ($1, $2, $3, NOW() + ($4 * INTERVAL '1 minute'), $5, $6)
                RETURNING id`,
               [
                 user.id,
                 hashPasswordResetCode(code, user.id, otpHmacSecret),
+                hashAccountVerificationToken(token, user.id, otpHmacSecret),
                 expiryMinutes,
                 req.ip || null,
                 String(req.get('user-agent') || '').slice(0, 512) || null,
               ],
             );
-            return { id: inserted.rows[0].id, user, code };
+            const verificationUrl = verificationFrontendUrl
+              ? new URL('/verify-email', verificationFrontendUrl)
+              : null;
+            if (verificationUrl) {
+              if (!['http:', 'https:'].includes(verificationUrl.protocol)
+                || (process.env.NODE_ENV === 'production' && verificationUrl.protocol !== 'https:')
+                || verificationUrl.username || verificationUrl.password) {
+                throw new Error('Account verification frontend URL is invalid.');
+              }
+              verificationUrl.searchParams.set('email', user.email);
+              verificationUrl.hash = new URLSearchParams({ token }).toString();
+            }
+            return { id: inserted.rows[0].id, user, code, token, verificationUrl };
           });
           if (challenge) {
             try {
@@ -662,20 +687,23 @@ export function createPostgresAuthRouter({
                 email: challenge.user.email,
                 name: challenge.user.full_name,
                 otp: challenge.code,
+                verificationUrl: challenge.verificationUrl?.href,
                 language: challenge.user.preferred_language === 'am' ? 'am' : 'en',
                 expiryMinutes,
               });
             } catch (error) {
               console.error('Account verification OTP delivery failed.', getSmtpDiagnostic(error));
-              await query(
-                database,
-                'UPDATE account_verification_otps SET used_at = NOW() WHERE id = $1 AND used_at IS NULL',
-                [challenge.id],
-              );
-              return res.status(503).json({
-                code: 'EMAIL_DELIVERY_FAILED',
-                error: 'We could not deliver the verification email. Please try again later.',
-              });
+              try {
+                await query(
+                  database,
+                  'UPDATE account_verification_otps SET used_at = NOW() WHERE id = $1 AND used_at IS NULL',
+                  [challenge.id],
+                );
+              } catch (cleanupError) {
+                console.error('Account verification challenge cleanup failed.', {
+                  errorCode: typeof cleanupError?.code === 'string' ? cleanupError.code : 'UNCLASSIFIED',
+                });
+              }
             }
           }
           return res.status(202).json(genericVerificationResponse);
@@ -694,73 +722,11 @@ export function createPostgresAuthRouter({
           return res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again later.' });
         }
         try {
-          const result = await inTransaction(database, async (tx) => {
-            const found = await tx.query(
-              `SELECT otp.id, otp.user_id, otp.otp_hash, otp.expires_at, otp.attempts,
-                      u.status, u.email_verified, u.password_hash, u.registration_review_status,
-                      u.full_name, u.email, u.phone,
-                      u.preferred_language, LOWER(r.name) AS role
-               FROM account_verification_otps otp
-               JOIN users u ON u.id = otp.user_id
-               JOIN user_roles ur ON ur.user_id = u.id
-               JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
-               WHERE LOWER(u.email) = $1 AND otp.used_at IS NULL
-               ORDER BY otp.created_at DESC LIMIT 1
-               FOR UPDATE OF otp, u`,
-              [parsed.data.email],
-            );
-            const challenge = found.rows[0];
-            const canVerifyPendingAdminAccount = challenge?.status === 'pending' && Boolean(challenge.password_hash);
-            if (!challenge || (challenge.status !== 'active' && !canVerifyPendingAdminAccount) || challenge.email_verified
-              || (challenge.registration_review_status != null
-                && challenge.registration_review_status !== 'approved')
-              || new Date(challenge.expires_at).getTime() <= Date.now()
-              || Number(challenge.attempts) >= 5) return null;
-            if (!verifyPasswordResetCode(
-              parsed.data.code,
-              challenge.user_id,
-              String(challenge.otp_hash).trim(),
-              otpHmacSecret,
-            )) {
-              const attempts = Number(challenge.attempts) + 1;
-              await tx.query(
-                `UPDATE account_verification_otps
-                 SET attempts = $1::integer,
-                     used_at = CASE WHEN $1::integer >= 5 THEN NOW() ELSE used_at END
-                 WHERE id = $2`,
-                [attempts, challenge.id],
-              );
-              return null;
-            }
-            await tx.query(
-              'UPDATE account_verification_otps SET used_at = NOW() WHERE id = $1',
-              [challenge.id],
-            );
-            await tx.query(
-              `UPDATE users
-               SET email_verified = TRUE,
-                   status = CASE WHEN status = 'pending' AND password_hash IS NOT NULL THEN 'active' ELSE status END
-               WHERE id = $1 AND email_verified = FALSE`,
-              [challenge.user_id],
-            );
-            await writeAudit(tx, {
-              actorId: challenge.user_id,
-              action: 'auth.email_verified',
-              entityId: challenge.user_id,
-              details: { channel: 'email' },
-              ip: req.ip,
-            });
-            return {
-              user: {
-                id: challenge.user_id,
-                name: challenge.full_name,
-                full_name: challenge.full_name,
-                email: challenge.email,
-                phone: challenge.phone,
-                role: challenge.role,
-                preferred_language: challenge.preferred_language,
-              },
-            };
+          const result = await verifyAccountVerificationCredential({
+            email: parsed.data.email,
+            credential: parsed.data.code,
+            credentialType: 'code',
+            req,
           });
           if (!result) return res.status(400).json({ error: 'Invalid or expired verification code.' });
           return res.json({ data: { user: result.user } });
@@ -768,6 +734,110 @@ export function createPostgresAuthRouter({
           return next(error);
         }
       });
+
+    router.post('/account/verification/verify-link',
+      verificationIpLimits.verify,
+      verificationEmailLimits.verify,
+      async (req, res, next) => {
+        const parsed = verificationLinkSchema.safeParse(req.body || {});
+        if (!parsed.success) return res.status(400).json({ error: 'Invalid or expired verification link.' });
+        if (!verificationCryptographyReady()) {
+          return res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again later.' });
+        }
+        try {
+          const result = await verifyAccountVerificationCredential({
+            email: parsed.data.email,
+            credential: parsed.data.token,
+            credentialType: 'token',
+            req,
+          });
+          if (!result) return res.status(400).json({ error: 'Invalid or expired verification link.' });
+          return res.json({ data: { user: result.user } });
+        } catch (error) {
+          return next(error);
+        }
+      });
+
+    async function verifyAccountVerificationCredential({ email, credential, credentialType, req }) {
+      return inTransaction(database, async (tx) => {
+        const found = await tx.query(
+          `SELECT otp.id, otp.user_id, otp.otp_hash, otp.verification_token_hash,
+                  otp.expires_at, otp.attempts, u.status, u.email_verified,
+                  u.password_hash, u.registration_review_status, u.full_name, u.email,
+                  u.phone, u.preferred_language, LOWER(r.name) AS role
+           FROM account_verification_otps otp
+           JOIN users u ON u.id = otp.user_id
+           JOIN user_roles ur ON ur.user_id = u.id
+           JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
+           WHERE LOWER(u.email) = $1 AND otp.used_at IS NULL
+           ORDER BY otp.created_at DESC LIMIT 1
+           FOR UPDATE OF otp, u`,
+          [email],
+        );
+        const challenge = found.rows[0];
+        const canVerifyPendingAdminAccount = challenge?.status === 'pending' && Boolean(challenge.password_hash);
+        if (!challenge || (challenge.status !== 'active' && !canVerifyPendingAdminAccount) || challenge.email_verified
+          || (challenge.registration_review_status != null
+            && challenge.registration_review_status !== 'approved')
+          || new Date(challenge.expires_at).getTime() <= Date.now()
+          || (credentialType === 'code' && Number(challenge.attempts) >= 5)) return null;
+        const isValid = credentialType === 'token'
+          ? verifyAccountVerificationToken(
+            credential,
+            challenge.user_id,
+            String(challenge.verification_token_hash || '').trim(),
+            otpHmacSecret,
+          )
+          : verifyPasswordResetCode(
+            credential,
+            challenge.user_id,
+            String(challenge.otp_hash).trim(),
+            otpHmacSecret,
+          );
+        if (!isValid) {
+          if (credentialType === 'code') {
+            const attempts = Number(challenge.attempts) + 1;
+            await tx.query(
+              `UPDATE account_verification_otps
+               SET attempts = $1::integer,
+                   used_at = CASE WHEN $1::integer >= 5 THEN NOW() ELSE used_at END
+               WHERE id = $2`,
+              [attempts, challenge.id],
+            );
+          }
+          return null;
+        }
+        await tx.query(
+          'UPDATE account_verification_otps SET used_at = NOW() WHERE id = $1',
+          [challenge.id],
+        );
+        await tx.query(
+          `UPDATE users
+           SET email_verified = TRUE,
+               status = CASE WHEN status = 'pending' AND password_hash IS NOT NULL THEN 'active' ELSE status END
+           WHERE id = $1 AND email_verified = FALSE`,
+          [challenge.user_id],
+        );
+        await writeAudit(tx, {
+          actorId: challenge.user_id,
+          action: 'auth.email_verified',
+          entityId: challenge.user_id,
+          details: { channel: 'email' },
+          ip: req.ip,
+        });
+        return {
+          user: {
+            id: challenge.user_id,
+            name: challenge.full_name,
+            full_name: challenge.full_name,
+            email: challenge.email,
+            phone: challenge.phone,
+            role: challenge.role,
+            preferred_language: challenge.preferred_language,
+          },
+        };
+      });
+    }
   }
 
   router.post('/set-password', setPasswordLimiter, async (req, res, next) => {
@@ -1141,14 +1211,13 @@ export function createPostgresAuthRouter({
           ? 'This registration was not approved.'
           : registrationPendingApproval
             ? 'This account is pending administrator approval.'
-          : 'This account is inactive. Contact support for assistance.';
+            : req.t('This account is inactive. Contact support for assistance.');
         return res.status(403).json({
           ...(registrationPendingApproval ? { code: 'REGISTRATION_PENDING_APPROVAL' } : {}),
           message,
         });
       }
-      if (!user.email_verified && !user.is_admin
-        && !['admin', 'administrator'].includes(String(user.role || '').toLowerCase())) {
+      if (!user.email_verified) {
         return res.status(403).json({
           code: 'EMAIL_VERIFICATION_REQUIRED',
           message: 'Verify your email address before signing in.',
@@ -1251,6 +1320,7 @@ export function createPostgresAuthRouter({
       const adminSession = adminNamespace && Boolean(req.cookies?.admin_session);
       const token = adminSession ? req.cookies.admin_session : req.cookies?.platform_session;
       if (!token) {
+        if (adminNamespace) return res.json({ user: null });
         return res.status(401).json({ message: 'Unauthorized' });
       }
       const result = await query(
@@ -1305,7 +1375,7 @@ export function createPostgresAuthRouter({
          WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.status = 'active'
            AND (u.registration_review_status IS NULL OR u.registration_review_status = 'approved')
            AND r.is_active = TRUE
-           AND (${adminSession ? 'TRUE' : "(u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))"})
+           AND u.email_verified = TRUE
          ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
            WHEN LOWER(r.name) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
            WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
@@ -1391,7 +1461,7 @@ export function createPostgresAuthRouter({
          JOIN user_roles ur ON ur.user_id = u.id
          JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
          WHERE s.token_hash = $1 AND s.expires_at > NOW()
-           AND (u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
+           AND u.email_verified = TRUE
          ORDER BY r.is_admin DESC, r.id
          LIMIT 1`,
         [hashToken(token)],

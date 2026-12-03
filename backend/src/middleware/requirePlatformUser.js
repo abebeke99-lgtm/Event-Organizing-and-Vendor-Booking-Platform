@@ -113,8 +113,7 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
        LEFT JOIN permissions p ON p.id = rp.permission_id
        WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.status = 'active'
          AND (u.registration_review_status IS NULL OR u.registration_review_status = 'approved')
-         AND (u.email_verified = TRUE OR r.is_admin = TRUE
-           OR LOWER(r.name) IN ('admin', 'administrator'))
+         AND u.email_verified = TRUE
          AND r.is_active = TRUE ${adminRoleFilter}
        GROUP BY u.id, r.name, r.is_admin
        ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
@@ -170,7 +169,7 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
      LEFT JOIN role_permissions rp ON rp.role_id = r.id
      LEFT JOIN permissions p ON p.id = rp.permission_id
      WHERE s.token_hash = ? AND s.expires_at > NOW() AND u.status = 'active'
-       AND (u.email_verified = TRUE OR r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
+       AND u.email_verified = TRUE
        AND r.is_active = TRUE ${adminRoleFilter}
      GROUP BY u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, r.name, r.is_admin
      ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1

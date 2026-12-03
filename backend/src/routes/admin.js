@@ -2286,7 +2286,7 @@ router.get('/provider-approvals', requirePermission('vendors.approve'), async (r
 
 router.patch('/provider-approvals/:id/approve', requirePermission('vendors.approve'), async (req, res, next) => {
   const id = idSchema.safeParse(req.params.id);
-  if (!id.success) return res.status(400).json({ error: 'Provider ID is invalid.' });
+  if (!id.success) return res.status(400).json({ error: req.t('Provider ID is invalid.') });
   const database = getDatabase(req);
   try {
     const [[vendor]] = await database.execute(
@@ -2314,9 +2314,13 @@ router.patch('/provider-approvals/:id/approve', requirePermission('vendors.appro
 
 router.patch('/provider-approvals/:id/reject', requirePermission('vendors.approve'), async (req, res, next) => {
   const id = idSchema.safeParse(req.params.id);
-  if (!id.success) return res.status(400).json({ error: 'Provider ID is invalid.' });
+  if (!id.success) return res.status(400).json({ error: req.t('Provider ID is invalid.') });
   const reason = z.string().trim().min(5).max(500).safeParse(req.body?.reason);
-  if (!reason.success) return res.status(400).json({ error: 'A rejection reason of at least 5 characters is required.' });
+  if (!reason.success) {
+    return res.status(400).json({
+      error: req.t('A rejection reason of at least 5 characters is required.'),
+    });
+  }
   const database = getDatabase(req);
   try {
     const [[vendor]] = await database.execute(

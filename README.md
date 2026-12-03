@@ -9,12 +9,12 @@ The Event Organizing and Vendor Booking Platform is a web-based solution that co
 ## 2. Key User Roles
 
 - Administrator: oversees users, vendor verification, payments, categories, reports, and audit logs.
-- Event Organizer: creates events, manages budgets, reviews vendors, and coordinates bookings.
-- Vendor: publishes services, manages availability, accepts or rejects requests, and handles service delivery.
+- Provider (event capability): creates events, manages budgets, reviews service providers, and coordinates bookings.
+- Provider (service capability): publishes services, manages availability, accepts or rejects requests, and handles service delivery.
 - Customer: browses services, requests bookings, monitors payments, and leaves reviews.
 - Visitor: can browse public listings but must sign in to book or manage private data.
 
-The registration form lists **Admin**, **Customer**, **Organizer**, and **Vendor**, with Customer selected by default. Public registration validates the required profile fields, unique username and email, phone format, password strength, and terms acceptance; public requests cannot create Admin accounts. Only an authenticated administrator with the required user-management permission can create or promote an Admin. Successful sign-in routes each account to its role-specific dashboard, while backend role checks protect privileged routes.
+The canonical platform roles are **Admin**, **Customer**, and **Provider**. Legacy Organizer and Vendor assignments map to Provider and are not separate platform roles. Public registration creates Customer accounts; only an authorized administrator can assign other roles. Registration validates profile fields, unique username and email, phone format, password strength, and terms acceptance. Successful sign-in routes each account to its role-specific dashboard, while backend role checks protect privileged routes.
 
 ## 3. Functional Scope
 
@@ -78,6 +78,10 @@ Organizers can send a single event-scoped request for quotes from up to 20 selec
 The backend can provision one non-production account for each dashboard against the guarded Neon test database. Set `EVENTHUB_BENCHMARK_{ADMIN,PROVIDER,CUSTOMER}_{EMAIL,NAME,PASSWORD}` in the local backend process environment. The Playwright dashboard tests read the corresponding `{EMAIL,PASSWORD}` variables from their own process; the setup command additionally requires `{NAME}`. Keep these values in a local secret manager or other untracked secure environment, and make them available to both commands without putting passwords in tracked files, command history, logs, or chat. Use distinct, non-routable `.test` email addresses and a unique 16-character password for each role containing uppercase, lowercase, and numeric characters.
 
 Run `npm run setup:dashboard-benchmark-accounts` from `backend` only after verifying `backend/.env.neon-test` points to the isolated `eventhub` test database. That file supplies database connection settings; it does not supply dashboard-account credentials. The script refuses to alter any existing account, provisions Admin through the existing bootstrap helper, and creates Provider and Customer through the authenticated Admin API. The Provider account receives a pending vendor profile using an active service category so its read-only dashboard APIs can be tested without bypassing verification. If provisioning stops partway through, do not delete records automatically; use fresh unique `.test` emails after reviewing the isolated test database.
+
+## Isolated Neon seed script
+
+The optional `npm --workspace backend run seed` command requires `ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_CUSTOMER_PASSWORD`, and `SEED_VENDOR_PASSWORD`. The vendor-named variable is retained for compatibility but seeds the canonical Provider role (`provider@example.com`); the other seeded role is Customer (`customer@example.com`). Passwords are bcrypt-hashed, and missing or weak values produce a clear configuration error without printing values. The script only runs against the isolated Neon `eventhub` test database. It inserts accounts idempotently, never replaces an existing password, and refuses to assign a seed role to an existing account that does not already have that role. Do not run it against production.
 
 ## EventHub AI Assistant
 
@@ -316,7 +320,7 @@ If configuration is incomplete, startup reports only missing or invalid variable
 
 ### Account email verification, live notifications, and file storage
 
-Apply migrations with `npm run migrate --prefix backend`; this includes migrations `033_account_email_verification.sql`, `034_r2_file_metadata.sql`, and `035_notification_socket_delivery.sql`. Existing active users are retained as verified. New public customer and provider registrations require a verified email before a session is created; the six-digit OTP is sent through the configured SMTP account and is rate-limited, expires, and has bounded verification attempts.
+Apply migrations with `npm run migrate --prefix backend`; this includes migrations `033_account_email_verification.sql`, `034_r2_file_metadata.sql`, and `035_notification_socket_delivery.sql`. Existing active users are retained as verified. Password sign-in and authenticated sessions require verified email for Admin, Customer, and Provider accounts. New public Customer registrations also require verification before a session is created; the six-digit OTP is sent through the configured SMTP account and is rate-limited, expires, and has bounded verification attempts.
 
 The backend sends notification IDs to the authenticated user's Socket.IO room. PostgreSQL notification rows remain authoritative, and its `LISTEN/NOTIFY` trigger provides cross-process delivery. Connections use the existing HttpOnly session cookies; event rooms are joined only after database ownership or booking authorization.
 
@@ -328,7 +332,7 @@ Telebirr live payments are not enabled. The repository deliberately does not inv
 
 Sign in with an account that already exists in the configured Neon database. The application does not provide demo credentials or create sample users automatically.
 
-Create the initial administrator only after database migrations have run. Set `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_NAME`, and `ADMIN_BOOTSTRAP_PASSWORD` privately in `backend/.env` or the backend process environment, then run `npm run bootstrap:admin` from the repository root. The password must be 12–16 characters; any characters are allowed. Provisioning hashes it with bcrypt and refuses an email that already exists without modifying that account. Never publish the environment values.
+Create the initial administrator only after database migrations and email verification configuration are in place. Set `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_NAME`, and `ADMIN_BOOTSTRAP_PASSWORD` privately in `backend/.env` or the backend process environment, then run `npm run bootstrap:admin` from the repository root. Verify the bootstrap email through the account verification flow before signing in. The password must be 12–16 characters; any characters are allowed. Provisioning hashes it with bcrypt and refuses an email that already exists without modifying that account. Never publish the environment values.
 
 ## 11. Acceptance Criteria Covered
 

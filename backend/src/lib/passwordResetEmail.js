@@ -212,6 +212,16 @@ export function getSmtpDiagnostic(error) {
   return 'SMTP delivery failed; check the provider configuration and server logs.';
 }
 
+export function getSmtpDiagnosticDetails(error) {
+  const rawName = typeof error?.name === 'string' ? error.name : '';
+  const rawCode = typeof error?.code === 'string' ? error.code : '';
+  return {
+    errorClass: /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(rawName) ? rawName : 'Error',
+    errorCode: /^[A-Z0-9_-]{1,40}$/.test(rawCode) ? rawCode : 'UNCLASSIFIED',
+    message: getSmtpDiagnostic(error),
+  };
+}
+
 function getEmailBrandFooter(environment) {
   const configuredOrigin = environment.FRONTEND_URL || environment.WEB_ORIGIN;
   const logoUrl = configuredOrigin ? new URL('/assets/logo.svg', configuredOrigin) : null;
@@ -286,6 +296,7 @@ export function buildAccountVerificationOtpEmail({
   email,
   name,
   otp,
+  verificationUrl,
   language = 'en',
   expiryMinutes = 10,
 }, environment = process.env) {
@@ -316,14 +327,35 @@ export function buildAccountVerificationOtpEmail({
   const ignore = isAmharic
     ? 'ይህን መለያ ካልፈጠሩ፣ ይህን ኢሜይል ችላ ይበሉ።'
     : 'If you did not create this account, ignore this email.';
+  let verificationLinkText = '';
+  let verificationLinkHtml = '';
+  if (verificationUrl) {
+    const url = new URL(verificationUrl);
+    if (!['http:', 'https:'].includes(url.protocol)
+      || (environment.NODE_ENV === 'production' && url.protocol !== 'https:')
+      || url.username || url.password) {
+      throw new Error('Account verification URL is invalid.');
+    }
+    const safeUrl = url.href.replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    })[character]);
+    verificationLinkText = isAmharic
+      ? `ወይም ይህን አገናኝ ይጠቀሙ፦\n\n${url.href}`
+      : `Or verify using this secure link:\n\n${url.href}`;
+    verificationLinkHtml = `<p>${isAmharic ? 'ወይም ይህን አገናኝ ይጠቀሙ፦' : 'Or verify using this secure link:'}</p><p><a href="${safeUrl}" style="display:inline-block;padding:13px 22px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700">${isAmharic ? 'ኢሜይልን አረጋግጥ' : 'Verify email'}</a></p>`;
+  }
   const brandFooter = getEmailBrandFooter(environment);
 
   return {
     from: config.from,
     to: email,
     subject,
-    text: `${greeting}\n\n${instruction}\n\n${otp}\n\n${expiry}\n\n${ignore}\n\n${brandFooter.text}`,
-    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:32px;color:#17233a"><h1 style="font-size:24px;color:#17466c">${subject}</h1><p>${isAmharic ? safeName ? `${safeName}፣ ሰላም፣` : 'ሰላም፣' : safeName ? `Hello ${safeName},` : 'Hello,'}</p><p>${instruction}</p><p style="font-size:30px;font-weight:700;letter-spacing:8px;color:#2165a6">${otp}</p><p>${expiry}</p><p>${ignore}</p>${brandFooter.html}</div>`,
+    text: `${greeting}\n\n${instruction}\n\n${otp}\n\n${verificationLinkText ? `${verificationLinkText}\n\n` : ''}${expiry}\n\n${ignore}\n\n${brandFooter.text}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:32px;color:#17233a"><h1 style="font-size:24px;color:#17466c">${subject}</h1><p>${isAmharic ? safeName ? `${safeName}፣ ሰላም፣` : 'ሰላም፣' : safeName ? `Hello ${safeName},` : 'Hello,'}</p><p>${instruction}</p><p style="font-size:30px;font-weight:700;letter-spacing:8px;color:#2165a6">${otp}</p>${verificationLinkHtml}<p>${expiry}</p><p>${ignore}</p>${brandFooter.html}</div>`,
   };
 }
 

@@ -43,8 +43,8 @@ test('Neon admin event create, list, update, status changes, overlap rollback, a
         description: 'Temporary admin event integration role',
       });
       const admin = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('Event Integration Admin', $1, 'integration-only-not-a-login-hash', 'active')
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('Event Integration Admin', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved')
          RETURNING id`,
         [`event-admin-${suffix}@example.invalid`],
       );
@@ -60,8 +60,8 @@ test('Neon admin event create, list, update, status changes, overlap rollback, a
       );
 
       const organizer = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('Event Integration Organizer', $1, 'integration-only-not-a-login-hash', 'active')
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('Event Integration Organizer', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved')
          RETURNING id`,
         [`event-organizer-${suffix}@example.invalid`],
       );

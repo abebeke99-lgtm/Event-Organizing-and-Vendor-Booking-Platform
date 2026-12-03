@@ -50,7 +50,8 @@ test('Neon PostgreSQL profile photo routes persist, return, and remove image byt
       [hashToken(token), userId],
     );
     adminUserId = (await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash) VALUES ($1, $2, $3) RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, email_verified, registration_review_status)
+       VALUES ($1, $2, $3, TRUE, 'approved') RETURNING id`,
       ['Neon admin profile photo integration', adminEmail, 'integration-only-not-a-password'],
     )).rows[0].id;
     await database.runtimeAdapter.query(

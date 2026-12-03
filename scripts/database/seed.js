@@ -10,11 +10,11 @@ import {
   getPostgresFailureCode,
 } from '../../backend/src/postgresDb.js';
 
-const REQUIRED_VARIABLES = ['ADMIN_EMAIL', 'ADMIN_PASSWORD'];
-const SAMPLE_PASSWORD_VARIABLES = [
-  'SEED_ORGANIZER_PASSWORD',
-  'SEED_VENDOR_PASSWORD',
+const REQUIRED_VARIABLES = [
+  'ADMIN_EMAIL',
+  'SEED_ADMIN_PASSWORD',
   'SEED_CUSTOMER_PASSWORD',
+  'SEED_VENDOR_PASSWORD',
 ];
 
 const SAMPLE_CATEGORIES = [
@@ -79,46 +79,25 @@ export function readSeedConfiguration(environment = process.env) {
     throw new SeedConfigurationError('ADMIN_EMAIL must be a valid email address.');
   }
 
-  const missingSamplePasswords = SAMPLE_PASSWORD_VARIABLES.filter((name) => (
-    typeof environment[name] !== 'string' || !environment[name].trim()
-  ));
-  const configuredSamplePasswords = SAMPLE_PASSWORD_VARIABLES.length - missingSamplePasswords.length;
-  if (configuredSamplePasswords > 0 && missingSamplePasswords.length > 0) {
-    throw new SeedConfigurationError(
-      `Set all sample account password variables or omit them all: ${missingSamplePasswords.join(', ')}.`,
-    );
-  }
-
   const accounts = [
-    { email, password: environment.ADMIN_PASSWORD, name: 'EventHub Administrator', role: 'admin' },
+    { email, password: environment.SEED_ADMIN_PASSWORD, name: 'EventHub Administrator', role: 'admin' },
+    {
+      email: 'customer@example.com',
+      password: environment.SEED_CUSTOMER_PASSWORD,
+      name: 'Sample Event Customer',
+      role: 'customer',
+    },
+    {
+      email: 'provider@example.com',
+      password: environment.SEED_VENDOR_PASSWORD,
+      name: 'Sample Event Provider',
+      role: 'provider',
+    },
   ];
-
-  if (configuredSamplePasswords === SAMPLE_PASSWORD_VARIABLES.length) {
-    accounts.push(
-      {
-        email: 'organizer@example.com',
-        password: environment.SEED_ORGANIZER_PASSWORD,
-        name: 'Sample Event Organizer',
-        role: 'organizer',
-      },
-      {
-        email: 'vendor@example.com',
-        password: environment.SEED_VENDOR_PASSWORD,
-        name: 'Sample Event Vendor',
-        role: 'vendor',
-      },
-      {
-        email: 'customer@example.com',
-        password: environment.SEED_CUSTOMER_PASSWORD,
-        name: 'Sample Event Customer',
-        role: 'customer',
-      },
-    );
-  }
 
   if (new Set(accounts.map((account) => account.email)).size !== accounts.length) {
     throw new SeedConfigurationError(
-      'ADMIN_EMAIL must be different from the sample account email addresses.',
+      'ADMIN_EMAIL must be different from the sample customer and provider addresses.',
     );
   }
 
@@ -133,8 +112,8 @@ export function readSeedConfiguration(environment = process.env) {
         && /[a-z]/.test(account.password)
         && /\d/.test(account.password);
     if (!validPassword) {
-      const variable = account.role === 'admin'
-        ? 'ADMIN_PASSWORD'
+      const variable = account.role === 'provider'
+        ? 'SEED_VENDOR_PASSWORD'
         : `SEED_${account.role.toUpperCase()}_PASSWORD`;
       const requirements = account.role === 'admin'
         ? '12-16 characters, uppercase and lowercase letters, a digit, and at most 72 UTF-8 bytes'
@@ -146,18 +125,41 @@ export function readSeedConfiguration(environment = process.env) {
   return accounts;
 }
 
-async function ensureUser(client, account, passwordHash, roleId) {
+export async function hashSeedPasswords(accounts) {
+  return Promise.all(accounts.map((account) => bcrypt.hash(account.password, 12)));
+}
+
+export async function ensureSeedUser(client, account, passwordHash, roleId) {
   const result = await client.query(
     `INSERT INTO users (full_name, email, password_hash, status)
      VALUES ($1, $2, $3, 'active')
-     ON CONFLICT (LOWER(email)) DO UPDATE
-       SET full_name = EXCLUDED.full_name,
-           password_hash = EXCLUDED.password_hash
+     ON CONFLICT (LOWER(email)) DO NOTHING
      RETURNING id`,
     [account.name, account.email, passwordHash],
   );
-  const userId = result.rows[0]?.id;
+  let userId = result.rows[0]?.id;
+  const isNewUser = Boolean(userId);
+  if (!userId) {
+    const existing = await client.query(
+      'SELECT id FROM users WHERE LOWER(email) = LOWER($1) FOR UPDATE',
+      [account.email],
+    );
+    userId = existing.rows[0]?.id;
+  }
   if (!userId) throw new SeedDataError('The database did not return an account identifier.');
+
+  if (!isNewUser) {
+    const existingRole = await client.query(
+      'SELECT 1 FROM user_roles WHERE user_id = $1 AND role_id = $2',
+      [userId, roleId],
+    );
+    if (!existingRole.rows[0]) {
+      throw new SeedDataError(
+        'A seed email is already used by an account without its expected role; refusing to change that account.',
+      );
+    }
+    return userId;
+  }
 
   await client.query(
     `INSERT INTO user_roles (user_id, role_id)
@@ -227,14 +229,14 @@ async function ensureService(client, vendorId, categoryId, service) {
   return inserted.rows[0].id;
 }
 
-async function ensureEvent(client, organizerId, event) {
+async function ensureEvent(client, eventOwnerId, event) {
   const existing = await client.query(
     `SELECT id FROM events
      WHERE organizer_id = $1 AND title = $2
      ORDER BY id
      LIMIT 1
      FOR UPDATE`,
-    [organizerId, event.title],
+    [eventOwnerId, event.title],
   );
   if (existing.rows[0]) return existing.rows[0].id;
 
@@ -247,7 +249,7 @@ async function ensureEvent(client, organizerId, event) {
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'published', FALSE, NOW())
      RETURNING id`,
     [
-      organizerId,
+      eventOwnerId,
       event.title,
       event.eventType,
       event.city,
@@ -290,19 +292,19 @@ async function ensureBooking(client, {
   return inserted.rows[0].id;
 }
 
-async function ensureBookingNotifications(client, bookingId, organizerId, vendorUserId) {
+async function ensureBookingNotifications(client, bookingId, customerId, providerUserId) {
   const notifications = [
     {
-      userId: organizerId,
+      userId: customerId,
       title: 'Sample booking confirmed',
-      message: 'A sample vendor booking is ready to review.',
-      audience: 'organizer',
+      message: 'A sample provider booking is ready to review.',
+      audience: 'customer',
     },
     {
-      userId: vendorUserId,
+      userId: providerUserId,
       title: 'Sample booking received',
       message: 'A sample event booking has been added to your dashboard.',
-      audience: 'vendor',
+      audience: 'provider',
     },
   ];
 
@@ -323,7 +325,7 @@ async function ensureBookingNotifications(client, bookingId, organizerId, vendor
          VALUES ($1, $2, 'created', $3::jsonb)`,
         [
           inserted.rows[0].id,
-          organizerId,
+          customerId,
           JSON.stringify({ source: 'eventhub_seed', booking_id: String(bookingId) }),
         ],
       );
@@ -333,8 +335,6 @@ async function ensureBookingNotifications(client, bookingId, organizerId, vendor
 
 async function seedRecords(client, accounts, passwordHashes) {
   await client.query("SELECT pg_advisory_xact_lock(hashtext('eventhub-seed-v1'))");
-  const includeSamples = accounts.length > 1;
-
   const roleResult = await client.query(
     `SELECT id, LOWER(name) AS normalized_name, is_admin
      FROM roles
@@ -348,7 +348,7 @@ async function seedRecords(client, accounts, passwordHashes) {
       roleIds.set(role.normalized_name, role.id);
     }
   }
-  const requiredRoles = includeSamples ? ['admin', 'organizer', 'vendor', 'customer'] : ['admin'];
+  const requiredRoles = ['admin', 'customer', 'provider'];
   for (const requiredRole of requiredRoles) {
     if (!roleIds.has(requiredRole)) {
       throw new SeedDataError('A required active role is missing; apply the PostgreSQL migrations first.');
@@ -358,15 +358,13 @@ async function seedRecords(client, accounts, passwordHashes) {
   const users = {};
   for (let index = 0; index < accounts.length; index += 1) {
     const account = accounts[index];
-    users[account.role] = await ensureUser(
+    users[account.role] = await ensureSeedUser(
       client,
       account,
       passwordHashes[index],
       roleIds.get(account.role),
     );
   }
-
-  if (!includeSamples) return;
 
   const categories = new Map();
   for (const category of SAMPLE_CATEGORIES) {
@@ -375,7 +373,7 @@ async function seedRecords(client, accounts, passwordHashes) {
 
   const vendorProfile = await ensureVendorProfile(
     client,
-    users.vendor,
+    users.provider,
     categories.get('Catering'),
   );
   const services = {};
@@ -413,7 +411,7 @@ async function seedRecords(client, accounts, passwordHashes) {
 
   const events = [];
   for (const event of SAMPLE_EVENTS) {
-    events.push(await ensureEvent(client, users.organizer, event));
+    events.push(await ensureEvent(client, users.provider, event));
   }
 
   const bookings = [
@@ -436,7 +434,7 @@ async function seedRecords(client, accounts, passwordHashes) {
   ];
 
   for (const bookingId of bookings) {
-    await ensureBookingNotifications(client, bookingId, users.organizer, users.vendor);
+    await ensureBookingNotifications(client, bookingId, users.customer, users.provider);
   }
 }
 
@@ -452,9 +450,7 @@ export async function runSeed({ environment = process.env } = {}) {
       throw new SeedDataError('The seed script may only run against the isolated eventhub test database.');
     }
 
-    const passwordHashes = await Promise.all(
-      accounts.map((account) => bcrypt.hash(account.password, 12)),
-    );
+    const passwordHashes = await hashSeedPasswords(accounts);
     client = await database.runtimePool.connect();
     let transactionStarted = false;
     try {
@@ -481,9 +477,9 @@ export async function runSeed({ environment = process.env } = {}) {
     }
 
     console.log('Neon test database identity verified.');
-    console.log(accounts.length > 1
-      ? 'Seed transaction committed: administrator, sample accounts, categories, services, events, bookings, and notifications.'
-      : 'Seed transaction committed: administrator account.');
+    console.log(
+      'Seed transaction committed: Admin, Customer, Provider, sample categories, services, events, bookings, and notifications.',
+    );
   } finally {
     if (client) client.release();
     await database.close();

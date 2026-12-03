@@ -2220,6 +2220,7 @@ export const platformLoginHandler = asyncHandler(async (req, res) => {
   try {
     const [rows] = await database.execute(
       `SELECT u.id, u.full_name, u.username, u.email, u.phone, u.password_hash, u.status,
+              u.email_verified, u.registration_review_status,
               LOWER(r.name) AS role, r.is_admin, r.is_active AS role_is_active
        FROM users u
        JOIN user_roles ur ON ur.user_id = u.id
@@ -2242,10 +2243,21 @@ CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 
     if (!user) {
       return res.status(401).json({ message: 'Invalid username/email or password' });
     }
+    const registrationPendingApproval = user.registration_review_status === 'pending'
+      || (user.status === 'pending' && user.registration_review_status == null);
+    if (registrationPendingApproval || user.registration_review_status === 'rejected') {
+      const message = user.registration_review_status === 'rejected'
+        ? 'This registration was not approved.'
+        : 'This account is pending administrator approval.';
+      return res.status(403).json({
+        ...(registrationPendingApproval ? { code: 'REGISTRATION_PENDING_APPROVAL' } : {}),
+        message,
+      });
+    }
     if (user.status !== 'active') {
       const message = user.status === 'pending'
         ? 'This account is pending verification. Complete account verification before signing in.'
-        : 'This account is inactive. Contact support for assistance.';
+        : req.t('This account is inactive. Contact support for assistance.');
       return res.status(403).json({ message });
     }
     if (!Number(user.role_is_active)) {
@@ -2257,6 +2269,12 @@ CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator') THEN 
       return res.status(403).json({ message: 'This account role is not permitted to sign in.' });
     }
     const role = mainRole;
+    if (!user.email_verified) {
+      return res.status(403).json({
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Verify your email address before signing in.',
+      });
+    }
 
     await database.execute('UPDATE users SET last_login_at = NOW() WHERE id = ?', [user.id]);
     const token = await inDatabaseTransaction(database, async (connection) => {

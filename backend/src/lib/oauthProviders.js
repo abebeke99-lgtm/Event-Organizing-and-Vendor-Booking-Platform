@@ -40,6 +40,16 @@ function configuredCallback(environment, provider) {
     : null;
 }
 
+function configuredFrontendUrl(environment) {
+  const candidates = [
+    environment.FRONTEND_URL,
+    ...(typeof environment.WEB_ORIGIN === 'string' ? environment.WEB_ORIGIN.split(',') : []),
+  ];
+  return candidates
+    .map((candidate) => configuredUrl(candidate, { production: environment.NODE_ENV === 'production' }))
+    .find(Boolean) || null;
+}
+
 function readProviderConfig(provider, environment = process.env) {
   if (provider === 'google') {
     const callbackUrl = configuredCallback(environment, provider);
@@ -72,8 +82,7 @@ function readProviderConfig(provider, environment = process.env) {
 }
 
 function frontendOrigin(environment = process.env) {
-  const configured = environment.FRONTEND_URL || environment.WEB_ORIGIN;
-  const url = configuredUrl(configured, { production: environment.NODE_ENV === 'production' });
+  const url = configuredFrontendUrl(environment);
   if (!url) throw new OAuthProviderError('frontend_unavailable');
   return url.origin;
 }
@@ -126,7 +135,7 @@ export function createOAuthProviderService({
 } = {}) {
   function getProviderStatuses() {
     return ['google', 'microsoft'].map((id) => {
-      const configured = Boolean(readProviderConfig(id, environment));
+      const configured = Boolean(readProviderConfig(id, environment) && configuredFrontendUrl(environment));
       return { id, configured, status: configured ? 'configured' : 'not_configured' };
     });
   }

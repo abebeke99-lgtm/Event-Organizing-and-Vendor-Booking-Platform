@@ -715,7 +715,7 @@ test('session endpoints reject invalid cookies with 401 and clear them', async (
   });
 
   assert.equal(adminResponse.status, 401);
-  assert.deepEqual(await adminResponse.json(), { error: 'Authentication required.' });
+  assert.deepEqual(await adminResponse.json(), { message: 'Unauthorized' });
   assert.match(adminResponse.headers.get('set-cookie') || '', /admin_session=/);
   assert.equal(platformResponse.status, 401);
   assert.deepEqual(await platformResponse.json(), { message: 'Unauthorized' });

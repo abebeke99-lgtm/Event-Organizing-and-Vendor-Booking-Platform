@@ -33,8 +33,8 @@ test('Neon admin contact workflows enforce authorization and persist PostgreSQL 
     });
 
     userId = (await database.runtimeAdapter.query(
-      `INSERT INTO users (full_name, email, password_hash, status)
-       VALUES ($1, $2, $3, 'active') RETURNING id`,
+      `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+       VALUES ($1, $2, $3, 'active', TRUE, 'approved') RETURNING id`,
       ['Neon contact administrator integration', email, 'integration-only'],
     )).rows[0].id;
     await database.runtimeAdapter.query(

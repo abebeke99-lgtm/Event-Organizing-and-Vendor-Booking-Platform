@@ -806,8 +806,8 @@ html[data-theme="dark"] .dashboard-custom-range input{border-color:var(--line);b
 .dashboard-role-shell.sidebar-collapsed .nav-item .nav-dot,.dashboard-admin-shell.sidebar-collapsed .nav-item .nav-dot{display:none}
 .dashboard-role-shell.sidebar-collapsed .nav-group-toggle[data-tooltip]:hover::after,.dashboard-role-shell.sidebar-collapsed .nav-group-toggle[data-tooltip]:focus-visible::after,.dashboard-role-shell.sidebar-collapsed .nav-item[data-tooltip]:hover::after,.dashboard-role-shell.sidebar-collapsed .nav-item[data-tooltip]:focus-visible::after,.dashboard-admin-shell.sidebar-collapsed .nav-group-toggle[data-tooltip]:hover::after,.dashboard-admin-shell.sidebar-collapsed .nav-group-toggle[data-tooltip]:focus-visible::after,.dashboard-admin-shell.sidebar-collapsed .nav-item[data-tooltip]:hover::after,.dashboard-admin-shell.sidebar-collapsed .nav-item[data-tooltip]:focus-visible::after{content:attr(data-tooltip);position:fixed;left:84px;z-index:60;display:block;max-width:230px;padding:8px 11px;border:1px solid #ffffff1a;border-radius:7px;background:#1a2941;color:#fff;box-shadow:0 6px 20px #111b2e44;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;white-space:nowrap;pointer-events:none}
 @media(min-width:761px) and (max-width:1024px){
-  .dashboard-role-shell:not(.sidebar-collapsed) .sidebar{width:clamp(240px,28vw,288px)}
-  .dashboard-role-shell:not(.sidebar-collapsed) .main-area{margin-left:clamp(240px,28vw,288px)}
+  .dashboard-role-shell:not(.sidebar-collapsed) .sidebar{width:270px}
+  .dashboard-role-shell:not(.sidebar-collapsed) .main-area{margin-left:270px}
 }
 @media(max-width:760px){
   .dashboard-sidebar-toggle{display:grid}
@@ -3285,9 +3285,12 @@ img,svg,video,canvas{max-width:100%} .content,.page-shell,.site-footer-inner,.da
 html,body{max-width:100%;overflow-x:hidden}
 
 .app-shell.dashboard-admin-shell,
+.app-shell.dashboard-admin-shell,
 .app-shell.dashboard-role-shell{
   --dashboard-sidebar-collapsed-width:76px;
   --dashboard-sidebar-width:270px;
+}
+.app-shell.dashboard-role-shell{
   display:block;
   width:100%;
   height:100vh;

@@ -32,8 +32,8 @@ test('Neon PostgreSQL admin audit-log filters, pagination, export, and authoriza
         description: 'Temporary audit log integration role',
       });
       const user = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('Audit Log Integration Admin', $1, 'integration-only-not-a-login-hash', 'active')
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('Audit Log Integration Admin', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved')
          RETURNING id`,
         [email],
       );
@@ -50,8 +50,8 @@ test('Neon PostgreSQL admin audit-log filters, pagination, export, and authoriza
       );
       assert.equal(customerRole.rowCount, 1, 'Expected an active customer role in the Neon test database.');
       const platformUser = await client.query(
-        `INSERT INTO users (full_name, email, password_hash, status)
-         VALUES ('Audit Log Integration Customer', $1, 'integration-only-not-a-login-hash', 'active')
+        `INSERT INTO users (full_name, email, password_hash, status, email_verified, registration_review_status)
+         VALUES ('Audit Log Integration Customer', $1, 'integration-only-not-a-login-hash', 'active', TRUE, 'approved')
          RETURNING id`,
         [`pg-audit-customer-${suffix}@example.invalid`],
       );

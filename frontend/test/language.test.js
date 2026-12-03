@@ -37,8 +37,8 @@ test('social login labels and authentication feedback are localized', () => {
     ['oauthGoogleUnavailableOnClick', 'oauthMicrosoftUnavailableOnClick', 'oauthAdminAccountNotFound']
       .map((key) => translate(key, 'en')),
     [
-      'Google sign-in is not available right now. Please use email and password.',
-      'Microsoft sign-in is not available right now. Please use email and password.',
+      'Google sign-in is not configured. Please use email and password.',
+      'Microsoft sign-in is not configured. Please use email and password.',
       'No administrator account was found for this provider. Please use an existing administrator account.',
     ],
   );
@@ -46,8 +46,8 @@ test('social login labels and authentication feedback are localized', () => {
     ['oauthGoogleUnavailableOnClick', 'oauthMicrosoftUnavailableOnClick', 'oauthAdminAccountNotFound']
       .map((key) => translate(key, 'am')),
     [
-      'የGoogle መግቢያ በአሁኑ ጊዜ አይገኝም። እባክዎ ኢሜይልና የይለፍ ቃል ይጠቀሙ።',
-      'የMicrosoft መግቢያ በአሁኑ ጊዜ አይገኝም። እባክዎ ኢሜይልና የይለፍ ቃል ይጠቀሙ።',
+      'የGoogle መግቢያ አልተዋቀረም። እባክዎ ኢሜይልና የይለፍ ቃል ይጠቀሙ።',
+      'የMicrosoft መግቢያ አልተዋቀረም። እባክዎ ኢሜይልና የይለፍ ቃል ይጠቀሙ።',
       'ለዚህ አቅራቢ የአስተዳዳሪ መለያ አልተገኘም። እባክዎ ነባር የአስተዳዳሪ መለያ ይጠቀሙ።',
     ],
   );
@@ -58,8 +58,8 @@ test('social login labels and authentication feedback are localized', () => {
       .map((key) => translate(key, 'en')),
     ['Continue with Google', 'Continue with Microsoft', 'OR CONTINUE WITH',
       'Authentication failed.', 'Please try again.',
-      'Google sign-in is not available right now. Please use email and password.',
-      'Microsoft sign-in is not available right now. Please use email and password.'],
+        'Google sign-in is not configured. Please use email and password.',
+        'Microsoft sign-in is not configured. Please use email and password.'],
   );
   assert.deepEqual(
     ['oauthContinueGoogle', 'oauthContinueMicrosoft', 'oauthOrContinue',
@@ -68,9 +68,13 @@ test('social login labels and authentication feedback are localized', () => {
       .map((key) => translate(key, 'am')),
     ['በGoogle ይቀጥሉ', 'በMicrosoft ይቀጥሉ', 'ወይም በ',
       'የመግባት ሂደቱ አልተሳካም።', 'እባክዎ እንደገና ይሞክሩ።',
-      'የGoogle መግቢያ በአሁኑ ጊዜ አይገኝም። እባክዎ ኢሜይልና የይለፍ ቃል ይጠቀሙ።',
-      'የMicrosoft መግቢያ በአሁኑ ጊዜ አይገኝም። እባክዎ ኢሜይልና የይለፍ ቃል ይጠቀሙ።'],
+      'የGoogle መግቢያ አልተዋቀረም። እባክዎ ኢሜይልና የይለፍ ቃል ይጠቀሙ።',
+      'የMicrosoft መግቢያ አልተዋቀረም። እባክዎ ኢሜይልና የይለፍ ቃል ይጠቀሙ።'],
   );
+  assert.match(translate('oauthNotConfigured', 'en'), /email and password/i);
+  assert.match(translate('oauthNotConfigured', 'am'), /ኢሜይል/);
+  assert.notEqual(translate('oauthAdminLoginRequired', 'en'), translate('oauthAdminLoginRequired', 'am'));
+  assert.notEqual(translate('oauthFrontendUnavailable', 'en'), translate('oauthFrontendUnavailable', 'am'));
   assert.equal(translate('oauthAccountLinkRequired', 'en').includes('password'), true);
   assert.match(translate('registrationSuccess', 'en'), /administrator approval/i);
   assert.match(translate('registrationSuccess', 'am'), /ማጽደቅ/);
@@ -151,8 +155,14 @@ test('translates exact interface phrases and falls back for missing keys', () =>
   assert.equal(translate('adminUserAccountType', 'en'), 'Role');
   assert.equal(translate('adminUserAccountStatus', 'en'), 'Account Status');
   assert.equal(translate('adminUserStatusSuspended', 'en'), 'Deactivated');
-  assert.equal(translate('adminUserStatusPending', 'en'), 'Invited');
+  assert.equal(translate('adminUserStatusPending', 'en'), 'Verification pending');
+  assert.equal(translate('emailVerificationLoginRequired', 'en'), 'Verify your email address before signing in.');
+  assert.equal(translate('emailVerificationResend', 'en'), 'Resend verification email');
+  assert.notEqual(translate('emailVerificationResent', 'en'), translate('emailVerificationResent', 'am'));
+  assert.notEqual(translate('emailVerificationLinkInvalid', 'en'), translate('emailVerificationLinkInvalid', 'am'));
   assert.equal(translate('adminUserFullName', 'am'), 'ሙሉ ስም');
+  assert.equal(translate('emailVerificationLoginRequired', 'am'), 'ከመግባትዎ በፊት እባክዎ የኢሜይል አድራሻዎን ያረጋግጡ።');
+  assert.equal(translate('emailVerificationResend', 'am'), 'የማረጋገጫ ኢሜይሉን እንደገና ላክ');
   assert.equal(translate('noVendorMatches', 'am'), 'የሚመጥን አገልግሎት አልተገኘም');
   assert.equal(translate('tryDifferentFilters', 'am'), 'ሌላ ቃል ወይም ማጣሪያ ይሞክሩ።');
   assert.equal(translate('missingTranslationKey', 'am'), 'missingTranslationKey');

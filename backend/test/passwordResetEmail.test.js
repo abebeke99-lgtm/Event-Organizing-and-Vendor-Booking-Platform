@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import {
+  buildAccountVerificationOtpEmail,
   buildPasswordResetOtpEmail,
   buildPasswordChangedEmail,
   createSmtpTransportPool,
   createSmtpTransport,
   getPasswordResetEmailConfig,
   getSmtpDiagnostic,
+  getSmtpDiagnosticDetails,
   getSmtpFailureStage,
   isStrongOtpEmailSecret,
   resolveOtpEmailSecret,
@@ -69,6 +71,27 @@ test('password reset email supports Amharic and password-change notifications', 
   assert.match(reset.text, /ይህን ጥያቄ ካላቀረቡ/);
   assert.match(changed.subject, /password was changed/i);
   assert.match(changed.html, /&lt;Ada&gt;/);
+});
+
+test('account verification email includes a safely linked one-use verification token', () => {
+  const verificationUrl = 'https://eventhub.example.test/verify-email?email=ada%40example.test&source=email#token=abc_123';
+  const message = buildAccountVerificationOtpEmail({
+    email: 'ada@example.test',
+    name: 'Ada',
+    otp: '123456',
+    verificationUrl,
+    expiryMinutes: 10,
+  }, smtpEnvironment);
+
+  assert.match(message.text, /123456/);
+  assert.match(message.text, /secure link/);
+  assert.ok(message.text.includes(verificationUrl));
+  assert.match(message.html, /href="https:\/\/eventhub\.example\.test\/verify-email\?email=ada%40example\.test&amp;source=email#token=abc_123"/);
+  assert.throws(() => buildAccountVerificationOtpEmail({
+    email: 'ada@example.test',
+    otp: '123456',
+    verificationUrl: 'javascript:alert(1)',
+  }, smtpEnvironment), /URL is invalid/);
 });
 
 test('password reset email configuration accepts SMTP without a frontend URL', () => {
@@ -288,6 +311,13 @@ test('SMTP diagnostics do not reveal provider error details', () => {
   const diagnostic = getSmtpDiagnostic(error);
   assert.equal(diagnostic, 'SMTP authentication failed (EAUTH).');
   assert.doesNotMatch(diagnostic, /smtp-password|leaked/);
+  const details = getSmtpDiagnosticDetails(error);
+  assert.deepEqual(details, {
+    errorClass: 'Error',
+    errorCode: 'EAUTH',
+    message: 'SMTP authentication failed (EAUTH).',
+  });
+  assert.doesNotMatch(JSON.stringify(details), /smtp-password|leaked/);
   assert.equal(getSmtpFailureStage(error), 'authentication');
   assert.equal(getSmtpFailureStage(Object.assign(new Error('DNS failed'), { code: 'ENOTFOUND' })), 'dns');
 });

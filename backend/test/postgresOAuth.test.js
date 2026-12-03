@@ -293,6 +293,374 @@ test('an unknown verified OAuth login redirects to sign-up without creating a se
   });
 });
 
+test('linked verified Customers and Providers receive the session for their existing role', async () => {
+  for (const [provider, role, userId] of [
+    ['google', 'customer', 61],
+    ['microsoft', 'provider', 62],
+  ]) {
+    const user = {
+      id: userId,
+      full_name: `Verified ${role}`,
+      email: `${role}@example.test`,
+      status: 'active',
+      email_verified: true,
+      role,
+      is_admin: false,
+      role_is_active: true,
+    };
+    const sessionInserts = [];
+    const statements = [];
+    const database = {
+      async query(sql, values = []) {
+        statements.push(sql);
+        if (sql.includes('DELETE FROM oauth_login_states')) {
+          return { rows: [{
+            provider,
+            intent: 'login',
+            user_id: null,
+            nonce: 'one-time-nonce',
+            code_verifier: 'one-time-verifier',
+            remember_me: false,
+            registration_role: null,
+          }] };
+        }
+        if (sql.includes('FROM oauth_identities oi')) {
+          return { rows: [{ id: user.id, full_name: user.full_name, email: user.email }] };
+        }
+        if (sql.includes('LOWER(r.name) AS role')) return { rows: [user] };
+        if (sql.includes('UPDATE oauth_identities SET provider_email')) return { rows: [], rowCount: 1 };
+        if (sql.startsWith('UPDATE users SET last_login_at')) return { rows: [], rowCount: 1 };
+        if (sql.startsWith('INSERT INTO user_sessions')) {
+          sessionInserts.push(values);
+          return { rows: [], rowCount: 1 };
+        }
+        if (sql.startsWith('INSERT INTO audit_logs')) return { rows: [], rowCount: 1 };
+        throw new Error('Unexpected verified OAuth login query.');
+      },
+      async inTransaction(work) {
+        return work(this);
+      },
+    };
+
+    await withOAuthServer(async (origin) => {
+      const response = await fetch(
+        `${origin}/api/platform/oauth/${provider}/callback?state=verified-state&code=provider-code`,
+        { headers: { Cookie: 'oauth_browser=browser-token' }, redirect: 'manual' },
+      );
+      assert.equal(response.status, 302);
+      assert.equal(new URL(response.headers.get('location')).searchParams.get('oauth'), 'success');
+      assert.match(response.headers.get('set-cookie'), /platform_session=/);
+      assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
+      assert.equal(sessionInserts.length, 1);
+      assert.equal(sessionInserts[0][1], user.id);
+      assert.equal(statements.some((sql) => sql.includes('UPDATE users SET email_verified')), false);
+    }, {
+      database,
+      oauthService: {
+        getProviderStatuses: () => [],
+        createAuthorizationUrl: () => '',
+        getFrontendUrl: (path, query) => {
+          const url = new URL(path, 'https://eventhub.example.test');
+          for (const [key, value] of Object.entries(query || {})) {
+            if (typeof value === 'string') url.searchParams.set(key, value);
+          }
+          return url.href;
+        },
+        exchangeAuthorizationCode: async () => ({
+          provider,
+          subject: `verified-${role}-subject`,
+          email: user.email,
+          emailVerified: true,
+          name: user.full_name,
+        }),
+      },
+    });
+  }
+});
+
+test('unverified linked Customers and Providers cannot receive OAuth sessions', async () => {
+  for (const [provider, role, userId] of [
+    ['google', 'customer', 63],
+    ['microsoft', 'provider', 67],
+  ]) {
+    let sessionCount = 0;
+    const user = {
+      id: userId,
+      full_name: `Unverified ${role}`,
+      email: `unverified-${role}@example.test`,
+      status: 'active',
+      email_verified: false,
+      role,
+      is_admin: false,
+      role_is_active: true,
+    };
+    await withOAuthServer(async (origin) => {
+      const response = await fetch(
+        `${origin}/api/platform/oauth/${provider}/callback?state=unverified-state&code=provider-code`,
+        { headers: { Cookie: 'oauth_browser=browser-token' }, redirect: 'manual' },
+      );
+      const location = new URL(response.headers.get('location'));
+      assert.equal(location.pathname, '/login');
+      assert.equal(location.searchParams.get('reason'), 'email_verification_required');
+      assert.equal(response.headers.get('set-cookie'), null);
+      assert.equal(sessionCount, 0);
+    }, {
+      database: {
+        async query(sql) {
+          if (sql.includes('DELETE FROM oauth_login_states')) {
+            return { rows: [{
+              provider,
+              intent: 'login',
+              user_id: null,
+              nonce: 'one-time-nonce',
+              code_verifier: 'one-time-verifier',
+              remember_me: false,
+              registration_role: null,
+            }] };
+          }
+          if (sql.includes('FROM oauth_identities oi')) {
+            return { rows: [{ id: user.id, full_name: user.full_name, email: user.email }] };
+          }
+          if (sql.includes('LOWER(r.name) AS role')) return { rows: [user] };
+          if (sql.startsWith('INSERT INTO user_sessions')) {
+            sessionCount += 1;
+            return { rows: [], rowCount: 1 };
+          }
+          throw new Error('Unverified OAuth login must not create a session.');
+        },
+        async inTransaction(work) {
+          return work(this);
+        },
+      },
+      oauthService: {
+        getProviderStatuses: () => [],
+        createAuthorizationUrl: () => '',
+        getFrontendUrl: (path, query) => {
+          const url = new URL(path, 'https://eventhub.example.test');
+          for (const [key, value] of Object.entries(query || {})) {
+            if (typeof value === 'string') url.searchParams.set(key, value);
+          }
+          return url.href;
+        },
+        exchangeAuthorizationCode: async () => ({
+          provider,
+          subject: `unverified-${role}-subject`,
+          email: user.email,
+          emailVerified: false,
+          name: user.full_name,
+        }),
+      },
+    });
+  }
+});
+
+test('public OAuth cannot sign in an Admin through the Customer/Provider login intent', async () => {
+  let sessionCount = 0;
+  const user = {
+    id: 64,
+    full_name: 'Verified Administrator',
+    email: 'administrator@example.test',
+    status: 'active',
+    email_verified: true,
+    role: 'admin',
+    is_admin: true,
+    role_is_active: true,
+  };
+  await withOAuthServer(async (origin) => {
+    const response = await fetch(
+      `${origin}/api/platform/oauth/google/callback?state=admin-state&code=provider-code`,
+      { headers: { Cookie: 'oauth_browser=browser-token' }, redirect: 'manual' },
+    );
+    const location = new URL(response.headers.get('location'));
+    assert.equal(location.pathname, '/admin/login');
+    assert.equal(location.searchParams.get('reason'), 'admin_login_required');
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(sessionCount, 0);
+  }, {
+    database: {
+      async query(sql) {
+        if (sql.includes('DELETE FROM oauth_login_states')) {
+          return { rows: [{
+            provider: 'google',
+            intent: 'login',
+            user_id: null,
+            nonce: 'one-time-nonce',
+            code_verifier: 'one-time-verifier',
+            remember_me: false,
+            registration_role: null,
+          }] };
+        }
+        if (sql.includes('FROM oauth_identities oi')) {
+          return { rows: [{ id: user.id, full_name: user.full_name, email: user.email }] };
+        }
+        if (sql.includes('LOWER(r.name) AS role')) return { rows: [user] };
+        if (sql.startsWith('INSERT INTO user_sessions')) {
+          sessionCount += 1;
+          return { rows: [], rowCount: 1 };
+        }
+        throw new Error('Public OAuth must not create an Admin session.');
+      },
+      async inTransaction(work) {
+        return work(this);
+      },
+    },
+    oauthService: {
+      getProviderStatuses: () => [],
+      createAuthorizationUrl: () => '',
+      getFrontendUrl: (path, query) => {
+        const url = new URL(path, 'https://eventhub.example.test');
+        for (const [key, value] of Object.entries(query || {})) {
+          if (typeof value === 'string') url.searchParams.set(key, value);
+        }
+        return url.href;
+      },
+      exchangeAuthorizationCode: async () => ({
+        provider: 'google',
+        subject: 'admin-subject',
+        email: user.email,
+        emailVerified: true,
+        name: user.full_name,
+      }),
+    },
+  });
+});
+
+test('unverified linked Administrators cannot receive OAuth sessions', async () => {
+  let sessionCount = 0;
+  await withOAuthServer(async (origin) => {
+    const response = await fetch(
+      `${origin}/api/platform/oauth/google/callback?state=admin-unverified-state&code=provider-code`,
+      { headers: { Cookie: 'oauth_browser=browser-token' }, redirect: 'manual' },
+    );
+    const location = new URL(response.headers.get('location'));
+    assert.equal(location.pathname, '/admin/login');
+    assert.equal(location.searchParams.get('reason'), 'email_verification_required');
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(sessionCount, 0);
+  }, {
+    database: {
+      async query(sql) {
+        if (sql.includes('DELETE FROM oauth_login_states')) {
+          return { rows: [{
+            provider: 'google',
+            intent: 'admin-login',
+            user_id: null,
+            nonce: 'one-time-nonce',
+            code_verifier: 'one-time-verifier',
+            remember_me: false,
+          }] };
+        }
+        if (sql.includes('FROM oauth_identities oi')) {
+          return { rows: [{
+            id: 65,
+            full_name: 'Unverified Administrator',
+            email: 'admin-unverified@example.test',
+            status: 'active',
+            email_verified: false,
+            role_is_active: true,
+          }] };
+        }
+        if (sql.startsWith('INSERT INTO user_sessions')) {
+          sessionCount += 1;
+          return { rows: [], rowCount: 1 };
+        }
+        throw new Error('Unverified Admin OAuth must not create a session.');
+      },
+      async inTransaction(work) {
+        return work(this);
+      },
+    },
+    oauthService: {
+      getProviderStatuses: () => [],
+      createAuthorizationUrl: () => '',
+      getFrontendUrl: (path, query) => {
+        const url = new URL(path, 'https://eventhub.example.test');
+        for (const [key, value] of Object.entries(query || {})) {
+          if (typeof value === 'string') url.searchParams.set(key, value);
+        }
+        return url.href;
+      },
+      exchangeAuthorizationCode: async () => ({
+        provider: 'google',
+        subject: 'unverified-admin-subject',
+        email: 'admin-unverified@example.test',
+        emailVerified: true,
+        name: 'Unverified Administrator',
+      }),
+    },
+  });
+});
+
+test('verified linked Administrators receive OAuth sessions through the Admin login intent', async () => {
+  const sessionInserts = [];
+  await withOAuthServer(async (origin) => {
+    const response = await fetch(
+      `${origin}/api/platform/oauth/google/callback?state=admin-verified-state&code=provider-code`,
+      { headers: { Cookie: 'oauth_browser=browser-token' }, redirect: 'manual' },
+    );
+    const location = new URL(response.headers.get('location'));
+    assert.equal(location.pathname, '/admin/login');
+    assert.equal(location.searchParams.get('oauth'), 'success');
+    assert.match(response.headers.get('set-cookie'), /platform_session=/);
+    assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
+    assert.equal(sessionInserts.length, 1);
+    assert.equal(sessionInserts[0][1], 66);
+  }, {
+    database: {
+      async query(sql, values = []) {
+        if (sql.includes('DELETE FROM oauth_login_states')) {
+          return { rows: [{
+            provider: 'google',
+            intent: 'admin-login',
+            user_id: null,
+            nonce: 'one-time-nonce',
+            code_verifier: 'one-time-verifier',
+            remember_me: false,
+          }] };
+        }
+        if (sql.includes('FROM oauth_identities oi')) {
+          return { rows: [{
+            id: 66,
+            full_name: 'Verified Administrator',
+            email: 'admin@example.test',
+            status: 'active',
+            email_verified: true,
+            role_is_active: true,
+          }] };
+        }
+        if (sql.startsWith('UPDATE users SET last_login_at')) return { rows: [], rowCount: 1 };
+        if (sql.startsWith('INSERT INTO user_sessions')) {
+          sessionInserts.push(values);
+          return { rows: [], rowCount: 1 };
+        }
+        if (sql.startsWith('INSERT INTO audit_logs')) return { rows: [], rowCount: 1 };
+        throw new Error('Unexpected verified Admin OAuth login query.');
+      },
+      async inTransaction(work) {
+        return work(this);
+      },
+    },
+    oauthService: {
+      getProviderStatuses: () => [],
+      createAuthorizationUrl: () => '',
+      getFrontendUrl: (path, query) => {
+        const url = new URL(path, 'https://eventhub.example.test');
+        for (const [key, value] of Object.entries(query || {})) {
+          if (typeof value === 'string') url.searchParams.set(key, value);
+        }
+        return url.href;
+      },
+      exchangeAuthorizationCode: async () => ({
+        provider: 'google',
+        subject: 'verified-admin-subject',
+        email: 'admin@example.test',
+        emailVerified: true,
+        name: 'Verified Administrator',
+      }),
+    },
+  });
+});
+
 test('a cancelled supported-provider callback returns a friendly login error', async () => {
   await withOAuthServer(async (origin) => {
     const response = await fetch(
@@ -333,6 +701,40 @@ test('a cancelled supported-provider callback returns a friendly login error', a
       },
       exchangeAuthorizationCode: async () => {
         throw new Error('A cancelled OAuth response must not exchange a code.');
+      },
+    },
+  });
+});
+
+test('invalid OAuth callbacks return a specific safe error without exchanging a code', async () => {
+  await withOAuthServer(async (origin) => {
+    const response = await fetch(
+      `${origin}/api/platform/oauth/google/callback?state=missing-browser-state&code=provider-code`,
+      { redirect: 'manual' },
+    );
+    const location = new URL(response.headers.get('location'));
+    assert.equal(response.status, 302);
+    assert.equal(location.pathname, '/login');
+    assert.equal(location.searchParams.get('reason'), 'invalid_state');
+    assert.equal(response.headers.get('set-cookie'), null);
+  }, {
+    database: {
+      async query() {
+        throw new Error('Invalid callback state must not query the database.');
+      },
+    },
+    oauthService: {
+      getProviderStatuses: () => [],
+      createAuthorizationUrl: () => '',
+      getFrontendUrl: (path, query) => {
+        const url = new URL(path, 'https://eventhub.example.test');
+        for (const [key, value] of Object.entries(query || {})) {
+          if (typeof value === 'string') url.searchParams.set(key, value);
+        }
+        return url.href;
+      },
+      exchangeAuthorizationCode: async () => {
+        throw new Error('Invalid callback state must not exchange a code.');
       },
     },
   });
@@ -443,6 +845,7 @@ test('an existing email requires correct password confirmation before provider l
     email: 'existing@example.test',
     password_hash: passwordHash,
     status: 'active',
+    email_verified: true,
     role: 'provider',
     is_admin: false,
     role_is_active: true,

@@ -2070,7 +2070,7 @@ function createPostgresCustomerRouter({ database }) {
     return res.json({ data: { id: id.data, status: parsed.data.status } });
   }));
 
-  router.get('/complaints', requirePlatformUser, asyncHandler(async (req, res) => {
+  router.get('/complaints', requirePlatformRole('customer'), asyncHandler(async (req, res) => {
     const result = await database.query(
       `SELECT c.id, c.booking_id, c.subject, c.details, c.status, c.resolution, c.created_at,
               COALESCE((
@@ -2099,7 +2099,7 @@ function createPostgresCustomerRouter({ database }) {
     })) });
   }));
 
-  router.post('/complaints', requirePlatformUser, asyncHandler(async (req, res) => {
+  router.post('/complaints', requirePlatformRole('customer'), asyncHandler(async (req, res) => {
     const parsed = z.object({
       bookingId: z.union([z.coerce.number().int().positive(), z.null()]).optional(),
       category: z.enum([

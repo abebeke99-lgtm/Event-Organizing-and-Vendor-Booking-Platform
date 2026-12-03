@@ -17,6 +17,17 @@ test('provider discovery preserves independent configured states', () => {
   assert.deepEqual(getConfiguredOAuthProviders(providerResponse), ['google', 'microsoft']);
 });
 
+test('provider discovery returns no sign-in buttons when all providers are unconfigured', () => {
+  const response = {
+    providers: providerResponse.providers.map((provider) => ({
+      ...provider,
+      configured: false,
+      status: 'not_configured',
+    })),
+  };
+  assert.deepEqual(getConfiguredOAuthProviders(response), []);
+});
+
 test('provider discovery treats a legacy response without Microsoft as unavailable, not invalid', () => {
   const legacyResponse = {
     providers: providerResponse.providers.filter(({ id }) => id !== 'microsoft'),

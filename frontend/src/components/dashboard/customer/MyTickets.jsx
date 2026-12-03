@@ -1,7 +1,14 @@
 import { useEffect, useState, useRef } from 'react';
 import apiClient from '../../../api/axios.js';
-import { translate, useLanguage } from '../../language.js';
-import { formatDate } from '../../CustomerWorkspace.js';
+import { translate, useLanguage } from '../../../language.js';
+
+const formatDate = (value) => {
+  if (!value) return 'Date not set';
+  const date = new Date(String(value).replace(' ', 'T'));
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+};
 
 function LoadingTickets() {
   return <section className="dashboard-skeleton" aria-label="Loading tickets" aria-busy="true"><div className="dashboard-skeleton-table"/></section>;
@@ -47,7 +54,7 @@ function mapTicket(row) {
   };
 }
 
-export default function MyTickets({ userId }) {
+export function MyTickets({ userId }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const [tickets, setTickets] = useState([]);
