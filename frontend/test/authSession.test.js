@@ -133,6 +133,27 @@ test('both expected session probe 401s resolve to a signed-out user without thro
   assert.deepEqual(await loader.load(), { status: 'unauthenticated', user: null, role: null });
 });
 
+test('session probe 500 responses remain recoverable and do not clear the session hint', async () => {
+  let clearedSessions = 0;
+  const loader = createAuthSessionLoader({
+    async getAdminSession() {
+      throw httpError(500);
+    },
+    async getPlatformSession() {
+      throw httpError(500);
+    },
+    clearPlatformSession() {
+      clearedSessions += 1;
+    },
+  });
+
+  const result = await loader.load();
+
+  assert.equal(result.status, 'error');
+  assert.equal(result.message, 'Request failed (500).');
+  assert.equal(clearedSessions, 0);
+});
+
 test('login and registration routes can skip initial session probes', () => {
   assert.equal(isPublicAuthRoute('/register'), true);
   assert.equal(isPublicAuthRoute('/login?next=%2Fregister'), true);

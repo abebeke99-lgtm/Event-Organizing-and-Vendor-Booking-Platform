@@ -55,9 +55,20 @@ export async function createSession(userId, executor = pool) {
   return { token, expiresAt };
 }
 
-export async function createUserSession(executor, userId) {
+export async function createUserSession(executor, userId, lifetimeMs = 8 * 60 * 60 * 1000) {
   const token = newSessionToken();
-  const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000);
-  await executor.execute('INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', [hashToken(token), userId, expiresAt]);
+  const expiresAt = new Date(Date.now() + lifetimeMs);
+  if (typeof executor.query === 'function') {
+    await executor.query(
+      `INSERT INTO user_sessions (token_hash, user_id, expires_at)
+       VALUES ($1, $2, NOW() + ($3::double precision * INTERVAL '1 millisecond'))`,
+      [hashToken(token), userId, lifetimeMs],
+    );
+  } else {
+    await executor.execute(
+      'INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+      [hashToken(token), userId, expiresAt],
+    );
+  }
   return { token, expiresAt };
 }

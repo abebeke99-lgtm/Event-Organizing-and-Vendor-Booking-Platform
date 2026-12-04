@@ -14,9 +14,16 @@ function createDatabase() {
   const roleAssignments = [];
   const vendorProfiles = [];
   const audits = [];
-  const roleNames = new Map([[2, 'customer'], [3, 'provider'], [4, 'vendor'], [5, 'admin'], [6, 'organizer']]);
+  const roleNames = new Map([
+    [2, 'customer'],
+    [3, 'provider'],
+    [4, 'vendor'],
+    [5, 'admin'],
+    [6, 'organizer'],
+    [7, 'Operations Team'],
+  ]);
   const permissionsByRole = {
-    admin: ['dashboard.view', 'users.manage', 'system.settings.manage'],
+    admin: ['dashboard.view', 'users.manage', 'settings.view', 'system.settings.manage'],
     customer: ['dashboard.view', 'bookings.view_own', 'users.manage'],
     provider: ['dashboard.view', 'events.view_own', 'services.view', 'posts.manage_own', 'system.settings.manage', 'users.manage'],
   };
@@ -24,6 +31,7 @@ function createDatabase() {
   let platformMaintenance = false;
   let loginQueryFailure = null;
   let sessionInspectionFailure = null;
+  let dashboardTaskQueryFailure = null;
 
   const database = {
     dialect: 'postgres',
@@ -61,6 +69,19 @@ function createDatabase() {
       }
       if (sql.includes("setting_key = 'notify_admin_user_registrations'")) {
         return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('FROM dashboard_tasks WHERE user_id = $1')) {
+        if (dashboardTaskQueryFailure) throw dashboardTaskQueryFailure;
+        const rows = Number(values[0]) === 9004
+          ? [{
+              id: 501,
+              title: 'Review event checklist',
+              status: 'open',
+              created_at: '2026-01-01T00:00:00.000Z',
+              updated_at: '2026-01-01T00:00:00.000Z',
+            }]
+          : [];
+        return { rows, rowCount: rows.length };
       }
       if (sql.includes('AS email_exists') && sql.includes('AS phone_exists')) {
         const email = typeof values[0] === 'string' ? values[0].toLowerCase() : null;
@@ -200,11 +221,15 @@ function createDatabase() {
         return { rows: [], rowCount: 1 };
       }
       if (sql.startsWith('INSERT INTO user_sessions')) {
-        sessions.set(values[0], { userId: values[1], expiresAt: values[2] });
+        assert.match(sql, /NOW\(\) \+ \(\$3::double precision \* INTERVAL '1 millisecond'\)/);
+        assert.ok(Number(values[2]) > 0);
+        sessions.set(values[0], { userId: values[1], expiresAt: new Date(Date.now() + Number(values[2])) });
         return { rows: [], rowCount: 1 };
       }
       if (sql.startsWith('INSERT INTO admin_sessions')) {
-        adminSessions.set(values[0], { userId: values[1], expiresAt: values[2] });
+        assert.match(sql, /NOW\(\) \+ \(\$3::double precision \* INTERVAL '1 millisecond'\)/);
+        assert.ok(Number(values[2]) > 0);
+        adminSessions.set(values[0], { userId: values[1], expiresAt: new Date(Date.now() + Number(values[2])) });
         return { rows: [], rowCount: 1 };
       }
       if (sql.startsWith('SELECT user_id FROM admin_sessions WHERE token_hash = $1')) {
@@ -258,14 +283,17 @@ function createDatabase() {
         ));
         const assignment = user && roleAssignments.find((item) => item.userId === user.id);
         const role = roleNames.get(assignment?.roleId) || 'customer';
+        const mainRole = assignment?.roleId === 7 ? 'admin' : null;
         return {
           rows: user
             ? [{
                 ...user,
                 role,
+                main_role: mainRole,
                 is_admin: role === 'admin',
+                is_super_admin: false,
                 role_is_active: true,
-                permission_keys: permissionsByRole[role] || [],
+                permission_keys: permissionsByRole[mainRole || role] || [],
               }]
             : [],
           rowCount: user ? 1 : 0,
@@ -280,25 +308,46 @@ function createDatabase() {
         const user = [...users.values()].find((candidate) => candidate.id === session?.userId);
         const assignment = user && roleAssignments.find((item) => item.userId === user.id);
         const assignedRole = roleNames.get(assignment?.roleId) || 'customer';
-        const role = ['organizer', 'vendor'].includes(assignedRole) ? 'provider' : assignedRole;
+        const mainRole = assignment?.roleId === 7 ? 'admin' : null;
+        const role = mainRole || (['organizer', 'vendor'].includes(assignedRole) ? 'provider' : assignedRole);
+        const adminLookup = sql.includes('BOOL_OR(r.is_super_admin)');
         const sessionEligible = user
           && user.status === 'active'
           && (user.registration_review_status == null || user.registration_review_status === 'approved')
-          && user.email_verified;
+          && user.email_verified
+          && (!adminLookup || role === 'admin');
         return {
           rows: sessionEligible
             ? [{
                 ...user,
                 role,
-                is_admin: role === 'admin',
+                main_role: mainRole,
+                is_admin: assignedRole === 'admin',
+                is_super_admin: false,
                 roles: role === 'admin' ? 'Admin' : role,
-                permission_keys: permissionsByRole[assignedRole] || [],
+                permission_keys: permissionsByRole[mainRole || assignedRole] || [],
                 vendor_profile_id: null,
                 business_name: null,
                 category_name: null,
               }]
             : [],
           rowCount: sessionEligible ? 1 : 0,
+        };
+      }
+      if (sql.includes('SELECT 1 FROM user_sessions s')
+        && sql.includes('NOT (r.is_admin = TRUE')) {
+        const session = sessions.get(values[0]);
+        const user = [...users.values()].find((candidate) => candidate.id === session?.userId);
+        const assignment = user && roleAssignments.find((item) => item.userId === user.id);
+        const role = roleNames.get(assignment?.roleId) || 'customer';
+        const isActiveOrdinarySession = user?.status === 'active'
+          && user.email_verified
+          && session?.expiresAt > new Date()
+          && assignment?.roleId !== 7
+          && role !== 'admin';
+        return {
+          rows: isActiveOrdinarySession ? [{ '?column?': 1 }] : [],
+          rowCount: isActiveOrdinarySession ? 1 : 0,
         };
       }
       if (sql.startsWith('SELECT user_id FROM user_sessions WHERE token_hash = $1')) {
@@ -332,6 +381,9 @@ function createDatabase() {
     },
     setSessionInspectionFailure(error) {
       sessionInspectionFailure = error;
+    },
+    setDashboardTaskQueryFailure(error) {
+      dashboardTaskQueryFailure = error;
     },
     addAdministratorSession(token) {
       adminSessions.set(hashToken(token), {
@@ -916,6 +968,154 @@ test('administrator auth creates an administrator session and logout invalidates
   assert.equal(usernameAdminLogout.status, 204);
 });
 
+test('custom-named administrator main_role is honored for login, session retrieval, and dashboard tasks', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = `main-role-admin-${Date.now()}@example.test`;
+  const password = 'AssignedPass123!';
+  const userId = 9004;
+  isolatedDatabase.users.set(email, {
+    id: userId,
+    full_name: 'Mapped Administrator',
+    email,
+    username: 'mapped_administrator',
+    password_hash: await bcrypt.hash(password, 4),
+    preferred_language: 'en',
+    status: 'active',
+    email_verified: true,
+    registration_review_status: 'approved',
+  });
+  isolatedDatabase.roleAssignments.push({ userId, roleId: 7 });
+
+  const app = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+  });
+  await withTemporaryAuthServer(app, async (isolatedBaseUrl) => {
+    const login = await fetch(`${isolatedBaseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '198.51.100.233',
+      },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(login.status, 200);
+    assert.equal((await login.json()).user.role, 'admin');
+    const adminCookie = login.headers.get('set-cookie').split(';', 1)[0];
+    assert.match(adminCookie, /^admin_session=/);
+
+    const session = await fetch(`${isolatedBaseUrl}/api/auth/me`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(session.status, 200);
+    const sessionUser = (await session.json()).user;
+    assert.equal(sessionUser.role, 'admin');
+    assert.deepEqual(sessionUser.roles, ['Admin']);
+
+    const tasks = await fetch(`${isolatedBaseUrl}/api/admin/dashboard/tasks`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(tasks.status, 200, await tasks.clone().text());
+    assert.deepEqual((await tasks.json()).data, [{
+      id: 501,
+      title: 'Review event checklist',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }]);
+
+    isolatedDatabase.setDashboardTaskQueryFailure(new Error('dashboard task query failed'));
+    const failedTasks = await fetch(`${isolatedBaseUrl}/api/admin/dashboard/tasks`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(failedTasks.status, 500);
+    assert.deepEqual(await failedTasks.json(), { message: 'The request could not be completed.' });
+    isolatedDatabase.setDashboardTaskQueryFailure(null);
+
+    const dashboardAccess = await fetch(`${isolatedBaseUrl}/api/admin/settings/email-verification-status`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(dashboardAccess.status, 200, await dashboardAccess.clone().text());
+
+    const invalidPlatformSession = await fetch(`${isolatedBaseUrl}/api/platform/me`, {
+      headers: { Cookie: 'platform_session=invalid-platform-session' },
+    });
+    assert.equal(invalidPlatformSession.status, 401);
+
+    const platformLogin = await fetch(`${isolatedBaseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(platformLogin.status, 200);
+    assert.equal((await platformLogin.json()).user.role, 'admin');
+    const platformCookie = platformLogin.headers.get('set-cookie').split(';', 1)[0];
+    assert.match(platformCookie, /^platform_session=/);
+
+    const platformSession = await fetch(`${isolatedBaseUrl}/api/platform/me`, {
+      headers: { Cookie: platformCookie },
+    });
+    assert.equal(platformSession.status, 200, await platformSession.clone().text());
+    assert.equal((await platformSession.json()).data.user.role, 'admin');
+  });
+});
+
+test('administrator auth rejects ordinary accounts without creating a session', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = 'ordinary-account-admin-login@example.test';
+  const userId = 9003;
+  isolatedDatabase.users.set(email, {
+    id: userId,
+    full_name: 'Ordinary Account',
+    email,
+    username: 'ordinary_account',
+    password_hash: await bcrypt.hash('AssignedPass123!', 4),
+    preferred_language: 'en',
+    status: 'active',
+    email_verified: true,
+    registration_review_status: 'approved',
+  });
+  isolatedDatabase.roleAssignments.push({ userId, roleId: 2 });
+
+  const isolatedApp = createApp({
+    database: isolatedDatabase,
+    databaseDialect: 'postgres',
+  });
+  await withTemporaryAuthServer(isolatedApp, async (isolatedBaseUrl) => {
+    const response = await fetch(`${isolatedBaseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '198.51.100.231',
+      },
+      body: JSON.stringify({ email, password: 'AssignedPass123!' }),
+    });
+
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), {
+      message: 'This account is not authorized for administrator access.',
+    });
+    assert.equal(isolatedDatabase.sessions.size, 0);
+    assert.equal(isolatedDatabase.adminSessions.size, 0);
+
+    const platformLogin = await fetch(`${isolatedBaseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'AssignedPass123!' }),
+    });
+    assert.equal(platformLogin.status, 200);
+    const platformCookie = platformLogin.headers.get('set-cookie').split(';', 1)[0];
+    const dashboardTasks = await fetch(`${isolatedBaseUrl}/api/admin/dashboard/tasks`, {
+      headers: { Cookie: platformCookie },
+    });
+    assert.equal(dashboardTasks.status, 403);
+    assert.deepEqual(await dashboardTasks.json(), { error: 'Access denied.' });
+
+    const anonymousDashboardTasks = await fetch(`${isolatedBaseUrl}/api/admin/dashboard/tasks`);
+    assert.equal(anonymousDashboardTasks.status, 401);
+  });
+});
+
 test('unverified administrators cannot log in or reuse an existing administrator session', async () => {
   const isolatedDatabase = createDatabase();
   const email = 'unverified-administrator@example.test';
@@ -1065,25 +1265,16 @@ test('normal platform login accepts customer, provider, and organizer roles with
 
   const customerLogin = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': '198.51.100.232',
+    },
     body: JSON.stringify({ email: accounts[0].email, password }),
   });
-  assert.equal(customerLogin.status, 200);
-  const customerBody = await customerLogin.json();
-  assert.equal(customerBody.user.role, 'customer');
-  assert.equal(customerBody.user.permissions.includes('system.settings.manage'), false);
-  assert.equal(customerBody.user.permissions.includes('users.create'), false);
-  const customerCookie = customerLogin.headers.get('set-cookie').split(';', 1)[0];
-  const customerSession = await fetch(`${baseUrl}/api/platform/me`, {
-    headers: { Cookie: customerCookie },
+  assert.equal(customerLogin.status, 403);
+  assert.deepEqual(await customerLogin.json(), {
+    message: 'This account is not authorized for administrator access.',
   });
-  assert.equal((await customerSession.json()).data.user.role, 'customer');
-  const customerLogout = await fetch(`${baseUrl}/api/auth/logout`, {
-    method: 'POST',
-    headers: { Cookie: customerCookie },
-  });
-  assert.equal(customerLogout.status, 204);
-  assert.equal(database.sessions.has(hashToken(customerCookie.split('=')[1])), false);
 });
 
 test('PostgreSQL application auth persists registration, login, and session operations', async () => {
@@ -1426,8 +1617,38 @@ test('PostgreSQL login hides database exceptions from clients and logs only safe
   });
   assert.equal(loggedErrors[0][0], 'PostgreSQL platform login failed.');
   assert.equal(loggedErrors[0][1].errorCode, 'XX000');
+  assert.equal(loggedErrors[0][1].errorName, 'Error');
   assert.ok(loggedErrors[0][1].requestId);
   assert.doesNotMatch(JSON.stringify(loggedErrors), /Sensitive database detail/);
+});
+
+test('PostgreSQL login logs safe schema identifiers for database diagnostics', async () => {
+  const failure = Object.assign(
+    new Error('column roles.is_super_admin does not exist'),
+    { code: '42703', schema: 'public', table: 'roles', column: 'is_super_admin' },
+  );
+  const loggedErrors = [];
+  const originalConsoleError = console.error;
+  database.setLoginQueryFailure(failure);
+  console.error = (...args) => loggedErrors.push(args);
+
+  try {
+    const response = await fetch(`${baseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'account@example.test', password: 'synthetic-password' }),
+    });
+    assert.equal(response.status, 500);
+  } finally {
+    console.error = originalConsoleError;
+    database.setLoginQueryFailure(null);
+  }
+
+  assert.equal(loggedErrors[0][1].errorCode, '42703');
+  assert.equal(loggedErrors[0][1].schema, 'public');
+  assert.equal(loggedErrors[0][1].table, 'roles');
+  assert.equal(loggedErrors[0][1].column, 'is_super_admin');
+  assert.doesNotMatch(JSON.stringify(loggedErrors), /does not exist/);
 });
 
 test('PostgreSQL login rejects missing and hashless-account credentials without throwing', async () => {
@@ -1457,7 +1678,10 @@ test('PostgreSQL login rejects missing and hashless-account credentials without 
 
   const missingFields = await fetch(`${baseUrl}/api/platform/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': '198.51.100.245',
+    },
     body: JSON.stringify({}),
   });
   assert.equal(missingFields.status, 400);
@@ -1596,7 +1820,7 @@ test('Admin-assigned credentials do not open a protected session before email ve
     email,
     username,
     password_hash: await bcrypt.hash(password, 4),
-    status: 'active',
+    status: 'pending',
     email_verified: false,
     registration_review_status: null,
   });

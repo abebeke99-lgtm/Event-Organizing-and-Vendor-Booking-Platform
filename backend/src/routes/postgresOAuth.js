@@ -138,13 +138,12 @@ async function getPrimaryRole(database, userId) {
 
 async function createSession(database, userId, rememberMe = false) {
   const token = randomToken(32);
-  const expiresAt = new Date(Date.now() + (
-    rememberMe ? REMEMBERED_SESSION_LIFETIME_MS : SESSION_LIFETIME_MS
-  ));
+  const lifetimeMs = rememberMe ? REMEMBERED_SESSION_LIFETIME_MS : SESSION_LIFETIME_MS;
   await query(
     database,
-    'INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
-    [hashToken(token), userId, expiresAt],
+    `INSERT INTO user_sessions (token_hash, user_id, expires_at)
+     VALUES ($1, $2, NOW() + ($3::double precision * INTERVAL '1 millisecond'))`,
+    [hashToken(token), userId, lifetimeMs],
   );
   return token;
 }

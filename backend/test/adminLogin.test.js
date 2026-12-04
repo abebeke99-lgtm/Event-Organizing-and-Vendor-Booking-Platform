@@ -219,7 +219,10 @@ const database = {
       async rollback() {},
       async execute(statement, values = []) {
         if (statement.startsWith('INSERT INTO user_sessions')) {
-          sessions.set(values[0], { user_id: values[1], expires_at: values[2] });
+          sessions.set(values[0], {
+            user_id: values[1],
+            expires_at: new Date(Date.now() + Number(values[2])),
+          });
         }
         return [{ affectedRows: 1, insertId: 1 }, []];
       },
