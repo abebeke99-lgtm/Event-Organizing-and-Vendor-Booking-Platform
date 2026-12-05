@@ -315,6 +315,33 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     assert.equal(adminSession.status, 'active');
     assert.ok(adminSession.roles.some((role) => role.toLowerCase() === 'admin'));
 
+    const platformAdminLogin = await fetch(`${baseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: adminEmail, password }),
+    });
+    assert.equal(platformAdminLogin.status, 200);
+    const platformAdminCookie = cookiePair(platformAdminLogin, 'platform_session');
+    const platformAdminLoginUser = (await platformAdminLogin.json()).user;
+    assert.equal(String(platformAdminLoginUser.id), String(admin.rows[0].id));
+    assert.equal(platformAdminLoginUser.role, 'admin');
+    const platformAdminSessionResponse = await fetch(`${baseUrl}/api/platform/me`, {
+      headers: { Cookie: platformAdminCookie },
+    });
+    assert.equal(platformAdminSessionResponse.status, 200);
+    const platformAdminSession = (await platformAdminSessionResponse.json()).data.user;
+    assert.equal(String(platformAdminSession.id), String(admin.rows[0].id));
+    assert.equal(platformAdminSession.role, 'admin');
+    const platformAdminLogout = await fetch(`${baseUrl}/api/platform/logout`, {
+      method: 'POST',
+      headers: { Cookie: platformAdminCookie },
+    });
+    assert.equal(platformAdminLogout.status, 204);
+    const revokedPlatformAdminSession = await fetch(`${baseUrl}/api/platform/me`, {
+      headers: { Cookie: platformAdminCookie },
+    });
+    assert.equal(revokedPlatformAdminSession.status, 401);
+
     const endDate = new Date().toISOString().slice(0, 10);
     const startDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const dashboardQuery = new URLSearchParams({ range: 'custom', from: startDate, to: endDate });

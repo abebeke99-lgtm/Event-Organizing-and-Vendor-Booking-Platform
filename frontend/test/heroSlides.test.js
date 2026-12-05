@@ -12,7 +12,9 @@ import {
   validateHeroSlideFile,
   validateHeroSlideLink,
 } from '../src/heroSlidesUtils.js';
-import { translate } from '../src/language.js';
+import { setLanguage, translate } from '../src/language.js';
+
+setLanguage('en');
 
 const validSlides = [
   { id: 2, imageUrl: '/api/hero-slides/2/image', altText: 'Second', sortOrder: 2 },
@@ -54,6 +56,7 @@ test('Home slider and Admin page expose the expected accessible controls and man
   const sliderSource = await readFile(new URL('../src/HomeHeroSlider.jsx', import.meta.url), 'utf8');
   const venueUtilsSource = await readFile(new URL('../src/homepageVenueUtils.js', import.meta.url), 'utf8');
   const adminSource = await readFile(new URL('../src/AdminHeroImages.jsx', import.meta.url), 'utf8');
+  const contentManagementSource = await readFile(new URL('../src/AdminContentManagement.jsx', import.meta.url), 'utf8');
   const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
   const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 
@@ -76,7 +79,8 @@ test('Home slider and Admin page expose the expected accessible controls and man
   assert.match(adminSource, /heroImagesRetry/);
   assert.match(adminSource, /onUploadProgress:/);
   assert.match(adminSource, /onChange=\{\(event\) => updateSlide/);
-  assert.match(appSource, /slug\s*===\s*'hero-images'\s*\?\s*<AdminHeroImages\/>/);
+  assert.match(appSource, /\['posts', 'homepage-content', 'hero-images'\]\.includes\(slug\) \? <AdminContentManagement/);
+  assert.match(contentManagementSource, /<AdminHeroImages key=\{`banners-\$\{refreshKey\}`\} embedded/);
   assert.match(styles, /scroll-snap-type:x mandatory/);
   assert.match(styles, /@media\(max-width:640px\)/);
   assert.match(styles, /html\[data-theme="dark"\] \.hero-images-heading/);

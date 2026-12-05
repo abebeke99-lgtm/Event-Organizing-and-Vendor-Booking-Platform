@@ -34,6 +34,7 @@ export function normalizeServiceRecord(service = {}) {
   record.price = price === null || price === undefined || price === '' ? null : Number(price);
   if (!Number.isFinite(record.price)) record.price = null;
   record.currency = sanitizeText(record.currency || 'ETB', 'ETB').toUpperCase();
+  record.isFeatured = Boolean(record.isFeatured ?? record.is_featured ?? false);
   record.packages = Array.isArray(record.packages) ? record.packages.filter(Boolean) : [];
   record.features = Array.isArray(record.features) ? record.features.filter(Boolean) : [];
   record.rating = Number(record.rating ?? record.average_rating ?? 0) || 0;
@@ -61,6 +62,8 @@ export function buildServiceFilters(raw = {}) {
   const maxReviews = Number.isFinite(Number(raw.maxReviews)) ? Math.max(minReviews, Number(raw.maxReviews)) : 0;
   const hasMaxReviews = raw.maxReviews !== undefined && raw.maxReviews !== null && String(raw.maxReviews).trim() !== '';
   const feature = sanitizeText(raw.feature, '').toLowerCase().slice(0, 120);
+  const hasFeatured = raw.featured !== undefined && raw.featured !== null && String(raw.featured).trim() !== '';
+  const featured = raw.featured === true || raw.featured === 'true' || raw.featured === '1';
   const availableOnly = raw.availableOnly === true || raw.availableOnly === 'true' || raw.availableOnly === '1';
   const sort = sanitizeText(raw.sort, 'recommended').toLowerCase();
   const page = Number.isFinite(Number(raw.page)) ? Math.max(1, Number(raw.page)) : 1;
@@ -80,6 +83,8 @@ export function buildServiceFilters(raw = {}) {
     maxReviews,
     hasMaxReviews,
     feature,
+    featured,
+    hasFeatured,
     availableOnly,
     sort: ['recommended', 'relevance', 'popular', 'newest', 'highest-rated', 'rating', 'price-low', 'price-high', 'alphabetical'].includes(sort) ? sort : 'recommended',
     page,
@@ -112,6 +117,7 @@ export function listPublicServices(services = [], filters = {}) {
       .toLowerCase();
     if (options.search && !haystack.includes(options.search)) return false;
     if (options.feature && !featureHaystack.includes(options.feature)) return false;
+    if (options.hasFeatured && service.isFeatured !== options.featured) return false;
     if (options.categoryId && Number(service.categoryId) !== options.categoryId) return false;
     if (options.category && !matchesCategoryName(service.category, options.category)) return false;
     if (options.location && !service.city.toLowerCase().includes(options.location)) return false;

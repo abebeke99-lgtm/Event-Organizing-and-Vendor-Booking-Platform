@@ -55,29 +55,19 @@ test('overview route supports 7, 30, and 90 day presets for authenticated admini
         if (sql.includes('AS administrators')) {
           return { rows: [{ total: 4, administrators: 1, customers: 1, providers: 2 }] };
         }
-        if (sql.includes('FROM vendor_profiles') && sql.includes('AS pending')) {
+        if (sql.includes('FROM visible_vendor_profiles') && sql.includes('AS pending')) {
           return { rows: [{ total: 2, verified: 1, pending: 1 }] };
-        }
-        if (sql.includes('FROM complaints')) return { rows: [{ total: 1, open: 1 }] };
-        if (sql.includes('FROM reviews')) return { rows: [{ total: 1 }] };
-        if (sql.includes('FROM refund_requests')) return { rows: [{ total: 0 }] };
-        if (sql.includes('FROM payments') && sql.includes('GROUP BY currency')) {
-          return { rows: [] };
-        }
-        if (sql.includes('FROM payments') && sql.includes('AS pending_authorized')) {
-          return { rows: [{ total: 1, successful: 1, pending_authorized: 0 }] };
         }
         if (sql.includes('FROM events') && sql.includes('AS published')) {
           return { rows: [{ total: 1, published: 1, upcoming: 1 }] };
         }
-        if (sql.includes('FROM bookings') && sql.includes('AS pending')) {
+        if (sql.includes('FROM visible_bookings') && sql.includes('AS pending')) {
           return { rows: [{ total: 1, pending: 0, confirmed: 1, completed: 0, cancelled: 0 }] };
         }
-        if (sql.includes('AS period') && sql.includes('FROM users')) return { rows: [] };
-        if (sql.includes('AS period') && sql.includes('FROM bookings')) return { rows: [] };
-        if (sql.includes('AS period') && sql.includes('FROM payments')) return { rows: [] };
+        if (sql.includes('FROM visible_services')) return { rows: [{ total: 0, pending: 0 }] };
+        if (sql.includes('AS period')) return { rows: [] };
         if (sql.includes('FROM (') && sql.includes('activity')) return { rows: [] };
-        if (sql.includes('FROM bookings b') && sql.includes('LEFT JOIN events e')) return { rows: [] };
+        if (sql.includes('AS payment_status')) return { rows: [] };
         if (sql.includes('WHERE start_date >= CURRENT_DATE')) return { rows: [] };
         throw new Error(`Unexpected dashboard query: ${sql}`);
       },

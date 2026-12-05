@@ -38,6 +38,7 @@ function makeDatabase() {
   const database = {
     dialect: 'postgres',
     async query(sql, values = []) {
+      if (sql.includes('FROM content_categories')) return { rows: [{ id: 1 }] };
       if (sql.includes('INSERT INTO audit_logs')) {
         auditCount += 1;
         return { rows: [] };

@@ -5,12 +5,11 @@ import { test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { loadNeonTestEnvironment } from '../src/lib/neonTestEnvironment.js';
 import { hashToken } from '../src/lib/security.js';
-import { hashPasswordResetCode } from '../src/lib/passwordResetSecurity.js';
 import { createPostgresDatabase } from '../src/postgresDb.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 
-test('isolated Neon Admin API creates verified Customer, Provider, and authorized Admin accounts', {
+test('isolated Neon Admin API creates active Customer, Provider, and authorized Admin accounts without OTP or SMTP', {
   skip: integrationEnabled ? false : 'Set RUN_NEON_INTEGRATION=true to use backend/.env.neon-test.',
 }, async () => {
   const environment = await loadNeonTestEnvironment();
@@ -29,15 +28,13 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
   const limitedAdminToken = randomBytes(32).toString('hex');
   const superAdminToken = randomBytes(32).toString('hex');
   const accountPassword = 'EventHub123';
-  const otpSecret = randomBytes(32).toString('hex');
   const adminRoleIds = [];
   const fixtureUserIds = [];
   const createdUserIds = [];
-  const verificationEmailMessages = [];
+  let verificationEmailAttempts = 0;
   let failNextRoleAssignment = false;
   let server;
   let reconnectedDatabase;
-  const originalFrontendUrl = process.env.FRONTEND_URL;
 
   try {
     const userCreationPermission = await database.runtimeAdapter.query(
@@ -141,7 +138,6 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
       );
     });
 
-    process.env.FRONTEND_URL = 'https://eventhub.example.test';
     const appDatabase = {
       dialect: 'postgres',
       query: (...args) => database.runtimeAdapter.query(...args),
@@ -162,18 +158,19 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
       databaseDialect: 'postgres',
       invitationEmailConfigured: () => true,
       invitationEmailSender: async () => {},
-      accountVerificationEmailSender: async (message) => verificationEmailMessages.push(message),
-      accountVerificationEmailConfiguration: {
-        host: 'smtp.example.invalid',
-        port: 587,
-        user: 'noreply@example.invalid',
-        password: 'isolated-test-only',
-        from: 'EventHub <noreply@example.invalid>',
-        secure: false,
+      accountVerificationEmailSender: async () => {
+        verificationEmailAttempts += 1;
+        throw new Error('Admin user creation must not send verification email.');
       },
-      verificationOtpGenerator: () => '123456',
-      verificationOtpHmacSecret: otpSecret,
-      verificationOtpExpiryMinutes: '10',
+      accountVerificationEmailConfiguration: null,
+      verificationOtpGenerator: () => {
+        throw new Error('Admin user creation must not generate an OTP.');
+      },
+      verificationTokenGenerator: () => {
+        throw new Error('Admin user creation must not generate a verification token.');
+      },
+      verificationOtpHmacSecret: null,
+      verificationOtpExpiryMinutes: '',
     });
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -203,16 +200,6 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
       password: accountPassword,
       role_id: roleId,
       ...providerDetails,
-    });
-    const verificationCode = (email) => {
-      const message = verificationEmailMessages.find((entry) => entry.email === email);
-      assert.ok(message, `an account verification email should be sent to ${email}`);
-      return message.otp;
-    };
-    const verifyAccount = async (email) => fetch(`${origin}/api/platform/account/verification/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, code: verificationCode(email) }),
     });
     const assertCredentialsNotExposed = (body) => {
       const serialized = JSON.stringify(body);
@@ -249,10 +236,9 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     const customerBody = await customerResponse.json();
     assert.equal(JSON.stringify(customerBody).includes('password_hash'), false);
     assert.equal(JSON.stringify(customerBody).includes(accountPassword), false);
-    assert.equal(JSON.stringify(customerBody).includes('123456'), false);
     assert.equal(JSON.stringify(customerBody).includes('setupUrl'), false);
     assert.equal(JSON.stringify(customerBody).includes('token'), false);
-    assert.equal(customerBody.verificationSent, true);
+    assert.equal(customerBody.verificationSent, undefined);
 
     const createdCustomer = await database.runtimeAdapter.query(
       `SELECT id, username, email, password_hash, status, email_verified, registration_review_status, digital_id
@@ -262,9 +248,9 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     assert.equal(createdCustomer.rows.length, 1);
     const customer = createdCustomer.rows[0];
     createdUserIds.push(customer.id);
-    assert.equal(customer.status, 'pending');
+    assert.equal(customer.status, 'active');
     assert.match(customer.password_hash, /^\$2[aby]\$/);
-    assert.equal(customer.email_verified, false);
+    assert.equal(customer.email_verified, true);
     assert.equal(customer.registration_review_status, null);
     assert.match(customer.digital_id, /^EH-[A-F0-9]{32}$/);
     assert.match(customer.username, /^customer_create_/);
@@ -282,25 +268,15 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     assert.equal(persistedCustomer.rowCount, 1);
     assert.equal(persistedCustomer.rows[0].id, customer.id);
     assert.equal(persistedCustomer.rows[0].role, 'customer');
-    assert.equal(persistedCustomer.rows[0].status, 'pending');
-    assert.equal(persistedCustomer.rows[0].email_verified, false);
+    assert.equal(persistedCustomer.rows[0].status, 'active');
+    assert.equal(persistedCustomer.rows[0].email_verified, true);
     assert.match(persistedCustomer.rows[0].password_hash, /^\$2[aby]\$/);
     await reconnectedDatabase.close();
     reconnectedDatabase = null;
-    const customerOtp = await database.runtimeAdapter.query(
-      'SELECT otp_hash, used_at FROM account_verification_otps WHERE user_id = $1',
-      [customer.id],
-    );
-    assert.equal(customerOtp.rows[0].otp_hash, hashPasswordResetCode('123456', customer.id, otpSecret));
-    assert.equal(customerOtp.rows[0].used_at, null);
     assert.equal((await database.runtimeAdapter.query(
       'SELECT id FROM password_reset_tokens WHERE user_id = $1',
       [customer.id],
     )).rows.length, 0);
-    assert.equal((await platformLogin(customerEmail)).status, 403);
-    const customerVerification = await verifyAccount(customerEmail);
-    assert.equal(customerVerification.status, 200);
-    assert.equal(customerVerification.headers.has('set-cookie'), false);
     const updatedCustomer = await database.runtimeAdapter.query(
       'SELECT password_hash, status, email_verified FROM users WHERE id = $1',
       [customer.id],
@@ -414,7 +390,7 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     assert.equal(JSON.stringify(providerBody).includes(accountPassword), false);
     assert.equal(JSON.stringify(providerBody).includes('setupUrl'), false);
     assert.equal(JSON.stringify(providerBody).includes('token'), false);
-    assert.equal(providerBody.verificationSent, true);
+    assert.equal(providerBody.verificationSent, undefined);
     const providerResult = await database.runtimeAdapter.query(
       `SELECT id, username, email, password_hash, status, email_verified, registration_review_status, digital_id
        FROM users WHERE email = $1`,
@@ -424,13 +400,10 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     const provider = providerResult.rows[0];
     createdUserIds.push(provider.id);
     assert.match(provider.password_hash, /^\$2[aby]\$/);
-    assert.equal(provider.status, 'pending');
-    assert.equal(provider.email_verified, false);
+    assert.equal(provider.status, 'active');
+    assert.equal(provider.email_verified, true);
     assert.equal(provider.registration_review_status, null);
     assert.match(provider.digital_id, /^EH-[A-F0-9]{32}$/);
-    assert.equal((await platformLogin(providerEmail)).status, 403);
-    const providerVerification = await verifyAccount(providerEmail);
-    assert.equal(providerVerification.status, 200);
     assert.equal((await database.runtimeAdapter.query(
       'SELECT status, email_verified FROM users WHERE id = $1',
       [provider.id],
@@ -480,10 +453,9 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     );
     assert.equal(adminResponse.status, 201);
     const adminBody = await adminResponse.json();
-    assert.equal(adminBody.verificationSent, true);
+    assert.equal(adminBody.verificationSent, undefined);
     assert.equal(JSON.stringify(adminBody).includes(accountPassword), false);
     assert.equal(JSON.stringify(adminBody).includes('password_hash'), false);
-    assert.equal(JSON.stringify(adminBody).includes('123456'), false);
     const createdAdminResult = await database.runtimeAdapter.query(
       `SELECT id, password_hash, status, email_verified
        FROM users WHERE email = $1`,
@@ -493,10 +465,8 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
     const createdAdmin = createdAdminResult.rows[0];
     createdUserIds.push(createdAdmin.id);
     assert.match(createdAdmin.password_hash, /^\$2[aby]\$/);
-    assert.equal(createdAdmin.status, 'pending');
-    assert.equal(createdAdmin.email_verified, false);
-    assert.equal((await adminLogin(adminTargetEmail)).status, 403);
-    assert.equal((await verifyAccount(adminTargetEmail)).status, 200);
+    assert.equal(createdAdmin.status, 'active');
+    assert.equal(createdAdmin.email_verified, true);
     await database.runtimeAdapter.query(
       "UPDATE users SET status = 'suspended' WHERE id = $1",
       [createdAdmin.id],
@@ -546,18 +516,8 @@ test('isolated Neon Admin API creates verified Customer, Provider, and authorize
       [createdUserIds],
     );
     assert.equal(profiles.rows.length, 1);
-    assert.equal(verificationEmailMessages.length, 3);
-    for (const userId of [customer.id, provider.id, createdAdmin.id]) {
-      const storedCode = await database.runtimeAdapter.query(
-        'SELECT used_at FROM account_verification_otps WHERE user_id = $1',
-        [userId],
-      );
-      assert.equal(storedCode.rowCount, 1);
-      assert.ok(storedCode.rows[0].used_at);
-    }
+    assert.equal(verificationEmailAttempts, 0);
   } finally {
-    if (originalFrontendUrl === undefined) delete process.env.FRONTEND_URL;
-    else process.env.FRONTEND_URL = originalFrontendUrl;
     if (server) {
       await new Promise((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());

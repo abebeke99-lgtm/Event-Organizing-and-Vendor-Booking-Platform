@@ -5,19 +5,11 @@ import HomepageImage from './HomepageImage.jsx';
 import { validateHomepageImageFile } from './homepageContentUtils.js';
 import './homepageContent.css';
 
-const categories = [
-  ['announcement', 'Announcement'],
-  ['event', 'Event'],
-  ['vendor', 'Vendor'],
-  ['service', 'Service'],
-  ['platform-update', 'Platform update'],
-  ['other', 'Other'],
-];
 const emptyForm = {
   title: '',
   shortDescription: '',
   fullDescription: '',
-  category: 'announcement',
+  category: '',
   eventDate: '',
   eventLocation: '',
   displayPosition: '0',
@@ -43,8 +35,9 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
 }
 
-export default function AdminHomepageContent() {
+export default function AdminHomepageContent({ embedded = false, createRequest = 0, editTargetId = null, editRequest = 0 }) {
   const [items, setItems] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('');
@@ -62,9 +55,13 @@ export default function AdminHomepageContent() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [detail, setDetail] = useState(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const previewRef = useRef('');
   const createKeyRef = useRef('');
+  const lastCreateRequest = useRef(0);
+  const lastEditRequest = useRef(0);
+  const initialFormRef = useRef(null);
 
   const releasePreview = useCallback(() => {
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
@@ -90,11 +87,41 @@ export default function AdminHomepageContent() {
   }, [page, query, statusFilter]);
 
   useEffect(() => { void loadItems(); }, [loadItems]);
+  useEffect(() => {
+    let active = true;
+    apiClient.get('/admin/content-categories')
+      .then(({ data }) => {
+        if (active) setCategories(Array.isArray(data?.data) ? data.data : []);
+      })
+      .catch((error) => {
+        if (active) setLoadError(errorText(error));
+      });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (createRequest <= 0 || lastCreateRequest.current === createRequest) return;
+    lastCreateRequest.current = createRequest;
+    closeEditor(true);
+    createKeyRef.current = window.crypto.randomUUID();
+    const nextForm = { ...emptyForm, category: categories.find((item) => item.isActive)?.name || '' };
+    initialFormRef.current = JSON.stringify(nextForm);
+    setForm(nextForm);
+    setEditing({ id: null });
+  }, [categories, createRequest]);
+  useEffect(() => {
+    if (editRequest <= 0 || lastEditRequest.current === editRequest) return;
+    if (!editTargetId) return;
+    lastEditRequest.current = editRequest;
+    void openEdit({ id: editTargetId });
+  }, [editRequest, editTargetId]);
 
   function closeEditor(force = false) {
     if (submitting && !force) return;
+    if (!force && editing && (JSON.stringify(form) !== initialFormRef.current || imageFile || imageRemoved)
+      && !window.confirm('Discard your unsaved content changes?')) return;
     releasePreview();
     setEditing(null);
+    setPreviewOpen(false);
     setForm(emptyForm);
     setExistingImage('');
     setImageFile(null);
@@ -103,11 +130,15 @@ export default function AdminHomepageContent() {
     setFormError('');
     setSubmitting(false);
     createKeyRef.current = '';
+    initialFormRef.current = null;
   }
 
   function openCreate() {
     closeEditor(true);
     createKeyRef.current = window.crypto.randomUUID();
+    const nextForm = { ...emptyForm, category: categories.find((item) => item.isActive)?.name || '' };
+    initialFormRef.current = JSON.stringify(nextForm);
+    setForm(nextForm);
     setEditing({ id: null });
   }
 
@@ -118,7 +149,7 @@ export default function AdminHomepageContent() {
       const { data } = await apiClient.get(`/admin/homepage-content/${encodeURIComponent(item.id)}`);
       const content = data.data;
       setEditing(content);
-      setForm({
+      const nextForm = {
         title: content.title || '',
         shortDescription: content.shortDescription || '',
         fullDescription: content.fullDescription || '',
@@ -129,7 +160,9 @@ export default function AdminHomepageContent() {
         status: content.status || 'draft',
         isFeatured: Boolean(content.isFeatured),
         publishedAt: localDateTime(content.publishedAt),
-      });
+      };
+      initialFormRef.current = JSON.stringify(nextForm);
+      setForm(nextForm);
       setExistingImage(content.imageUrl || '');
       setImageFile(null);
       setImageRemoved(false);
@@ -257,10 +290,10 @@ export default function AdminHomepageContent() {
   const visibleImage = previewUrl || (!imageRemoved ? existingImage : '');
 
   return <section className="admin-homepage-content">
-    <header className="admin-homepage-content-heading">
+    {!embedded && <header className="admin-homepage-content-heading">
       <div><p className="eyebrow">CONTENT</p><h1>Homepage Content Management</h1><p>Create and publish announcements, event highlights, and updates shown on the homepage and customer dashboard.</p></div>
       <button className="button" type="button" onClick={openCreate}><Plus size={17}/>Add Content</button>
-    </header>
+    </header>}
     {notice && <div className={`homepage-content-notice ${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>{notice.text}<button type="button" aria-label="Dismiss notification" onClick={() => setNotice(null)}><X size={16}/></button></div>}
     <div className="admin-homepage-content-toolbar">
       <form onSubmit={submitSearch} role="search"><label className="sr-only" htmlFor="homepage-content-search">Search content</label><Search size={17}/><input id="homepage-content-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or description"/><button className="button secondary small" type="submit">Search</button></form>
@@ -303,7 +336,7 @@ export default function AdminHomepageContent() {
           {formError && <p className="alert error" role="alert">{formError}</p>}
           <div className="homepage-content-form-grid">
             <label className="field"><span>Content Title</span><input required minLength="2" maxLength="160" value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}/></label>
-            <label className="field"><span>Content Category</span><select value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}>{categories.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+            <label className="field"><span>Content Category</span><select required value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}><option value="" disabled>Select a category</option>{categories.filter((item) => item.isActive || item.name === form.category).map((item) => <option value={item.name} key={item.id}>{item.name}</option>)}</select></label>
             <label className="field homepage-content-form-wide"><span>Short Description</span><textarea required minLength="2" maxLength="320" rows="2" value={form.shortDescription} onChange={(event) => setForm((current) => ({ ...current, shortDescription: event.target.value }))}/></label>
             <label className="field homepage-content-form-wide"><span>Full Description</span><textarea required minLength="2" maxLength="10000" rows="5" value={form.fullDescription} onChange={(event) => setForm((current) => ({ ...current, fullDescription: event.target.value }))}/></label>
             <div className="homepage-content-form-wide"><span className="homepage-content-field-label">Image Upload</span>
@@ -324,12 +357,22 @@ export default function AdminHomepageContent() {
           </div>
         </div>
         <footer className="homepage-content-editor-footer">
+          <button className="button secondary" type="button" disabled={submitting} onClick={() => setPreviewOpen(true)}>Preview</button>
           <button className="button secondary" type="button" disabled={submitting} onClick={closeEditor}>Cancel</button>
           <button className="button secondary" type="button" disabled={submitting} onClick={(event) => void saveContent(event, 'draft')}>{submitting ? 'Saving…' : 'Save Draft'}</button>
           {editing.id && <button className="button secondary" type="button" disabled={submitting} onClick={(event) => void saveContent(event)}>{submitting ? 'Saving…' : 'Update'}</button>}
           <button className="button" type="button" disabled={submitting} onClick={(event) => void saveContent(event, 'published')}>{submitting ? 'Saving…' : 'Publish'}</button>
         </footer>
       </form>
+    </div>}
+
+    {previewOpen && <div className="homepage-content-overlay" onMouseDown={(event) => event.target === event.currentTarget && setPreviewOpen(false)}>
+      <section className="homepage-content-dialog" role="dialog" aria-modal="true" aria-labelledby="homepage-content-preview-title">
+        <button className="homepage-content-close" type="button" aria-label="Close preview" onClick={() => setPreviewOpen(false)}><X size={20}/></button>
+        {visibleImage && <HomepageImage className="homepage-content-detail-image" src={visibleImage} alt={form.title || 'Content preview'}/>}
+        <div className="homepage-content-detail-body"><span className={`homepage-content-status ${form.status}`}>Preview · {form.status}</span><h2 id="homepage-content-preview-title">{form.title || 'Untitled homepage content'}</h2><p>{form.shortDescription || 'Add a short description.'}</p><p>{form.fullDescription || 'Add the full content to preview it here.'}</p><small>{form.category || 'No category selected'} · {formatDate(form.publishedAt)}</small></div>
+        <footer><button className="button" type="button" onClick={() => setPreviewOpen(false)}>Back to editing</button></footer>
+      </section>
     </div>}
 
     {detail && <div className="homepage-content-overlay" onMouseDown={(event) => event.target === event.currentTarget && setDetail(null)}><section className="homepage-content-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-content-detail-title"><button className="homepage-content-close" type="button" aria-label="Close details" onClick={() => setDetail(null)}><X size={20}/></button>{detail.imageUrl && <HomepageImage className="homepage-content-detail-image" src={detail.imageUrl} alt={detail.title}/>}<div className="homepage-content-detail-body"><span className={`homepage-content-status ${detail.status}`}>{detail.status}</span><h2 id="admin-content-detail-title">{detail.title}</h2><p>{detail.fullDescription}</p><small>{detail.category.replaceAll('-', ' ')} · {formatDate(detail.publishedAt)}</small></div></section></div>}

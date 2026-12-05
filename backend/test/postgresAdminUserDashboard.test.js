@@ -24,7 +24,7 @@ function createDatabase(role) {
           }],
         };
       }
-      if (statement.startsWith('SELECT id, business_name, verification_status')) {
+      if (statement.startsWith('SELECT vp.id, vp.business_name, vp.description, vp.city, vp.address')) {
         return { rows: [{ id: 170, business_name: 'Test Provider', verification_status: 'verified' }] };
       }
       if (statement.startsWith('SELECT COUNT(*)::int AS count FROM services')) {

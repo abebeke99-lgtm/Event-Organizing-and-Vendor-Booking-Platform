@@ -1,6 +1,10 @@
+import express from 'express';
 import { Router } from 'express';
 import { z } from 'zod';
 import { normalizeDatabaseAdapter } from '../db.js';
+import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
+import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
+import { hasPermission, normalizePermissionKeys } from '../lib/rbac.js';
 import { requirePermission } from '../middleware/rbac.js';
 import {
   ADMIN_EVENT_STATUSES,
@@ -12,6 +16,12 @@ import {
 } from '../lib/adminEvents.js';
 
 const eventIdSchema = z.coerce.number().int().positive();
+const eventImageUpload = express.raw({
+  type: ['image/jpeg', 'image/png', 'image/webp'],
+  limit: MAX_PROFILE_PHOTO_BYTES,
+});
+const publishedEventCondition = `(e.status IN ('active', 'published', 'upcoming', 'open', 'booked', 'in_progress')
+  OR (e.status = 'completed' AND e.published_at IS NOT NULL))`;
 const statusActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('approve') }).strict(),
   z.object({ action: z.literal('reject'), reason: z.string().trim().min(5).max(1000) }).strict(),
@@ -32,6 +42,19 @@ function statusError(message, status) {
   return Object.assign(new Error(message), { status });
 }
 
+function requireEventImagePermission(req, res, next) {
+  const permissions = normalizePermissionKeys(req.user?.permissions ?? req.permissions ?? []);
+  if (hasPermission(permissions, 'events.edit')) {
+    req.createOwnEventImageOnly = false;
+    return next();
+  }
+  if (req.method === 'POST' && hasPermission(permissions, 'events.create')) {
+    req.createOwnEventImageOnly = true;
+    return next();
+  }
+  return res.status(403).json({ error: 'Access denied. Event edit permission is required.' });
+}
+
 async function writeAudit(executor, { actorId, action, entityId, details, ip }) {
   await executor.query(
     `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details, ip_address)
@@ -41,8 +64,12 @@ async function writeAudit(executor, { actorId, action, entityId, details, ip }) 
 }
 
 function eventOutput(event) {
+  const mediaPath = /^\/api\/platform\/events\/(\d+)\/media\/(\d+)$/.exec(event.cover_image_url || '');
   return {
     ...event,
+    ...(mediaPath && Number(mediaPath[1]) === Number(event.id)
+      ? { cover_image_url: `/api/admin/events/${event.id}/media/${mediaPath[2]}` }
+      : {}),
     status: resolveEventStatus(event.status),
     start_date: toEventLocalDateTime(event.start_date),
     end_date: toEventLocalDateTime(event.end_date),
@@ -84,7 +111,7 @@ export function createPostgresAdminEventsRouter({ database }) {
   router.get('/events', requirePermission('events.view'), async (req, res, next) => {
     const parsed = adminEventListSchema.safeParse(req.query);
     if (!parsed.success) return sendValidationError(res, parsed.error);
-    const { page, pageSize, q, status } = parsed.data;
+    const { page, pageSize, q, status, category, eventDate, featured } = parsed.data;
     const conditions = [];
     const values = [];
     const bind = (value) => {
@@ -126,20 +153,67 @@ export function createPostgresAdminEventsRouter({ database }) {
         conditions.push(`e.status = ${bind(resolveEventStatus(status))}`);
       }
     }
+    if (category) conditions.push(`e.event_type = ${bind(category)}`);
+    if (eventDate) conditions.push(`e.start_date::date = ${bind(eventDate)}::date`);
+    if (featured === true) {
+      conditions.push(`e.is_featured = TRUE AND ${publishedEventCondition}`);
+    } else if (featured === false) {
+      conditions.push('e.is_featured = FALSE');
+    }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     try {
-      const count = await database.query(
-        `SELECT COUNT(*) AS total FROM events e JOIN users u ON u.id = e.organizer_id ${where}`,
-        values,
-      );
       const pageValues = [...values, pageSize, (page - 1) * pageSize];
-      const rows = await database.query(
-        `SELECT e.id, e.organizer_id, e.title, e.event_type, e.description, e.city, e.venue,
+      const [count, summary, rows] = await Promise.all([
+        database.query(
+          `SELECT COUNT(*) AS total FROM events e JOIN users u ON u.id = e.organizer_id ${where}`,
+          values,
+        ),
+        database.query(
+          `SELECT COUNT(*)::int AS total,
+                  COUNT(*) FILTER (WHERE e.status = 'pending_approval')::int AS pending,
+                  COUNT(*) FILTER (WHERE ${publishedEventCondition})::int AS approved,
+                  COUNT(*) FILTER (WHERE e.status = 'rejected')::int AS rejected,
+                  COUNT(*) FILTER (WHERE e.is_featured = TRUE AND ${publishedEventCondition})::int AS featured
+           FROM events e`,
+        ),
+        database.query(
+          `SELECT e.id, e.organizer_id, e.title, e.event_type, e.description, e.city, e.venue,
                 e.cover_image_url, e.gallery_images, e.start_date, e.end_date, e.budget,
                 e.guest_count, e.capacity, e.status, e.rejection_reason, e.published_at,
                 e.is_featured, e.notes, e.created_at, u.full_name AS organizer_name,
                 u.email AS organizer_email,
+                (SELECT MIN(tt.price) FROM event_ticket_types tt
+                 WHERE tt.event_id = e.id AND tt.status = 'active'
+                   AND (tt.sales_start IS NULL OR tt.sales_start <= NOW())
+                   AND (tt.sales_end IS NULL OR tt.sales_end >= NOW())) AS ticket_price,
+                (SELECT COUNT(*)::int FROM event_ticket_types tt
+                 WHERE tt.event_id = e.id AND tt.status = 'active') AS ticket_type_count,
+                CASE WHEN EXISTS (
+                  SELECT 1 FROM event_ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'active'
+                ) THEN (
+                  SELECT COALESCE(SUM(GREATEST(tt.capacity - tt.sold_quantity - COALESCE(reserved.quantity, 0), 0)), 0)::int
+                  FROM event_ticket_types tt
+                  LEFT JOIN (
+                    SELECT ticket_type_id, SUM(quantity) AS quantity
+                    FROM event_ticket_bookings
+                    WHERE booking_status = 'pending_payment'
+                      AND created_at >= NOW() - INTERVAL '15 minutes'
+                    GROUP BY ticket_type_id
+                  ) reserved ON reserved.ticket_type_id = tt.id
+                  WHERE tt.event_id = e.id AND tt.status = 'active'
+                    AND (tt.sales_start IS NULL OR tt.sales_start <= NOW())
+                    AND (tt.sales_end IS NULL OR tt.sales_end >= NOW())
+                ) ELSE NULL END AS available_seats,
+                (NOT EXISTS (SELECT 1 FROM event_history h WHERE h.event_id = e.id)
+                 AND e.status IN ('draft', 'rejected', 'cancelled')
+                 AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.event_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM event_ticket_bookings etb WHERE etb.event_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM event_budget_categories ebc WHERE ebc.event_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM event_expenses ee WHERE ee.event_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM event_vendor_tasks evt WHERE evt.event_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM event_guests eg WHERE eg.event_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM event_media em WHERE em.event_id = e.id)) AS can_delete,
                 COALESCE((SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id), 0)
                   + COALESCE((SELECT COUNT(*) FROM event_ticket_bookings etb WHERE etb.event_id = e.id), 0)
                   AS booking_count,
@@ -152,12 +226,14 @@ export function createPostgresAdminEventsRouter({ database }) {
                  WHERE b.event_id = e.id) AS vendor_names
          FROM events e JOIN users u ON u.id = e.organizer_id ${where}
          ORDER BY e.start_date DESC, e.id DESC
-         LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
-        pageValues,
-      );
+         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+          pageValues,
+        ),
+      ]);
       return res.json({
         data: rows.rows.map(eventOutput),
         pagination: { page, pageSize, total: Number(count.rows[0].total) },
+        summary: summary.rows[0],
       });
     } catch (error) {
       return next(error);
@@ -208,6 +284,13 @@ export function createPostgresAdminEventsRouter({ database }) {
           fields.map((field) => event[field] ?? null),
         );
         const createdId = created.rows[0].id;
+        if (event.ticket_price !== null && event.ticket_price !== undefined) {
+          await client.query(
+            `INSERT INTO event_ticket_types (event_id, name, price, capacity)
+             VALUES ($1, 'General Admission', $2, $3)`,
+            [createdId, event.ticket_price, event.capacity || 0],
+          );
+        }
         const details = { title: event.title };
         await client.query(
           `INSERT INTO event_history
@@ -237,7 +320,29 @@ export function createPostgresAdminEventsRouter({ database }) {
     if (!id.success) return res.status(400).json({ error: 'Event ID is invalid.' });
     try {
       const eventResult = await database.query(
-        `SELECT e.*, u.full_name AS organizer_name, u.email AS organizer_email
+        `SELECT e.*, u.full_name AS organizer_name, u.email AS organizer_email,
+                (SELECT MIN(tt.price) FROM event_ticket_types tt
+                 WHERE tt.event_id = e.id AND tt.status = 'active'
+                   AND (tt.sales_start IS NULL OR tt.sales_start <= NOW())
+                   AND (tt.sales_end IS NULL OR tt.sales_end >= NOW())) AS ticket_price,
+                (SELECT COUNT(*)::int FROM event_ticket_types tt
+                 WHERE tt.event_id = e.id AND tt.status = 'active') AS ticket_type_count,
+                CASE WHEN EXISTS (
+                  SELECT 1 FROM event_ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'active'
+                ) THEN (
+                  SELECT COALESCE(SUM(GREATEST(tt.capacity - tt.sold_quantity - COALESCE(reserved.quantity, 0), 0)), 0)::int
+                  FROM event_ticket_types tt
+                  LEFT JOIN (
+                    SELECT ticket_type_id, SUM(quantity) AS quantity
+                    FROM event_ticket_bookings
+                    WHERE booking_status = 'pending_payment'
+                      AND created_at >= NOW() - INTERVAL '15 minutes'
+                    GROUP BY ticket_type_id
+                  ) reserved ON reserved.ticket_type_id = tt.id
+                  WHERE tt.event_id = e.id AND tt.status = 'active'
+                    AND (tt.sales_start IS NULL OR tt.sales_start <= NOW())
+                    AND (tt.sales_end IS NULL OR tt.sales_end >= NOW())
+                ) ELSE NULL END AS available_seats
          FROM events e JOIN users u ON u.id = e.organizer_id WHERE e.id = $1`,
         [id.data],
       );
@@ -315,12 +420,18 @@ export function createPostgresAdminEventsRouter({ database }) {
     try {
       await database.inTransaction(async (client) => {
         const eventResult = await client.query(
-          `SELECT id, organizer_id, title, status, start_date, end_date, capacity, is_featured
+          `SELECT id, organizer_id, title, status, start_date, end_date, capacity, is_featured, published_at
            FROM events WHERE id = $1 FOR UPDATE`,
           [id.data],
         );
         const event = eventResult.rows[0];
         if (!event) throw statusError('Event not found.', 404);
+        const canFeature = ['active', 'published', 'upcoming', 'open', 'booked', 'in_progress']
+          .includes(resolveEventStatus(event.status))
+          || event.status === 'completed' && Boolean(event.published_at);
+        if (changes.is_featured === true && !canFeature) {
+          throw statusError('Only approved events can be featured.', 409);
+        }
         const nextStart = changes.start_date ?? event.start_date;
         const nextEnd = changes.end_date === undefined ? event.end_date : changes.end_date;
         if (nextEnd && Date.parse(nextEnd) <= Date.parse(nextStart)) {
@@ -335,6 +446,24 @@ export function createPostgresAdminEventsRouter({ database }) {
         });
         if (overlap) {
           throw statusError(`This organizer already has an event scheduled during that time: ${overlap.title}.`, 409);
+        }
+        let ticketTypes = [];
+        if (changes.capacity !== undefined || changes.ticket_price !== undefined) {
+          const ticketTypeResult = await client.query(
+            `SELECT id, price FROM event_ticket_types
+             WHERE event_id = $1 AND status = 'active' ORDER BY id FOR UPDATE`,
+            [id.data],
+          );
+          ticketTypes = ticketTypeResult.rows;
+          if (ticketTypes.length > 1) {
+            throw statusError('This event has multiple active ticket types. Edit its ticket tiers in the ticket management tools.', 409);
+          }
+          if (ticketTypes.length && changes.capacity === null) {
+            throw statusError('Capacity cannot be cleared while active ticket types exist.', 400);
+          }
+          if (ticketTypes.length && changes.ticket_price === null) {
+            throw statusError('Ticket price cannot be cleared while active ticket types exist.', 400);
+          }
         }
         if (changes.capacity !== undefined && changes.capacity !== null) {
           const inventory = await client.query(
@@ -357,25 +486,53 @@ export function createPostgresAdminEventsRouter({ database }) {
           }
         }
 
+        const oldTicketPrice = ticketTypes.length ? ticketTypes[0].price : null;
+        if (changes.ticket_price !== undefined) {
+          if (ticketTypes.length) {
+            await client.query(
+              'UPDATE event_ticket_types SET price = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+              [changes.ticket_price, ticketTypes[0].id],
+            );
+          } else if (changes.ticket_price !== null) {
+            await client.query(
+              `INSERT INTO event_ticket_types (event_id, name, price, capacity)
+               VALUES ($1, 'General Admission', $2, $3)`,
+              [id.data, changes.ticket_price, changes.capacity ?? event.capacity ?? 0],
+            );
+          }
+        }
+        if (changes.capacity !== undefined && changes.capacity !== null && ticketTypes.length === 1) {
+          await client.query(
+            'UPDATE event_ticket_types SET capacity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+            [changes.capacity, ticketTypes[0].id],
+          );
+        }
+
+        const eventFields = fields.filter((field) => field !== 'ticket_price');
         const values = [];
-        const updates = fields.map((field) => {
+        const updates = eventFields.map((field) => {
           values.push(changes[field]);
           const placeholder = `$${values.length}`;
           return field === 'gallery_images'
             ? `${field} = ${placeholder}::jsonb`
             : `${field} = ${placeholder}`;
         });
-        values.push(id.data);
-        await client.query(
-          `UPDATE events SET ${updates.join(', ')} WHERE id = $${values.length}`,
-          values,
-        );
+        if (updates.length) {
+          values.push(id.data);
+          await client.query(
+            `UPDATE events SET ${updates.join(', ')} WHERE id = $${values.length}`,
+            values,
+          );
+        }
         const auditableFields = fields.filter((field) => (
           !['description', 'notes', 'gallery_images', 'cover_image_url'].includes(field)
         ));
         const details = {
           fields,
-          before: Object.fromEntries(auditableFields.map((field) => [field, event[field] ?? null])),
+          before: Object.fromEntries(auditableFields.map((field) => [
+            field,
+            field === 'ticket_price' ? oldTicketPrice : event[field] ?? null,
+          ])),
           after: Object.fromEntries(auditableFields.map((field) => [field, changes[field] ?? null])),
         };
         await client.query(
@@ -395,6 +552,149 @@ export function createPostgresAdminEventsRouter({ database }) {
       return res.json({ data: { id: id.data } });
     } catch (error) {
       if (error.status) return res.status(error.status).json({ error: error.message });
+      return next(error);
+    }
+  });
+
+  router.post('/events/:id/media', requireEventImagePermission, eventImageUpload, async (req, res, next) => {
+    const id = eventIdSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Event ID is invalid.' });
+    const contentType = req.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+    const validation = validateProfilePhoto(contentType, req.body);
+    if (!validation.valid) return res.status(400).json({ error: validation.error.replace('Profile photos', 'Event images') });
+    const storage = req.app?.locals?.r2Storage;
+    if (!storage) return res.status(503).json({ error: 'Event image storage is unavailable.' });
+
+    const objectKey = createR2ObjectKey('event-media', id.data, contentType);
+    try {
+      await storage.putObject({ key: objectKey, body: req.body, contentType });
+      const mediaId = await database.inTransaction(async (client) => {
+        const selected = await client.query(
+          `SELECT e.id, e.status,
+                  EXISTS (
+                    SELECT 1 FROM event_history h
+                    WHERE h.event_id = e.id AND h.actor_id = $2 AND h.action = 'event.created'
+                      AND h.created_at >= NOW() - INTERVAL '15 minutes'
+                  ) AS created_by_admin
+           FROM events e WHERE e.id = $1 FOR UPDATE OF e`,
+          [id.data, req.admin.id],
+        );
+        const event = selected.rows[0];
+        if (!event) throw statusError('Event not found.', 404);
+        if (!['draft', 'rejected', 'cancelled'].includes(event.status)) {
+          throw statusError('Only draft, rejected, or cancelled events without related records can be deleted.', 409);
+        }
+        if (req.createOwnEventImageOnly && !event.created_by_admin) {
+          throw statusError('Event create permission can only upload an image to a recently created event.', 403);
+        }
+        if (['completed', 'cancelled'].includes(event.status)) {
+          throw statusError('Completed or cancelled events cannot receive images.', 409);
+        }
+        const extension = contentType === 'image/jpeg' ? 'jpg' : contentType.slice(6);
+        const inserted = await client.query(
+          `INSERT INTO event_media
+             (event_id, uploaded_by, original_name, content_type, file_size, object_key, sha256)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id`,
+          [
+            id.data,
+            req.admin.id,
+            `event-image.${extension}`,
+            contentType,
+            req.body.length,
+            objectKey,
+            sha256Hex(req.body),
+          ],
+        );
+        const createdMediaId = Number(inserted.rows[0].id);
+        const url = `/api/platform/events/${id.data}/media/${createdMediaId}`;
+        await client.query('UPDATE events SET cover_image_url = $1 WHERE id = $2', [url, id.data]);
+        await writeAudit(client, {
+          actorId: req.admin.id,
+          action: 'event.media_uploaded',
+          entityId: id.data,
+          details: { mediaId: createdMediaId, contentType, fileSize: req.body.length, storage: 'r2' },
+          ip: req.ip,
+        });
+        return createdMediaId;
+      });
+      return res.status(201).json({
+        data: { id: mediaId, url: `/api/platform/events/${id.data}/media/${mediaId}` },
+      });
+    } catch (error) {
+      try {
+        await storage.deleteObject({ key: objectKey });
+      } catch {
+        console.error('Failed to remove an R2 event image after its database transaction failed.');
+      }
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      return next(error);
+    }
+  });
+
+  router.get('/events/:id/media/:mediaId', requirePermission('events.view'), async (req, res, next) => {
+    const id = eventIdSchema.safeParse(req.params.id);
+    const mediaId = eventIdSchema.safeParse(req.params.mediaId);
+    if (!id.success || !mediaId.success) return res.status(400).json({ error: 'Event image ID is invalid.' });
+    const storage = req.app?.locals?.r2Storage;
+    if (!storage) return res.status(503).json({ error: 'Event image storage is unavailable.' });
+    try {
+      const result = await database.query(
+        'SELECT object_key FROM event_media WHERE id = $1 AND event_id = $2',
+        [mediaId.data, id.data],
+      );
+      if (!result.rows[0]) return res.status(404).json({ error: 'Event image not found.' });
+      const url = await storage.getReadUrl({
+        key: result.rows[0].object_key,
+        expiresIn: 300,
+        contentDisposition: 'inline',
+      });
+      res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+      return res.redirect(302, url);
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.delete('/events/:id', requirePermission('events.delete'), async (req, res, next) => {
+    const id = eventIdSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Event ID is invalid.' });
+    try {
+      await database.inTransaction(async (client) => {
+        const selected = await client.query(
+          'SELECT id, title FROM events WHERE id = $1 FOR UPDATE',
+          [id.data],
+        );
+        const event = selected.rows[0];
+        if (!event) throw statusError('Event not found.', 404);
+        const dependencies = await client.query(
+          `SELECT
+             EXISTS (SELECT 1 FROM event_history WHERE event_id = $1) AS history,
+             EXISTS (SELECT 1 FROM bookings WHERE event_id = $1) AS vendor_bookings,
+             EXISTS (SELECT 1 FROM event_ticket_bookings WHERE event_id = $1) AS ticket_bookings,
+             EXISTS (SELECT 1 FROM event_budget_categories WHERE event_id = $1) AS budget_categories,
+             EXISTS (SELECT 1 FROM event_expenses WHERE event_id = $1) AS expenses,
+             EXISTS (SELECT 1 FROM event_vendor_tasks WHERE event_id = $1) AS vendor_tasks,
+             EXISTS (SELECT 1 FROM event_guests WHERE event_id = $1) AS guests,
+             EXISTS (SELECT 1 FROM event_media WHERE event_id = $1) AS media`,
+          [id.data],
+        );
+        if (Object.values(dependencies.rows[0]).some(Boolean)) {
+          throw statusError('This event has booking, history, image, or planning records and cannot be deleted.', 409);
+        }
+        await client.query('DELETE FROM events WHERE id = $1', [id.data]);
+        await writeAudit(client, {
+          actorId: req.admin.id,
+          action: 'event.deleted',
+          entityId: id.data,
+          details: { title: event.title },
+          ip: req.ip,
+        });
+      });
+      return res.status(204).end();
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      if (error.code === '23503') return res.status(409).json({ error: 'This event is referenced by other records and cannot be deleted.' });
       return next(error);
     }
   });

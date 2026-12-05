@@ -57,7 +57,10 @@ test('PostgreSQL admin authorization reports schema failures as server errors wi
     });
 
     assert.equal(response.status, 500);
-    assert.deepEqual(await response.json(), { message: 'The request could not be completed.' });
+    assert.deepEqual(await response.json(), {
+      message: 'The request could not be completed.',
+      code: '42703',
+    });
     assert.equal(response.headers.get('set-cookie'), null);
   } finally {
     await new Promise((resolve, reject) => {

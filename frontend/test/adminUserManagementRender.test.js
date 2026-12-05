@@ -4,8 +4,10 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
+import { setLanguage } from '../src/language.js';
 
 test('AdminUserManagement renders a user row and all action icons without throwing', async () => {
+  setLanguage('en');
   const server = await createServer({
     configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
     root: fileURLToPath(new URL('../', import.meta.url)),
@@ -39,10 +41,13 @@ test('AdminUserManagement renders a user row and all action icons without throwi
 
     assert.match(html, /Test User/);
     assert.match(html, /test@example\.test/);
-    assert.match(html, /EH-00000000000000000000000000000000/);
-    assert.match(html, /FID-12345/);
-    assert.match(html, /Digital ID/);
-    assert.match(html, /FID Number \(D\/F\)/);
+    assert.match(html, /User Management/);
+    assert.match(html, /All Users/);
+    assert.match(html, /Customers/);
+    assert.match(html, /Organizers/);
+    assert.match(html, /Vendors/);
+    assert.match(html, /Select Test User/);
+    assert.match(html, /Registered users/);
     assert.match(html, /View Test User/);
     assert.match(html, /Edit Test User/);
     assert.match(html, /Change role for Test User/);

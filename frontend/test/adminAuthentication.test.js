@@ -51,6 +51,18 @@ test('administrator login verifies the shared-auth session before returning an a
   assert.equal(calls[1][0], '/auth/me');
 });
 
+test('administrator login accepts the wrapped user response shape while verifying the cookie session', async () => {
+  const loginUser = { id: 12, email: 'admin@example.test', role: 'admin' };
+  const sessionUser = { ...loginUser, status: 'active', roles: ['Admin'] };
+  const user = await authenticateAdministrator(async (path) => (
+    path === '/auth/login'
+      ? { data: { user: loginUser } }
+      : { data: { user: sessionUser } }
+  ), loginUser.email, 'synthetic-password');
+
+  assert.deepEqual(user, sessionUser);
+});
+
 test('administrator login accepts named and super-administrator roles', async () => {
   for (const role of ['administrator', 'super administrator', 'super_admin']) {
     const loginUser = { id: 12, email: 'admin@example.test', role };
@@ -286,13 +298,13 @@ test('unified login includes localization without quick logins or developer cred
   assert.match(oauthButtonsSource, /setBusyProvider\(provider\)/);
   assert.doesNotMatch(oauthButtonsSource, /\/platform\/oauth\/providers|facebook|apple|NotConfigured/);
   assert.match(loginSource, /oauthNoticeFromPath\([\s\S]*callbackError\.reason[\s\S]*callbackError\.provider/);
-  assert.doesNotMatch(loginSource, /api\('\/platform\/oauth\/providers'/);
+  assert.match(loginSource, /api\(administrator \? '\/platform\/oauth\/providers' : '\/auth\/providers'/);
   assert.doesNotMatch(appSource, /function (?:Customer|Organizer|Vendor)Login/);
 });
 
-test('public Customer and Provider login uses email and password without OAuth while Admin login remains unchanged', () => {
-  assert.match(appSource, /'\/login': <LoginPage[^>]*showSocialLogin=\{false\}/);
-  assert.match(appSource, /if \(routePath === '\/login'\) return <><LoginPage[^>]*showSocialLogin=\{false\}/);
+test('public Customer and Provider login supports email and password with optional OAuth while Admin login remains unchanged', () => {
+  assert.match(appSource, /'\/login': <LoginPage onLogin=\{loginPublic\}[^>]*showForgotPassword/);
+  assert.match(appSource, /if \(routePath === '\/login'\) return <><LoginPage onLogin=\{loginPublic\}[^>]*showForgotPassword/);
   assert.match(loginSource, /type="email" name="email" autoComplete=\{administrator \|\| pendingLink \? 'username' : 'email'\}/);
   assert.match(loginSource, /placeholder=\{t\('loginEmailPlaceholder'\)\}/);
   assert.match(loginSource, /nextFieldErrors\.email = t\('validEmailRequired'\)/);

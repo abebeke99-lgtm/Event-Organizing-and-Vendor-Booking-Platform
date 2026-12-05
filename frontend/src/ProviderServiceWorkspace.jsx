@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bell, CalendarDays, Check, Clock3, History, ImagePlus, Search, Trash2 } from 'lucide-react';
+import AccountEmailChangeForm from './components/account/AccountEmailChangeForm.jsx';
+import AccountPasswordFields from './components/account/AccountPasswordFields.jsx';
 import apiClient from './api/axios.js';
 import './providerServiceWorkspace.css';
 
@@ -112,7 +114,7 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
   const [profileForm, setProfileForm] = useState({});
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [accountForm, setAccountForm] = useState({ fullName: data.account?.fullName || user.full_name || '', phone: data.account?.phone || user.phone || '' });
-  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '' });
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [serviceMedia, setServiceMedia] = useState(null);
   const [selectedQuote, setSelectedQuote] = useState(null);
   const [quoteForm, setQuoteForm] = useState({ amount: '', notes: '', validUntil: '' });
@@ -435,9 +437,23 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
     {(reportData || data.reports) && <div className="vendor-report-grid"><article className="panel"><h3>Bookings by status</h3>{Object.entries((reportData || data.reports).bookingStatus || {}).map(([status, count]) => <div className="report-row" key={status}><span>{status.replaceAll('_', ' ')}</span><strong>{count}</strong></div>)}</article><article className="panel"><h3>Popular services</h3>{((reportData || data.reports).popularServices || []).map((service) => <div className="report-row" key={service}><span>{service}</span><strong>Bookings</strong></div>)}</article><article className="panel"><h3>Paid transactions by month</h3>{Object.entries((reportData || data.reports).earningsByDate || {}).map(([month, amount]) => <div className="report-row" key={month}><span>{month}</span><strong>{money(amount)}</strong></div>)}</article></div>}
   </section>;
 
-  if (view === 'account') return <section className="vendor-workspace">{feedback}<PageHeading eyebrow="ACCOUNT SECURITY" title="Profile and account" description="Update personal contact details, profile photo from the header, and password." />
-    <div className="two-column-layout"><form className="panel vendor-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(() => api('/vendor/account', { method: 'PATCH', body: JSON.stringify(accountForm) }), 'Personal information updated.'); }}><h3>Personal information</h3><label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={accountForm.fullName} onChange={(event) => setAccountForm((current) => ({ ...current, fullName: event.target.value }))} /></label><label className="field"><span>Email</span><input value={data.account?.email || user.email || ''} disabled /></label><label className="field"><span>Phone</span><input maxLength="40" value={accountForm.phone} onChange={(event) => setAccountForm((current) => ({ ...current, phone: event.target.value }))} /></label><button className="button" disabled={busy}>{busy ? 'Saving...' : 'Save personal information'}</button></form>
-      <form className="panel vendor-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { await api('/vendor/account/password', { method: 'POST', body: JSON.stringify(passwordForm) }); setPasswordForm({ currentPassword: '', newPassword: '' }); }, 'Password updated.'); }}><h3>Change password</h3><label className="field"><span>Current password</span><input type="password" autoComplete="current-password" required value={passwordForm.currentPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))} /></label><label className="field"><span>New password</span><input type="password" autoComplete="new-password" required minLength="8" maxLength="128" value={passwordForm.newPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, newPassword: event.target.value }))} /></label><small>Use at least 8 characters with uppercase and lowercase letters, a number, and a special character.</small><button className="button" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</button></form></div>
+  if (view === 'account') return <section className="vendor-workspace">{feedback}<PageHeading eyebrow="ACCOUNT SECURITY" title="Profile and account" description="Update personal contact details, email, profile photo, and password." />
+    <div className="two-column-layout">
+      <form className="panel vendor-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { const response = await api('/vendor/account', { method: 'PATCH', body: JSON.stringify(accountForm) }); onUserChange?.((current) => current ? { ...current, full_name: accountForm.fullName, name: accountForm.fullName, phone: response?.data?.phone || '' } : current); return response; }, 'Personal information updated.'); }}>
+        <h3>Personal information</h3>
+        <label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={accountForm.fullName} onChange={(event) => setAccountForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
+        <label className="field"><span>Email</span><input type="email" value={user.email || data.account?.email || ''} disabled /></label>
+        <label className="field"><span>Phone</span><input maxLength="40" value={accountForm.phone} onChange={(event) => setAccountForm((current) => ({ ...current, phone: event.target.value }))} /></label>
+        <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Save personal information'}</button>
+      </form>
+      <AccountEmailChangeForm className="panel vendor-workspace-form" email={user.email || data.account?.email || ''} api={api} onEmailChanged={(email) => onUserChange?.((current) => current ? { ...current, email } : current)}/>
+      <form className="panel vendor-workspace-form" onSubmit={(event) => { event.preventDefault(); if (passwordForm.newPassword !== passwordForm.confirmPassword) { setError('New password and confirmation do not match.'); return; } mutate(async () => { const { confirmPassword, ...passwordPayload } = passwordForm; await api('/vendor/account/password', { method: 'POST', body: JSON.stringify(passwordPayload) }); setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }, 'Password updated.'); }}>
+        <h3>Change password</h3>
+        <AccountPasswordFields form={passwordForm} setForm={setPasswordForm}/>
+        <small>Use at least 8 characters with uppercase and lowercase letters, a number, and a special character.</small>
+        <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</button>
+      </form>
+    </div>
   </section>;
 
   if (view === 'settings') return <section className="vendor-workspace">{feedback}<PageHeading eyebrow="BUSINESS SETTINGS" title="Business and booking preferences" description="Configure operating hours, service areas, and notification preferences." />

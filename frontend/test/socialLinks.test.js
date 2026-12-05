@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { readFile } from 'node:fs/promises';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { translate } from '../src/language.js';
+import { setLanguage, translate } from '../src/language.js';
+
+setLanguage('en');
 import { getFooterSocialLinks, getTopBarSocialLinks } from '../src/socialLinks.js';
 import SocialMediaLink from '../src/SocialMediaLink.js';
 import AppFooter from '../src/AppFooter.js';

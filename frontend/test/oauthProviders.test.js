@@ -48,7 +48,11 @@ test('provider discovery rejects malformed status data instead of reporting unco
 test('OAuth start URL uses one API prefix and the provider-specific start route', () => {
   assert.equal(
     buildOAuthStartUrl('https://api.example.test/api/', 'google'),
-    'https://api.example.test/api/platform/oauth/google/start?intent=login',
+    'https://api.example.test/api/auth/google',
+  );
+  assert.equal(
+    buildOAuthStartUrl('https://api.example.test/api', 'microsoft', 'login', { rememberMe: true }),
+    'https://api.example.test/api/auth/microsoft?rememberMe=true',
   );
   assert.equal(
     buildOAuthStartUrl('/api', 'microsoft', 'link'),

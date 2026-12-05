@@ -16,6 +16,7 @@ const validForm = {
   email: 'taylor@example.test',
   phone: '+251912345678',
   password: 'SecurePass123',
+  confirm_password: 'SecurePass123',
   role_id: '4',
 };
 
@@ -25,7 +26,9 @@ test('user-management query parsing applies defaults and rejects invalid filters
     q: '',
     status: '',
     registrationReviewStatus: '',
+    verificationStatus: '',
     role: '',
+    userType: '',
     dateFrom: '',
     dateTo: '',
     sortBy: 'created_at',
@@ -38,7 +41,9 @@ test('user-management query parsing applies defaults and rejects invalid filters
     q: 'vendor',
     status: '',
     registrationReviewStatus: '',
+    verificationStatus: '',
     role: 'vendor',
+    userType: '',
     dateFrom: '',
     dateTo: '',
     sortBy: 'created_at',
@@ -47,25 +52,27 @@ test('user-management query parsing applies defaults and rejects invalid filters
 });
 test('user-management query parsing and updates preserve valid filters and unrelated parameters', () => {
   const filters = parseUserManagementQuery(
-    '?q=vendor&status=active&registrationReviewStatus=pending&role=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc&focus=42&tab=users',
+    '?q=vendor&status=active&registrationReviewStatus=pending&verificationStatus=approved&role=vendor&userType=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc&focus=42&tab=users',
   );
   assert.deepEqual(filters, {
     focusId: '42',
     q: 'vendor',
     status: 'active',
     registrationReviewStatus: 'pending',
+    verificationStatus: 'approved',
     role: 'vendor',
+    userType: 'vendor',
     dateFrom: '2026-01-01',
     dateTo: '2026-01-31',
     sortBy: 'email',
     sortDirection: 'asc',
   });
   assert.equal(updateUserManagementQuery('?focus=42&tab=users', filters),
-    'focus=42&tab=users&q=vendor&status=active&registrationReviewStatus=pending&role=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc');
+    'focus=42&tab=users&q=vendor&status=active&registrationReviewStatus=pending&verificationStatus=approved&role=vendor&userType=vendor&dateFrom=2026-01-01&dateTo=2026-01-31&sortBy=email&sortDirection=asc');
 });
 
 test('user-list API params exclude UI-only focus state and match the strict backend query schema', () => {
-  const filters = parseUserManagementQuery('?focus=42&tab=users&role=provider');
+  const filters = parseUserManagementQuery('?focus=42&tab=users&role=provider&verificationStatus=approved');
   assert.deepEqual(buildUserManagementRequestParams(1, 20, {
     ...filters,
     q: filters.q || filters.focusId,
@@ -74,9 +81,24 @@ test('user-list API params exclude UI-only focus state and match the strict back
     pageSize: 20,
     q: '42',
     role: 'provider',
+    verificationStatus: 'approved',
     sortBy: 'created_at',
     sortDirection: 'desc',
   });
+
+});
+
+test('user-type tabs persist their value in URLs and send the scoped type to the backend', () => {
+  const filters = parseUserManagementQuery('?userType=organizer');
+  assert.equal(filters.userType, 'organizer');
+  assert.deepEqual(buildUserManagementRequestParams(1, 20, filters), {
+    page: 1,
+    pageSize: 20,
+    userType: 'organizer',
+    sortBy: 'created_at',
+    sortDirection: 'desc',
+  });
+  assert.equal(parseUserManagementQuery('?userType=super-admin').userType, '');
 });
 
 test('create-user validation reports required, format, and phone errors', () => {
@@ -154,11 +176,19 @@ test('create-account validation checks password strength, numeric FID, and role 
     ...validForm,
     full_name: 'Al',
     password: 'weak',
+    confirm_password: '',
     fid_number: 'D/F123',
   }, key, ['4']), {
     full_name: 'adminUserFullNameMinLength',
     password: 'adminUserPasswordWeak',
+    confirm_password: 'adminUserConfirmPasswordRequired',
     fid_number: 'adminUserFidNumberInvalid',
+  });
+  assert.deepEqual(validateCreateUserForm({
+    ...validForm,
+    confirm_password: 'DifferentPass123',
+  }, key, ['4']), {
+    confirm_password: 'adminUserPasswordMismatch',
   });
   assert.deepEqual(validateCreateUserForm({ ...validForm, role_id: '1' }, key, ['2', '3', '4']), {
     role_id: 'adminUserRoleNotAllowed',

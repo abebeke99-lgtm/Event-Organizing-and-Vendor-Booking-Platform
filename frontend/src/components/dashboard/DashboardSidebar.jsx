@@ -3,7 +3,18 @@ import { useLanguage } from '../language.js';
 import { useAuthSessionSnapshot } from '../App.jsx';
 import Sidebar from '../App.jsx';
 
-function DashboardSidebar({ roleTitle, groups, activePage, onNavigate, language, user }) {
+function DashboardSidebar({
+  roleTitle,
+  groups,
+  activePage,
+  onNavigate,
+  language,
+  user,
+  collapsed = false,
+  mobileOpen = false,
+  onCloseMobile = () => {},
+  onLogout,
+}) {
   const authSessionState = useAuthSessionSnapshot();
 
   function navigate(id) {
@@ -15,13 +26,15 @@ function DashboardSidebar({ roleTitle, groups, activePage, onNavigate, language,
     groups={groups}
     activePage={activePage}
     onNavigate={navigate}
-    collapsed={false}
-    mobileOpen={false}
-    onCloseMobile={() => {}}
+    collapsed={collapsed}
+    mobileOpen={mobileOpen}
+    onCloseMobile={onCloseMobile}
+    language={language}
     customerUser={user.role === 'customer' ? user : undefined}
     adminUser={user.role === 'admin' ? user : undefined}
     providerUser={user.role === 'provider' ? user : undefined}
-    flat={false}
+    onLogout={onLogout}
+    flat={user.role === 'customer'}
   />;
 }
 

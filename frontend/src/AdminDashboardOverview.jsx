@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -15,7 +15,17 @@ import apiClient from './api/axios.js';
 import { hasAdminPermission } from './adminNavigation.js';
 import { formatUpcomingEventDate, parseDashboardDate } from './dashboardUtils.js';
 import { translate, useLanguage } from './language.js';
-import DashboardTaskList from './components/dashboard/DashboardTaskList.jsx';
+import {
+  BriefcaseBusiness,
+  CalendarDays,
+  ClipboardList,
+  CreditCard,
+  Database,
+  DollarSign,
+  Server,
+  Store,
+  Users,
+} from 'lucide-react';
 
 const presets = [
   ['today', 'Today'],
@@ -26,7 +36,7 @@ const presets = [
   ['yearly', 'Yearly'],
   ['custom', 'Custom Range'],
 ];
-const AdminVendorVerification = lazy(() => import('./AdminVendorVerification.jsx'));
+const supportedCurrencies = new Set(['ETB', 'EUR', 'USD']);
 
 function isoDate(date) {
   return date.toISOString().slice(0, 10);
@@ -42,21 +52,40 @@ function dashboardQuery(range) {
 }
 
 function formatNumber(value) {
-  return Number(value ?? 0).toLocaleString();
+  const numericValue = Number(value ?? 0);
+  return (Number.isFinite(numericValue) ? numericValue : 0).toLocaleString();
 }
 
 function formatMoney(value, currency) {
-  return new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency,
+  const normalizedCurrency = String(currency ?? '').trim().toUpperCase();
+  const amount = Number(value);
+  if (!supportedCurrencies.has(normalizedCurrency) || !Number.isFinite(amount)) return '—';
+  return `${normalizedCurrency} ${amount.toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(Number(value ?? 0));
+  })}`;
 }
 
 function formatPeriod(value) {
   return value.slice(5);
 }
+
+function formatStatus(value) {
+  return String(value || 'unknown')
+    .replaceAll('_', ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+const activityLabels = {
+  customer_registration: 'Customer registration',
+  provider_registration: 'Provider registration',
+  provider_verification: 'Provider verification',
+  event: 'Event',
+  service: 'Service',
+  booking: 'Booking',
+  payment: 'Successful payment',
+  admin_action: 'Administrative action',
+};
 
 function LoadingDashboard() {
   return <section className="dashboard-skeleton" aria-label="Loading dashboard data" aria-busy="true">
@@ -73,10 +102,13 @@ function LoadingDashboard() {
   </section>;
 }
 
-function MetricCard({ title, total, values, onClick }) {
+function MetricCard({ title, total, values, onClick, icon: Icon, formatMoney: showMoney }) {
   return <button type="button" className="metric-card dashboard-metric dashboard-metric-link" onClick={onClick}>
-    <span className="dashboard-metric-title">{title}</span>
-    <strong>{formatNumber(total)}</strong>
+    <span className="dashboard-metric-heading">
+      <span className="dashboard-metric-title">{title}</span>
+      {Icon && <span className="dashboard-metric-icon" aria-hidden="true"><Icon size={17}/></span>}
+    </span>
+    <strong>{showMoney ? formatMoney(total, 'ETB') : formatNumber(total)}</strong>
     {values.length > 0 && <span className="dashboard-metric-details">
       {values.map(([label, value]) => <span key={label}><span>{label}</span><b>{formatNumber(value)}</b></span>)}
     </span>}
@@ -85,7 +117,6 @@ function MetricCard({ title, total, values, onClick }) {
 
 export default function AdminDashboardOverview({ onNavigate, authSessionState }) {
   const language = useLanguage();
-  const t = (key) => translate(key, language);
   const [selectedPreset, setSelectedPreset] = useState('30days');
   const [customRange, setCustomRange] = useState(() => {
     const to = new Date();
@@ -99,26 +130,28 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
   const [loading, setLoading] = useState(authSessionState?.status === 'authenticated');
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [bookingSearch, setBookingSearch] = useState('');
+  const [bookingStatus, setBookingStatus] = useState('');
+  const [bookingPage, setBookingPage] = useState(1);
   const requestId = useRef(0);
   const query = useMemo(() => dashboardQuery(appliedRange), [appliedRange]);
   const today = isoDate(new Date());
   const revenueCurrencies = useMemo(
-    () => [...new Set((data?.charts?.revenue || []).map((row) => row.currency))],
+    () => [...new Set((data?.charts?.revenue || [])
+      .map((row) => String(row.currency || '').trim().toUpperCase())
+      .filter((currency) => supportedCurrencies.has(currency)))],
     [data],
   );
   const revenueChartData = useMemo(() => {
     const rowsByPeriod = new Map();
     for (const row of data?.charts?.revenue || []) {
       if (!rowsByPeriod.has(row.period)) rowsByPeriod.set(row.period, { period: row.period });
-      rowsByPeriod.get(row.period)[row.currency] = Number(row.total);
+      if (supportedCurrencies.has(row.currency)) rowsByPeriod.get(row.period)[row.currency] = Number(row.total);
     }
     return [...rowsByPeriod.values()];
   }, [data]);
   const isAuthenticated = authSessionState?.status === 'authenticated';
   const canViewFinancials = hasAdminPermission(authSessionState?.user, 'payments.view');
-  const canVerifyVendors = hasAdminPermission(authSessionState?.user, 'vendors.verify');
-  const canManageSystemSettings = hasAdminPermission(authSessionState?.user, 'system.settings.manage');
-  const [emailVerificationStatus, setEmailVerificationStatus] = useState('pending');
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -166,47 +199,9 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
   }, [isAuthenticated, query, refreshKey]);
 
   useEffect(() => {
-    if (!isAuthenticated || !canManageSystemSettings) {
-      setEmailVerificationStatus('pending');
-      return undefined;
-    }
-    const controller = new AbortController();
-    apiClient.get('/admin/settings/email-verification-status', { signal: controller.signal })
-      .then((response) => {
-        if (typeof response.data?.emailVerificationConfigured !== 'boolean') {
-          throw new Error('Invalid email verification status response.');
-        }
-        setEmailVerificationStatus(response.data.emailVerificationConfigured ? 'configured' : 'unavailable');
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setEmailVerificationStatus('error');
-      });
-    return () => controller.abort();
-  }, [isAuthenticated, canManageSystemSettings, refreshKey]);
-
-  useEffect(() => {
     const interval = window.setInterval(() => setRefreshKey((current) => current + 1), 60_000);
     return () => window.clearInterval(interval);
   }, []);
-
-  const emailVerificationBanner = canManageSystemSettings
-    && ['unavailable', 'error'].includes(emailVerificationStatus)
-    ? <div className={`alert ${emailVerificationStatus === 'unavailable' ? 'warning' : 'error'}`} role="alert">
-      <span>{t(emailVerificationStatus === 'unavailable'
-        ? 'emailVerificationAdminWarning'
-        : 'emailVerificationStatusError')}</span>
-      {emailVerificationStatus === 'unavailable' && <button
-        type="button"
-        className="text-link"
-        onClick={() => onNavigate('settings')}
-      >{t('configureEmailVerification')}</button>}
-      {emailVerificationStatus === 'error' && <button
-        type="button"
-        className="text-link"
-        onClick={() => setRefreshKey((current) => current + 1)}
-      >{t('tryAgain')}</button>}
-    </div>
-    : null;
 
   function choosePreset(value) {
     setSelectedPreset(value);
@@ -233,50 +228,54 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
     setAppliedRange({ range: 'custom', ...customRange });
   }
 
-  if (!data && loading) return <>{emailVerificationBanner}<LoadingDashboard/></>;
-  if (!data && error) return <>{emailVerificationBanner}<section className="dashboard-error-card" role="alert">
+  if (!data && loading) return <LoadingDashboard/>;
+  if (!data && error) return <section className="dashboard-error-card" role="alert">
     <strong>Dashboard data is unavailable</strong>
     <p>{error}</p>
     <button className="button" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry</button>
-  </section></>;
+  </section>;
   if (!data) return null;
 
   const numberOfRecords = (rows, key = 'total') => rows.some((row) => Number(row[key]) > 0);
   const systemCheckedAt = parseDashboardDate(data.systemStatus?.checkedAt);
+  const etbRevenue = (data.revenue || []).find((row) => row.currency === 'ETB')?.total ?? 0;
   const metrics = [
-    { title: 'Registered users', total: data.users.total, values: [
-      ['Administrators', data.users.administrators],
-      ['Customers', data.users.customers],
-      ['Providers', data.users.providers],
-    ], target: 'users' },
-    { title: 'Vendors', total: data.vendors.total, values: [
-      ['Verified', data.vendors.verified], ['Pending applications', data.vendors.pending],
-    ], target: 'vendors' },
-    { title: 'Events', total: data.events.total, values: [
-      ['Published', data.events.published], ['Upcoming', data.events.upcoming],
+    { title: 'Total Registered Users', total: data.users.total, icon: Users, values: [], target: 'users' },
+    { title: 'Total Customers', total: data.users.customers, icon: Users, values: [], target: 'customers' },
+    { title: 'Total Providers', total: data.users.providers, icon: Store, values: [
+      ['Verified', data.vendors.verified],
+    ], target: 'all-providers' },
+    { title: 'Total Events', total: data.events.total, icon: CalendarDays, values: [
+      ['Published', data.events.published],
     ], target: 'events' },
-    { title: 'Bookings', total: data.bookings.total, values: [
-      ['Pending', data.bookings.pending], ['Confirmed', data.bookings.confirmed],
-      ['Completed', data.bookings.completed], ['Cancelled', data.bookings.cancelled],
+    { title: 'Total Services', total: data.services?.total || 0, icon: BriefcaseBusiness, values: [], target: 'categories' },
+    { title: 'Total Bookings', total: data.bookings.total, icon: ClipboardList, values: [
+      ['Pending', data.bookings.pending], ['Confirmed', data.bookings.confirmed], ['Completed', data.bookings.completed], ['Cancelled', data.bookings.cancelled],
     ], target: 'bookings' },
-    ...(canViewFinancials ? [{ title: 'Payments', total: data.payments?.total, values: [
-      ['Successful', data.payments?.successful],
-      ['Pending / authorized', data.payments?.pendingAuthorized],
-      ['Refund requests', data.payments?.refundRequests],
+    ...(canViewFinancials ? [{ title: 'Total Payments', total: data.payments?.total || 0, icon: CreditCard, values: [
+      ['Successful', data.payments?.successful], ['Pending / authorized', data.payments?.pendingAuthorized],
     ], target: 'payments' }] : []),
-    { title: 'Open complaints', total: data.complaints.open, values: [
-      ['All complaints', data.complaints.total],
-    ], target: 'messages' },
-    { title: 'Reviews', total: data.reviews.total, values: [], target: 'reviews' },
+    ...(canViewFinancials ? [{ title: 'Total Revenue (ETB)', total: Number(etbRevenue), icon: DollarSign, values: [],
+      target: 'financial-reports', formatMoney: true }] : []),
   ];
+  const filteredRecentBookings = (data.recentBookings || []).filter((booking) => {
+    const matchesStatus = !bookingStatus || booking.status === bookingStatus;
+    const haystack = `${booking.reference || ''} ${booking.customer_name || ''} ${booking.event_title || ''} ${booking.provider_name || ''}`.toLowerCase();
+    return matchesStatus && (!bookingSearch.trim() || haystack.includes(bookingSearch.trim().toLowerCase()));
+  });
+  const bookingPageSize = 5;
+  const bookingPageCount = Math.max(1, Math.ceil(filteredRecentBookings.length / bookingPageSize));
+  const safeBookingPage = Math.min(bookingPage, bookingPageCount);
+  const pagedRecentBookings = filteredRecentBookings.slice(
+    (safeBookingPage - 1) * bookingPageSize,
+    safeBookingPage * bookingPageSize,
+  );
 
   return <div className="admin-live-dashboard">
-    {emailVerificationBanner}
     <header className="welcome dashboard-live-heading">
       <div>
-        <p className="eyebrow">ADMIN CONSOLE</p>
         <h2>Dashboard Overview</h2>
-        <p className="muted">Live database metrics for {data.period.from} through {data.period.to}</p>
+        <p className="muted">Monitor EventHub users, events, services, bookings, and revenue.</p>
       </div>
       <div className="dashboard-header-actions">
         <button type="button" className="button secondary" disabled={loading} onClick={() => setRefreshKey((current) => current + 1)}>Refresh</button>
@@ -288,7 +287,7 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
     </div>}
     <section className="panel dashboard-filter" aria-label="Dashboard date filters">
       <div className="dashboard-filter-heading">
-        <div><strong>Dashboard date range</strong><span>Updates counts, charts, and recent activity</span></div>
+        <div><strong>Dashboard date range</strong><span>Filters charts and recent activity</span></div>
         {loading && <span className="dashboard-refreshing" role="status">Refreshing…</span>}
       </div>
       <div className="dashboard-presets" role="group" aria-label="Date range presets">
@@ -327,11 +326,14 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
         onClick={() => onNavigate(metric.target)}
       />)}
     </section>
-    {canVerifyVendors && <section className="admin-dashboard-approvals">
-      <Suspense fallback={<div className="loading" role="status"><span className="spinner"/>Loading provider applications…</div>}>
-        <AdminVendorVerification management={false} dashboard onNavigate={onNavigate}/>
-      </Suspense>
-    </section>}
+    <section className="panel dashboard-monitoring" aria-label="System monitoring">
+      <div className="dashboard-section-heading"><div><h3>System monitoring</h3><p className="muted">Items that require administrator attention</p></div></div>
+      <div className="dashboard-monitoring-grid">
+        <button type="button" onClick={() => onNavigate('verification-requests')}><Store size={18}/><span><strong>{data.vendors.pending}</strong>Pending provider verifications</span></button>
+        <button type="button" onClick={() => onNavigate('pending-events')}><CalendarDays size={18}/><span><strong>{data.events.pending}</strong>Pending event approvals</span></button>
+        <button type="button" onClick={() => onNavigate('categories')}><BriefcaseBusiness size={18}/><span><strong>{data.services?.pending || 0}</strong>Pending service approvals</span></button>
+      </div>
+    </section>
     {canViewFinancials && <section className="panel dashboard-sales">
       <div className="dashboard-section-heading"><div><h3>Revenue</h3><p className="muted">Successful paid payments grouped by currency</p></div></div>
       {(data.revenue || []).length === 0
@@ -397,52 +399,85 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
       </section>}
     </div>
     <section className="panel dashboard-recent dashboard-live-activity">
-      <div className="dashboard-section-heading"><div><h3>Recent activity</h3><p className="muted">Latest users, bookings, and vendor applications</p></div></div>
+      <div className="dashboard-section-heading"><div><h3>Recent activity</h3><p className="muted">Recent registrations, marketplace activity, payments, and administrator actions</p></div></div>
       {data.recentActivity.length === 0 ? <div className="empty"><strong>No recent activity in this period</strong></div>
         : <div className="dashboard-list">{data.recentActivity.map((item) => {
           const createdAt = parseDashboardDate(item.created_at);
           return <article className="dashboard-list-row" key={`${item.type}-${item.id}`}>
-            <div><strong>{item.title}</strong><span>{item.type.replaceAll('_', ' ')}</span><time dateTime={createdAt ? item.created_at : undefined}>
+            <div><strong>{item.title}</strong><span>{activityLabels[item.type] || 'Activity'}</span><time dateTime={createdAt ? item.created_at : undefined}>
               {createdAt?.toLocaleString() ?? translate('adminEventDateUnavailable', language)}
             </time></div>
-            <span className={`pill ${item.status}`}>{item.status}</span>
+            <span className={`pill ${item.status}`}>{formatStatus(item.status)}</span>
           </article>;
         })}</div>}
     </section>
     <section className="dashboard-chart-grid dashboard-live-secondary">
-      <article className="panel dashboard-recent">
-        <div className="dashboard-section-heading"><div><h3>Recent bookings</h3><p className="muted">Latest database bookings</p></div></div>
-        {(data.recentBookings || []).length === 0
+      <article className="panel dashboard-recent dashboard-bookings-panel">
+        <div className="dashboard-section-heading"><div><h3>Recent bookings</h3><p className="muted">Latest genuine bookings</p></div></div>
+        <div className="dashboard-table-controls">
+          <label className="dashboard-table-search">
+            <span>Search bookings</span>
+            <input type="search" value={bookingSearch} onChange={(event) => { setBookingSearch(event.target.value); setBookingPage(1); }} placeholder="Reference, customer, event, or provider"/>
+          </label>
+          <label className="dashboard-table-filter">
+            <span>Status</span>
+            <select value={bookingStatus} onChange={(event) => { setBookingStatus(event.target.value); setBookingPage(1); }}>
+              <option value="">All statuses</option>
+              {['requested', 'quoted', 'under_review', 'accepted', 'confirmed', 'completed', 'cancelled', 'rejected'].map((status) => <option key={status} value={status}>{formatStatus(status)}</option>)}
+            </select>
+          </label>
+        </div>
+        {filteredRecentBookings.length === 0
           ? <div className="empty"><strong>No bookings found</strong></div>
-          : <div className="dashboard-list">{data.recentBookings.map((booking) => {
-            const createdAt = parseDashboardDate(booking.created_at);
-            return <div className="dashboard-list-row" key={booking.id}>
-              <div><strong>{booking.title}</strong><time dateTime={createdAt ? booking.created_at : undefined}>
-                {createdAt?.toLocaleString() ?? translate('adminEventDateUnavailable', language)}
-              </time></div>
-              <span className={`pill ${booking.status}`}>{booking.status}</span>
-            </div>;
-          })}</div>}
+          : <div className="table-wrap"><table>
+            <thead><tr>
+              <th>Booking Reference</th><th>Customer</th><th>Event</th><th>Provider</th>
+              <th>Booking Date</th><th>Amount</th><th>Booking Status</th><th>Payment Status</th><th>Actions</th>
+            </tr></thead>
+            <tbody>{pagedRecentBookings.map((booking) => {
+              const createdAt = parseDashboardDate(booking.created_at);
+              return <tr key={booking.id}>
+                <td>{booking.reference}</td>
+                <td>{booking.customer_name || 'Customer'}</td>
+                <td>{booking.event_title}</td>
+                <td>{booking.provider_name}</td>
+                <td>{createdAt?.toLocaleString() ?? translate('adminEventDateUnavailable', language)}</td>
+                <td>{booking.currency ? formatMoney(booking.amount, booking.currency) : '—'}</td>
+                <td><span className={`pill ${booking.status}`}>{formatStatus(booking.status)}</span></td>
+                <td><span className={`pill ${booking.payment_status}`}>{formatStatus(booking.payment_status)}</span></td>
+                <td><button className="button secondary small" type="button" onClick={() => onNavigate('bookings')}>View</button></td>
+              </tr>;
+            })}</tbody>
+          </table></div>}
+        {filteredRecentBookings.length > 0 && <nav className="dashboard-table-pagination" aria-label="Recent bookings pagination">
+          <button type="button" className="button secondary small" disabled={safeBookingPage <= 1} onClick={() => setBookingPage((page) => Math.max(1, page - 1))}>Previous</button>
+          <span>Page {safeBookingPage} of {bookingPageCount}</span>
+          <button type="button" className="button secondary small" disabled={safeBookingPage >= bookingPageCount} onClick={() => setBookingPage((page) => Math.min(bookingPageCount, page + 1))}>Next</button>
+        </nav>}
       </article>
       <article className="panel dashboard-recent">
         <div className="dashboard-section-heading"><div><h3>Upcoming events</h3><p className="muted">Next published and active events</p></div></div>
         {(data.upcomingEvents || []).length === 0
           ? <div className="empty"><strong>No upcoming events</strong></div>
-          : <div className="dashboard-list">{data.upcomingEvents.map((event) => <div className="dashboard-list-row" key={event.id}>
+          : <div className="dashboard-list">{data.upcomingEvents.map((event) => <button className="dashboard-list-row dashboard-event-link" type="button" key={event.id} onClick={() => onNavigate(`/events/${encodeURIComponent(event.id)}`)}>
             <div><strong>{event.title}</strong><time dateTime={event.start_date || undefined}>{formatUpcomingEventDate(event.start_date) || translate('adminEventDateUnavailable', language)}</time></div>
-            <span className={`pill ${event.status}`}>{event.status}</span>
-          </div>)}</div>}
+            <span className={`pill ${event.status}`}>{formatStatus(event.status)}</span>
+          </button>)}</div>}
       </article>
       <article className="panel dashboard-system-status">
-        <div className="dashboard-section-heading"><div><h3>System status</h3><p className="muted">Live backend availability</p></div></div>
-        <div className="dashboard-status-row"><span className={`dashboard-status-dot ${data.systemStatus?.database === 'operational' ? '' : 'unavailable'}`} aria-hidden="true"/><div><strong>{data.systemStatus?.database === 'operational' ? 'Database operational' : 'Database status unavailable'}</strong><small>{data.systemStatus
-          ? systemCheckedAt
-            ? `Checked ${systemCheckedAt.toLocaleTimeString()}`
-            : translate('adminEventDateUnavailable', language)
-          : 'Status was not included in the dashboard response'}</small></div></div>
-        {hasAdminPermission(authSessionState?.user, 'notifications.view') && <button type="button" className="button secondary" onClick={() => onNavigate('notifications')}>View notifications</button>}
+        <div className="dashboard-section-heading"><div><h3>System health</h3><p className="muted">Availability checks from the dashboard request</p></div></div>
+        <div className="dashboard-status-row">
+          <span className={`dashboard-status-dot ${data.systemStatus?.backend === 'operational' ? '' : 'unavailable'}`} aria-hidden="true"/>
+          <Server size={17} aria-hidden="true"/>
+          <div><strong>Backend {data.systemStatus?.backend === 'operational' ? 'available' : 'unavailable'}</strong></div>
+        </div>
+        <div className="dashboard-status-row">
+          <span className={`dashboard-status-dot ${data.systemStatus?.database === 'connected' ? '' : 'unavailable'}`} aria-hidden="true"/>
+          <Database size={17} aria-hidden="true"/>
+          <div><strong>Database {data.systemStatus?.database === 'connected' ? 'connected' : 'unavailable'}</strong></div>
+        </div>
+        <small>Last successful health check: {systemCheckedAt?.toLocaleString() ?? translate('adminEventDateUnavailable', language)}</small>
       </article>
     </section>
-    <DashboardTaskList endpoint="/admin/dashboard/tasks" />
   </div>;
 }

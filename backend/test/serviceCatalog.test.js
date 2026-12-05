@@ -144,6 +144,21 @@ test('price, rating, and availability filters combine', () => {
   assert.equal(result.services[0].id, 1);
 });
 
+test('featured filters use the service featured flag from the stored record', () => {
+  const featuredServices = [
+    { ...services[0], is_featured: true },
+    { ...services[1], is_featured: false },
+  ];
+  assert.deepEqual(
+    listPublicServices(featuredServices, { featured: true }).services.map((service) => service.id),
+    [1],
+  );
+  assert.deepEqual(
+    listPublicServices(featuredServices, { featured: false }).services.map((service) => service.id),
+    [2],
+  );
+});
+
 test('vendor-name filter and newest sorting use real service fields', () => {
   const result = listPublicServices([
     { ...services[0], createdAt: '2026-01-01T00:00:00.000Z' },

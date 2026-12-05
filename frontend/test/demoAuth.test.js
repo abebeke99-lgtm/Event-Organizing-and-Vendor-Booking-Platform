@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import {
   clearDemoSession,
   DEMO_ACCOUNT_STORAGE_KEY,
-  DEMO_LOGIN_CREDENTIALS,
   DEMO_PROFILE_STORAGE_KEY,
   DEMO_SESSION_STORAGE_KEY,
-  findDemoLogin,
   isValidDemoPassword,
   readDemoSession,
   readDemoProfile,
@@ -37,19 +35,6 @@ test('demo registration password validation matches the public password policy',
   assert.equal(isValidDemoPassword('1234567'), false);
   assert.equal(isValidDemoPassword(`a${'é'.repeat(36)}`), false);
   assert.equal(isValidDemoPassword(null), false);
-});
-
-test('predefined demo credentials resolve only for exact mock passwords', () => {
-  assert.equal(DEMO_LOGIN_CREDENTIALS.length, 4);
-  assert.equal(findDemoLogin('ADMIN@DEMO.EVENTHUB', 'AdminDemo123')?.role, 'admin');
-  assert.equal(findDemoLogin('admin', 'AdminDemo123')?.role, 'admin');
-  assert.equal(findDemoLogin('CUSTOMER@DEMO.EVENTHUB', 'CustomerDemo12')?.role, 'customer');
-  assert.equal(findDemoLogin('customer', 'CustomerDemo12')?.role, 'customer');
-  assert.equal(findDemoLogin('provider@demo.eventhub', 'Provider12Ab')?.role, 'provider');
-  assert.equal(findDemoLogin('provider', 'Provider12Ab')?.role, 'provider');
-  assert.equal(findDemoLogin('vendor@demo.eventhub', 'VendorDemo12')?.role, 'provider');
-  assert.equal(findDemoLogin('vendor', 'VendorDemo12')?.role, 'provider');
-  assert.equal(findDemoLogin('vendor@demo.eventhub', 'wrong-password'), null);
 });
 
 test('demo storage persists only non-sensitive account and session profile fields', () => {

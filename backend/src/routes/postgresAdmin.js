@@ -35,6 +35,7 @@ import {
   ASSIGNABLE_PLATFORM_ROLES,
   ROLE_PERMISSION_MATRIX,
   describePermission,
+  getMainRoleName,
   getRolePermissionPolicy,
   hasPermission,
   isCriticalPermission,
@@ -63,7 +64,9 @@ const listSchema = z.object({
   q: z.string().trim().max(120).optional(),
   status: z.enum(['active', 'suspended', 'pending']).optional(),
   registrationReviewStatus: z.enum(['pending', 'approved', 'rejected']).optional(),
+  verificationStatus: z.enum(['pending', 'approved', 'verified', 'rejected']).optional(),
   role: z.string().trim().min(1).max(80).optional(),
+  userType: z.enum(['customer', 'organizer', 'vendor', 'admin']).optional(),
   dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   sortBy: z.enum(['id', 'full_name', 'email', 'status', 'created_at', 'roles']).default('created_at'),
@@ -169,6 +172,16 @@ const roleNameSchema = z.string().trim().min(2).max(80)
 const rolePermissionKeysSchema = z.array(z.string().trim().min(1).max(120)).max(100)
   .refine((keys) => new Set(keys).size === keys.length, 'Permission keys must be unique.');
 
+const confirmedTestUserCondition = `(
+  COALESCE(u.email, '') ~* '[.]test$'
+  OR u.password_hash IN (
+    'integration-only-not-a-password',
+    'integration-only-not-a-login-hash',
+    'synthetic-not-a-login-hash'
+  )
+  OR COALESCE(u.full_name, '') ~* '^(fixture|eventhub benchmark|benchmark (admin|provider|customer)|integration (admin|provider|customer|vendor)|catalog integration vendor|test (user|provider|customer)|demo (user|provider|customer))([[:space:][:punct:]]|$)'
+)`;
+
 async function assertUniqueRoleName(executor, name, exceptRoleId = null) {
   const result = await executor.query(
     `SELECT id FROM roles
@@ -199,8 +212,12 @@ async function saveRolePermissions(executor, { roleId, role, permissionKeys, act
     ? new Set(registeredPermissions.rows
       .map((permission) => permission.permission_key)
       .filter((permissionKey) => actor.is_super_admin || hasPermission(actor.permissions, permissionKey)))
-    : new Set(getRolePermissionPolicy(role.name)
-      .filter((permissionKey) => !isCriticalPermission(permissionKey)));
+    : getMainRoleName(role.name)
+      ? new Set(getRolePermissionPolicy(role.name).filter((permissionKey) => !isCriticalPermission(permissionKey)))
+      : new Set(registeredPermissions.rows
+        .map((permission) => permission.permission_key)
+        .filter((permissionKey) => !isCriticalPermission(permissionKey)
+          && (actor.is_super_admin || hasPermission(actor.permissions, permissionKey))));
   const forbidden = normalizedKeys.filter((permissionKey) => !permittedKeys.has(permissionKey));
   if (forbidden.length) {
     throw statusError('One or more permissions exceed your authorized role-management scope.', 403);
@@ -216,13 +233,16 @@ async function saveRolePermissions(executor, { roleId, role, permissionKeys, act
     }
   }
 
-  const currentResult = await executor.query(
+  const permissionResult = await executor.query(
     `SELECT p.permission_key FROM role_permissions rp
      JOIN permissions p ON p.id = rp.permission_id
      WHERE rp.role_id = $1`,
     [roleId],
   );
-  const currentKeys = currentResult.rows.map((row) => row.permission_key);
+  const previousKeys = permissionResult.rows.map((row) => row.permission_key);
+  const currentKeys = permissionResult.rows
+    .map((row) => row.permission_key)
+    .filter((key) => role.is_super_admin || !['admin:*', 'admin.*', '*'].includes(key));
   await executor.query('DELETE FROM role_permissions WHERE role_id = $1', [roleId]);
   for (const permission of registeredPermissions.rows) {
     await executor.query(
@@ -233,7 +253,7 @@ async function saveRolePermissions(executor, { roleId, role, permissionKeys, act
   return {
     permission_keys: normalizedKeys,
     added: normalizedKeys.filter((permissionKey) => !currentKeys.includes(permissionKey)),
-    removed: currentKeys.filter((permissionKey) => !normalizedKeys.includes(permissionKey)),
+    removed: previousKeys.filter((permissionKey) => !normalizedKeys.includes(permissionKey)),
   };
 }
 
@@ -460,7 +480,10 @@ export function createPostgresAdminRouter({
     }).strict().safeParse(req.query);
     if (!parsed.success) return sendValidationError(res, parsed.error);
     const { page, pageSize, q, status, sortBy, sortDirection } = parsed.data;
-    const conditions = [`LOWER(TRIM(r.name)) IN ('admin', 'provider', 'customer')`];
+    const conditions = [
+      'r.is_super_admin = FALSE',
+      `LOWER(TRIM(r.name)) IN ('admin', 'provider', 'customer')`,
+    ];
     const values = [];
     if (q) {
       values.push(`%${q}%`);
@@ -483,10 +506,13 @@ export function createPostgresAdminRouter({
       const pageValues = [...values, pageSize, (page - 1) * pageSize];
       const roles = await database.query(
         `SELECT r.id, r.name, r.description, r.is_admin, r.is_super_admin, r.is_active, r.created_at,
-           COUNT(DISTINCT ur.user_id)::int AS user_count,
+           COUNT(DISTINCT assigned_user.id)::int AS user_count,
            COUNT(DISTINCT rp.permission_id)::int AS permission_count
          FROM roles r
          LEFT JOIN user_roles ur ON ur.role_id = r.id
+         LEFT JOIN users assigned_user ON assigned_user.id = ur.user_id
+           AND assigned_user.deleted_at IS NULL
+           AND NOT (${confirmedTestUserCondition.replaceAll('u.', 'assigned_user.')})
          LEFT JOIN role_permissions rp ON rp.role_id = r.id
          ${where}
          GROUP BY r.id
@@ -498,6 +524,7 @@ export function createPostgresAdminRouter({
         ...role,
         is_assignable: !role.is_super_admin && (!role.is_admin || req.admin.is_super_admin),
         permission_policy_count: getRolePermissionPolicy(role.name).length,
+        permission_count: Number(role.permission_count),
       }));
       return res.json({ data, pagination: { page, pageSize, total: Number(count.rows[0].total) } });
     } catch (error) {
@@ -516,7 +543,11 @@ export function createPostgresAdminRouter({
       return res.status(400).json({ error: 'Role or pagination filters are invalid.' });
     }
     const { page, pageSize, q } = parsed.data;
-    const conditions = ['ur.role_id = $1'];
+    const conditions = [
+      'ur.role_id = $1',
+      'u.deleted_at IS NULL',
+      `NOT ${confirmedTestUserCondition}`,
+    ];
     const values = [roleId.data];
     if (q) {
       values.push(`%${q}%`);
@@ -669,6 +700,7 @@ export function createPostgresAdminRouter({
     const values = [];
     const conditions = [
       'u.deleted_at IS NULL',
+      `NOT ${confirmedTestUserCondition}`,
       `NOT EXISTS (
         SELECT 1 FROM user_roles protected_ur JOIN roles protected_r ON protected_r.id = protected_ur.role_id
         WHERE protected_ur.user_id = u.id AND protected_r.is_super_admin = TRUE
@@ -779,6 +811,10 @@ export function createPostgresAdminRouter({
         );
         const role = roleResult.rows[0];
         if (!role) throw statusError('Role not found.', 404);
+        if (parsed.data.permission_keys !== undefined
+          && (role.is_admin || role.is_super_admin || getMainRoleName(role.name) === 'admin')) {
+          throw statusError('Administrator role permissions are protected and cannot be changed.', 409);
+        }
         if (parsed.data.name
           && parsed.data.name.toLowerCase() !== role.name.toLowerCase()
           && reservedNames.includes(parsed.data.name.toLowerCase())) {
@@ -932,10 +968,11 @@ export function createPostgresAdminRouter({
          WHERE rp.role_id = $1 ORDER BY p.permission_key`,
         [roleId.data],
       );
-      const currentKeys = permissionResult.rows
+      const databaseKeys = permissionResult.rows
         .map((row) => row.permission_key)
         .filter((key) => role.is_super_admin || !['admin:*', 'admin.*', '*'].includes(key));
-      const grantablePermissionResult = role.is_admin && req.admin.is_super_admin
+      const currentKeys = databaseKeys;
+      const grantablePermissionResult = (role.is_admin || !getMainRoleName(role.name)) && req.admin.is_super_admin
         ? await database.query(
           "SELECT permission_key FROM permissions WHERE permission_key NOT IN ('admin:*', 'admin.*', '*') ORDER BY permission_key",
         )
@@ -944,7 +981,11 @@ export function createPostgresAdminRouter({
         ? req.admin.is_super_admin
           ? grantablePermissionResult.rows.map((row) => row.permission_key)
           : req.admin.permissions || []
-        : getRolePermissionPolicy(role.name);
+        : getMainRoleName(role.name)
+          ? getRolePermissionPolicy(role.name)
+          : (req.admin.is_super_admin
+            ? grantablePermissionResult?.rows?.map((row) => row.permission_key) || []
+            : (req.admin.permissions || []));
       return res.json({
         data: {
           role,
@@ -979,8 +1020,8 @@ export function createPostgresAdminRouter({
         );
         const role = roleResult.rows[0];
         if (!role) throw statusError('Role not found.', 404);
-        if (role.is_super_admin) {
-          throw statusError('The Super Administrator role is protected and cannot be edited.', 409);
+        if (role.is_admin || role.is_super_admin || getMainRoleName(role.name) === 'admin') {
+          throw statusError('Administrator role permissions are protected and cannot be changed.', 409);
         }
         const changes = await saveRolePermissions(client, {
           roleId: roleId.data,
@@ -1020,7 +1061,9 @@ export function createPostgresAdminRouter({
       q,
       status,
       registrationReviewStatus,
+      verificationStatus,
       role,
+      userType,
       dateFrom,
       dateTo,
       sortBy,
@@ -1030,7 +1073,7 @@ export function createPostgresAdminRouter({
       return res.status(400).json({ error: 'Registration date range is invalid.' });
     }
 
-    const conditions = ['u.deleted_at IS NULL'];
+    const conditions = ['u.deleted_at IS NULL', `NOT ${confirmedTestUserCondition}`];
     const values = [];
     const addCondition = (buildCondition, value) => {
       const parameter = `$${values.length + 1}`;
@@ -1051,6 +1094,15 @@ export function createPostgresAdminRouter({
     if (registrationReviewStatus) {
       addCondition((parameter) => `u.registration_review_status = ${parameter}`, registrationReviewStatus);
     }
+    if (verificationStatus) {
+      addCondition(
+        (parameter) => `EXISTS (
+          SELECT 1 FROM vendor_profiles filter_vp
+          WHERE filter_vp.user_id = u.id AND filter_vp.verification_status = ${parameter}
+        )`,
+        verificationStatus === 'approved' ? 'verified' : verificationStatus,
+      );
+    }
     if (role) {
       const normalizedRole = role.toLowerCase();
       const canonicalRoleNames = {
@@ -1059,14 +1111,61 @@ export function createPostgresAdminRouter({
         customer: ['customer', 'visitor', 'guest'],
       };
       const roleNames = canonicalRoleNames[normalizedRole] || [normalizedRole];
+      const canonicalMainRoles = {
+        admin: 'admin',
+        administrator: 'admin',
+        'super administrator': 'admin',
+        super_admin: 'admin',
+        'super-admin': 'admin',
+        provider: 'provider',
+        organizer: 'provider',
+        'event organizer': 'provider',
+        event_organizer: 'provider',
+        'event-organizer': 'provider',
+        vendor: 'provider',
+        customer: 'customer',
+        visitor: 'customer',
+        guest: 'customer',
+      };
       const roleMarkers = roleNames.map((roleName) => {
         values.push(roleName);
         return `$${values.length}`;
       });
+      const canonicalMainRole = canonicalMainRoles[normalizedRole];
+      let canonicalRoleCondition = '';
+      if (canonicalMainRole) {
+        values.push(canonicalMainRole);
+        canonicalRoleCondition = ` OR filter_r.main_role = $${values.length}`;
+      }
       conditions.push(`EXISTS (
         SELECT 1 FROM user_roles filter_ur
         JOIN roles filter_r ON filter_r.id = filter_ur.role_id
-        WHERE filter_ur.user_id = u.id AND LOWER(filter_r.name) IN (${roleMarkers.join(', ')})
+        WHERE filter_ur.user_id = u.id
+          AND (LOWER(TRIM(filter_r.name)) IN (${roleMarkers.join(', ')})${canonicalRoleCondition})
+      )`);
+    }
+    if (userType === 'customer' || userType === 'admin') {
+      const mainRole = userType === 'admin' ? 'admin' : 'customer';
+      addCondition((parameter) => `EXISTS (
+        SELECT 1 FROM user_roles type_ur
+        JOIN roles type_r ON type_r.id = type_ur.role_id
+        WHERE type_ur.user_id = u.id AND type_r.main_role = ${parameter}
+      )`, mainRole);
+    } else if (userType === 'organizer') {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM user_roles type_ur
+        JOIN roles type_r ON type_r.id = type_ur.role_id
+        WHERE type_ur.user_id = u.id AND type_r.main_role = 'provider'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM vendor_profiles type_vp WHERE type_vp.user_id = u.id
+      )`);
+    } else if (userType === 'vendor') {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM user_roles type_ur
+        JOIN roles type_r ON type_r.id = type_ur.role_id
+        WHERE type_ur.user_id = u.id AND type_r.main_role = 'provider'
+      ) AND EXISTS (
+        SELECT 1 FROM vendor_profiles type_vp WHERE type_vp.user_id = u.id
       )`);
     }
     if (dateFrom) addCondition((parameter) => `u.created_at >= ${parameter}::date`, dateFrom);
@@ -1083,28 +1182,55 @@ export function createPostgresAdminRouter({
     };
     try {
       const count = await database.query(`SELECT COUNT(*) AS total FROM users u ${where}`, values);
-      let summaryRow = null;
-      try {
-        const summary = await database.query(
-          `SELECT
+      const summary = await database.query(
+        `SELECT
              COUNT(*)::int AS total_users,
              COUNT(*) FILTER (WHERE status = 'active')::int AS active_users,
              COUNT(*) FILTER (WHERE status = 'suspended')::int AS suspended_users,
              COUNT(*) FILTER (WHERE status = 'pending')::int AS pending_users,
-             COUNT(*) FILTER (WHERE created_at >= date_trunc('month', CURRENT_TIMESTAMP))::int AS new_this_month
-           FROM users
-           WHERE deleted_at IS NULL`,
-        );
-        summaryRow = summary.rows?.[0] || null;
-      } catch {
-        summaryRow = null;
-      }
+             COUNT(*) FILTER (WHERE created_at >= date_trunc('month', CURRENT_TIMESTAMP))::int AS new_this_month,
+             COUNT(*) FILTER (WHERE EXISTS (
+               SELECT 1 FROM user_roles count_ur
+               JOIN roles count_r ON count_r.id = count_ur.role_id
+               WHERE count_ur.user_id = u.id AND count_r.main_role = 'customer'
+             ))::int AS customer_users,
+             COUNT(*) FILTER (WHERE EXISTS (
+               SELECT 1 FROM user_roles count_ur
+               JOIN roles count_r ON count_r.id = count_ur.role_id
+               WHERE count_ur.user_id = u.id AND count_r.main_role = 'provider'
+             ) AND NOT EXISTS (
+               SELECT 1 FROM vendor_profiles count_vp WHERE count_vp.user_id = u.id
+             ))::int AS organizer_users,
+             COUNT(*) FILTER (WHERE EXISTS (
+               SELECT 1 FROM user_roles count_ur
+               JOIN roles count_r ON count_r.id = count_ur.role_id
+               WHERE count_ur.user_id = u.id AND count_r.main_role = 'provider'
+             ) AND EXISTS (
+               SELECT 1 FROM vendor_profiles count_vp WHERE count_vp.user_id = u.id
+             ))::int AS vendor_users,
+             COUNT(*) FILTER (WHERE EXISTS (
+               SELECT 1 FROM user_roles count_ur
+               JOIN roles count_r ON count_r.id = count_ur.role_id
+               WHERE count_ur.user_id = u.id AND count_r.main_role = 'admin'
+             ))::int AS admin_users
+           FROM users u
+           WHERE u.deleted_at IS NULL
+             AND NOT (${confirmedTestUserCondition})
+             `,
+      );
+      const summaryRow = summary.rows?.[0] || null;
       const pageValues = [...values, pageSize, (page - 1) * pageSize];
       const rows = await database.query(
-        `        SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number, u.status, u.email_verified, u.created_at, u.last_login_at,
+        `                SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number, u.status, u.email_verified, u.created_at, u.last_login_at,
+          (u.profile_photo IS NOT NULL OR u.profile_photo_object_key IS NOT NULL) AS has_profile_photo,
           u.registration_review_status, u.registration_reviewed_by, u.registration_reviewed_at,
           STRING_AGG(DISTINCT r.name, ', ' ORDER BY r.name) AS roles,
           MIN(r.id) FILTER (WHERE r.is_admin = FALSE) AS role_id,
+          vp.id AS vendor_profile_id,
+          vp.business_name,
+          vp.verification_status,
+          sc.name AS provider_category,
+          (SELECT COUNT(*)::int FROM events ce WHERE ce.organizer_id = u.id) AS events_count,
           (SELECT COUNT(DISTINCT b.id)
            FROM bookings b
            LEFT JOIN events e ON e.id = b.event_id
@@ -1113,15 +1239,23 @@ export function createPostgresAdminRouter({
          FROM users u
          LEFT JOIN user_roles ur ON ur.user_id = u.id
          LEFT JOIN roles r ON r.id = ur.role_id
+         LEFT JOIN vendor_profiles vp ON vp.user_id = u.id
+         LEFT JOIN service_categories sc ON sc.id = vp.category_id
          ${where}
-         GROUP BY u.id
+         GROUP BY u.id, vp.id, sc.id
          ORDER BY ${orderColumns[sortBy]} ${sortDirection.toUpperCase()}, u.id DESC
          LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
         pageValues,
       );
       return res.json({
+        success: true,
         data: rows.rows,
-        pagination: { page, pageSize, total: Number(count.rows[0].total) },
+        pagination: {
+          page,
+          pageSize,
+          total: Number(count.rows[0].total),
+          totalPages: Math.ceil(Number(count.rows[0].total) / pageSize),
+        },
         summary: {
           totalUsers: Number(summaryRow?.total_users ?? count.rows[0].total),
           activeUsers: Number(summaryRow?.active_users ?? 0),
@@ -1129,8 +1263,21 @@ export function createPostgresAdminRouter({
           pendingUsers: Number(summaryRow?.pending_users ?? 0),
           newThisMonth: Number(summaryRow?.new_this_month ?? 0),
         },
+        roleCounts: {
+          customer: Number(summaryRow?.customer_users ?? 0),
+          organizer: Number(summaryRow?.organizer_users ?? 0),
+          vendor: Number(summaryRow?.vendor_users ?? 0),
+          admin: Number(summaryRow?.admin_users ?? 0),
+        },
       });
     } catch (error) {
+      console.error('Admin user listing failed.', {
+        endpoint: 'GET /api/admin/users',
+        requestId: req.requestId || null,
+        operation: 'postgres_user_list',
+        errorCategory: error?.code ? 'postgresql' : 'application',
+        errorCode: typeof error?.code === 'string' ? error.code : error?.name || 'UNCLASSIFIED',
+      });
       return next(error);
     }
   });
@@ -1258,8 +1405,12 @@ export function createPostgresAdminRouter({
       let summary;
       if (account.role === 'provider') {
         const providerResult = await database.query(
-          `SELECT id, business_name, verification_status
-           FROM vendor_profiles WHERE user_id = $1`,
+          `SELECT vp.id, vp.business_name, vp.description, vp.city, vp.address,
+                  vp.verification_status, vp.approval_status, vp.created_at,
+                  sc.name AS category_name
+           FROM vendor_profiles vp
+           LEFT JOIN service_categories sc ON sc.id = vp.category_id
+           WHERE vp.user_id = $1`,
           [id.data],
         );
         providerProfile = providerResult.rows[0] || null;
@@ -1401,14 +1552,6 @@ export function createPostgresAdminRouter({
       if (!photoValidation.valid) return res.status(400).json({ error: photoValidation.error });
       if (!storage) return res.status(503).json({ error: 'Private file storage is unavailable.' });
     }
-    const verificationConfiguration = getVerificationConfiguration();
-    if (!verificationCryptographyReady() || !verificationConfiguration.configured) {
-      return res.status(503).json({
-        error: 'Email verification is not configured. Contact the platform administrator.',
-        code: 'EMAIL_VERIFICATION_UNAVAILABLE',
-        missingConfiguration: verificationConfiguration.missingOrInvalidVariables,
-      });
-    }
     let pendingPhotoObjectKey = null;
     try {
       const passwordHash = await bcrypt.hash(parsed.data.password, 12);
@@ -1456,7 +1599,7 @@ export function createPostgresAdminRouter({
         }
         const userResult = await client.query(
           `INSERT INTO users (full_name, username, email, phone, password_hash, status, fid_number, email_verified)
-           VALUES ($1, $2, $3, $4, $5, 'pending', $6, FALSE)
+           VALUES ($1, $2, $3, $4, $5, 'active', $6, TRUE)
            RETURNING id, full_name, username, email, phone, digital_id, fid_number, status, created_at`,
           [
             parsed.data.full_name,
@@ -1468,28 +1611,6 @@ export function createPostgresAdminRouter({
           ],
         );
         const userId = userResult.rows[0].id;
-        const verificationCode = verificationOtpGenerator();
-        if (!/^\d{6}$/.test(String(verificationCode))) {
-          throw new Error('The account verification code generator returned an invalid code.');
-        }
-        const verificationToken = verificationTokenGenerator();
-        if (!/^[A-Za-z0-9_-]{43}$/.test(String(verificationToken))) {
-          throw new Error('The account verification token generator returned an invalid token.');
-        }
-        const verificationResult = await client.query(
-          `INSERT INTO account_verification_otps
-             (user_id, otp_hash, verification_token_hash, expires_at, ip, user_agent)
-           VALUES ($1, $2, $3, NOW() + ($4 * INTERVAL '1 minute'), $5, $6)
-           RETURNING id`,
-          [
-            userId,
-            hashPasswordResetCode(verificationCode, userId, otpHmacSecret),
-            hashAccountVerificationToken(verificationToken, userId, otpHmacSecret),
-            Number(otpExpiryMinutes),
-            req.ip || null,
-            String(req.get('user-agent') || '').slice(0, 512) || null,
-          ],
-        );
         if (req.file) {
           const contentType = req.file.mimetype.toLowerCase();
           pendingPhotoObjectKey = createR2ObjectKey('profile-photos', userId, contentType);
@@ -1528,31 +1649,10 @@ export function createPostgresAdminRouter({
           bookings_count: 0,
           has_profile_photo: Boolean(req.file),
           },
-          verification: {
-            id: verificationResult.rows[0].id,
-            code: verificationCode,
-            token: verificationToken,
-            verificationUrl: createVerificationUrl(frontendUrl, userResult.rows[0].email, verificationToken),
-            user: {
-              email: userResult.rows[0].email,
-              full_name: userResult.rows[0].full_name,
-              preferred_language: 'en',
-            },
-          },
         };
       });
       pendingPhotoObjectKey = null;
-      try {
-        await sendVerificationOtp(result.verification);
-      } catch {
-        return res.status(503).json({
-          error: 'The account was created, but its verification email could not be sent. Resend it from User Management.',
-          code: 'ACCOUNT_CREATED_VERIFICATION_EMAIL_FAILED',
-          accountCreated: true,
-          data: { id: result.user.id },
-        });
-      }
-      return res.status(201).json({ data: result.user, verificationSent: true });
+      return res.status(201).json({ data: result.user });
     } catch (error) {
       if (typeof pendingPhotoObjectKey === 'string') {
         try {
@@ -1560,12 +1660,6 @@ export function createPostgresAdminRouter({
         } catch {
           console.error('Failed to remove a profile photo after account creation failed.');
         }
-      }
-      if (isMissingVerificationTokenSchema(error)) {
-        return res.status(503).json({
-          error: 'Email verification is temporarily unavailable. Contact the platform administrator.',
-          code: 'EMAIL_VERIFICATION_UNAVAILABLE',
-        });
       }
       if (error.status) {
         return res.status(error.status).json({
@@ -1602,7 +1696,15 @@ export function createPostgresAdminRouter({
           }
           const verificationConfiguration = getVerificationConfiguration();
           if (!verificationCryptographyReady() || !verificationConfiguration.configured) {
-            throw statusError('Email verification is not configured. Contact the platform administrator.', 503);
+            throw Object.assign(
+              statusError(
+                'Email verification is not configured. Contact the platform administrator.',
+                503,
+                undefined,
+                'EMAIL_VERIFICATION_UNAVAILABLE',
+              ),
+              { missingConfiguration: verificationConfiguration.missingOrInvalidVariables },
+            );
           }
           const recent = await client.query(
             `SELECT id FROM account_verification_otps
@@ -1713,6 +1815,9 @@ export function createPostgresAdminRouter({
         return res.status(error.status).json({
           error: error.message,
           ...(error.code ? { code: error.code } : {}),
+          ...(Array.isArray(error.missingConfiguration)
+            ? { missingConfiguration: error.missingConfiguration }
+            : {}),
         });
       }
       return next(error);

@@ -69,6 +69,16 @@ function createDatabase() {
   const history = [];
   const audit = [];
   const statements = [];
+  const eventDeleteDependencies = {
+    history: false,
+    vendor_bookings: false,
+    ticket_bookings: false,
+    budget_categories: false,
+    expenses: false,
+    vendor_tasks: false,
+    guests: false,
+    media: false,
+  };
   let nextId = 30;
 
   async function execute(sql, values = []) {
@@ -86,6 +96,18 @@ function createDatabase() {
     }
     if (sql.trimStart().startsWith('SELECT DISTINCT u.id, u.full_name, u.email')) return [[organizer], []];
     if (sql.trimStart().startsWith('SELECT id, name FROM service_categories')) return [[{ id: 1, name: 'Music' }, { id: 2, name: 'Catering' }], []];
+    if (sql.includes('COUNT(*) FILTER')) {
+      return [[{
+        total: events.size,
+        pending: [...events.values()].filter((event) => event.status === 'pending_approval').length,
+        approved: [...events.values()].filter((event) => ['active', 'published', 'upcoming', 'open', 'booked', 'in_progress'].includes(event.status)
+          || event.status === 'completed' && Boolean(event.published_at)).length,
+        rejected: [...events.values()].filter((event) => event.status === 'rejected').length,
+        featured: [...events.values()].filter((event) => event.is_featured
+          && (['active', 'published', 'upcoming', 'open', 'booked', 'in_progress'].includes(event.status)
+            || event.status === 'completed' && Boolean(event.published_at))).length,
+      }], []];
+    }
     if (sql.trimStart().startsWith('SELECT COUNT(*) AS total FROM events e')) return [[{ total: events.size }], []];
     if (sql.trimStart().startsWith('SELECT e.id, e.organizer_id, e.title')) {
       return [[...events.values()].map((event) => ({
@@ -139,6 +161,17 @@ function createDatabase() {
       const event = events.get(Number(values[0]));
       return [event ? [{ ...event }] : [], []];
     }
+    if (sql.trimStart().startsWith('SELECT id, title FROM events WHERE id = $1 FOR UPDATE')) {
+      const event = events.get(Number(values[0]));
+      return [event ? [{ id: event.id, title: event.title, status: event.status }] : [], []];
+    }
+    if (sql.includes('EXISTS (SELECT 1 FROM event_history WHERE event_id = $1)')) {
+      return [[{ ...eventDeleteDependencies }], []];
+    }
+    if (sql.startsWith('DELETE FROM events')) {
+      events.delete(Number(values[0]));
+      return { rows: [], rowCount: 1 };
+    }
     if (sql.trimStart().startsWith('SELECT b.id, b.event_id, b.vendor_id')) {
       return [bookings.get(Number(values[0])) || [], []];
     }
@@ -182,6 +215,7 @@ function createDatabase() {
     history,
     audit,
     statements,
+    eventDeleteDependencies,
     async execute(...args) { return execute(...args); },
     async query() { return [[], []]; },
     async getConnection() {
@@ -234,6 +268,7 @@ function eventBody(overrides = {}) {
     end_date: '2030-08-10T12:00',
     budget: 1200,
     capacity: 200,
+    ticket_price: 25,
     guest_count: 150,
     notes: '',
     ...overrides,
@@ -263,6 +298,7 @@ test('administrator creates and edits events with server-side schedule validatio
   const { data: createdEvent } = await created.json();
   assert.equal(createdEvent.status, 'draft');
   assert.ok(database.history.some((entry) => entry.values[0] === createdEvent.id));
+  assert.ok(database.statements.some(({ sql, values }) => sql.includes('INSERT INTO event_ticket_types') && values[1] === 25));
 
   const overlap = await adminRequest('/api/admin/events', {
     method: 'POST',
@@ -359,6 +395,7 @@ test('admin event updates accept a boolean featured flag only', () => {
     data: { is_featured: true },
   });
   assert.equal(parseAdminEventInput({ is_featured: 'true' }, { partial: true }).success, false);
+  assert.equal(parseAdminEventInput({ ticket_price: '18.50' }, { partial: true }).data.ticket_price, 18.5);
 });
 
 test('featuring an event changes only its featured flag', async () => {
@@ -386,9 +423,22 @@ test('featuring an event changes only its featured flag', async () => {
   assert.deepEqual(update.values, [true, 11]);
 });
 
-test('event search covers organizer, customer, ID, vendor category, and location fields', async () => {
-  const response = await adminRequest('/api/admin/events?q=festival&status=published');
+test('only approved events can be featured', async () => {
+  database.events.set(12, eventRecord({ id: 12, status: 'draft', is_featured: false }));
+  const response = await adminRequest('/api/admin/events/12', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ is_featured: true }),
+  });
+  assert.equal(response.status, 409);
+  assert.equal(database.events.get(12).is_featured, false);
+});
+
+test('event search and filters use parameterized database conditions and return real summary counts', async () => {
+  const response = await adminRequest('/api/admin/events?q=festival&status=published&category=Music&eventDate=2030-07-14&featured=true');
   assert.equal(response.status, 200);
+  const { summary } = await response.json();
+  assert.equal(summary.total, database.events.size);
   const searchQuery = database.statements.findLast(({ sql }) => sql.includes('e.id::text = $'));
   assert.ok(searchQuery);
   assert.match(searchQuery.sql, /customer\.full_name/);
@@ -396,4 +446,28 @@ test('event search covers organizer, customer, ID, vendor category, and location
   assert.match(searchQuery.sql, /vp\.business_name/);
   assert.match(searchQuery.sql, /category\.name/);
   assert.match(searchQuery.sql, /COALESCE\(e\.venue/);
+  assert.match(searchQuery.sql, /e\.event_type = \$/);
+  assert.match(searchQuery.sql, /e\.start_date::date = \$/);
+  assert.match(searchQuery.sql, /e\.is_featured = TRUE/);
+  assert.ok(searchQuery.values.includes('Music'));
+  assert.ok(searchQuery.values.includes('2030-07-14'));
+});
+
+test('event date filters reject impossible calendar dates', async () => {
+  const response = await adminRequest('/api/admin/events?eventDate=2030-02-31');
+  assert.equal(response.status, 400);
+});
+
+test('event deletion preserves events with history and deletes only unreferenced records', async () => {
+  database.eventDeleteDependencies.history = true;
+  const protectedEvent = await adminRequest('/api/admin/events/12', { method: 'DELETE' });
+  assert.equal(protectedEvent.status, 409);
+  assert.equal(database.events.has(12), true);
+
+  Object.keys(database.eventDeleteDependencies).forEach((key) => {
+    database.eventDeleteDependencies[key] = false;
+  });
+  const deletedEvent = await adminRequest('/api/admin/events/12', { method: 'DELETE' });
+  assert.equal(deletedEvent.status, 204);
+  assert.equal(database.events.has(12), false);
 });

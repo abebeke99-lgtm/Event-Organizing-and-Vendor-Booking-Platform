@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import test from 'node:test';
 import { io as createClient } from 'socket.io-client';
 import { hashToken } from '../src/lib/authFlow.js';
-import { createSocketServer } from '../src/lib/socketServer.js';
+import { createSocketServer, listenForPostgresNotifications } from '../src/lib/socketServer.js';
 
 async function createTestServer() {
   const sessions = new Map([
@@ -41,6 +42,80 @@ function connect(url, token) {
     ...(token ? { extraHeaders: { Cookie: `platform_session=${token}` } } : {}),
   });
 }
+
+test('PostgreSQL notification listener reconnects after a dropped connection', async () => {
+  const clients = [];
+  const notifications = [];
+  const errors = [];
+  let resolveReconnect;
+  const reconnected = new Promise((resolve) => {
+    resolveReconnect = resolve;
+  });
+  const clientFactory = () => {
+    const client = new class extends EventEmitter {
+      queries = [];
+      ended = false;
+
+      async connect() {}
+
+      async query(sql) {
+        this.queries.push(sql);
+        if (sql.startsWith('LISTEN')) this.emit('listening');
+      }
+
+      async end() {
+        this.ended = true;
+      }
+    }();
+    clients.push(client);
+    if (clients.length === 2) client.once('listening', resolveReconnect);
+    return client;
+  };
+  const io = {
+    to(room) {
+      return {
+        emit(event, payload) {
+          notifications.push({ room, event, payload });
+        },
+      };
+    },
+  };
+  const stop = await listenForPostgresNotifications(io, {
+    clientFactory,
+    logger: { error: (...args) => errors.push(args) },
+    retryDelayMs: 1,
+  });
+
+  clients[0].emit('error', Object.assign(new Error('connection dropped'), { code: 'ECONNRESET' }));
+  let reconnectTimeout;
+  try {
+    await Promise.race([
+      reconnected,
+      new Promise((_, reject) => {
+        reconnectTimeout = setTimeout(() => reject(new Error('Listener did not reconnect.')), 1000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(reconnectTimeout);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  clients[1].emit('notification', {
+    channel: 'eventhub_notification',
+    payload: JSON.stringify({ userId: '4', notificationId: '9' }),
+  });
+
+  assert.equal(clients.length, 2);
+  assert.equal(clients[1].queries[0], 'LISTEN eventhub_notification');
+  assert.deepEqual(notifications, [{
+    room: 'user:4',
+    event: 'notification:new',
+    payload: { notificationId: '9' },
+  }]);
+  assert.equal(errors[0][0], 'PostgreSQL notification listener connection failed:');
+  await stop();
+  assert.ok(clients[1].queries.includes('UNLISTEN eventhub_notification'));
+  assert.equal(clients[1].ended, true);
+});
 
 test('Socket.IO rejects connections without a valid authenticated session', async (t) => {
   const { io, url } = await createTestServer();

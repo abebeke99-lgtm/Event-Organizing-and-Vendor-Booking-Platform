@@ -245,6 +245,7 @@ test('Microsoft token validation enforces tenant, audience, issuer, nonce, and v
     email: 'admin@example.test',
     emailVerified: true,
     name: 'Event Administrator',
+    avatarUrl: null,
   });
 });
 

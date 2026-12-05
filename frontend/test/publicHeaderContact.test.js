@@ -4,7 +4,9 @@ import React from 'react';
 import { readFile } from 'node:fs/promises';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ContactTopBar from '../src/ContactTopBar.js';
-import { getMissingTranslationKeys, translate } from '../src/language.js';
+import { getMissingTranslationKeys, setLanguage, translate } from '../src/language.js';
+
+setLanguage('en');
 
 const navigationSource = await readFile(new URL('../src/PublicNavigation.jsx', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');

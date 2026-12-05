@@ -24,7 +24,10 @@ import {
   requireProviderCapability,
 } from './middleware/requirePlatformUser.js';
 import { requirePlatformAvailable } from './middleware/rbac.js';
-import { getSystemLockState } from './lib/rbac.js';
+import {
+  getAdminRoutesWithoutPermissionPolicies,
+  getSystemLockState,
+} from './lib/rbac.js';
 import { loadSystemSettings, updateSystemSettingsCache } from './lib/systemSettings.js';
 import { requestContextMiddleware } from './lib/requestContext.js';
 import { localizationMiddleware } from './lib/localization.js';
@@ -32,15 +35,18 @@ import { adminRouter as adminAboutRoutes } from './routes/about.js';
 import { createAiChatRouter } from './routes/aiChat.js';
 import { loadPostgresAiChatContext } from './lib/aiChatContext.js';
 import { getPostgresErrorCause, isTransientPostgresError } from './lib/postgresRetry.js';
+import { getFailedPostgresQuery } from './lib/postgresAdapter.js';
 import { formatPostgresError } from './postgresDb.js';
 import { createPostgresAuthRouter } from './routes/postgresAuth.js';
 import { createPostgresOAuthRouter } from './routes/postgresOAuth.js';
+import { createAuthOAuthRouter } from './routes/authOAuth.js';
 import { createPostgresPublicEventsRouter } from './routes/postgresPublicEvents.js';
 import { createPostgresMarketplaceRouter } from './routes/postgresMarketplace.js';
 import { createPostgresBookingRouters } from './routes/postgresBookings.js';
 import { createPostgresVendorRouter } from './routes/postgresVendor.js';
 import { createPostgresProfilePhotoRouter } from './routes/postgresProfilePhoto.js';
 import { createPostgresCustomerAccountRouter } from './routes/postgresCustomerAccount.js';
+import { createPostgresPlatformAccountRouter } from './routes/postgresPlatformAccount.js';
 import { createPostgresOrganizerPlanningRouter } from './routes/postgresOrganizerPlanning.js';
 import { createPostgresEventGuestsRouter, createPublicGuestRsvpRouter } from './routes/postgresEventGuests.js';
 import { createPostgresAdminRouter } from './routes/postgresAdmin.js';
@@ -51,6 +57,7 @@ import { createPostgresAdminReportsRouter } from './routes/postgresAdminReports.
 import { createPostgresAdminReviewsComplaintsRouter } from './routes/postgresAdminReviewsComplaints.js';
 import { createPostgresAdminAuditLogRouter } from './routes/postgresAdminAuditLogs.js';
 import { createPostgresAdminSettingsRouter } from './routes/postgresAdminSettings.js';
+import { createPostgresAdminLoyaltyRouter } from './routes/postgresAdminLoyalty.js';
 import {
   createPostgresAdminOfficeLocationRouter,
   createPublicOfficeLocationRouter,
@@ -61,6 +68,7 @@ import { createPostgresAdminNotificationsRouter } from './routes/postgresAdminNo
 import { createPostgresAdminProfileRouter } from './routes/postgresAdminProfile.js';
 import { createPostgresHomepageRouter } from './routes/postgresHomepage.js';
 import { createPostgresHomepageContentRouters } from './routes/postgresHomepageContent.js';
+import { createPostgresAdminContentManagementRouter } from './routes/postgresAdminContentManagement.js';
 import { createPostRouters } from './routes/postPosts.js';
 import { createPostgresCustomerPaymentsRouter } from './routes/postgresCustomerPayments.js';
 import paymentWebhookRoutes from './routes/paymentWebhook.js';
@@ -116,6 +124,15 @@ export function createApp({
   heroSlidesDirectory,
 } = {}) {
   const app = express();
+  const registeredAdminRouters = [];
+  const useAdminRouter = (mountPath, ...handlers) => {
+    app.use(mountPath, ...handlers);
+    for (const handler of handlers) {
+      if (Array.isArray(handler?.stack)) {
+        registeredAdminRouters.push({ mountPath, router: handler });
+      }
+    }
+  };
   const hasLegacyExecuteAdapter = database?.dialect !== 'postgres'
     && typeof database?.execute === 'function';
   const isLegacyCompatibilityAdapter = hasLegacyExecuteAdapter
@@ -152,13 +169,22 @@ export function createApp({
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean);
+  const clientOrigins = (process.env.CLIENT_URL || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
   const verifiedProductionOrigins = process.env.NODE_ENV === 'production'
     ? ['https://infobekele.netlify.app']
     : [];
   const localDevelopmentOrigins = process.env.NODE_ENV === 'production'
     ? []
     : ['http://127.0.0.1:5173', 'http://localhost:5173'];
-  const allowedOrigins = new Set([...configuredOrigins, ...verifiedProductionOrigins, ...localDevelopmentOrigins]);
+  const allowedOrigins = new Set([
+    ...configuredOrigins,
+    ...clientOrigins,
+    ...verifiedProductionOrigins,
+    ...localDevelopmentOrigins,
+  ]);
   const isAllowedOrigin = (requestOrigin) => !requestOrigin || allowedOrigins.has(requestOrigin);
   app.locals.systemSettings = {
     platform_status: process.env.PLATFORM_STATUS || 'open',
@@ -230,38 +256,38 @@ export function createApp({
     createPublicOfficeLocationRouter({ database: normalizedDatabase }));
   app.use('/api/contact', requirePlatformAvailable, contactRoutes);
   if (!isLegacyCompatibilityAdapter) {
-    app.use('/api/admin/contact', requireAdmin, createPostgresContactAdminRouter({
+    useAdminRouter('/api/admin/contact', requireAdmin, createPostgresContactAdminRouter({
       database: normalizedDatabase,
     }));
   }
-  app.use('/api/admin', createPostgresAdminProfileRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminProfileRouter({ database: normalizedDatabase }));
   app.use('/api/admin', requireAdmin);
-  app.use('/api/admin/location', createPostgresAdminOfficeLocationRouter({ database: normalizedDatabase }));
-  app.use('/api/admin', createPostgresAdminEventsRouter({ database: normalizedDatabase }));
-  app.use('/api/admin', createPostgresAdminBookingsRouter({ database: normalizedDatabase }));
-  app.use('/api/admin', createPostgresAdminNotificationsRouter({ database: normalizedDatabase }));
-  app.use('/api/admin', createPostgresAdminAuditLogRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin/location', createPostgresAdminOfficeLocationRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminEventsRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminBookingsRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminNotificationsRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminAuditLogRouter({ database: normalizedDatabase }));
   if (databaseDialect === 'postgres' && isLegacyCompatibilityAdapter) {
     app.use('/api/platform/organizer', requirePlatformAvailable, requireProviderCapability('events'), organizerRoutes);
     app.use('/api/platform', requirePlatformAvailable, platformRoutes);
     app.use('/api/about', requirePlatformAvailable, aboutRoutes);
     app.use('/api/vendor', requirePlatformAvailable, requireProviderCapability('services'), vendorRoutes);
     app.use('/api/customer', requirePlatformAvailable, requirePlatformRole('customer'), customerRoutes);
-    app.use('/api/admin/about', requireAdmin, adminAboutRoutes);
-    app.use('/api/admin/contact', requireAdmin, adminContactRoutes);
-    app.use('/api/admin/hero-slides', requireHeroSlideAdmin, adminHeroSlidesRoutes);
+    useAdminRouter('/api/admin/about', requireAdmin, adminAboutRoutes);
+    useAdminRouter('/api/admin/contact', requireAdmin, adminContactRoutes);
+    useAdminRouter('/api/admin/hero-slides', requireHeroSlideAdmin, adminHeroSlidesRoutes);
     app.use('/api/admin', requireAdmin);
-    app.use('/api/admin', adminAuditLogRoutes);
-    app.use('/api/admin', adminPaymentRoutes);
-    app.use('/api/admin/reports', adminReportsRoutes);
-    app.use('/api/admin', adminReviewsComplaintsRoutes);
-    app.use('/api/admin', adminNotificationsRoutes);
-    app.use('/api/admin', adminRoutes);
+    useAdminRouter('/api/admin', adminAuditLogRoutes);
+    useAdminRouter('/api/admin', adminPaymentRoutes);
+    useAdminRouter('/api/admin/reports', adminReportsRoutes);
+    useAdminRouter('/api/admin', adminReviewsComplaintsRoutes);
+    useAdminRouter('/api/admin', adminNotificationsRoutes);
+    useAdminRouter('/api/admin', adminRoutes);
   }
-  app.use('/api/admin/about', requireAdmin, adminAboutRoutes);
-  app.use('/api/admin/hero-slides', requireHeroSlideAdmin, adminHeroSlidesRoutes);
+  useAdminRouter('/api/admin/about', requireAdmin, adminAboutRoutes);
+  useAdminRouter('/api/admin/hero-slides', requireHeroSlideAdmin, adminHeroSlidesRoutes);
   app.use('/api/admin', requireAdmin);
-  app.use('/api/admin/profile/photo', createPostgresProfilePhotoRouter({
+  useAdminRouter('/api/admin/profile/photo', createPostgresProfilePhotoRouter({
     database: normalizedDatabase,
     administrator: true,
     storage,
@@ -283,15 +309,18 @@ export function createApp({
   app.use('/api/public', createPublicGuestRsvpRouter({ database: normalizedDatabase }));
   const postRouters = createPostRouters({ database: normalizedDatabase });
   app.use('/api/public', postRouters.publicRouter);
+  const contentManagementRouters = createPostgresAdminContentManagementRouter({ database: normalizedDatabase });
+  app.use('/api', contentManagementRouters.publicRouter);
   app.use('/api/customer/posts', requirePlatformRole('customer'), postRouters.customerRouter);
   app.use('/api/provider', requirePlatformRole('provider'), postRouters.providerRouter);
   const homepageContentRouters = createPostgresHomepageContentRouters({ database: normalizedDatabase });
   app.use('/api', homepageContentRouters.publicRouter);
   app.use('/api', requirePlatformAvailable, createPostgresMarketplaceRouter({ database: normalizedDatabase }));
   app.use('/api/admin', requireAdmin);
-  app.use('/api/admin', postRouters.adminRouter);
-  app.use('/api/admin', homepageContentRouters.adminRouter);
-  app.use('/api/admin', createPostgresAdminRouter({
+  useAdminRouter('/api/admin', postRouters.adminRouter);
+  useAdminRouter('/api/admin', contentManagementRouters.router);
+  useAdminRouter('/api/admin', homepageContentRouters.adminRouter);
+  useAdminRouter('/api/admin', createPostgresAdminRouter({
     database: normalizedDatabase,
     storage,
     emailConfigured: invitationEmailConfigured,
@@ -304,11 +333,12 @@ export function createApp({
     otpExpiryMinutes: verificationOtpExpiryMinutes,
     frontendUrl: process.env.FRONTEND_URL || process.env.WEB_ORIGIN,
   }));
-  app.use('/api/admin', createPostgresAdminCatalogRouter({ database: normalizedDatabase }));
-  app.use('/api/admin', createPostgresAdminReportsRouter({ database: normalizedDatabase }));
-  app.use('/api/admin', createPostgresAdminReviewsComplaintsRouter({ database: normalizedDatabase }));
-  app.use('/api/admin', createPostgresAdminPaymentsRouter({ database: normalizedDatabase }));
-  app.use('/api/admin', createPostgresAdminSettingsRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminCatalogRouter({ database: normalizedDatabase, storage }));
+  useAdminRouter('/api/admin', createPostgresAdminReportsRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminReviewsComplaintsRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminPaymentsRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminLoyaltyRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminSettingsRouter({ database: normalizedDatabase }));
   app.use('/api/platform', requirePlatformAvailable, createPostgresMarketplaceRouter({ database: normalizedDatabase }));
   app.use('/api/platform/event-planning', requirePlatformAvailable,
     requirePlatformRoleOrProviderCapability('customer', 'events'),
@@ -332,6 +362,8 @@ export function createApp({
   app.use('/api/customer', requirePlatformAvailable,
     requirePlatformRoleOrProviderCapability('customer', 'events'),
     createPostgresCustomerAccountRouter({ database: normalizedDatabase }));
+  app.use('/api/platform/account', requirePlatformAvailable,
+    createPostgresPlatformAccountRouter({ database: normalizedDatabase }));
   app.use('/api/platform/organizer', requirePlatformAvailable, requireProviderCapability('events'),
     createPostgresOrganizerPlanningRouter({ database: normalizedDatabase }));
   app.use('/api/platform/profile/photo', requirePlatformAvailable,
@@ -350,7 +382,18 @@ export function createApp({
     }));
   app.use('/api/platform/oauth', requirePlatformAvailable,
     createPostgresOAuthRouter({ database: normalizedDatabase }));
+  app.use('/api/auth', createAuthOAuthRouter({ database: normalizedDatabase }));
   app.use('/api/auth', createPostgresAuthRouter({ database: normalizedDatabase, adminNamespace: true }));
+  if (process.env.NODE_ENV === 'development') {
+    const missingPolicies = getAdminRoutesWithoutPermissionPolicies(registeredAdminRouters);
+    if (missingPolicies.length > 0) {
+      console.warn(
+        `[RBAC] Admin routes without permission policies (${missingPolicies.length}):\n${missingPolicies
+          .map(({ method, path: routePath }) => `  - ${method} ${routePath}`)
+          .join('\n')}`,
+      );
+    }
+  }
   app.use((req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
@@ -360,20 +403,37 @@ export function createApp({
       ? formatPostgresError(error)
       : formatDatabaseError(error);
     const rootError = databaseDialect === 'postgres' ? getPostgresErrorCause(error) : error;
-    const databaseErrorCode = typeof rootError?.code === 'string' ? ` [${rootError.code}]` : '';
+    const errorCode = typeof rootError?.code === 'string'
+      ? rootError.code
+      : typeof error.code === 'string'
+        ? error.code
+        : status >= 500 ? 'INTERNAL_SERVER_ERROR' : undefined;
+    const databaseErrorCode = errorCode ? ` [${errorCode}]` : '';
     const safePath = String(req.path || req.originalUrl || '').split('?')[0];
-    console.error(`Request failed: ${req.method} ${safePath}${databaseErrorCode}: ${formattedError}`);
+    const development = process.env.NODE_ENV !== 'production';
+    const diagnosticMessage = development && rootError?.message
+      ? rootError.message
+      : formattedError;
+    console.error(`Request failed: ${req.method} ${safePath}${databaseErrorCode}: ${diagnosticMessage}`);
     if (status >= 500) {
-      if (process.env.NODE_ENV === 'production') {
+      if (!development) {
         console.error(`Unhandled request error [${error.code || error.name || 'ERROR'}]`);
       } else {
+        const failingQuery = getFailedPostgresQuery(rootError);
+        if (failingQuery) console.error(`Failing SQL: ${failingQuery}`);
         console.error(error.stack || error);
       }
     }
     if (databaseUnavailable) {
-      return res.status(503).json({ message: 'Database is waking up, please retry' });
+      return res.status(503).json({
+        message: 'Database is waking up, please retry',
+        code: errorCode || 'DATABASE_UNAVAILABLE',
+      });
     }
-    res.status(status).json({ message: error.expose ? error.message : 'The request could not be completed.' });
+    res.status(status).json({
+      message: error.expose ? error.message : 'The request could not be completed.',
+      ...(errorCode ? { code: errorCode } : {}),
+    });
   });
 
   return app;

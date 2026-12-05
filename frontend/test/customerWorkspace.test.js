@@ -6,6 +6,10 @@ const workspaceSource = await readFile(
   new URL('../src/CustomerWorkspace.jsx', import.meta.url),
   'utf8',
 );
+const passwordFieldsSource = await readFile(
+  new URL('../src/components/account/AccountPasswordFields.jsx', import.meta.url),
+  'utf8',
+);
 
 test('customer service saving uses the saved-services API instead of quotation submission', () => {
   assert.match(workspaceSource, /item\.kind === 'save-service'/);
@@ -21,7 +25,9 @@ test('customer profile shows account status and registration date', () => {
 });
 
 test('customer password form uses the 12-16 character policy', () => {
-  assert.match(workspaceSource, /minLength="12" maxLength="16"/);
+  assert.match(workspaceSource, /<AccountPasswordFields[^>]+minLength=\{12\} maxLength=\{16\}/);
+  assert.match(passwordFieldsSource, /minLength=\{field\.key === 'currentPassword' \? undefined : minLength\}/);
+  assert.match(passwordFieldsSource, /maxLength=\{field\.key === 'currentPassword' \? 256 : maxLength\}/);
   assert.match(workspaceSource, /12–16 characters/);
 });
 

@@ -3,10 +3,12 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { translate } from '../src/language.js';
 import {
+  ADMIN_UNAVAILABLE_SLUGS,
   ADMIN_DASHBOARD_SLUGS,
   adminPathForSlug,
   adminPermissionForSlug,
   adminSlugFromPath,
+  legacyRoleManagementTabForPath,
   firstAuthorizedAdminSlug,
   filterAdminMenuItems,
   hasAdminPermission,
@@ -16,108 +18,187 @@ const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'ut
 const overviewSource = await readFile(new URL('../src/AdminDashboardOverview.jsx', import.meta.url), 'utf8');
 const vendorVerificationSource = await readFile(new URL('../src/AdminVendorVerification.jsx', import.meta.url), 'utf8');
 const stylesSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
-const menuSource = appSource.slice(appSource.indexOf('const menuGroups = ['), appSource.indexOf('const menu ='));
+const menuSource = appSource.slice(appSource.indexOf('const menuGroups = ['), appSource.indexOf('const adminSectionTabs ='));
 const sidebarSource = appSource.slice(appSource.indexOf('function Sidebar('), appSource.indexOf('const DashboardSidebar = Sidebar;'));
 const dashboardHeaderSource = appSource.slice(appSource.indexOf('function Navbar('), appSource.indexOf('const DashboardHeader = Navbar;'));
 
-test('administrator sidebar exposes the management sections without duplicate account actions', () => {
-  const entries = [...menuSource.matchAll(/\['([^']+)',\s*'([^']+)'/g)];
-  const slugs = entries.map(([, slug]) => slug);
-  const expectedMainMenu = [
-    'overview', 'homepage-content', 'posts', 'hero-images', 'users', 'vendors',
-    'vendor-verification', 'roles', 'categories', 'events', 'package-requests',
-    'bookings', 'payments', 'refunds', 'reviews', 'complaints', 'reports',
-    'notifications', 'messages', 'settings', 'audit-logs',
+test('administrator sidebar exposes Settings and retains operational navigation', () => {
+  const entries = [...menuSource.matchAll(/\['([^']+)',\s*'([^']+)',\s*([A-Za-z]\w*)\]/g)]
+    .map(([, slug, label, icon]) => [slug, label, icon]);
+  const expectedItems = [
+    ['overview', 'nav.admin.groupDashboard', 'LayoutDashboard'],
+    ['users', 'nav.admin.groupUserManagement', 'Users'],
+    ['roles', 'nav.admin.groupRoleManagement', 'ShieldCheck'],
+    ['all-providers', 'nav.admin.groupProviderManagement', 'Store'],
+    ['events', 'nav.admin.groupEventManagement', 'CalendarDays'],
+    ['categories', 'nav.admin.groupServiceManagement', 'BriefcaseBusiness'],
+    ['bookings', 'nav.admin.groupBookingManagement', 'ClipboardList'],
+    ['loyalty', 'nav.admin.loyaltyPrograms', 'Award'],
+    ['payments', 'nav.admin.groupFinancialManagement', 'WalletCards'],
+    ['posts', 'nav.admin.groupContentManagement', 'FileText'],
+    ['messages', 'nav.admin.groupCommunication', 'MessagesSquare'],
+    ['notifications', 'nav.dashboard.notifications', 'Bell'],
+    ['reports', 'nav.admin.groupReports', 'ChartNoAxesCombined'],
+    ['settings', 'nav.admin.groupSystemManagement', 'Settings'],
+    ['account-settings', 'nav.admin.groupAccount', 'Settings'],
+    ['logout', 'nav.dashboard.logout', 'LogOut'],
   ];
-  assert.match(menuSource, /id: 'main-menu',\s+label: 'nav\.admin\.mainMenu'/);
-  assert.doesNotMatch(menuSource, /id: 'system-management'/);
-  assert.deepEqual(slugs, expectedMainMenu);
-  assert.equal(new Set(slugs).size, slugs.length);
-  assert.ok(slugs.every((slug) => ADMIN_DASHBOARD_SLUGS.includes(slug)));
-  assert.equal(translate('nav.admin.mainMenu', 'en'), 'Main Menu');
-  assert.equal(translate('nav.admin.adminProfile', 'en'), 'Administrator Profile');
-  assert.equal(translate('nav.admin.refunds', 'en'), 'Refunds');
-  assert.equal(translate('nav.admin.homepageContent', 'en'), 'Homepage Content Management');
-  assert.equal(translate('nav.admin.posts', 'en'), 'Posts & Announcements');
-  assert.equal(translate('nav.admin.categories', 'en'), 'Categories');
-  assert.equal(translate('nav.admin.paymentManagement', 'en'), 'Payment Management');
-  assert.notEqual(translate('nav.admin.mainMenu', 'am'), 'Main Menu');
-  assert.doesNotMatch(menuSource, /\['(?:profile|logout)'/);
+  const adminSidebarStart = appSource.lastIndexOf('<DashboardSidebar', appSource.indexOf('className="admin-dashboard-sidebar"'));
+  const adminSidebarInvocation = appSource.slice(adminSidebarStart, appSource.indexOf('/>', adminSidebarStart));
+  const slugs = entries.map(([slug]) => slug);
+  assert.equal(entries.length, 16);
+  assert.deepEqual(entries, expectedItems);
+  assert.equal(new Set(slugs).size, 15);
+  assert.ok(slugs.filter((slug) => slug !== 'logout').every((slug) => ADMIN_DASHBOARD_SLUGS.includes(slug)));
+  assert.match(menuSource, /id: 'admin-main-menu',\s+label: '',\s+items:/);
+  assert.match(adminSidebarInvocation, /\bflat\b/);
+  assert.doesNotMatch(menuSource, /ChevronDown|undefined,\s*true|accountSettings|adminProfile/);
+  assert.match(sidebarSource, /const isFlat = flat \|\| groups\.length === 1 && !groups\[0\]\.label;/);
+  assert.match(sidebarSource, /const activeSidebarPage = adminUser \? adminSidebarParentByRoute\[activePage\] \|\| activePage : activePage;/);
+  assert.match(sidebarSource, /aria-current=\{isActive \? 'page' : undefined\}/);
+  assert.match(sidebarSource, /isFlat\s*\?\s*<div className="sidebar-group-items">\{renderItems\(groups\.flatMap\(\(group\) => group\.items\)\)\}<\/div>/);
+  assert.match(sidebarSource, /if \(unavailable\) return/);
+  assert.equal(translate('nav.admin.groupDashboard', 'en'), 'Dashboard');
+  assert.equal(translate('nav.admin.groupAccount', 'en'), 'Settings');
+  assert.equal(translate('nav.admin.groupProviderManagement', 'en'), 'Provider Management');
+  assert.equal(translate('nav.dashboard.notifications', 'en'), 'Notifications');
+  assert.match(appSource, /id: 'communication',\s+label: 'nav\.admin\.groupCommunication',\s+items:\s+\[\s+\['messages', 'nav\.dashboard\.contactMessages'\],\s+\]/);
+  assert.match(appSource, /items\.length < 2 && section\.id !== 'communication'/);
+  assert.notEqual(translate('nav.admin.groupDashboard', 'am'), 'Dashboard');
   assert.doesNotMatch(appSource, /className="dashboard-brand" href="\/"/);
   assert.doesNotMatch(overviewSource, /className="live-dot"/);
-  assert.match(appSource, /admin-sidebar-account/);
-  assert.match(appSource, /admin-sidebar-profile/);
-  assert.match(appSource, /admin-sidebar-logout/);
+  assert.doesNotMatch(sidebarSource, /admin-sidebar-account|admin-sidebar-profile|admin-sidebar-logout/);
   assert.doesNotMatch(sidebarSource, /sidebar-collapse-toggle|\bonToggle\b/);
   assert.doesNotMatch(stylesSource, /sidebar-collapse-toggle/);
   assert.equal((dashboardHeaderSource.match(/className="icon-button dashboard-sidebar-toggle"/g) || []).length, 1);
   assert.match(dashboardHeaderSource, /onClick=\{onToggleSidebar\}/);
   assert.match(dashboardHeaderSource, /aria-expanded=\{sidebarExpanded\}/);
   assert.match(dashboardHeaderSource, /aria-label=\{translate\(sidebarExpanded \? 'nav\.admin\.collapseSidebar' : 'nav\.admin\.expandSidebar', language\)\}/);
-  assert.match(appSource, /const shouldExpand = expandedGroups\[group\.id\] === false/);
-  assert.match(appSource, /const isExpanded = expandedGroups\[group\.id\] !== false/);
-  assert.match(sidebarSource, /aria-expanded=\{isExpanded\}/);
-  assert.doesNotMatch(sidebarSource, /nav-group-indicator|isExpanded \? '−' : '\+'/);
-  assert.match(appSource, /setExpandedGroups\(\(current\) => \(\{ \.\.\.current, \[group\.id\]: shouldExpand \}\)\)/);
   assert.match(appSource, /onNavigate\(id\)/);
-  assert.match(appSource, /onClick=\{onLogout\}/);
-  assert.match(appSource, /aria-current=\{activePage === id \? 'page' : undefined\}/);
-  assert.match(appSource, /translate\('nav\.admin\.adminProfile', language\)/);
-  assert.match(appSource, /className="admin-sidebar-logout"/);
-  for (const slug of slugs) {
+  assert.match(sidebarSource, /aria-current=\{isActive \? 'page' : undefined\}/);
+  assert.match(adminSidebarInvocation, /onNavigate=\{navigate\}/);
+  for (const slug of slugs.filter((item) => item !== 'logout')) {
     assert.equal(adminSlugFromPath(adminPathForSlug(slug)), slug);
   }
 });
 
-test('administrator sidebar filters each management section by its RBAC permission', () => {
+test('administrator Communication navigation has no redundant section tab', () => {
+  assert.match(menuSource, /\['messages', 'nav\.admin\.groupCommunication', MessagesSquare\]/);
+  assert.doesNotMatch(menuSource, /\['notifications', 'nav\.admin\.groupCommunication'/);
+  assert.doesNotMatch(appSource, /id: 'communication',\s+label: 'nav\.admin\.groupCommunication'/);
+  assert.doesNotMatch(appSource, /communication-section-tabs/);
+});
+
+test('administrator flat-menu destinations remain filtered by RBAC permissions', () => {
   const entries = [...menuSource.matchAll(/\['([^']+)',\s*'([^']+)'/g)]
     .map(([, slug, label]) => [slug, label]);
   const fullAdmin = {
     role: 'administrator',
     permissions: [
-      'dashboard.view', 'posts.view', 'users.view', 'vendors.view', 'vendors.approve',
+      'dashboard.view', 'users.view', 'posts.view', 'vendors.view', 'vendors.approve',
       'categories.view', 'events.view', 'bookings.view', 'payments.view', 'reports.view',
       'notifications.view', 'contact.view', 'system.settings.manage', 'audit_logs.view',
-      'profile.view', 'roles.view', 'reviews.view',
+      'profile.view', 'profile.edit', 'reviews.view', 'roles.view', 'users.manage', 'loyalty.view',
     ],
   };
   const limitedAdmin = { role: 'administrator', permissions: ['dashboard.view', 'posts.view'] };
   const adminItems = filterAdminMenuItems(entries, fullAdmin);
   const limitedItems = filterAdminMenuItems(entries, limitedAdmin);
 
-  assert.equal(adminItems.length + Number(hasAdminPermission(fullAdmin, 'profile.view')), 22);
+  assert.equal(adminItems.length, 16);
   assert.deepEqual(limitedItems.map(([slug]) => slug), [
-    'overview', 'homepage-content', 'posts', 'hero-images', 'reviews',
+    'overview', 'posts', 'logout',
   ]);
   assert.ok(limitedItems.length < adminItems.length);
 });
 
 test('all administrator dashboard destinations round-trip through their routes', () => {
   for (const slug of ADMIN_DASHBOARD_SLUGS) {
-    assert.equal(adminSlugFromPath(adminPathForSlug(slug)), slug);
+    assert.equal(adminSlugFromPath(adminPathForSlug(slug)), slug === 'categories' ? 'services' : slug);
   }
 });
 
-test('administrator sidebar scrolls its menu and pins account actions below it', () => {
+test('service management is an available admin destination and categories stay inside its page', () => {
+  assert.equal(ADMIN_DASHBOARD_SLUGS.includes('services'), true);
+  assert.equal(ADMIN_UNAVAILABLE_SLUGS.includes('services'), false);
+  assert.equal(adminPermissionForSlug('services'), 'services.view');
+  assert.equal(adminPathForSlug('services'), '/admin/services');
+  assert.equal(adminSlugFromPath('/admin/services'), 'services');
+  assert.equal(adminPathForSlug('categories'), '/admin/services?tab=categories');
+  assert.equal(adminSlugFromPath('/admin/categories'), 'services');
+});
+
+test('role management stays accessible while Access Control remains only a legacy route', () => {
+  assert.match(menuSource, /\['roles', 'nav\.admin\.groupRoleManagement', ShieldCheck\]/);
+  assert.doesNotMatch(menuSource, /\['access-control',/);
+  for (const slug of ['roles', 'access-control']) {
+    assert.equal(adminPermissionForSlug(slug), 'roles.view');
+    assert.equal(adminSlugFromPath(adminPathForSlug(slug)), slug);
+  }
+  assert.equal(adminPathForSlug('role-permissions'), '/admin/roles?tab=permissions');
+  assert.equal(adminPathForSlug('permission-groups'), '/admin/roles?tab=groups');
+  assert.equal(adminPathForSlug('assign-roles'), '/admin/roles?tab=assign');
+  assert.equal(legacyRoleManagementTabForPath('/admin/role-permissions'), 'permissions');
+  assert.equal(legacyRoleManagementTabForPath('/admin/permission-groups'), 'groups');
+  assert.equal(legacyRoleManagementTabForPath('/admin/assign-roles'), 'assign');
+  assert.equal(legacyRoleManagementTabForPath('/admin/roles/permissions'), 'permissions');
+  assert.equal(legacyRoleManagementTabForPath('/admin/roles/groups'), 'groups');
+  assert.equal(legacyRoleManagementTabForPath('/admin/roles/assign'), 'assign');
+  assert.equal(adminSlugFromPath('/admin/role-permissions'), 'roles');
+  assert.equal(adminSlugFromPath('/admin/roles/permissions'), 'roles');
+  assert.equal(legacyRoleManagementTabForPath('/admin/access-control'), null);
+  assert.equal(adminPathForSlug('access-control'), '/admin/access-control');
+  assert.equal(translate('nav.admin.groupRoleManagement', 'en'), 'Role & Permission Management');
+  assert.equal(translate('nav.dashboard.logout', 'en'), 'Logout');
+});
+
+test('provider management retains its operational routes without account-management pages', () => {
+  assert.equal(adminPathForSlug('vendors'), '/admin/vendors');
+  assert.equal(adminSlugFromPath('/admin/vendors'), 'vendors');
+  for (const retainedSlug of ['users', 'customers', 'providers', 'roles', 'access-control', 'all-providers']) {
+    assert.equal(ADMIN_DASHBOARD_SLUGS.includes(retainedSlug), true);
+  }
+  for (const movedSlug of ['role-permissions', 'permission-groups', 'assign-roles']) {
+    assert.equal(ADMIN_DASHBOARD_SLUGS.includes(movedSlug), false);
+  }
+  assert.doesNotMatch(menuSource, /nav\.admin\.(allUsers|customers|providers|userRolesPermissions|allProviders)/);
+  assert.equal(adminPathForSlug('pending-events'), '/admin/pending-events');
+  assert.equal(adminPathForSlug('booking-disputes'), '/admin/booking-disputes');
+  assert.equal(adminPathForSlug('system-analytics'), '/admin/overview');
+  assert.equal(adminPathForSlug('provider-performance'), '/admin/provider-performance');
+  assert.equal(adminPathForSlug('services'), null);
+  assert.equal(adminPathForSlug('about-us-content'), null);
+});
+
+test('Settings and Logout remain the final sidebar items', () => {
   assert.match(stylesSource, /\.dashboard-admin-shell \.sidebar nav,[\s\S]*?min-height:0;[\s\S]*?overflow-y:auto;/);
-  assert.match(stylesSource, /\.admin-sidebar-account\{[^}]*margin-top:auto/);
-  assert.match(appSource, /admin-sidebar-account/);
-  assert.match(appSource, /admin-sidebar-profile/);
-  assert.match(appSource, /admin-sidebar-logout/);
+  assert.match(menuSource, /\['account-settings', 'nav\.admin\.groupAccount', Settings\]/);
+  const menuSlugs = [...menuSource.matchAll(/\['([^']+)'/g)].map(([, slug]) => slug);
+  assert.equal(menuSlugs.at(-2), 'account-settings');
+  assert.equal(menuSlugs.at(-1), 'logout');
+  assert.equal(adminPathForSlug('profile'), '/admin/profile');
+  assert.equal(adminPathForSlug('account-settings'), '/admin/account-settings');
+  assert.match(appSource, /slug === 'account-settings' \? <AdminAccountSettings user=\{user\} onUserChange=\{setUser\}\/>/);
+  assert.match(appSource, /activePage=\{\['homepage-content', 'hero-images'\]\.includes\(slug\) \? 'posts' : slug\}/);
+  assert.match(appSource, /showGlobalSearch=\{\['overview', 'account-settings'\]\.includes\(slug\)\}/);
+  assert.equal(adminPathForSlug('logout'), '/admin/logout');
+  assert.match(appSource, /onLogout=\{logout\}/);
+  assert.doesNotMatch(sidebarSource, /admin-sidebar-account|admin-sidebar-profile|admin-sidebar-logout/);
 });
 
 test('administrator renders one sidebar without a duplicate collapsed navigation panel', () => {
   assert.equal((appSource.match(/className="admin-dashboard-sidebar"/g) || []).length, 1);
   assert.doesNotMatch(appSource, /sidebar-flyout|flyoutWhenCollapsed|setFlyout/);
   assert.doesNotMatch(stylesSource, /sidebar-flyout|has-collapsed-flyout/);
-  assert.match(appSource, /showAllGroupsWhenCollapsed/);
   assert.match(stylesSource, /\.dashboard-admin-shell\.sidebar-collapsed \.sidebar-group-items\{display:grid\}/);
 });
 
-test('administrator sidebar supports expanded, collapsed, and mobile overlay states', () => {
-  assert.match(sidebarSource, /const \[expandedGroups, setExpandedGroups\] = useState\(\(\) => Object\.fromEntries\(groups\.map\(\(group\) => \[group\.id, group\.id === activeGroupId\]\)\)\);/);
+test('administrator sidebar keeps collapse and mobile behavior without section accordions', () => {
   assert.match(dashboardHeaderSource, /aria-expanded=\{sidebarExpanded\}/);
-  assert.match(appSource, /const shouldExpand = expandedGroups\[group\.id\] === false/);
+  const adminSidebarStart = appSource.lastIndexOf('<DashboardSidebar', appSource.indexOf('className="admin-dashboard-sidebar"'));
+  const adminSidebarInvocation = appSource.slice(adminSidebarStart, appSource.indexOf('/>', adminSidebarStart));
+  assert.match(adminSidebarInvocation, /\bflat\b/);
+  assert.match(sidebarSource, /isFlat\s*\?\s*<div className="sidebar-group-items">\{renderItems\(groups\.flatMap\(\(group\) => group\.items\)\)\}<\/div>/);
   assert.match(stylesSource, /\.dashboard-admin-shell\.sidebar-collapsed \.nav-item span:not\(\.nav-dot\)\{display:none\}/);
   assert.match(stylesSource, /--dashboard-sidebar-collapsed-width:76px;/);
   assert.match(stylesSource, /\.dashboard-admin-shell\.sidebar-collapsed \.main-area,\s*\.dashboard-role-shell\.sidebar-collapsed \.main-area\{\s*width:calc\(100% - var\(--dashboard-sidebar-width\)\);\s*margin-left:var\(--dashboard-sidebar-width\);\s*\}/);
@@ -172,10 +253,11 @@ test('administrator overview waits for the initialized authenticated session', (
   assert.doesNotMatch(overviewSource, /useAuthSessionSnapshot/);
 });
 
-test('administrator overview shows reviewable provider approvals with status-aware actions', () => {
-  assert.match(overviewSource, /<AdminVendorVerification management=\{false\} dashboard onNavigate=\{onNavigate\}\/>/);
+test('administrator overview links to provider review without duplicating the application list', () => {
+  assert.match(overviewSource, /Pending provider verifications/);
+  assert.match(overviewSource, /onNavigate\('verification-requests'\)/);
+  assert.doesNotMatch(overviewSource, /AdminVendorVerification/);
   assert.match(vendorVerificationSource, /aria-label="Provider applications awaiting approval"/);
-  assert.match(vendorVerificationSource, /<table className="admin-dashboard-provider-table">/);
   assert.match(vendorVerificationSource, /status: applicationStatus/);
   assert.match(vendorVerificationSource, /application\.verification_status === 'pending' \? 'under_review' : 'verified'/);
   assert.match(vendorVerificationSource, /aria-labelledby="av-action-title"/);
@@ -185,21 +267,21 @@ test('administrator overview shows reviewable provider approvals with status-awa
 test('administrator menu and direct routes require the matching database permission', () => {
   const menu = [
     ['overview', 'Dashboard'],
-    ['users', 'Users'],
-    ['roles', 'Roles'],
+    ['vendors', 'Provider management'],
     ['logout', 'Logout'],
   ];
-  const user = { permissions: ['dashboard.view', 'roles.view'] };
-  assert.deepEqual(filterAdminMenuItems(menu, user).map(([slug]) => slug), ['overview', 'roles', 'logout']);
-  assert.equal(adminPermissionForSlug('users'), 'users.view');
+  const user = { permissions: ['dashboard.view', 'vendors.view'] };
+  assert.deepEqual(filterAdminMenuItems(menu, user).map(([slug]) => slug), ['overview', 'vendors', 'logout']);
+  assert.equal(adminPermissionForSlug('vendors'), 'vendors.view');
   assert.equal(adminPermissionForSlug('categories'), 'categories.view');
+  assert.equal(adminPermissionForSlug('loyalty'), 'loyalty.view');
+  assert.equal(adminPathForSlug('loyalty'), '/admin/loyalty');
+  assert.equal(hasAdminPermission({ permissions: ['loyalty.view'] }, 'loyalty.view'), true);
   assert.equal(adminPermissionForSlug('reviews'), 'reviews.view');
   assert.equal(hasAdminPermission({ permissions: ['events.view'] }, 'categories.view'), true);
   assert.equal(hasAdminPermission({ permissions: ['posts.view'] }, 'reviews.view'), true);
   assert.equal(hasAdminPermission({ permissions: ['vendors.verify'] }, 'vendors.approve'), true);
   assert.equal(hasAdminPermission(user, 'payments.view'), false);
-  assert.equal(hasAdminPermission(user, adminPermissionForSlug('roles')), true);
-  assert.equal(hasAdminPermission(user, adminPermissionForSlug('users')), false);
   assert.equal(new Set(ADMIN_DASHBOARD_SLUGS).size, ADMIN_DASHBOARD_SLUGS.length);
   assert.equal(adminPermissionForSlug('overview'), 'dashboard.view');
   assert.equal(hasAdminPermission({ role: 'admin', permissions: [] }, 'dashboard.view'), false);
@@ -223,10 +305,13 @@ test('administrator menu and direct routes require the matching database permiss
     );
   }
   assert.equal(hasAdminPermission({ role: 'admin', permissions: ['notifications.manage'] }, 'notifications.view'), true);
-  assert.equal(firstAuthorizedAdminSlug({ permissions: ['users.view'] }, ['overview', 'users', 'roles']), 'users');
+  assert.equal(firstAuthorizedAdminSlug({ permissions: ['vendors.view'] }, ['overview', 'vendors']), 'vendors');
   assert.equal(firstAuthorizedAdminSlug({ permissions: ['notifications.view'] }, ['overview', 'notifications']), 'notifications');
+  assert.equal(adminPathForSlug('account-settings'), '/admin/account-settings');
+  assert.equal(adminSlugFromPath('/admin/account-settings'), 'account-settings');
   assert.equal(firstAuthorizedAdminSlug({ permissions: [] }, ['overview', 'users']), null);
   assert.match(appSource, /canViewAdminNotifications = role !== 'admin' \|\| hasAdminPermission\(user, 'notifications.view'\)/);
+  assert.match(appSource, /slug === 'notifications' \? <AdminNotifications canManage=\{hasAdminPermission\(user, 'notifications\.manage'\)\}\/>/);
   assert.match(appSource, /requestedAdminSlug === 'overview'[\s\S]*firstAuthorizedAdminSlug/);
 });
 

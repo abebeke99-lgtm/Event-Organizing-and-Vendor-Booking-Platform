@@ -25,6 +25,14 @@ export const adminEventListSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(120).optional(),
   status: z.enum(ADMIN_EVENT_STATUSES).optional(),
+  category: z.string().trim().min(1).max(80).optional(),
+  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine((value) => {
+      const [year, month, day] = value.split('-').map(Number);
+      const date = new Date(Date.UTC(year, month - 1, day));
+      return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+    }).optional(),
+  featured: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
 }).strict();
 
 const fieldMap = Object.freeze({
@@ -40,6 +48,7 @@ const fieldMap = Object.freeze({
   budget: 'budget',
   capacity: 'capacity',
   guest_count: 'guestCount',
+  ticket_price: 'ticketPrice',
   notes: 'notes',
 });
 
@@ -73,7 +82,7 @@ export function parseAdminEventInput(input, { partial = false } = {}) {
       .filter(([field, value]) => (!partial || Object.hasOwn(camelInput, field)) && value !== undefined)
       .map(([field, value]) => [
         Object.keys(fieldMap).find((key) => fieldMap[key] === field),
-        field === 'startDate' || field === 'endDate' ? toMysqlDateTime(value) : field === 'galleryImages' ? JSON.stringify(value) : value,
+      field === 'startDate' || field === 'endDate' ? toMysqlDateTime(value) : field === 'galleryImages' ? JSON.stringify(value) : value,
       ]),
   );
   if (organizerId !== undefined) data.organizer_id = organizerId;

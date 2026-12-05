@@ -16,7 +16,21 @@ import { getMainRoleName } from '../lib/rbac.js';
 const stateLifetimeMs = 10 * 60 * 1000;
 const supportedProviders = new Set(['google', 'microsoft']);
 const adminProviders = new Set(['google', 'microsoft']);
-const providerService = createOAuthProviderService();
+const platformCallbackPath = (provider) => `/api/platform/oauth/${provider}/callback`;
+function platformEnvironment(environment = process.env) {
+  const next = { ...environment };
+  for (const provider of supportedProviders) {
+    const platformName = `${provider.toUpperCase()}_PLATFORM_CALLBACK_URL`;
+    if (environment[platformName]?.trim()) {
+      next[`${provider.toUpperCase()}_CALLBACK_URL`] = environment[platformName];
+    }
+  }
+  return next;
+}
+const providerService = createOAuthProviderService({
+  environment: platformEnvironment(),
+  callbackPath: platformCallbackPath,
+});
 
 function query(database, sql, values = []) {
   return database.query(sql, values);

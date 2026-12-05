@@ -1,51 +1,127 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 import {
   CUSTOMER_DASHBOARD_NAVIGATION,
   customerDashboardViewPath,
+  getCustomerDashboardWorkspaceView,
   getCustomerDashboardView,
+  getCustomerDashboardMainMenuItem,
 } from '../src/customerNavigation.js';
 import { publicMarketplaceMessages } from '../src/i18n/modules/publicMarketplace.js';
 
-test('customer sidebar exposes only the requested destinations in order', () => {
-  assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ id }) => id), [
+const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
+
+test('customer sidebar has exactly eight ordered main destinations', () => {
+  assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId), [
     'overview',
-    'updates',
     'vendors',
-    'services',
-    'categories',
     'events',
-    'guests',
     'bookings',
-    'tickets',
-    'history',
-    'favorites',
-    'quotations',
     'payments',
-    'reviews',
+    'favorites',
     'support',
     'profile',
   ]);
+  assert.equal(new Set(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId)).size, 8);
+
+  assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ labelKey }) => labelKey), [
+    'nav.customer.groupDashboard',
+    'nav.customer.groupDiscover',
+    'nav.customer.groupEvents',
+    'nav.customer.groupBookings',
+    'nav.customer.groupPayments',
+    'nav.customer.groupEngagement',
+    'nav.customer.groupSupport',
+    'nav.customer.settings',
+  ]);
+  assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ items }) => items.map(({ labelKey }) => labelKey)), [
+    ['nav.dashboard.overview'],
+    ['nav.customer.browseVendors', 'nav.customer.searchServices', 'nav.customer.serviceCategories', 'nav.customer.posts'],
+    ['nav.customer.myEvents', 'nav.customer.guestList', 'nav.customer.myTickets'],
+    ['nav.dashboard.myBookings', 'nav.customer.bookingHistory', 'nav.customer.requestQuotations'],
+    ['nav.customer.payments', 'nav.customer.invoices', 'nav.customer.refunds'],
+    ['nav.customer.wishlist', 'nav.customer.reviews', 'nav.customer.messages'],
+    ['nav.customer.support', 'nav.customer.complaints'],
+    ['nav.customer.myProfile', 'nav.customer.settings', 'logout'],
+  ]);
 });
 
-test('new customer sidebar labels are localized in English and Amharic', () => {
-  assert.equal(publicMarketplaceMessages.en['nav.customer.posts'], 'Posts and Announcements');
+test('customer sidebar renders the eight destinations flat without duplicate group headings', () => {
+  const sidebarStart = appSource.indexOf("<DashboardSidebar roleTitle={t('customerDashboard')");
+  const sidebarEnd = appSource.indexOf('/>', sidebarStart);
+  const sidebarInvocation = appSource.slice(sidebarStart, sidebarEnd);
+
+  assert.ok(sidebarStart >= 0);
+  assert.match(sidebarInvocation, /\bflat\b/);
+  assert.match(appSource, /items: \[\[mainItemId, labelKey, customerSidebarGroupIcons\[id\]\]\]/);
+  assert.match(appSource, /customerUser && !isFlat/);
+  assert.equal(publicMarketplaceMessages.en['nav.customer.settings'], 'Settings');
+  assert.equal(publicMarketplaceMessages.am['nav.customer.settings'], 'ቅንብሮች');
+});
+
+test('customer main destinations retain active highlighting for their existing views', () => {
+  const expectedMainItems = new Map([
+    ['overview', 'overview'],
+    ['vendors', 'vendors'],
+    ['services', 'vendors'],
+    ['categories', 'vendors'],
+    ['updates', 'vendors'],
+    ['events', 'events'],
+    ['guests', 'events'],
+    ['tickets', 'events'],
+    ['bookings', 'bookings'],
+    ['history', 'bookings'],
+    ['quotations', 'bookings'],
+    ['payments', 'payments'],
+    ['invoices', 'payments'],
+    ['refunds', 'payments'],
+    ['favorites', 'favorites'],
+    ['reviews', 'favorites'],
+    ['messages', 'favorites'],
+    ['support', 'support'],
+    ['complaints', 'support'],
+    ['profile', 'profile'],
+    ['account-settings', 'profile'],
+    ['logout', 'profile'],
+  ]);
+  for (const [view, mainItem] of expectedMainItems) {
+    assert.equal(getCustomerDashboardMainMenuItem(view), mainItem);
+  }
+  assert.equal(getCustomerDashboardMainMenuItem('invalid'), 'overview');
+});
+
+test('customer sidebar labels are localized in English and Amharic', () => {
+  assert.equal(publicMarketplaceMessages.en['nav.customer.posts'], 'Posts & Announcements');
   assert.equal(publicMarketplaceMessages.am['nav.customer.posts'], 'ልጥፎች እና ማስታወቂያዎች');
   assert.equal(publicMarketplaceMessages.en['nav.customer.payments'], 'Payments');
   assert.equal(publicMarketplaceMessages.en['nav.customer.myProfile'], 'My Profile');
   assert.equal(publicMarketplaceMessages.am['nav.customer.payments'], 'ክፍያዎች');
   assert.equal(publicMarketplaceMessages.am['nav.customer.myProfile'], 'የእኔ መገለጫ');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.groupDashboard'], 'Dashboard');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.settings'], 'Settings');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.invoices'], 'Invoices & Receipts');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.refunds'], 'Refund Requests');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.complaints'], 'Complaints');
 });
 
 test('customer dashboard routes restore valid views and safely default invalid views', () => {
-  for (const { id } of CUSTOMER_DASHBOARD_NAVIGATION) {
-    const path = customerDashboardViewPath(id);
-    assert.equal(path, `/customer/dashboard?view=${id}`);
-    assert.equal(getCustomerDashboardView(new URL(path, 'https://eventhub.test').search), id);
+  for (const { items } of CUSTOMER_DASHBOARD_NAVIGATION) {
+    for (const { id } of items) {
+      if (id === 'logout') {
+        assert.equal(customerDashboardViewPath(id), null);
+        continue;
+      }
+
+      const path = customerDashboardViewPath(id);
+      assert.equal(path, `/customer/dashboard?view=${id}`);
+      assert.equal(getCustomerDashboardView(new URL(path, 'https://eventhub.test').search), id);
+    }
   }
 
   assert.equal(getCustomerDashboardView('?view=not-a-customer-view'), 'overview');
+  assert.equal(getCustomerDashboardView('?view=logout'), 'overview');
   assert.equal(customerDashboardViewPath('admin'), null);
 });
 
@@ -54,4 +130,11 @@ test('customer dashboard preserves existing internal destinations for in-page ac
     assert.equal(getCustomerDashboardView(`?view=${view}`), view);
     assert.equal(customerDashboardViewPath(view), `/customer/dashboard?view=${view}`);
   }
+});
+
+test('customer submenu aliases keep their current workspace destinations', () => {
+  assert.equal(getCustomerDashboardWorkspaceView('invoices'), 'payments');
+  assert.equal(getCustomerDashboardWorkspaceView('refunds'), 'payments');
+  assert.equal(getCustomerDashboardWorkspaceView('complaints'), 'support');
+  assert.equal(getCustomerDashboardWorkspaceView('tickets'), 'tickets');
 });

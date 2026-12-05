@@ -49,6 +49,13 @@ try {
      WHERE table_schema = 'public' AND table_name = 'users'
        AND column_name IN ('email_verified', 'profile_photo_object_key', 'profile_photo_sha256')`,
   );
+  const verificationLinkColumn = await database.runtimeAdapter.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'account_verification_otps'
+         AND column_name = 'verification_token_hash'
+     ) AS has_token_hash`,
+  );
   const mediaColumns = await database.runtimeAdapter.query(
     `SELECT table_name, column_name, is_nullable
      FROM information_schema.columns
@@ -119,6 +126,122 @@ try {
     error.code = 'DB_SCHEMA_INCOMPLETE';
     throw error;
   }
+  const contentCategoriesMigrationApplied = appliedMigrations.rows.some(
+    (row) => row.migration_name === '064_admin_content_categories.sql',
+  );
+  const contentCategoriesSchema = await database.runtimeAdapter.query(
+    `SELECT
+       to_regclass('public.content_categories') IS NOT NULL AS has_table,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public'
+           AND indexname = 'content_categories_normalized_name_idx'
+       ) AS has_normalized_name_index,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'posts'
+           AND column_name = 'category' AND character_maximum_length >= 120
+       ) AS posts_category_width,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'homepage_content'
+           AND column_name = 'category' AND character_maximum_length >= 120
+       ) AS homepage_category_width`,
+  );
+  const contentCategoriesSchemaValid = contentCategoriesMigrationApplied
+    && contentCategoriesSchema.rows[0]?.has_table
+    && contentCategoriesSchema.rows[0]?.has_normalized_name_index
+    && contentCategoriesSchema.rows[0]?.posts_category_width
+    && contentCategoriesSchema.rows[0]?.homepage_category_width;
+  console.log(`Neon test content categories schema: migration 064 ${contentCategoriesSchemaValid ? 'PASS' : 'INCOMPLETE'}.`);
+  if (!contentCategoriesSchemaValid) {
+    const error = new Error(
+      'The isolated Neon content category schema is missing migration 064, its normalized name index, or the dynamic category widths.',
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
+  const loyaltyMigrationApplied = appliedMigrations.rows.some(
+    (row) => row.migration_name === '065_admin_loyalty_programs.sql',
+  );
+  const loyaltySchema = await database.runtimeAdapter.query(
+    `SELECT
+       to_regclass('public.loyalty_programs') IS NOT NULL AS has_table,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public'
+           AND indexname = 'loyalty_programs_normalized_name_idx'
+       ) AS has_normalized_name_index`,
+  );
+  const loyaltySchemaValid = loyaltyMigrationApplied
+    && loyaltySchema.rows[0]?.has_table
+    && loyaltySchema.rows[0]?.has_normalized_name_index;
+  console.log(`Neon test loyalty programs schema: migration 065 ${loyaltySchemaValid ? 'PASS' : 'INCOMPLETE'}.`);
+  if (!loyaltySchemaValid) {
+    const error = new Error(
+      'The isolated Neon loyalty program schema is missing migration 065, its table, or its normalized name index.',
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
+  const notificationCampaignMigrationApplied = appliedMigrations.rows.some(
+    (row) => row.migration_name === '066_admin_notification_campaigns.sql',
+  );
+  const notificationCampaignSchema = await database.runtimeAdapter.query(
+    `SELECT
+       to_regclass('public.notification_campaigns') IS NOT NULL AS has_table,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'notifications'
+           AND column_name = 'campaign_id'
+       ) AS has_notification_campaign_link,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public'
+           AND indexname = 'notification_campaigns_status_schedule_idx'
+       ) AS has_schedule_index`,
+  );
+  const notificationCampaignSchemaValid = notificationCampaignMigrationApplied
+    && notificationCampaignSchema.rows[0]?.has_table
+    && notificationCampaignSchema.rows[0]?.has_notification_campaign_link
+    && notificationCampaignSchema.rows[0]?.has_schedule_index;
+  console.log(`Neon test notification campaign schema: migration 066 ${notificationCampaignSchemaValid ? 'PASS' : 'INCOMPLETE'}.`);
+  if (!notificationCampaignSchemaValid) {
+    const error = new Error(
+      'The isolated Neon notification campaign schema is missing migration 066, its table, campaign link, or schedule index.',
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
+  const loyaltyPointsMigrationApplied = appliedMigrations.rows.some(
+    (row) => row.migration_name === '067_admin_loyalty_points.sql',
+  );
+  const loyaltyPointsSchema = await database.runtimeAdapter.query(
+    `SELECT
+       to_regclass('public.loyalty_points_accounts') IS NOT NULL AS has_accounts_table,
+       to_regclass('public.loyalty_points_transactions') IS NOT NULL AS has_transactions_table,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public'
+           AND indexname = 'loyalty_points_transactions_user_created_idx'
+       ) AS has_transactions_index,
+       EXISTS (
+         SELECT 1 FROM permissions WHERE permission_key = 'loyalty.adjust'
+       ) AS has_adjust_permission`,
+  );
+  const loyaltyPointsSchemaValid = loyaltyPointsMigrationApplied
+    && loyaltyPointsSchema.rows[0]?.has_accounts_table
+    && loyaltyPointsSchema.rows[0]?.has_transactions_table
+    && loyaltyPointsSchema.rows[0]?.has_transactions_index
+    && loyaltyPointsSchema.rows[0]?.has_adjust_permission;
+  console.log(`Neon test loyalty points schema: migration 067 ${loyaltyPointsSchemaValid ? 'PASS' : 'INCOMPLETE'}.`);
+  if (!loyaltyPointsSchemaValid) {
+    const error = new Error(
+      'The isolated Neon loyalty points schema is missing migration 067, its tables, transaction index, or adjustment permission.',
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
   const customerTasksMigrationApplied = appliedMigrations.rows.some(
     (row) => row.migration_name === '052_customer_dashboard_tasks.sql',
   );
@@ -138,6 +261,27 @@ try {
   if (!customerTasksSchemaValid) {
     const error = new Error(
       'The isolated Neon customer dashboard task schema is missing migration 052 or its ownership/status index.',
+    );
+    error.code = 'DB_SCHEMA_INCOMPLETE';
+    throw error;
+  }
+  const dashboardTasksMigrationApplied = appliedMigrations.rows.some(
+    (row) => row.migration_name === '054_dashboard_tasks.sql',
+  );
+  const dashboardTasksSchema = await database.runtimeAdapter.query(
+    `SELECT
+       to_regclass('public.dashboard_tasks') IS NOT NULL AS has_table,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public'
+           AND indexname = 'idx_dashboard_tasks_user_status_created'
+       ) AS has_owner_status_index`,
+  );
+  if (!dashboardTasksMigrationApplied
+    || !dashboardTasksSchema.rows[0]?.has_table
+    || !dashboardTasksSchema.rows[0]?.has_owner_status_index) {
+    const error = new Error(
+      'The isolated Neon administrator dashboard task schema is missing migration 054 or its ownership/status index.',
     );
     error.code = 'DB_SCHEMA_INCOMPLETE';
     throw error;
@@ -383,8 +527,14 @@ try {
     || !appliedMigrations.rows.some((row) => row.migration_name === '048_eventhub_support_contact_defaults.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '050_provider_post_permissions.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '053_allow_passwordless_invited_users.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '054_dashboard_tasks.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '055_account_verification_link_tokens.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '056_account_email_change_otp_challenges.sql')
     || !adminPermissionMigrationApplied
     || !actualTables.has('account_verification_otps')
+    || !actualTables.has('dashboard_tasks')
+    || !actualTables.has('account_email_change_otp_challenges')
+    || !verificationLinkColumn.rows[0]?.has_token_hash
     || !actualTables.has('event_media')
     || !verificationColumns.rows.some((column) => (
       column.column_name === 'email_verified'

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Camera, Eye, EyeOff, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
+import { Camera, Eye, EyeOff, KeyRound, UserRound } from 'lucide-react';
 import apiClient from './api/axios.js';
 import { translateText } from './language.js';
 import './adminProfile.css';
@@ -8,15 +8,6 @@ const passwordInitial = { currentPassword: '', newPassword: '', confirmPassword:
 
 function errorText(error) {
   return translateText(error.response?.data?.error || error.message || 'The request could not be completed.');
-}
-
-function formatDate(value) {
-  if (!value) return '—';
-  const date = new Date(String(value).replace(' ', 'T'));
-  return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
 }
 
 export default function AdminProfile({ user, onUserChange }) {
@@ -276,12 +267,6 @@ export default function AdminProfile({ user, onUserChange }) {
 
   return (
     <section className="page admin-profile">
-      <div className="page-heading">
-        <div>
-          <h1>Administrator Profile</h1>
-          <p>Manage your personal information, profile image, and account security.</p>
-        </div>
-      </div>
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
       {loading ? <div className="admin-profile-state" role="status">Loading your administrator profile…</div> : !profile ? (
@@ -411,18 +396,6 @@ export default function AdminProfile({ user, onUserChange }) {
             </section>
           </div>
 
-          <aside className="admin-profile-side">
-            <section className="admin-profile-card">
-              <h2><ShieldCheck size={18}/> Account security</h2>
-              <dl className="admin-profile-account">
-                <dt>Role</dt><dd>{profile.roles || 'Administrator'}</dd>
-                <dt>Status</dt><dd><span className={`admin-profile-status ${profile.status}`}>{profile.status}</span></dd>
-                <dt>Account created</dt><dd>{formatDate(profile.created_at)}</dd>
-                <dt>Account ID</dt><dd>#{profile.id}</dd>
-              </dl>
-              <p className="admin-profile-security-note">Changing your password signs out other active sessions. Your current session is securely renewed.</p>
-            </section>
-          </aside>
         </div>
       )}
     </section>

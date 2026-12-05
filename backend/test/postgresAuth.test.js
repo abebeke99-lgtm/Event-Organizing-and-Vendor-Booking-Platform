@@ -896,6 +896,7 @@ test('platform session inspection does not disguise a database schema error as 4
     assert.equal(response.status, 500);
     assert.deepEqual(await response.json(), {
       message: 'The request could not be completed.',
+      code: '42703',
     });
     assert.doesNotMatch(response.headers.get('set-cookie') || '', /platform_session=;/);
   } finally {
@@ -968,6 +969,55 @@ test('administrator auth creates an administrator session and logout invalidates
   assert.equal(usernameAdminLogout.status, 204);
 });
 
+test('administrator login trusts the canonical role when legacy role metadata conflicts', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = `canonical-admin-${Date.now()}@example.test`;
+  const password = 'AssignedPass123!';
+  const userId = 9005;
+  isolatedDatabase.users.set(email, {
+    id: userId,
+    full_name: 'Canonical Administrator',
+    email,
+    username: 'canonical_administrator',
+    password_hash: await bcrypt.hash(password, 4),
+    status: 'active',
+    email_verified: true,
+    registration_review_status: 'approved',
+  });
+  isolatedDatabase.roleAssignments.push({ userId, roleId: 5 });
+
+  const query = isolatedDatabase.query.bind(isolatedDatabase);
+  isolatedDatabase.query = async (sql, values) => {
+    const result = await query(sql, values);
+    if (sql.includes('WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1') && result.rows.length) {
+      return {
+        ...result,
+        rows: result.rows.map((row) => ({
+          ...row,
+          role: 'admin',
+          main_role: 'provider',
+          is_admin: false,
+          is_super_admin: false,
+        })),
+      };
+    }
+    return result;
+  };
+
+  const app = createApp({ database: isolatedDatabase, databaseDialect: 'postgres' });
+  await withTemporaryAuthServer(app, async (isolatedBaseUrl) => {
+    const login = await fetch(`${isolatedBaseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+
+    assert.equal(login.status, 200);
+    assert.equal((await login.json()).user.role, 'admin');
+    assert.match(login.headers.get('set-cookie'), /^admin_session=/);
+  });
+});
+
 test('custom-named administrator main_role is honored for login, session retrieval, and dashboard tasks', async () => {
   const isolatedDatabase = createDatabase();
   const email = `main-role-admin-${Date.now()}@example.test`;
@@ -1029,7 +1079,10 @@ test('custom-named administrator main_role is honored for login, session retriev
       headers: { Cookie: adminCookie },
     });
     assert.equal(failedTasks.status, 500);
-    assert.deepEqual(await failedTasks.json(), { message: 'The request could not be completed.' });
+    assert.deepEqual(await failedTasks.json(), {
+      message: 'The request could not be completed.',
+      code: 'INTERNAL_SERVER_ERROR',
+    });
     isolatedDatabase.setDashboardTaskQueryFailure(null);
 
     const dashboardAccess = await fetch(`${isolatedBaseUrl}/api/admin/settings/email-verification-status`, {
@@ -1622,33 +1675,41 @@ test('PostgreSQL login hides database exceptions from clients and logs only safe
   assert.doesNotMatch(JSON.stringify(loggedErrors), /Sensitive database detail/);
 });
 
-test('PostgreSQL login logs safe schema identifiers for database diagnostics', async () => {
-  const failure = Object.assign(
-    new Error('column roles.is_super_admin does not exist'),
-    { code: '42703', schema: 'public', table: 'roles', column: 'is_super_admin' },
-  );
-  const loggedErrors = [];
-  const originalConsoleError = console.error;
-  database.setLoginQueryFailure(failure);
-  console.error = (...args) => loggedErrors.push(args);
+test('PostgreSQL login logs safe schema identifiers for missing administrator role columns', async () => {
+  for (const column of ['is_super_admin', 'main_role']) {
+    const failure = Object.assign(
+      new Error(`column roles.${column} does not exist`),
+      { code: '42703', schema: 'public', table: 'roles', column },
+    );
+    const loggedErrors = [];
+    const originalConsoleError = console.error;
+    database.setLoginQueryFailure(failure);
+    console.error = (...args) => loggedErrors.push(args);
 
-  try {
-    const response = await fetch(`${baseUrl}/api/platform/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'account@example.test', password: 'synthetic-password' }),
-    });
-    assert.equal(response.status, 500);
-  } finally {
-    console.error = originalConsoleError;
-    database.setLoginQueryFailure(null);
+    try {
+      const response = await fetch(`${baseUrl}/api/platform/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': column === 'main_role' ? '198.51.100.242' : '198.51.100.243',
+        },
+        body: JSON.stringify({ email: 'account@example.test', password: 'synthetic-password' }),
+      });
+      assert.equal(response.status, 500);
+      assert.deepEqual(await response.json(), {
+        message: 'Sign-in is temporarily unavailable. Please try again.',
+      });
+    } finally {
+      console.error = originalConsoleError;
+      database.setLoginQueryFailure(null);
+    }
+
+    assert.equal(loggedErrors[0][1].errorCode, '42703');
+    assert.equal(loggedErrors[0][1].schema, 'public');
+    assert.equal(loggedErrors[0][1].table, 'roles');
+    assert.equal(loggedErrors[0][1].column, column);
+    assert.doesNotMatch(JSON.stringify(loggedErrors), /does not exist/);
   }
-
-  assert.equal(loggedErrors[0][1].errorCode, '42703');
-  assert.equal(loggedErrors[0][1].schema, 'public');
-  assert.equal(loggedErrors[0][1].table, 'roles');
-  assert.equal(loggedErrors[0][1].column, 'is_super_admin');
-  assert.doesNotMatch(JSON.stringify(loggedErrors), /does not exist/);
 });
 
 test('PostgreSQL login rejects missing and hashless-account credentials without throwing', async () => {

@@ -4,6 +4,15 @@ import { isPostgresConnectionError, isTransientPostgresError } from './postgresR
 const retryableReadQuery = /^\s*SELECT\b/i;
 const readQueryWithSideEffects = /\b(?:FOR\s+(?:(?:NO\s+KEY|KEY)\s+)?(?:UPDATE|SHARE)|INTO)\b|\bnextval\s*\(/i;
 const readQueryRetryAttempts = 3;
+const failedQueryByError = new WeakMap();
+
+export function getFailedPostgresQuery(error) {
+  return error && typeof error === 'object' ? failedQueryByError.get(error) : undefined;
+}
+
+function recordFailedQuery(error, text) {
+  if (error && typeof error === 'object') failedQueryByError.set(error, text);
+}
 
 function canRetryQuery(text) {
   return retryableReadQuery.test(text) && !readQueryWithSideEffects.test(text);
@@ -28,6 +37,7 @@ export function createPostgresAdapter(pool, {
       try {
         return await transaction.client.query(text, values);
       } catch (error) {
+        recordFailedQuery(error, text);
         if (isPostgresConnectionError(error)) transaction.releaseError = error;
         throw error;
       }
@@ -39,6 +49,7 @@ export function createPostgresAdapter(pool, {
       try {
         return await client.query(text, values);
       } catch (error) {
+        recordFailedQuery(error, text);
         if (isPostgresConnectionError(error)) releaseError = error;
         if (!retryable || attempt >= readQueryRetryAttempts - 1 || !isTransientPostgresError(error)) throw error;
       } finally {

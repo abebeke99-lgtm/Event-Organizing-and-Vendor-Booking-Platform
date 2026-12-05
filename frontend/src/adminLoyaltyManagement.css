@@ -1,0 +1,265 @@
+.admin-loyalty-page { display: grid; min-width: 0; gap: 16px; color: #23314a; }
+.loyalty-page-heading,
+.loyalty-title-group,
+.loyalty-heading-actions,
+.loyalty-last-updated,
+.loyalty-panel-heading,
+.loyalty-row-actions,
+.loyalty-pagination,
+.loyalty-pagination > div,
+.loyalty-pagination label,
+.loyalty-policy-notice { display: flex; align-items: center; }
+.loyalty-page-heading { justify-content: space-between; gap: 20px; }
+.loyalty-title-group { min-width: 0; gap: 13px; }
+.loyalty-title-icon { display: grid; flex: none; width: 48px; height: 48px; place-items: center; border-radius: 12px; background: #e9f1ff; color: #0867d8; box-shadow: inset 0 0 0 1px #dce8fc; }
+.loyalty-title-group .eyebrow { margin: 0 0 2px; color: #7b899e; font-size: 11px; }
+.loyalty-title-group h1 { margin: 0; color: #14264a; font-size: clamp(22px, 2vw, 29px); line-height: 1.2; }
+.loyalty-title-group .muted { margin: 5px 0 0; color: #6f7e95; font-size: 12px; }
+.loyalty-heading-actions { flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.loyalty-heading-actions .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; }
+.loyalty-last-updated { justify-content: flex-end; gap: 5px; margin-top: -10px; color: #8491a4; font-size: 10px; }
+.loyalty-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.loyalty-summary-card { display: flex; align-items: center; gap: 12px; min-height: 92px; padding: 15px; border: 1px solid #e4eaf3; border-radius: 11px; background: linear-gradient(110deg, #fff, #f8fbff); box-shadow: 0 3px 12px rgb(23 53 97 / 4%); }
+.loyalty-summary-icon { display: grid; flex: none; width: 40px; height: 40px; place-items: center; border-radius: 10px; background: #edf4ff; color: #236bc1; }
+.loyalty-summary-card.green .loyalty-summary-icon { background: #e9f8ef; color: #2a9462; }
+.loyalty-summary-card.gray .loyalty-summary-icon { background: #f0f2f6; color: #708097; }
+.loyalty-summary-card > div { display: grid; gap: 3px; }
+.loyalty-summary-card small { color: #78869c; font-size: 11px; font-weight: 600; }
+.loyalty-summary-card strong { color: #14264a; font-size: 22px; line-height: 1.1; }
+.loyalty-count-skeleton { display: block; width: 40px; height: 23px; border-radius: 5px; background: linear-gradient(90deg, #f1f3f7, #e8edf4, #f1f3f7); background-size: 200% 100%; animation: loyalty-shimmer 1.3s linear infinite; }
+.loyalty-program-panel { min-width: 0; overflow: hidden; border: 1px solid #e4eaf3; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgb(23 53 97 / 4%); }
+.loyalty-panel-heading { justify-content: space-between; gap: 16px; padding: 17px 18px 14px; }
+.loyalty-panel-heading h2 { margin: 0; color: #192b4d; font-size: 16px; }
+.loyalty-panel-heading p { margin: 4px 0 0; color: #7b899c; font-size: 11px; }
+.loyalty-panel-heading > span { display: inline-flex; align-items: center; gap: 6px; color: #6f7f96; font-size: 11px; white-space: nowrap; }
+.loyalty-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 11px 16px; border-top: 1px solid #eff2f7; border-bottom: 1px solid #eff2f7; background: #fbfcfe; }
+.loyalty-search { display: flex; flex: 1 1 260px; align-items: center; gap: 8px; min-height: 37px; padding: 0 10px; border: 1px solid #dfe6f0; border-radius: 8px; background: #fff; color: #8290a4; }
+.loyalty-search input { width: 100%; min-width: 0; border: 0; outline: 0; color: #33445d; font-size: 11px; }
+.loyalty-filters select { min-height: 37px; padding: 0 10px; border: 1px solid #dfe6f0; border-radius: 8px; background: #fff; color: #52627a; font-size: 11px; }
+.loyalty-filters .button { min-height: 37px; padding: 0 14px; }
+.loyalty-clear-button { min-height: 36px; padding: 0 8px; border: 0; background: transparent; color: #356eae; font-size: 11px; font-weight: 600; }
+.loyalty-table-wrap { overflow-x: auto; }
+.loyalty-table { width: 100%; min-width: 850px; border-collapse: collapse; }
+.loyalty-table th { height: 42px; padding: 0 13px; border-bottom: 1px solid #e9edf4; background: #f8fafd; color: #6e7c91; font-size: 10px; font-weight: 700; text-align: left; white-space: nowrap; }
+.loyalty-table td { min-height: 54px; padding: 12px 13px; border-bottom: 1px solid #f0f2f6; color: #43536b; font-size: 11px; vertical-align: middle; }
+.loyalty-table tbody tr:last-child td { border-bottom: 0; }
+.loyalty-table td strong { display: block; color: #21314b; font-size: 12px; }
+.loyalty-table td small { display: block; max-width: 270px; margin-top: 4px; color: #8390a3; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.loyalty-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; background: #f0f2f5; color: #69778b; font-size: 10px; font-weight: 650; }
+.loyalty-status i { width: 7px; height: 7px; border-radius: 50%; background: #98a2b3; }
+.loyalty-status.active { background: #e9f8ef; color: #268352; }
+.loyalty-status.active i { background: #2ea66b; }
+.loyalty-row-actions { gap: 6px; }
+.loyalty-row-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 29px; padding: 0 8px; border: 1px solid #dce5f0; border-radius: 6px; background: #fff; color: #3b6594; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.loyalty-row-actions .loyalty-toggle-button { color: #8c5c37; }
+.loyalty-read-only { color: #8995a7; font-size: 10px; }
+.loyalty-empty-state { height: 135px; color: #7e8ba0 !important; text-align: center; }
+.loyalty-row-skeleton { display: block; width: 90%; height: 24px; border-radius: 6px; background: linear-gradient(90deg, #f1f3f7, #e8edf4, #f1f3f7); background-size: 200% 100%; animation: loyalty-shimmer 1.3s linear infinite; }
+@keyframes loyalty-shimmer { to { background-position: -200% 0; } }
+.loyalty-pagination { justify-content: flex-end; gap: 14px; min-height: 50px; padding: 8px 15px; border-top: 1px solid #edf0f5; color: #78869b; font-size: 10px; }
+.loyalty-pagination label { gap: 7px; margin-right: auto; }
+.loyalty-pagination select { min-height: 29px; padding: 0 7px; border: 1px solid #dfe5ee; border-radius: 6px; background: #fff; color: #58677c; }
+.loyalty-pagination > div { gap: 6px; }
+.loyalty-pagination > div button { display: grid; width: 29px; height: 29px; place-items: center; border: 1px solid #dfe5ee; border-radius: 6px; background: #fff; color: #53647b; }
+.loyalty-pagination > div strong { min-width: 20px; color: #40516a; text-align: center; }
+.loyalty-policy-notice { align-items: flex-start; gap: 9px; padding: 12px 14px; border: 1px solid #d7e7fc; border-radius: 9px; background: #f2f7ff; color: #526d90; font-size: 11px; line-height: 1.5; }
+.loyalty-policy-notice svg { flex: none; color: #2672bd; }
+.loyalty-modal-overlay { z-index: 1250; }
+.loyalty-modal { width: min(680px, calc(100vw - 28px)); max-height: min(90vh, 850px); overflow: auto; }
+.loyalty-modal .modal-head { align-items: flex-start; }
+.loyalty-modal .modal-head h2 { margin: 0; color: #19305a; font-size: 19px; }
+.loyalty-modal .modal-head p { margin: 4px 0 0; color: #7c8aa0; font-size: 11px; }
+.loyalty-modal form { display: contents; }
+.loyalty-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.loyalty-form-grid > label { display: grid; align-content: start; gap: 6px; color: #50617a; font-size: 11px; font-weight: 600; }
+.loyalty-form-grid > label > span b { color: #d04444; }
+.loyalty-form-grid input:not([type="checkbox"]),
+.loyalty-form-grid textarea { width: 100%; min-height: 39px; padding: 8px 10px; border: 1px solid #dce4ef; border-radius: 7px; color: #283952; font-size: 12px; }
+.loyalty-form-grid textarea { resize: vertical; }
+.loyalty-form-grid label small { color: #8793a5; font-size: 9px; font-weight: 400; line-height: 1.4; }
+.loyalty-form-wide { grid-column: 1 / -1; }
+.loyalty-active-toggle { display: flex !important; align-items: center; align-self: center; gap: 8px !important; min-height: 38px; }
+.loyalty-active-toggle input { width: 16px; height: 16px; accent-color: #0867d8; }
+.loyalty-form-note { margin: -4px 18px 0; padding: 9px 10px; border-radius: 6px; background: #f4f7fb; color: #728198; font-size: 10px; }
+.loyalty-modal-error { margin: 12px 18px 0; }
+.loyalty-modal .modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+@media (max-width: 850px) {
+  .loyalty-page-heading { align-items: flex-start; flex-direction: column; }
+  .loyalty-heading-actions { justify-content: flex-start; }
+  .loyalty-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .loyalty-title-icon { width: 40px; height: 40px; }
+  .loyalty-title-group .muted { font-size: 11px; }
+  .loyalty-heading-actions { width: 100%; }
+  .loyalty-heading-actions .button { flex: 1; }
+  .loyalty-last-updated { justify-content: flex-start; }
+  .loyalty-summary-grid { grid-template-columns: 1fr; }
+  .loyalty-summary-card { min-height: 78px; }
+  .loyalty-panel-heading { align-items: flex-start; flex-direction: column; padding: 13px; }
+  .loyalty-filters { padding: 10px; }
+  .loyalty-search { flex-basis: 100%; }
+  .loyalty-pagination { flex-wrap: wrap; gap: 8px; }
+  .loyalty-pagination label { width: 100%; }
+  .loyalty-form-grid { grid-template-columns: 1fr; }
+  .loyalty-form-wide { grid-column: auto; }
+}
+.loyalty-view-tabs { display: flex; gap: 5px; border-bottom: 1px solid #e4eaf3; }
+.loyalty-view-tabs button { min-height: 38px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #748197; font-size: 11px; font-weight: 700; cursor: pointer; }
+.loyalty-view-tabs button[aria-current="page"] { border-bottom-color: #1769ca; color: #1769ca; }
+.loyalty-view-tabs button:focus-visible,.loyalty-row-actions button:focus-visible { outline: 2px solid #1769ca; outline-offset: 2px; }
+.loyalty-row-actions .loyalty-adjust-button { border-color: #1769ca; background: #1769ca; color: #fff; }
+.loyalty-customer-error { margin: 12px 16px; }
+.loyalty-customer-error button { margin-left: 10px; border: 0; background: transparent; color: inherit; font-weight: 700; }
+.loyalty-points-modal { width: min(620px, calc(100vw - 28px)); }
+.loyalty-points-modal .loyalty-form-grid select { width: 100%; min-height: 39px; padding: 8px 10px; border: 1px solid #dce4ef; border-radius: 7px; background: #fff; color: #283952; font-size: 12px; }
+.loyalty-history-modal { width: min(900px, calc(100vw - 28px)); }
+.loyalty-history-table-wrap { max-height: 58vh; overflow: auto; }
+.loyalty-history-table-wrap .loyalty-table { min-width: 680px; }
+.loyalty-points-increase { color: #25845c !important; }
+.loyalty-points-decrease { color: #c04e59 !important; }
+.loyalty-history-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 10px 16px; color: #78869b; font-size: 10px; }
+.loyalty-history-pagination>div { display: flex; align-items: center; gap: 6px; }
+.loyalty-history-pagination button { display: grid; width: 29px; height: 29px; place-items: center; border: 1px solid #dfe5ee; border-radius: 6px; background: #fff; color: #53647b; }
+.loyalty-history-pagination button:disabled { opacity: .5; cursor: not-allowed; }
+.loyalty-history-pagination strong { min-width: 20px; color: #40516a; text-align: center; }
+html[data-theme="dark"] .loyalty-view-tabs { border-color: #29364b; }
+html[data-theme="dark"] .loyalty-view-tabs button { color: #a3b0c5; }
+html[data-theme="dark"] .loyalty-view-tabs button[aria-current="page"] { border-color: #9ac8f3; color: #9ac8f3; }
+html[data-theme="dark"] .loyalty-points-modal .loyalty-form-grid select { border-color: #34445c; background: #0b1220; color: #e7edf7; }
+html[data-theme="dark"] .loyalty-history-pagination button { border-color: #34445c; background: #17263b; color: #d4deeb; }
+@media (max-width: 600px) { .loyalty-view-tabs button { flex: 1; padding: 0 8px; } .loyalty-history-pagination { justify-content: space-between; } }
+
+.admin-loyalty-page { gap: 18px; padding-bottom: 48px; }
+.loyalty-title-icon { border-radius: 14px; background: #f0eaff; color: #6936cf; box-shadow: inset 0 0 0 1px #e4d8ff; }
+.loyalty-title-group h1 { color: #19264b; letter-spacing: -.025em; }
+.loyalty-heading-actions { align-items: center; }
+.loyalty-heading-actions .button:not(.secondary) { border-color: #5836dc; background: #5836dc; box-shadow: 0 3px 8px rgb(88 54 220 / 18%); }
+.loyalty-heading-actions .button:not(.secondary):hover { background: #4729c7; }
+.loyalty-last-updated { margin: 0 5px 0 0; color: #697792; font-size: 10px; white-space: nowrap; }
+.loyalty-summary-card { min-height: 96px; border-color: #e6e9f4; border-radius: 14px; background: linear-gradient(125deg, #fff, #f8f7ff); box-shadow: 0 5px 16px rgb(34 45 93 / 5%); }
+.loyalty-summary-icon { width: 43px; height: 43px; border-radius: 50%; background: #eee8ff; color: #6435cc; }
+.loyalty-summary-card.green .loyalty-summary-icon { background: #e7f8ef; color: #26885e; }
+.loyalty-summary-card.gray .loyalty-summary-icon { background: #f0f1f6; color: #69758e; }
+.loyalty-summary-card strong { color: #1c2a4e; }
+.loyalty-view-tabs {
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid #e8e7f2;
+  border-radius: 13px;
+  background: #f7f6fb;
+}
+.loyalty-view-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #68748e;
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.loyalty-view-tabs button[aria-current="page"] {
+  border-color: #603bd1;
+  border-radius: 9px;
+  background: #603bd1;
+  color: #fff;
+  box-shadow: 0 3px 9px rgb(96 59 209 / 20%);
+}
+.loyalty-view-tabs button:focus-visible,
+.loyalty-row-actions button:focus-visible,
+.loyalty-pagination button:focus-visible,
+.loyalty-history-pagination button:focus-visible {
+  outline: 2px solid #7d62df;
+  outline-offset: 2px;
+}
+.loyalty-program-panel { border-color: #e4e6f0; border-radius: 14px; box-shadow: 0 6px 20px rgb(27 43 84 / 5%); }
+.loyalty-panel-heading { padding: 18px 20px 15px; }
+.loyalty-panel-heading h2 { color: #1b2a4d; }
+.loyalty-filters { background: #faf9fd; }
+.loyalty-search,
+.loyalty-filters select,
+.loyalty-pagination select { border-radius: 10px; }
+.loyalty-search:focus-within,
+.loyalty-filters select:focus-visible,
+.loyalty-pagination select:focus-visible {
+  border-color: #8062dc;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgb(96 59 209 / 12%);
+}
+.loyalty-table th { background: #f7f6fb; }
+.loyalty-table tbody tr:hover { background: #fbfaff; }
+.loyalty-row-actions .loyalty-edit-button,
+.loyalty-row-actions .loyalty-adjust-button { border-color: #603bd1; background: #603bd1; color: #fff; }
+.loyalty-row-actions .loyalty-toggle-button { border-color: #e6defb; background: #f7f3ff; color: #6642bc; }
+.loyalty-row-actions button { min-height: 32px; border-radius: 8px; }
+.loyalty-policy-notice { border-color: #ded8f8; border-radius: 12px; background: #f7f4ff; color: #596584; }
+.loyalty-policy-notice svg { color: #673bc8; }
+.loyalty-modal,
+.loyalty-points-modal { border-radius: 16px; }
+.loyalty-modal .modal-head h2 { color: #1b2a4d; }
+.loyalty-form-grid input:not([type="checkbox"]),
+.loyalty-form-grid textarea,
+.loyalty-form-grid select { border-radius: 10px; }
+.loyalty-form-grid input:not([type="checkbox"]):focus,
+.loyalty-form-grid textarea:focus,
+.loyalty-form-grid select:focus {
+  border-color: #8062dc;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgb(96 59 209 / 12%);
+}
+
+@media (max-width: 850px) {
+  .loyalty-heading-actions { width: 100%; justify-content: flex-start; }
+  .loyalty-last-updated { margin-right: auto; }
+}
+@media (max-width: 600px) {
+  .loyalty-view-tabs { width: 100%; }
+  .loyalty-view-tabs button { min-width: 0; }
+  .loyalty-heading-actions { gap: 7px; }
+  .loyalty-last-updated { width: 100%; }
+  .loyalty-panel-heading { padding: 14px; }
+  .loyalty-summary-card { border-radius: 12px; }
+}
+
+html[data-theme="dark"] .admin-loyalty-page { color: #dce5f2; }
+html[data-theme="dark"] .loyalty-title-group h1,
+html[data-theme="dark"] .loyalty-panel-heading h2,
+html[data-theme="dark"] .loyalty-summary-card strong { color: #e5edf8; }
+html[data-theme="dark"] .loyalty-title-icon { border-color: #493679; background: #30254c; color: #c9b8ff; }
+html[data-theme="dark"] .loyalty-summary-card,
+html[data-theme="dark"] .loyalty-program-panel { border-color: #29364b; background: #17263b; box-shadow: 0 5px 16px rgb(0 0 0 / 12%); }
+html[data-theme="dark"] .loyalty-summary-card small,
+html[data-theme="dark"] .loyalty-panel-heading p,
+html[data-theme="dark"] .loyalty-last-updated { color: #aab8cb; }
+html[data-theme="dark"] .loyalty-view-tabs { border-color: #34425a; background: #101b2e; }
+html[data-theme="dark"] .loyalty-view-tabs button { color: #aab8cb; }
+html[data-theme="dark"] .loyalty-view-tabs button[aria-current="page"] { border-color: #795ce0; background: #603bd1; color: #fff; }
+html[data-theme="dark"] .loyalty-filters,
+html[data-theme="dark"] .loyalty-table th { border-color: #29364b; background: #1b2b42; }
+html[data-theme="dark"] .loyalty-search,
+html[data-theme="dark"] .loyalty-search input,
+html[data-theme="dark"] .loyalty-filters select,
+html[data-theme="dark"] .loyalty-pagination select { border-color: #34445c; background: #0f1b2d; color: #dce5f2; }
+html[data-theme="dark"] .loyalty-table th,
+html[data-theme="dark"] .loyalty-table td,
+html[data-theme="dark"] .loyalty-table td strong { color: #c5d0df; }
+html[data-theme="dark"] .loyalty-table td,
+html[data-theme="dark"] .loyalty-table th,
+html[data-theme="dark"] .loyalty-pagination { border-color: #29364b; }
+html[data-theme="dark"] .loyalty-table tbody tr:hover { background: #1c2d45; }
+html[data-theme="dark"] .loyalty-row-actions .loyalty-toggle-button { border-color: #493679; background: #30254c; color: #d4c7ff; }
+html[data-theme="dark"] .loyalty-policy-notice { border-color: #3b315a; background: #211b36; color: #c0c9da; }
+html[data-theme="dark"] .loyalty-policy-notice svg { color: #c9b8ff; }
+html[data-theme="dark"] .loyalty-modal .modal-head h2,
+html[data-theme="dark"] .loyalty-modal .modal-head p { color: #dce5f2; }
+html[data-theme="dark"] .loyalty-form-grid input:not([type="checkbox"]),
+html[data-theme="dark"] .loyalty-form-grid textarea,
+html[data-theme="dark"] .loyalty-form-grid select { border-color: #34445c; background: #0f1b2d; color: #e7edf7; }

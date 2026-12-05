@@ -23,6 +23,12 @@ let sessionInvalidationDispatched = false;
 apiClient.interceptors.request.use((config) => {
   config.withCredentials = true;
   config.headers = { ...config.headers, 'Accept-Language': getLanguage() };
+  try {
+    const authToken = globalThis.sessionStorage?.getItem('eventhub_auth_token');
+    if (authToken) config.headers.Authorization = `Bearer ${authToken}`;
+  } catch {
+    // Ignore unavailable session storage (for example in private browsing).
+  }
   return config;
 });
 

@@ -4,6 +4,9 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
+import { setLanguage } from '../src/language.js';
+
+setLanguage('en');
 
 const vendorItem = {
   key: 'vendors',

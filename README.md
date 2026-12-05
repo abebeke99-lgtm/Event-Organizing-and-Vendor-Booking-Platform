@@ -269,6 +269,8 @@ The platform includes the requested features for:
 3. Run `npm run dev` from the repository root to start the backend API and then the frontend at `http://127.0.0.1:5173`. The frontend waits for the API health check before Vite starts; starting only the frontend workspace requires the backend to already be healthy.
 4. Apply only reviewed migrations to the intended Neon database with `npm run migrate`; startup does not reset or seed the database.
 
+The ignored `backend/.env.neon-test` file is created with deliberately nonfunctional placeholders. Replace both values locally with the pooled and direct connection strings for a dedicated Neon test branch, targeting the `eventhub` database and using `sslmode=require`. The ignored `backend/.env` file contains local backend defaults and documents the production branch identity required by the isolation guard. Set the actual production host identity there (or in the backend process environment); the guard parses it for comparison and the test loader overwrites the database URLs with the test values before connecting. The guard fails closed if production identity is unavailable. Never put production credentials in the test file. The frontend development API URL is set in ignored `frontend/.env.development`. Once the separate test branch and production identity are configured, verify connectivity with `npm run db:check:neon-test --workspace backend` and apply only the guarded migration allowlist with `npm run migrate:neon-test --workspace backend -- --target=isolated-neon-eventhub --authorize-allowlisted-migrations`. These commands reject production mode and verify the target database before changing schema.
+
 ### Open the isolated Neon PostgreSQL database in VS Code
 
 The workspace recommends SQLTools and its PostgreSQL driver. Install the recommended extensions when VS Code prompts, or install **SQLTools** and **SQLTools PostgreSQL/Cockroach Driver** from Extensions.
@@ -278,7 +280,8 @@ To connect to the isolated Neon test database:
 1. Open `backend/.env.neon-test` locally. This ignored file contains the pooled `DATABASE_URL` and direct `DIRECT_URL`; never commit it or share its contents.
 2. In VS Code, open the SQLTools sidebar and choose **Add New Connection** → **PostgreSQL**.
 3. Use the pooled URL from `DATABASE_URL` for browsing and queries. Keep `DIRECT_URL` for the migration tooling. Enter the URL directly in the connection form; if the extension instead asks for separate fields, copy the host, database, and username locally from that URL and enter the password only when prompted.
-4. Keep TLS certificate verification enabled. Do not put database credentials in source files, `.vscode/settings.json`, screenshots, or chat. Do not run schema-changing SQL against production.
+4. Root-level database diagnostic scripts use this isolated configuration and refuse access when its Neon branch matches the configured production branch.
+5. Keep TLS certificate verification enabled. Do not put database credentials in source files, `.vscode/settings.json`, screenshots, or chat. Do not run schema-changing SQL against production.
 
 This connection is for the isolated Neon test database only. The backend runtime requires Neon PostgreSQL; do not connect production tooling to the isolated test database.
 
@@ -320,7 +323,7 @@ If configuration is incomplete, startup reports only missing or invalid variable
 
 ### Account email verification, live notifications, and file storage
 
-Apply migrations with `npm run migrate --prefix backend`; this includes migrations `033_account_email_verification.sql`, `034_r2_file_metadata.sql`, and `035_notification_socket_delivery.sql`. Existing active users are retained as verified. Password sign-in and authenticated sessions require verified email for Admin, Customer, and Provider accounts. New public Customer registrations also require verification before a session is created; the six-digit OTP is sent through the configured SMTP account and is rate-limited, expires, and has bounded verification attempts.
+Apply migrations with `npm run migrate --prefix backend`; this includes migrations `033_account_email_verification.sql`, `034_r2_file_metadata.sql`, `035_notification_socket_delivery.sql`, and `055_account_verification_link_tokens.sql`. Migration 055 supports verification links for public and legacy account flows. Admin-created accounts are active and marked verified by the authorized administrator; this workflow creates no OTP or verification link and requires no SMTP configuration. Public Customer registrations continue to require email verification before a session is created; the six-digit OTP is sent through the configured SMTP account and is rate-limited, expires, and has bounded verification attempts.
 
 The backend sends notification IDs to the authenticated user's Socket.IO room. PostgreSQL notification rows remain authoritative, and its `LISTEN/NOTIFY` trigger provides cross-process delivery. Connections use the existing HttpOnly session cookies; event rooms are joined only after database ownership or booking authorization.
 

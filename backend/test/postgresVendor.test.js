@@ -18,10 +18,58 @@ const roleTokens = new Map([
 
 function createDatabase() {
   const statements = [];
+  const notifications = [
+    {
+      id: 11,
+      user_id: 44,
+      title: 'Booking updated',
+      message: 'A booking changed.',
+      notification_type: 'booking',
+      related_entity_type: 'booking',
+      related_entity_id: '81',
+      status: 'sent',
+      created_at: new Date('2026-01-02T00:00:00Z'),
+    },
+    {
+      id: 12,
+      user_id: 45,
+      title: 'Private notification',
+      message: 'Not for this provider.',
+      notification_type: 'booking',
+      related_entity_type: 'booking',
+      related_entity_id: '82',
+      status: 'sent',
+      created_at: new Date('2026-01-03T00:00:00Z'),
+    },
+  ];
+  let vendorProfileExists = true;
+  let notificationQueryFailure = null;
   return {
     statements,
     async query(sql, values = []) {
       statements.push({ sql, values });
+      if (sql.includes('FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50')) {
+        if (notificationQueryFailure) throw notificationQueryFailure;
+        return { rows: notifications.filter((notification) => notification.user_id === Number(values[0])) };
+      }
+      if (sql.startsWith("UPDATE notifications SET status = 'read'")) {
+        const notification = notifications.find((item) =>
+          item.id === Number(values[0]) && item.user_id === Number(values[1]) && item.status !== 'read');
+        if (notification) notification.status = 'read';
+        return { rows: notification ? [{ id: notification.id }] : [], rowCount: notification ? 1 : 0 };
+      }
+      if (sql.startsWith('SELECT id FROM notifications WHERE id = $1 AND user_id = $2')) {
+        const notification = notifications.find((item) =>
+          item.id === Number(values[0]) && item.user_id === Number(values[1]));
+        return { rows: notification ? [{ id: notification.id }] : [], rowCount: notification ? 1 : 0 };
+      }
+      if (sql.startsWith('INSERT INTO notification_history')) return { rows: [], rowCount: 1 };
+      if (sql.includes('WITH changed AS (') && sql.includes('UPDATE notifications SET status')) {
+        const unread = notifications.filter((item) =>
+          item.user_id === Number(values[0]) && item.status !== 'read');
+        unread.forEach((item) => { item.status = 'read'; });
+        return { rows: [{ changed: unread.length }], rowCount: 1 };
+      }
       if (sql.includes('FROM user_sessions s')) {
         const identity = roleTokens.get(values[0]);
         if (!identity || identity.role === 'admin') return { rows: [] };
@@ -38,7 +86,7 @@ function createDatabase() {
         }] };
       }
       if (sql.includes('FROM vendor_profiles vp') && sql.includes('WHERE vp.user_id = $1')) {
-        return { rows: [{
+        return { rows: vendorProfileExists ? [{
           id: 10,
           user_id: 44,
           business_name: 'Postgres Test Vendor',
@@ -60,7 +108,7 @@ function createDatabase() {
           email: 'pg-vendor@example.test',
           phone: null,
           status: 'active',
-        }] };
+        }] : [] };
       }
       if (sql.includes('FROM vendor_profiles WHERE user_id = $1')) {
         return { rows: [{ id: 10 }] };
@@ -89,6 +137,18 @@ function createDatabase() {
     },
     async inTransaction(work) {
       return work(this);
+    },
+    setVendorProfileExists(value) {
+      vendorProfileExists = value;
+    },
+    setNotificationQueryFailure(error) {
+      notificationQueryFailure = error;
+    },
+    setNotifications(rows) {
+      notifications.splice(0, notifications.length, ...rows);
+    },
+    getNotifications() {
+      return notifications;
     },
   };
 }
@@ -183,11 +243,11 @@ test('PostgreSQL vendor dashboard exposes every frontend data endpoint and profi
 
 test('PostgreSQL vendor dashboard denies unauthenticated and non-vendor roles', async () => {
   await withServer(async (baseUrl) => {
-    const unauthenticated = await fetch(`${baseUrl}/api/vendor/overview`);
+    const unauthenticated = await fetch(`${baseUrl}/api/vendor/notifications`);
     assert.equal(unauthenticated.status, 401);
 
     for (const token of ['postgres-customer-session', 'postgres-organizer-session']) {
-      const response = await fetch(`${baseUrl}/api/vendor/overview`, {
+      const response = await fetch(`${baseUrl}/api/vendor/notifications`, {
         headers: { Cookie: `platform_session=${token}` },
       });
       assert.equal(response.status, 403);
@@ -197,6 +257,62 @@ test('PostgreSQL vendor dashboard denies unauthenticated and non-vendor roles', 
       headers: { Cookie: 'platform_session=postgres-admin-session' },
     });
     assert.equal(administrator.status, 401);
+  });
+});
+
+test('provider notifications are account-scoped and available without a vendor profile', async () => {
+  await withServer(async (baseUrl, database) => {
+    database.setVendorProfileExists(false);
+    const headers = { Cookie: `platform_session=${vendorToken}` };
+
+    const response = await fetch(`${baseUrl}/api/vendor/notifications`, { headers });
+    assert.equal(response.status, 200, await response.clone().text());
+    const body = await response.json();
+    assert.deepEqual(body.data.map(({ id }) => id), [11]);
+    assert.equal(body.data[0].read, false);
+    assert.equal(body.data[0].createdAt, '2026-01-02T00:00:00.000Z');
+
+    const otherOwnerRead = await fetch(`${baseUrl}/api/vendor/notifications/12/read`, {
+      method: 'POST',
+      headers,
+    });
+    assert.equal(otherOwnerRead.status, 404);
+    assert.equal(database.getNotifications().find(({ id }) => id === 12).status, 'sent');
+
+    const markedRead = await fetch(`${baseUrl}/api/vendor/notifications/11/read`, {
+      method: 'POST',
+      headers,
+    });
+    assert.equal(markedRead.status, 200);
+    assert.equal(database.getNotifications().find(({ id }) => id === 11).status, 'read');
+
+    database.setNotifications([{
+      id: 13,
+      user_id: 44,
+      title: 'Unread',
+      message: 'Read all.',
+      notification_type: 'system',
+      related_entity_type: null,
+      related_entity_id: null,
+      status: 'queued',
+      created_at: new Date('2026-01-04T00:00:00Z'),
+    }]);
+    const markedAllRead = await fetch(`${baseUrl}/api/vendor/notifications/read-all`, {
+      method: 'POST',
+      headers,
+    });
+    assert.equal(markedAllRead.status, 200);
+    assert.equal((await markedAllRead.json()).data.changed, 1);
+
+    database.setNotifications([]);
+    const empty = await fetch(`${baseUrl}/api/vendor/notifications`, { headers });
+    assert.equal(empty.status, 200);
+    assert.deepEqual((await empty.json()).data, []);
+
+    database.setNotificationQueryFailure(new Error('notification database failure'));
+    const failed = await fetch(`${baseUrl}/api/vendor/notifications`, { headers });
+    assert.equal(failed.status, 500);
+    assert.deepEqual(await failed.json(), { message: 'The request could not be completed.' });
   });
 });
 

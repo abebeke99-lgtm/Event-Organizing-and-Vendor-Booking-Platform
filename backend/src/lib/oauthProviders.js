@@ -30,18 +30,24 @@ function configuredUrl(value, { production, callback = false } = {}) {
   }
 }
 
-function configuredCallback(environment, provider) {
+function configuredCallback(environment, provider, callbackPath) {
   const callbackUrl = configuredUrl(environment[`${provider.toUpperCase()}_CALLBACK_URL`], {
     production: environment.NODE_ENV === 'production',
     callback: true,
   });
-  return callbackUrl?.pathname === `/api/platform/oauth/${provider}/callback`
-    ? callbackUrl
-    : null;
+  if (!callbackUrl) return null;
+  const expectedPath = typeof callbackPath === 'function'
+    ? callbackPath(provider)
+    : callbackPath;
+  const allowedPaths = expectedPath
+    ? [expectedPath]
+    : [`/api/platform/oauth/${provider}/callback`, `/api/auth/${provider}/callback`];
+  return allowedPaths.includes(callbackUrl.pathname) ? callbackUrl : null;
 }
 
 function configuredFrontendUrl(environment) {
   const candidates = [
+    environment.CLIENT_URL,
     environment.FRONTEND_URL,
     ...(typeof environment.WEB_ORIGIN === 'string' ? environment.WEB_ORIGIN.split(',') : []),
   ];
@@ -50,9 +56,9 @@ function configuredFrontendUrl(environment) {
     .find(Boolean) || null;
 }
 
-function readProviderConfig(provider, environment = process.env) {
+function readProviderConfig(provider, environment = process.env, callbackPath) {
   if (provider === 'google') {
-    const callbackUrl = configuredCallback(environment, provider);
+    const callbackUrl = configuredCallback(environment, provider, callbackPath);
     if (!environment.GOOGLE_CLIENT_ID?.trim()
       || !environment.GOOGLE_CLIENT_SECRET?.trim()
       || !callbackUrl) return null;
@@ -64,7 +70,7 @@ function readProviderConfig(provider, environment = process.env) {
   }
 
   if (provider === 'microsoft') {
-    const callbackUrl = configuredCallback(environment, provider);
+    const callbackUrl = configuredCallback(environment, provider, callbackPath);
     const tenantId = environment.MICROSOFT_TENANT_ID?.trim().toLowerCase();
     if (!environment.MICROSOFT_CLIENT_ID?.trim()
       || !environment.MICROSOFT_CLIENT_SECRET?.trim()
@@ -109,7 +115,7 @@ async function postForm(fetchImpl, endpoint, values) {
   return requireResponse(response);
 }
 
-function identity({ provider, subject, email, emailVerified, name }) {
+function identity({ provider, subject, email, emailVerified, name, picture }) {
   if (typeof subject !== 'string' || !subject.trim() || subject.length > 255) {
     throw new OAuthProviderError('invalid_identity');
   }
@@ -119,12 +125,16 @@ function identity({ provider, subject, email, emailVerified, name }) {
   if (normalizedEmail && (normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail))) {
     throw new OAuthProviderError('invalid_identity');
   }
+  const avatarUrl = typeof picture === 'string' && /^https?:\/\//i.test(picture.trim())
+    ? picture.trim().slice(0, 2048)
+    : null;
   return {
     provider,
     subject: subject.trim(),
     email: normalizedEmail,
     emailVerified: emailVerified === true,
     name: typeof name === 'string' ? name.trim().slice(0, 160) : '',
+    avatarUrl,
   };
 }
 
@@ -132,10 +142,11 @@ export function createOAuthProviderService({
   environment = process.env,
   fetchImpl = globalThis.fetch,
   verifyJwt = jwtVerify,
+  callbackPath,
 } = {}) {
   function getProviderStatuses() {
     return ['google', 'microsoft'].map((id) => {
-      const configured = Boolean(readProviderConfig(id, environment) && configuredFrontendUrl(environment));
+      const configured = Boolean(readProviderConfig(id, environment, callbackPath) && configuredFrontendUrl(environment));
       return { id, configured, status: configured ? 'configured' : 'not_configured' };
     });
   }
@@ -155,7 +166,7 @@ export function createOAuthProviderService({
   }
 
   function createAuthorizationUrl(provider, { state, nonce, codeChallenge }) {
-    const config = readProviderConfig(provider, environment);
+    const config = readProviderConfig(provider, environment, callbackPath);
     if (!config) throw new OAuthProviderError('provider_not_configured');
 
     let url;
@@ -172,7 +183,7 @@ export function createOAuthProviderService({
         code_challenge_method: 'S256',
       }).toString();
     } else {
-      const config = readProviderConfig(provider, environment);
+      const config = readProviderConfig(provider, environment, callbackPath);
       if (!config) throw new OAuthProviderError('provider_unavailable');
       url = new URL(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/authorize`);
       url.search = new URLSearchParams({
@@ -195,7 +206,7 @@ export function createOAuthProviderService({
     codeVerifier,
     nonce,
   }) {
-    const config = readProviderConfig(provider, environment);
+    const config = readProviderConfig(provider, environment, callbackPath);
     if (!config) throw new OAuthProviderError('provider_unavailable');
 
     if (provider === 'google') {
@@ -226,6 +237,7 @@ export function createOAuthProviderService({
         email: payload.email,
         emailVerified: payload.email_verified === true,
         name: payload.name,
+        picture: payload.picture,
       });
     }
 
@@ -267,6 +279,7 @@ export function createOAuthProviderService({
         email: verifiedEmail ? payload.email : null,
         emailVerified: verifiedEmail,
         name: payload.name,
+        picture: payload.picture,
       });
     }
     throw new OAuthProviderError('provider_unavailable');

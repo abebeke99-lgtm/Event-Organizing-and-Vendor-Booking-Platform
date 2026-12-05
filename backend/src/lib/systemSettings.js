@@ -38,7 +38,9 @@ export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
   platform_name: 'EventHub',
   platform_description: 'Event organizing and vendor booking platform.',
   branding_logo_url: '',
-  platform_locale: 'en',
+  branding_favicon_url: '',
+  platform_locale: 'am',
+  platform_date_format: 'yyyy-MM-dd',
   support_email: 'bekelea906@gmail.com',
   support_phone: '+251986481821',
   support_address: '',
@@ -53,6 +55,15 @@ export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
   platform_status: 'open',
   maintenance_mode: false,
   maintenance_message: 'We are performing scheduled maintenance. Please check back soon.',
+  admin_session_timeout_minutes: 480,
+  security_password_min_length: 8,
+  security_password_max_length: 72,
+  security_require_uppercase: true,
+  security_require_lowercase: true,
+  security_require_number: true,
+  security_require_special: true,
+  security_max_failed_login_attempts: 5,
+  security_lockout_duration_minutes: 15,
   platform_currency: 'ETB',
   report_timezone: 'Africa/Addis_Ababa',
   booking_cancellation_cutoff_hours: 24,
@@ -68,9 +79,9 @@ export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
   refund_request_window_days: 30,
 });
 
-const optionalHttpsUrlSchema = z.union([
+const optionalAssetUrlSchema = z.union([
   z.literal(''),
-  z.string().trim().url().max(500).refine((value) => /^https:\/\//i.test(value), 'Use an HTTPS logo URL.'),
+  z.string().trim().url().max(500).refine((value) => /^https:\/\//i.test(value), 'Use an HTTPS asset URL.'),
 ]);
 const officeDirectionsUrlSchema = z.union([
   z.literal(''),
@@ -88,8 +99,10 @@ const integerSetting = (maximum) => z.coerce.number().int().min(0).max(maximum);
 export const SYSTEM_SETTING_SCHEMAS = Object.freeze({
   platform_name: sanitizedString(z.string().min(1).max(100)),
   platform_description: sanitizedString(z.string().max(500)),
-  branding_logo_url: sanitizedString(optionalHttpsUrlSchema),
+  branding_logo_url: sanitizedString(optionalAssetUrlSchema),
+  branding_favicon_url: sanitizedString(optionalAssetUrlSchema),
   platform_locale: sanitizedString(z.enum(['en', 'am'])),
+  platform_date_format: sanitizedString(z.enum(['yyyy-MM-dd', 'dd/MM/yyyy', 'MM/dd/yyyy'])),
   support_email: sanitizedString(z.union([z.literal(''), z.string().email().max(254)])),
   support_phone: sanitizedString(z.string().max(40).regex(/^[+\d().\-\s]*$/, 'Enter a valid phone number.')),
   support_address: sanitizedString(z.string().max(255)),
@@ -104,6 +117,15 @@ export const SYSTEM_SETTING_SCHEMAS = Object.freeze({
   platform_status: sanitizedString(z.enum(['open', 'locked', 'maintenance'])),
   maintenance_mode: z.boolean(),
   maintenance_message: sanitizedString(z.string().min(1).max(1000)),
+  admin_session_timeout_minutes: z.coerce.number().int().min(5).max(10080),
+  security_password_min_length: z.coerce.number().int().min(8).max(72),
+  security_password_max_length: z.coerce.number().int().min(8).max(72),
+  security_require_uppercase: z.boolean(),
+  security_require_lowercase: z.boolean(),
+  security_require_number: z.boolean(),
+  security_require_special: z.boolean(),
+  security_max_failed_login_attempts: z.coerce.number().int().min(1).max(20),
+  security_lockout_duration_minutes: z.coerce.number().int().min(1).max(1440),
   platform_currency: sanitizedString(z.string().regex(/^[A-Z]{3}$/, 'Use a three-letter ISO currency code.')),
   report_timezone: sanitizedString(z.string().min(1).max(64).refine((value) => {
     try {
@@ -129,6 +151,15 @@ export const SYSTEM_SETTING_SCHEMAS = Object.freeze({
 export const systemSettingsPatchSchema = z.object(
   Object.fromEntries(Object.entries(SYSTEM_SETTING_SCHEMAS).map(([key, schema]) => [key, schema.optional()])),
 ).strict().superRefine((settings, context) => {
+  if (settings.security_password_min_length !== undefined
+    && settings.security_password_max_length !== undefined
+    && settings.security_password_min_length > settings.security_password_max_length) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['security_password_min_length'],
+      message: 'Password minimum length cannot exceed its maximum length.',
+    });
+  }
   if (!Object.keys(settings).length) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
@@ -168,6 +199,10 @@ export function parseStoredSystemSetting(key, value) {
     'notify_admin_user_registrations',
     'notify_admin_vendor_applications',
     'notify_admin_complaints',
+    'security_require_uppercase',
+    'security_require_lowercase',
+    'security_require_number',
+    'security_require_special',
   ].includes(key)) {
     if ([true, 1, 'true', '1'].includes(value)) candidate = true;
     else if ([false, 0, 'false', '0'].includes(value)) candidate = false;
@@ -192,6 +227,27 @@ export function mergeSystemSettings(rows = []) {
     throw new Error('Stored office latitude and longitude must both be configured or both be empty.');
   }
   return settings;
+}
+
+export function validateSystemPassword(password, settings = DEFAULT_SYSTEM_SETTINGS) {
+  if (typeof password !== 'string') return 'Password is required.';
+  const length = Array.from(password).length;
+  if (length < settings.security_password_min_length) {
+    return `Password must contain at least ${settings.security_password_min_length} characters.`;
+  }
+  if (length > settings.security_password_max_length || Buffer.byteLength(password, 'utf8') > 72) {
+    return `Password must contain no more than ${settings.security_password_max_length} characters and use at most 72 UTF-8 bytes.`;
+  }
+  const requiredChecks = [
+    [settings.security_require_uppercase, /[A-Z]/, 'an uppercase letter'],
+    [settings.security_require_lowercase, /[a-z]/, 'a lowercase letter'],
+    [settings.security_require_number, /\d/, 'a number'],
+    [settings.security_require_special, /[^A-Za-z0-9]/, 'a special character'],
+  ];
+  const missing = requiredChecks.filter(([required, pattern]) => required && !pattern.test(password));
+  return missing.length
+    ? `Password must include ${missing.map(([, , label]) => label).join(', ')}.`
+    : '';
 }
 
 export async function loadSystemSettings(database, keys = Object.keys(SYSTEM_SETTING_SCHEMAS)) {

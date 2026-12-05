@@ -118,16 +118,14 @@ export default function AdminAuditLogs() {
   return (
     <section className="page admin-audit-logs">
       <div className="page-heading admin-audit-heading">
-        <div>
-          <h1>Audit Logs</h1>
-          <p>Read-only history of administrative and security-sensitive changes.</p>
-        </div>
         {options.canExport && (
           <button className="button" type="button" disabled={exporting || loading} onClick={exportLogs}>
             <Download size={16}/> {exporting ? 'Preparing export…' : 'Export filtered records'}
           </button>
         )}
       </div>
+
+      <p className="muted">Read-only history of administrative and security-sensitive changes.</p>
 
       <div className="admin-audit-notice">
         <ShieldAlert size={18}/>

@@ -1980,8 +1980,11 @@ function createPostgresCustomerRouter({ database }) {
         'UPDATE bookings SET scheduled_date = $1, moderation_reason = $2 WHERE id = $3',
         [scheduledDate, parsed.data.reason, booking.id],
       );
+      const previousDateDay = previousDate instanceof Date
+        ? previousDate.toISOString().slice(0, 10)
+        : String(previousDate).slice(0, 10);
       if (booking.status === 'accepted'
-        && new Date(previousDate).toISOString().slice(0, 10) !== localDate.toISOString().slice(0, 10)) {
+        && previousDateDay !== parsed.data.scheduledDate.slice(0, 10)) {
         await releaseBookingDate(tx, {
           vendorId: booking.vendor_id, bookingId: booking.id, scheduledDate: previousDate,
         });

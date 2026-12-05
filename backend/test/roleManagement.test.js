@@ -175,6 +175,7 @@ test('role directory uses database records, search, status filters, and assigned
   assert.equal(body.pagination.total, 4);
   assert.equal(body.data.find((role) => role.name === 'Customer').is_assignable, true);
   assert.equal(body.data.find((role) => role.name === 'Customer').user_count, 2);
+  assert.equal(body.data.find((role) => role.name === 'Customer').permission_count, 2);
   assert.equal(body.data.find((role) => role.name === 'Admin').is_assignable, false);
   const query = database.statements.find(({ sql }) => sql.includes('COUNT(DISTINCT ur.user_id) AS user_count'));
   assert.match(query.sql, /r\.name LIKE \?/);
@@ -240,6 +241,13 @@ test('administrator role permissions are immutable and permission updates are au
     body: JSON.stringify({ permission_keys: [] }),
   });
   assert.equal(protectedResponse.status, 409);
+
+  const protectedGenericUpdate = await adminRequest('/api/admin/roles/1', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ permission_keys: [] }),
+  });
+  assert.equal(protectedGenericUpdate.status, 409);
 
   const update = await adminRequest('/api/admin/roles/3/permissions', {
     method: 'PATCH',

@@ -1,6 +1,8 @@
 import { Pool } from 'pg';
+import postgresConnection from './scripts/database/localPostgresConnection.cjs';
+const { getDatabaseConnectionString } = postgresConnection;
 const pool = new Pool({
-  connectionString: 'postgresql://neondb_owner:npg_WTUjZlB5D7AX@ep-delicate-wave-be0gphys-pooler.c-9.us-east-2.aws.neon.tech/eventhub?sslmode=verify-full'
+  connectionString: getDatabaseConnectionString()
 });
 
 pool.on('error', (err) => console.error('Pool error:', err));

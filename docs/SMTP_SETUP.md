@@ -2,6 +2,8 @@
 
 EventHub sends registration, account-verification codes and single-use verification links, and password-recovery codes through the backend SMTP transport. Verification links expire with the configured OTP lifetime and are invalidated after use or resend. Password sign-in and authenticated sessions for Admin, Customer, and Provider accounts require a verified email. Public registration intentionally remains unavailable until email verification is configured; do not disable that requirement.
 
+Administrators with the `users.create` permission create active accounts directly. That workflow does not generate verification OTPs or links and does not require SMTP or OTP environment variables. Admin-created accounts are marked verified as an explicit administrator action; SMTP remains needed for public registration verification, password recovery, and supported legacy resend flows.
+
 ## Recommended provider: Resend
 
 The backend uses standard SMTP through Nodemailer. Resend documents these settings:

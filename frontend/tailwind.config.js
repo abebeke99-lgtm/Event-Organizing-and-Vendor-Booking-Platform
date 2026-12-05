@@ -65,6 +65,7 @@ export default {
           secondary: 'var(--eh-secondary)',
           accent: 'var(--eh-accent)',
           success: 'var(--eh-success)',
+          warning: 'var(--eh-warning)',
           danger: 'var(--eh-danger)',
           background: 'var(--eh-background)',
           surface: 'var(--eh-surface)',

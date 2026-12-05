@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Bell, CalendarDays, Check, ExternalLink, Search, Trash2 } from 'lucide-react';
+import AccountEmailChangeForm from './components/account/AccountEmailChangeForm.jsx';
+import AccountPasswordFields from './components/account/AccountPasswordFields.jsx';
 import EventGuestManagement from './EventGuestManagement.jsx';
 import './providerEventWorkspace.css';
 
@@ -82,7 +84,7 @@ function CalendarWorkspace({ events, onNavigate }) {
   </section>;
 }
 
-export default function ProviderEventWorkspace({ view, api, user, onNavigate }) {
+export default function ProviderEventWorkspace({ view, api, user, onNavigate, onUserChange }) {
   const [resource, setResource] = useState(null);
   const [events, setEvents] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -108,7 +110,7 @@ export default function ProviderEventWorkspace({ view, api, user, onNavigate }) 
   const [messageForm, setMessageForm] = useState({ bookingId: '', body: '' });
   const [revisionReasons, setRevisionReasons] = useState({});
   const [profileForm, setProfileForm] = useState({ fullName: user.full_name || user.name || '', phone: user.phone || '' });
-  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '' });
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   useEffect(() => {
     let active = true;
     async function load() {
@@ -179,10 +181,10 @@ export default function ProviderEventWorkspace({ view, api, user, onNavigate }) 
         } else if (view === 'reports') {
           nextResource = rowsFrom(await api('/platform/organizer/reports'));
         } else if (view === 'profile') {
-          const response = await api('/platform/organizer/profile');
+          const response = await api('/platform/account/profile');
           if (!active) return;
           nextResource = response.data || {};
-          setProfileForm({ fullName: nextResource.full_name || '', phone: nextResource.phone || '' });
+          setProfileForm({ fullName: nextResource.fullName || '', phone: nextResource.phone || '' });
         }
         if (active) setResource(nextResource);
       } catch (issue) {
@@ -392,8 +394,23 @@ export default function ProviderEventWorkspace({ view, api, user, onNavigate }) 
   </section>;
 
   if (view === 'profile') return <section className="organizer-shell organizer-workspace">{feedback}<PageHeading eyebrow="ACCOUNT" title="Profile management" description="Update your contact details and securely change your password." />
-    <div className="two-column-layout"><form className="panel organizer-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { await api('/platform/organizer/profile', { method: 'PATCH', body: JSON.stringify(profileForm) }); }, 'Profile updated.'); }}><h3>Personal information</h3><label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={profileForm.fullName} onChange={(event) => setProfileForm((current) => ({ ...current, fullName: event.target.value }))} /></label><label className="field"><span>Email</span><input value={resource?.email || user.email || ''} disabled /></label><label className="field"><span>Phone</span><input maxLength="40" value={profileForm.phone} onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))} /></label><p className="muted">Profile photo is managed from the account control in the dashboard header.</p><button className="button" disabled={busy}>{busy ? 'Saving...' : 'Save profile'}</button></form>
-      <form className="panel organizer-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { await api('/platform/organizer/profile/password', { method: 'POST', body: JSON.stringify(passwordForm) }); setPasswordForm({ currentPassword: '', newPassword: '' }); }, 'Password updated.'); }}><h3>Change password</h3><label className="field"><span>Current password</span><input type="password" autoComplete="current-password" required value={passwordForm.currentPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))} /></label><label className="field"><span>New password</span><input type="password" autoComplete="new-password" minLength="8" maxLength="128" required value={passwordForm.newPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, newPassword: event.target.value }))} /></label><small>Use at least 8 characters with uppercase and lowercase letters, a number, and a special character.</small><button className="button" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</button></form></div>
+    <div className="two-column-layout">
+      <form className="panel organizer-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { const response = await api('/platform/account/profile', { method: 'PATCH', body: JSON.stringify(profileForm) }); onUserChange?.((current) => current ? { ...current, full_name: profileForm.fullName, name: profileForm.fullName, phone: response?.data?.phone || '' } : current); }, 'Profile updated.'); }}>
+        <h3>Personal information</h3>
+        <label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={profileForm.fullName} onChange={(event) => setProfileForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
+        <label className="field"><span>Email</span><input type="email" value={user.email || resource?.email || ''} disabled /></label>
+        <label className="field"><span>Phone</span><input maxLength="40" value={profileForm.phone} onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))} /></label>
+        <p className="muted">Profile photo is managed from the account menu in the dashboard header.</p>
+        <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Save profile'}</button>
+      </form>
+      <AccountEmailChangeForm className="panel organizer-form" email={user.email || resource?.email || ''} api={api} onEmailChanged={(email) => { onUserChange?.((current) => current ? { ...current, email } : current); setResource((current) => ({ ...current, email })); }}/>
+      <form className="panel organizer-form" onSubmit={(event) => { event.preventDefault(); if (passwordForm.newPassword !== passwordForm.confirmPassword) { setError('New password and confirmation do not match.'); return; } mutate(async () => { const { confirmPassword, ...passwordPayload } = passwordForm; await api('/platform/account/profile/password', { method: 'POST', body: JSON.stringify(passwordPayload) }); setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }, 'Password updated.'); }}>
+        <h3>Change password</h3>
+        <AccountPasswordFields form={passwordForm} setForm={setPasswordForm}/>
+        <small>Use at least 8 characters with uppercase and lowercase letters, a number, and a special character.</small>
+        <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</button>
+      </form>
+    </div>
   </section>;
 
   return <section className="organizer-shell organizer-workspace">{feedback}<EmptyState>This Organizer section is unavailable.</EmptyState></section>;

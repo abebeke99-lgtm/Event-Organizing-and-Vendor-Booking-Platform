@@ -72,6 +72,19 @@ const database = {
         }] : [],
       };
     }
+    if (statement.includes('FROM admin_sessions') && statement.includes('WHERE user_id = $1 AND expires_at > NOW()')) {
+      return {
+        rows: [{
+          id: 17,
+          token_hash: hashToken(adminToken),
+          ip_address: '127.0.0.1',
+          user_agent: 'System Settings API Test',
+          created_at: '2026-01-01T10:00:00.000Z',
+          last_active_at: '2026-01-01T10:05:00.000Z',
+          expires_at: '2026-01-01T18:00:00.000Z',
+        }],
+      };
+    }
     if (statement.startsWith('SELECT setting_key, setting_value FROM system_settings')) {
       return {
         rows: values.length
@@ -133,7 +146,7 @@ test('public availability returns only non-sensitive system settings', async () 
       supportEmail: 'support@example.com',
       supportPhone: '+251986481821',
       brandingLogoUrl: '',
-      platformLocale: 'en',
+      platformLocale: 'am',
       platformCurrency: 'ETB',
       reportTimezone: 'Africa/Addis_Ababa',
     },
@@ -168,6 +181,26 @@ test('settings reads and writes require system.settings.manage', async () => {
 
   assert.equal(read.status, 403);
   assert.equal(write.status, 403);
+});
+
+test('security settings return active session metadata without exposing session tokens', async () => {
+  const headers = { Cookie: `admin_session=${adminToken}` };
+  const response = await fetch(`${baseUrl}/api/admin/settings/security`, { headers });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.twoFactorAvailable, false);
+  assert.equal(result.sessions.length, 1);
+  assert.deepEqual(result.sessions[0], {
+    id: '17',
+    device: 'System Settings API Test',
+    ip: '127.0.0.1',
+    createdAt: '2026-01-01T10:00:00.000Z',
+    lastActiveAt: '2026-01-01T10:05:00.000Z',
+    expiresAt: '2026-01-01T18:00:00.000Z',
+    current: true,
+  });
+  assert.equal(JSON.stringify(result).includes('token_hash'), false);
+  assert.equal(JSON.stringify(result).includes(adminToken), false);
 });
 
 test('administrator settings updates validate, persist, reload, and write an audit entry', async () => {

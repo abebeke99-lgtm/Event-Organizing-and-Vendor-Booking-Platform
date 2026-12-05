@@ -3,7 +3,6 @@ import multer from 'multer';
 import { z } from 'zod';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import {
-  HOMEPAGE_CONTENT_CATEGORIES,
   MAX_HOMEPAGE_CONTENT_IMAGE_BYTES,
   toHomepageContentRecord,
   validateHomepageContentImage,
@@ -45,7 +44,7 @@ const contentSchema = z.object({
   title: z.string().trim().min(2).max(160),
   shortDescription: z.string().trim().min(2).max(320),
   fullDescription: z.string().trim().min(2).max(10000),
-  category: z.enum(HOMEPAGE_CONTENT_CATEGORIES),
+  category: z.string().trim().min(2).max(120),
   eventDate: dateSchema.optional().default(null),
   eventLocation: z.string().trim().max(160).optional().default(''),
   displayPosition: z.coerce.number().int().min(0).max(100000).default(0),
@@ -62,7 +61,18 @@ const listSchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(12),
   q: z.string().trim().max(120).default(''),
   status: z.enum(['draft', 'published', 'archived']).optional(),
+  category: z.string().trim().min(2).max(120).optional(),
 }).strict();
+
+async function categoryIsActive(database, category) {
+  const result = await database.query(
+    `SELECT id FROM content_categories
+     WHERE is_active = TRUE AND LOWER(BTRIM(name)) = LOWER(BTRIM($1))
+     LIMIT 1`,
+    [category],
+  );
+  return Boolean(result.rows[0]);
+}
 
 function parseImage(req, res, next) {
   upload.single('image')(req, res, (error) => {
@@ -120,16 +130,21 @@ export function createPostgresHomepageContentRouters({ database }) {
   publicRouter.get('/homepage-content', asyncHandler(async (req, res) => {
     const parsed = listSchema.safeParse(req.query);
     if (!parsed.success) return invalidRequest(res, parsed.error);
-    const { page, limit } = parsed.data;
+    const { page, limit, category } = parsed.data;
+    const categoryClause = category ? ' AND category = $3' : '';
+    const countCategoryClause = category ? ' AND category = $1' : '';
     const [items, count] = await Promise.all([
       database.query(
         `SELECT ${contentListColumns} FROM homepage_content
-         WHERE ${publishedCondition}
+         WHERE ${publishedCondition}${categoryClause}
          ORDER BY display_position ASC, published_at DESC, id DESC
          LIMIT $1 OFFSET $2`,
-        [limit, (page - 1) * limit],
+        category ? [limit, (page - 1) * limit, category] : [limit, (page - 1) * limit],
       ),
-      database.query(`SELECT COUNT(*)::int AS total FROM homepage_content WHERE ${publishedCondition}`),
+      database.query(
+        `SELECT COUNT(*)::int AS total FROM homepage_content WHERE ${publishedCondition}${countCategoryClause}`,
+        category ? [category] : [],
+      ),
     ]);
     const total = Number(count.rows[0]?.total || 0);
     res.set('Cache-Control', 'no-store');
@@ -161,12 +176,16 @@ export function createPostgresHomepageContentRouters({ database }) {
   adminRouter.get('/homepage-content', asyncHandler(async (req, res) => {
     const parsed = listSchema.safeParse(req.query);
     if (!parsed.success) return invalidRequest(res, parsed.error);
-    const { page, limit, q, status } = parsed.data;
+    const { page, limit, q, status, category } = parsed.data;
     const values = [];
     const clauses = [];
     if (status) {
       values.push(status);
       clauses.push(`status = $${values.length}`);
+    }
+    if (category) {
+      values.push(category);
+      clauses.push(`category = $${values.length}`);
     }
     if (q) {
       values.push(`%${q}%`);
@@ -213,6 +232,9 @@ export function createPostgresHomepageContentRouters({ database }) {
   adminRouter.post('/homepage-content', parseImage, asyncHandler(async (req, res) => {
     const parsed = contentSchema.safeParse(req.body || {});
     if (!parsed.success) return invalidRequest(res, parsed.error);
+    if (!await categoryIsActive(database, parsed.data.category)) {
+      return res.status(400).json({ error: 'Choose an active content category.' });
+    }
     const image = imageFailure(req);
     if (!image.valid) return res.status(400).json({ error: image.error });
     if (parsed.data.status === 'published' && !image.value) {
@@ -280,12 +302,16 @@ export function createPostgresHomepageContentRouters({ database }) {
 
     const result = await database.inTransaction(async (transaction) => {
       const selected = await transaction.query(
-        `SELECT id, status, image_data IS NOT NULL AS has_image
+        `SELECT id, status, category, image_data IS NOT NULL AS has_image
          FROM homepage_content WHERE id = $1 FOR UPDATE`,
         [id.data],
       );
       const current = selected.rows[0];
       if (!current) return null;
+      const categoryUnchanged = current.category.trim().toLowerCase() === record.category.trim().toLowerCase();
+      if (!categoryUnchanged && !await categoryIsActive(transaction, record.category)) {
+        return { invalidCategory: true };
+      }
       const hasImage = image.value ? true : record.removeImage === 'true' ? false : Boolean(current.has_image);
       if (record.status === 'published' && !hasImage) return { missingImage: true };
       const result = await transaction.query(
@@ -323,6 +349,7 @@ export function createPostgresHomepageContentRouters({ database }) {
       return result.rows[0];
     });
     if (!result) return res.status(404).json({ error: 'Content not found.' });
+    if (result.invalidCategory) return res.status(400).json({ error: 'Choose an active content category.' });
     if (result.missingImage) return res.status(400).json({ error: 'Upload an image before publishing content.' });
     return res.json({ data: toHomepageContentRecord(result, { admin: true }) });
   }));

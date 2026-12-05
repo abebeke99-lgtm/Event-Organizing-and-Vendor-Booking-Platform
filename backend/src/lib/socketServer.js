@@ -1,7 +1,15 @@
 import { Server } from 'socket.io';
+import pg from 'pg';
 import { hashToken } from './authFlow.js';
+import { createPostgresPoolConfig } from './postgresConfig.js';
 
 const SOCKET_NOTIFICATION_CHANNEL = 'eventhub_notification';
+const { Client } = pg;
+
+function getNotificationFailureCode(error) {
+  const code = error?.code;
+  return typeof code === 'string' && /^[A-Z0-9_]{1,32}$/.test(code) ? code : 'UNKNOWN';
+}
 
 function parseCookies(header = '') {
   const cookies = new Map();
@@ -156,11 +164,38 @@ export function createSocketServer(httpServer, {
   return io;
 }
 
-export async function listenForPostgresNotifications(pool, io) {
-  if (!pool || typeof pool.connect !== 'function' || typeof io?.to !== 'function') {
-    throw new TypeError('A PostgreSQL pool and Socket.IO server are required.');
+export async function listenForPostgresNotifications(io, {
+  environment = process.env,
+  clientFactory = () => {
+    const config = createPostgresPoolConfig(environment, { purpose: 'migration' });
+    return new Client({
+      connectionString: config.connectionString,
+      ...(config.ssl ? { ssl: config.ssl } : {}),
+      connectionTimeoutMillis: config.connectionTimeoutMillis,
+      keepAlive: config.keepAlive,
+      keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis,
+      application_name: 'eventhub-notification-listener',
+    });
+  },
+  logger = console,
+  retryDelayMs = 1000,
+} = {}) {
+  if (typeof io?.to !== 'function') {
+    throw new TypeError('A Socket.IO server is required.');
   }
-  const client = await pool.connect();
+  if (typeof clientFactory !== 'function') {
+    throw new TypeError('A PostgreSQL notification client factory is required.');
+  }
+  if (!Number.isFinite(retryDelayMs) || retryDelayMs <= 0 || retryDelayMs > 30_000) {
+    throw new RangeError('PostgreSQL notification retry delay must be between 0 and 30000 milliseconds.');
+  }
+
+  let client = null;
+  let clientErrorHandler = null;
+  let reconnectTimer = null;
+  let reconnectDelay = retryDelayMs;
+  let stopping = false;
+
   const onNotification = (notification) => {
     if (notification.channel !== SOCKET_NOTIFICATION_CHANNEL) return;
     try {
@@ -174,20 +209,84 @@ export async function listenForPostgresNotifications(pool, io) {
       console.error('A PostgreSQL notification event could not be decoded.');
     }
   };
-  try {
-    await client.query(`LISTEN ${SOCKET_NOTIFICATION_CHANNEL}`);
-    client.on('notification', onNotification);
-  } catch (error) {
-    client.release();
-    throw error;
+
+  const scheduleReconnect = () => {
+    if (stopping || reconnectTimer) return;
+    const delay = reconnectDelay;
+    reconnectDelay = Math.min(reconnectDelay * 2, 30_000);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      void connect().catch((error) => {
+        logger.error('PostgreSQL notification listener reconnect failed:', getNotificationFailureCode(error));
+        scheduleReconnect();
+      });
+    }, delay);
+    reconnectTimer.unref?.();
+  };
+
+  const connect = async () => {
+    if (stopping) return;
+    const nextClient = clientFactory();
+    const onClientError = (error) => {
+      if (client !== nextClient) return;
+      client = null;
+      clientErrorHandler = null;
+      nextClient.removeListener('notification', onNotification);
+      logger.error('PostgreSQL notification listener connection failed:', getNotificationFailureCode(error));
+      scheduleReconnect();
+      void nextClient.end().catch((endError) => {
+        logger.error('PostgreSQL notification listener close failed:', getNotificationFailureCode(endError));
+      });
+    };
+    nextClient.on('notification', onNotification);
+    nextClient.on('error', onClientError);
+    try {
+      await nextClient.connect();
+      await nextClient.query(`LISTEN ${SOCKET_NOTIFICATION_CHANNEL}`);
+      if (stopping) {
+        nextClient.removeListener('notification', onNotification);
+        await nextClient.end();
+        nextClient.removeListener('error', onClientError);
+        return;
+      }
+      client = nextClient;
+      clientErrorHandler = onClientError;
+      reconnectDelay = retryDelayMs;
+    } catch (error) {
+      nextClient.removeListener('notification', onNotification);
+      try {
+        await nextClient.end();
+      } catch (endError) {
+        logger.error('PostgreSQL notification listener close failed:', getNotificationFailureCode(endError));
+      } finally {
+        nextClient.removeListener('error', onClientError);
+      }
+      throw error;
+    }
   }
 
+  await connect();
+
   return async () => {
-    client.removeListener('notification', onNotification);
+    stopping = true;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    const activeClient = client;
+    const activeErrorHandler = clientErrorHandler;
+    client = null;
+    clientErrorHandler = null;
+    if (!activeClient) return;
+    activeClient.removeListener('notification', onNotification);
     try {
-      await client.query(`UNLISTEN ${SOCKET_NOTIFICATION_CHANNEL}`);
+      await activeClient.query(`UNLISTEN ${SOCKET_NOTIFICATION_CHANNEL}`);
     } finally {
-      client.release();
+      try {
+        await activeClient.end();
+      } finally {
+        if (activeErrorHandler) activeClient.removeListener('error', activeErrorHandler);
+      }
     }
   };
 }

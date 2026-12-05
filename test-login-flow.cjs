@@ -1,5 +1,6 @@
 const { Pool } = require('pg');
-const pool = new Pool({ connectionString: 'postgresql://neondb_owner:npg_WTUjZlB5D7AX@ep-delicate-wave-be0gphys-pooler.c-9.us-east-2.aws.neon.tech/eventhub?sslmode=verify-full' });
+const { getDatabaseConnectionString } = require('./scripts/database/localPostgresConnection.cjs');
+const pool = new Pool({ connectionString: getDatabaseConnectionString() });
 
 pool.query(
   `SELECT u.id, u.full_name, u.email, u.password_hash, u.status, r.name as role_name, r.is_admin, r.is_active as role_is_active 

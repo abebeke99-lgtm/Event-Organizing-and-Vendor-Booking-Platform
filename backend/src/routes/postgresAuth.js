@@ -11,7 +11,6 @@ import {
   parseLoginIdentifier,
   parseLoginPhoneIdentifier,
   publicRegistrationSchema,
-  strongPasswordSchema,
 } from '../lib/accountValidation.js';
 import { getCookieOptions } from '../lib/cookieOptions.js';
 import {
@@ -19,7 +18,12 @@ import {
   SESSION_LIFETIME_MS,
   setSessionCookie,
 } from '../lib/sessionCookie.js';
-import { DEFAULT_SYSTEM_SETTINGS, mergeSystemSettings } from '../lib/systemSettings.js';
+import {
+  DEFAULT_SYSTEM_SETTINGS,
+  loadSystemSettings,
+  mergeSystemSettings,
+  validateSystemPassword,
+} from '../lib/systemSettings.js';
 import { newSessionToken } from '../lib/security.js';
 import { isTransientPostgresError } from '../lib/postgresRetry.js';
 import { normalizeDatabaseAdapter } from '../db.js';
@@ -44,6 +48,14 @@ import {
   verifyPasswordResetCode,
 } from '../lib/passwordResetSecurity.js';
 
+const passwordPolicySettingKeys = [
+  'security_password_min_length',
+  'security_password_max_length',
+  'security_require_uppercase',
+  'security_require_lowercase',
+  'security_require_number',
+  'security_require_special',
+];
 const activeRegistrations = new Set();
 const registrationLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -294,12 +306,24 @@ async function createSession(executor, userId, lifetimeMs = SESSION_LIFETIME_MS)
   return token;
 }
 
-async function createAdminSession(executor, userId, lifetimeMs = SESSION_LIFETIME_MS) {
+async function createAdminSession(executor, userId, lifetimeMs = SESSION_LIFETIME_MS, req) {
+  const setting = await executor.query(
+    `SELECT setting_value FROM system_settings
+     WHERE setting_key = 'admin_session_timeout_minutes'`,
+  );
+  const configuredMinutes = Number(setting.rows[0]?.setting_value);
+  const maximumLifetime = Number.isInteger(configuredMinutes)
+    && configuredMinutes >= 5
+    && configuredMinutes <= 10080
+    ? configuredMinutes * 60 * 1000
+    : SESSION_LIFETIME_MS;
+  const effectiveLifetime = Math.min(lifetimeMs, maximumLifetime);
   const token = newSessionToken();
   await executor.query(
-    `INSERT INTO admin_sessions (token_hash, user_id, expires_at)
-     VALUES ($1, $2, NOW() + ($3::double precision * INTERVAL '1 millisecond'))`,
-    [hashToken(token), userId, lifetimeMs],
+    `INSERT INTO admin_sessions
+       (token_hash, user_id, expires_at, ip_address, user_agent, last_active_at)
+     VALUES ($1, $2, NOW() + ($3::double precision * INTERVAL '1 millisecond'), $4, $5, CURRENT_TIMESTAMP)`,
+    [hashToken(token), userId, effectiveLifetime, req?.ip || null, req?.get?.('user-agent')?.slice(0, 500) || null],
   );
   return token;
 }
@@ -482,13 +506,15 @@ export function createPostgresAuthRouter({
         database,
         `SELECT setting_key, setting_value FROM system_settings
          WHERE setting_key = ANY($1::varchar[])`,
-        [['public_registration_enabled']],
+        [['public_registration_enabled', ...passwordPolicySettingKeys]],
       );
       const registrationSettings = mergeSystemSettings(registrationSetting.rows);
       logRegistrationStep(req, activeStep, stepStartedAt);
       if (!registrationSettings.public_registration_enabled) {
         return res.status(403).json({ error: 'Public registration is currently disabled.' });
       }
+      const passwordPolicyError = validateSystemPassword(parsed.data.password, registrationSettings);
+      if (passwordPolicyError) return res.status(400).json({ error: passwordPolicyError, field: 'password' });
       const normalizedEmail = parsed.data.email;
       const { phone } = parsed.data;
       registrationKey = `${normalizedEmail.toLowerCase()}|${phone}`;
@@ -863,13 +889,16 @@ export function createPostgresAuthRouter({
   router.post('/set-password', setPasswordLimiter, async (req, res, next) => {
     const parsed = z.object({
       token: z.string().min(32).max(128),
-      password: strongPasswordSchema,
+      password: z.string().min(1).max(128),
     }).strict().safeParse(req.body || {});
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid password setup request.' });
     }
 
     try {
+      const passwordSettings = await loadSystemSettings(database, passwordPolicySettingKeys);
+      const passwordPolicyError = validateSystemPassword(parsed.data.password, passwordSettings);
+      if (passwordPolicyError) return res.status(400).json({ error: passwordPolicyError });
       const passwordHash = await bcrypt.hash(parsed.data.password, 12);
       await inTransaction(database, async (tx) => {
         const token = await tx.query(
@@ -927,11 +956,7 @@ export function createPostgresAuthRouter({
     const resetPasswordSchema = z.object({
       email: emailSchema,
       resetSessionToken: z.string().min(32).max(256),
-      newPassword: z.string()
-        .min(8)
-        .max(128)
-        .refine((value) => Buffer.byteLength(value, 'utf8') <= 72)
-        .refine((value) => /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value)),
+      newPassword: z.string().min(1).max(128),
       confirmPassword: z.string().min(1).max(128),
     }).strict().refine((value) => value.newPassword === value.confirmPassword, {
       message: 'Passwords do not match.',
@@ -1106,11 +1131,14 @@ export function createPostgresAuthRouter({
         if (!parsed.success) {
           const mismatch = parsed.error.issues.some((issue) => issue.path.includes('confirmPassword'));
           return res.status(400).json({
-            error: mismatch ? 'Passwords do not match.' : 'Password must be at least 8 characters and include uppercase, lowercase, and a number.',
+            error: mismatch ? 'Passwords do not match.' : 'Enter a valid password.',
           });
         }
         if (!resetCryptographyReady()) return resetServiceUnavailable(res);
         try {
+          const passwordSettings = await loadSystemSettings(database, passwordPolicySettingKeys);
+          const passwordPolicyError = validateSystemPassword(parsed.data.newPassword, passwordSettings);
+          if (passwordPolicyError) return res.status(400).json({ error: passwordPolicyError });
           const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
           const changed = await inTransaction(database, async (tx) => {
             const found = await tx.query(
@@ -1187,6 +1215,26 @@ export function createPostgresAuthRouter({
     }
 
     try {
+      const lockoutSettings = await loadSystemSettings(database, [
+        'security_max_failed_login_attempts',
+        'security_lockout_duration_minutes',
+      ]);
+      const identifierHash = hashToken(identifier.toLowerCase());
+      const lockout = await query(
+        database,
+        `SELECT CEIL(EXTRACT(EPOCH FROM (locked_until - NOW())))::integer AS retry_after
+         FROM system_login_attempts
+         WHERE identifier_hash = $1 AND locked_until > NOW()`,
+        [identifierHash],
+      );
+      if (lockout.rows[0]) {
+        const retryAfterSeconds = Math.max(1, Number(lockout.rows[0].retry_after) || 1);
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+        return res.status(429).json({
+          message: 'Too many unsuccessful sign-in attempts. Try again after the lockout period.',
+          retryAfterSeconds,
+        });
+      }
       const result = await query(
         database,
         `SELECT u.id, u.full_name, u.email, u.phone, u.password_hash, u.digital_id, u.fid_number, u.status,
@@ -1235,6 +1283,38 @@ export function createPostgresAuthRouter({
         }
       }
       if (!user) {
+        await query(
+          database,
+          `INSERT INTO system_login_attempts
+             (identifier_hash, failed_attempts, locked_until, updated_at)
+           VALUES (
+             $1,
+             1,
+             CASE WHEN $2 <= 1 THEN NOW() + ($3::double precision * INTERVAL '1 minute') END,
+             NOW()
+           )
+           ON CONFLICT (identifier_hash) DO UPDATE
+           SET failed_attempts = CASE
+                 WHEN system_login_attempts.locked_until IS NOT NULL
+                   AND system_login_attempts.locked_until <= NOW() THEN 1
+                 ELSE system_login_attempts.failed_attempts + 1
+               END,
+               locked_until = CASE
+                 WHEN (CASE
+                   WHEN system_login_attempts.locked_until IS NOT NULL
+                     AND system_login_attempts.locked_until <= NOW() THEN 1
+                   ELSE system_login_attempts.failed_attempts + 1
+                 END) >= $2
+                   THEN NOW() + ($3::double precision * INTERVAL '1 minute')
+                 ELSE NULL
+               END,
+               updated_at = NOW()`,
+          [
+            identifierHash,
+            lockoutSettings.security_max_failed_login_attempts,
+            lockoutSettings.security_lockout_duration_minutes,
+          ],
+        );
         return res.status(401).json({ message: 'Invalid username/email or password' });
       }
       const registrationPendingApproval = user.registration_review_status === 'pending';
@@ -1263,9 +1343,11 @@ export function createPostgresAuthRouter({
       if (!user.role_is_active) {
         return res.status(403).json({ message: 'This account role is inactive. Contact support for assistance.' });
       }
-      const role = user.is_admin || user.is_super_admin
+      const mainRole = getMainRoleName(user.main_role);
+      const queryRole = getMainRoleName(user.role);
+      const role = user.is_admin || user.is_super_admin || mainRole === 'admin' || queryRole === 'admin'
         ? 'admin'
-        : getMainRoleName(user.main_role) || getMainRoleName(user.role);
+        : mainRole || queryRole;
       if (!['admin', 'provider', 'customer'].includes(role)) {
         return res.status(403).json({ message: 'This account role is not permitted to sign in.' });
       }
@@ -1278,11 +1360,12 @@ export function createPostgresAuthRouter({
         : undefined;
       const token = await inTransaction(database, async (tx) => {
         await tx.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
+        await tx.query('DELETE FROM system_login_attempts WHERE identifier_hash = $1', [identifierHash]);
         const lifetimeMs = parsed.data.rememberMe
           ? REMEMBERED_SESSION_LIFETIME_MS
           : SESSION_LIFETIME_MS;
         const sessionToken = administratorLogin
-          ? await createAdminSession(tx, user.id, lifetimeMs)
+          ? await createAdminSession(tx, user.id, lifetimeMs, req)
           : await createSession(tx, user.id, lifetimeMs);
         await writeAudit(tx, {
           actorId: user.id,
@@ -1313,6 +1396,14 @@ export function createPostgresAuthRouter({
         requestId: req.requestId,
         ...getSafeLoginErrorDetails(error),
       });
+      if (process.env.NODE_ENV === 'development') {
+        const stackTrace = typeof error?.stack === 'string'
+          ? error.stack.split('\n').slice(1).join('\n').trim()
+          : '';
+        if (stackTrace) {
+          console.error('PostgreSQL platform login stack trace:', stackTrace);
+        }
+      }
       return res.status(500).json({ message: 'Sign-in is temporarily unavailable. Please try again.' });
     }
   });

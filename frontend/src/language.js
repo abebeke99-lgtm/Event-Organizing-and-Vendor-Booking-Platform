@@ -2388,9 +2388,12 @@ const messages = {
 
 function readSavedLanguage() {
   try {
-    return typeof window !== 'undefined' && window.localStorage.getItem('eventhub-language') === 'am' ? 'am' : 'en';
+    const savedLanguage = typeof window !== 'undefined'
+      ? window.localStorage.getItem('eventhub-language')
+      : null;
+    return savedLanguage === 'en' ? 'en' : 'am';
   } catch {
-    return 'en';
+    return 'am';
   }
 }
 
@@ -2441,7 +2444,7 @@ export function subscribeToLanguage(listener) {
 }
 
 export function useLanguage() {
-  return useSyncExternalStore(subscribeToLanguage, getLanguage, () => 'en');
+  return useSyncExternalStore(subscribeToLanguage, getLanguage, getLanguage);
 }
 
 export function translate(key, selectedLanguage = getLanguage()) {

@@ -8,6 +8,10 @@ import {
 
 test('customer dashboard loads only the active section data', () => {
   assert.deepEqual(getCustomerDashboardEndpoints('payments'), ['payments', 'refunds']);
+  assert.deepEqual(getCustomerDashboardEndpoints('invoices'), ['payments']);
+  assert.deepEqual(getCustomerDashboardEndpoints('refunds'), ['payments', 'refunds']);
+  assert.deepEqual(getCustomerDashboardEndpoints('complaints'), ['complaints', 'bookings']);
+  assert.deepEqual(getCustomerDashboardEndpoints('tickets'), []);
   assert.deepEqual(getCustomerDashboardEndpoints('browse-events'), []);
   assert.deepEqual(getCustomerDashboardEndpoints('account-settings'), ['profile']);
   assert.deepEqual(getCustomerDashboardEndpoints('bookings'), []);

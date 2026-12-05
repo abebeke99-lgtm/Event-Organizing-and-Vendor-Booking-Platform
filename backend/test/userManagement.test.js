@@ -44,9 +44,7 @@ function createDatabase() {
     if (sql.includes('FROM system_settings')) {
       return [[{ setting_key: 'public_registration_enabled', setting_value: 'true' }], []];
     }
-    if ((sql.includes("AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))")
-      || sql.includes('AND r.is_admin = TRUE'))
-      && sql.includes('r.is_active = TRUE')) {
+    if (sql.includes('FROM admin_sessions s') && sql.includes('r.is_active = TRUE')) {
       return [sql.includes('FROM admin_sessions s') && values.includes(hashToken(adminToken)) ? [{ ...adminRow }] : [], []];
     }
     if (sql.startsWith('SELECT COUNT(*) AS total FROM users u')) {
@@ -600,6 +598,9 @@ test('database failures are reported as API errors', async () => {
   database.setFailUserList(true);
   const response = await adminRequest('/api/admin/users');
   assert.equal(response.status, 500);
-  assert.deepEqual(await response.json(), { message: 'The request could not be completed.' });
+  assert.deepEqual(await response.json(), {
+    message: 'The request could not be completed.',
+    code: 'INTERNAL_SERVER_ERROR',
+  });
   database.setFailUserList(false);
 });

@@ -9,6 +9,7 @@ import LanguageSelector from './LanguageSelector.jsx';
 function DashboardHeader({ user, onNavigate, onLogout, onToggleSidebar, roleTitle, currentPath, showGlobalSearch = false }) {
   const language = useLanguage();
   const authSessionState = useAuthSessionSnapshot();
+  const [globalSearch, setGlobalSearch] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -226,9 +227,12 @@ function DashboardHeader({ user, onNavigate, onLogout, onToggleSidebar, roleTitl
         </button>
       </div>
       {showGlobalSearch && (
-        <form className="dashboard-global-search" role="search">
+        <form className="dashboard-global-search" role="search" onSubmit={(event) => {
+          event.preventDefault();
+          if (globalSearch.trim()) onNavigate('users');
+        }}>
           <Search size={16} aria-hidden="true"/>
-          <input type="search" maxLength="120" value="" onChange={(event) => setGlobalSearch(event.target.value)} aria-label="Search services" placeholder="Search services, vendors, or locations"/>
+          <input type="search" maxLength="120" value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} aria-label="Search dashboard" placeholder="Search users, providers, or events"/>
           <button type="submit" aria-label="Submit search"><ArrowRight size={16}/></button>
         </form>
       )}

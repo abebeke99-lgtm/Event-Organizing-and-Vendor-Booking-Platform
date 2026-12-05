@@ -11,6 +11,9 @@
 .av-search{display:flex;align-items:center;gap:9px;margin-bottom:14px;padding:10px}
 .av-search-field{display:flex;align-items:center;gap:9px;flex:1;min-width:0;padding:0 10px;color:#8994a8}
 .av-search-field input{width:100%;min-width:0;height:35px;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:11px}
+.av-provider-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.av-provider-filters label{display:grid;gap:5px;color:#748098;font-size:9px}
+.av-provider-filters select{height:36px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:0 9px;color:var(--ink);font-size:11px}
 .av-layout{display:grid;grid-template-columns:minmax(320px, .82fr) minmax(0,1.55fr);align-items:start;gap:14px}
 .av-list-panel,.av-detail-panel{min-width:0;overflow:hidden}
 .av-list-heading{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:14px 15px;border-bottom:1px solid var(--line);color:#38465e;font-size:11px}

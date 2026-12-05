@@ -100,6 +100,17 @@ try {
       '050_provider_post_permissions.sql',
       '052_customer_dashboard_tasks.sql',
       '053_allow_passwordless_invited_users.sql',
+      '054_dashboard_tasks.sql',
+      '055_account_verification_link_tokens.sql',
+      '056_account_email_change_otp_challenges.sql',
+      '060_provider_verification_metadata.sql',
+      '061_user_oauth_provider_columns.sql',
+      '062_admin_service_management.sql',
+      '063_admin_service_management_permissions.sql',
+      '064_admin_content_categories.sql',
+      '065_admin_loyalty_programs.sql',
+      '066_admin_notification_campaigns.sql',
+      '067_admin_loyalty_points.sql',
     ],
   });
   if (applied.length) {
@@ -139,6 +150,13 @@ try {
      FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = 'users'
        AND column_name = 'email_verified'`,
+  );
+  const verificationTokenColumn = await database.runtimeAdapter.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'account_verification_otps'
+         AND column_name = 'verification_token_hash'
+     ) AS exists`,
   );
   const mediaColumns = await database.runtimeAdapter.query(
     `SELECT table_name, column_name, is_nullable
@@ -354,10 +372,15 @@ try {
     || !recordedNames.includes('043_merge_organizer_vendor_to_provider.sql')
     || !recordedNames.includes('044_main_role_mapping.sql')
     || !recordedNames.includes('046_provider_oauth_role.sql')
+    || !recordedNames.includes('054_dashboard_tasks.sql')
+    || !recordedNames.includes('055_account_verification_link_tokens.sql')
+    || !recordedNames.includes('056_account_email_change_otp_challenges.sql')
     || postgresApplicationTables.some((tableName) => !publicTableNames.includes(tableName))
     || !publicTableNames.includes('homepage_content')
     || !publicTableNames.includes('posts')
     || !publicTableNames.includes('account_verification_otps')
+    || !publicTableNames.includes('dashboard_tasks')
+    || !publicTableNames.includes('account_email_change_otp_challenges')
     || !publicTableNames.includes('event_media')
     || !publicTableNames.includes('provider_role_migration_history')
     || !publicTableNames.includes('oauth_registration_role_migration_history')
@@ -365,6 +388,7 @@ try {
     || !phoneIndex.rows[0]?.exists
     || verificationColumn.rows[0]?.is_nullable !== 'NO'
     || !String(verificationColumn.rows[0]?.column_default || '').includes('false')
+    || !verificationTokenColumn.rows[0]?.exists
     || mediaColumns.rows.length !== 8
     || mediaColumns.rows.some((column) => (
       ['vendor_media', 'vendor_verification_documents'].includes(column.table_name)

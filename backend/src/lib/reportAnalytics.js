@@ -31,7 +31,7 @@ export const reportQuerySchema = z.object({
     'vendor-performance',
     'booking-outcomes',
   ]),
-  period: z.enum(['today', 'last7', 'last30', 'monthly', 'yearly', 'custom']).default('last30'),
+  period: z.enum(['today', 'last7', 'last30', 'last90', 'monthly', 'yearly', 'custom']).default('last30'),
   startDate: dateOnly.optional(),
   endDate: dateOnly.optional(),
   q: z.string().trim().max(120).optional(),
@@ -135,6 +135,9 @@ export function resolveReportRange(query, {
       break;
     case 'last30':
       startDate = addCalendarDays(today, -29);
+      break;
+    case 'last90':
+      startDate = addCalendarDays(today, -89);
       break;
     case 'monthly': {
       const { year, month } = datePartsAt(now, timeZone);

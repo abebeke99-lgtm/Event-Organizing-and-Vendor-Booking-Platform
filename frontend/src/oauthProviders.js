@@ -43,11 +43,11 @@ export function buildOAuthStartUrl(apiBaseUrl, provider, intent = 'login', {
   if (!['login', 'admin-login', 'link'].includes(intent)) throw new Error('Unsupported social sign-in intent.');
   const baseUrl = new URL(apiBaseUrl || '/api', globalThis.location?.origin || 'http://localhost');
   const apiPath = baseUrl.pathname.replace(/\/+$/, '');
-  const url = new URL(
-    `${apiPath}/platform/oauth/${encodeURIComponent(provider)}/start`,
-    baseUrl.origin,
-  );
-  url.searchParams.set('intent', intent);
+  const startPath = intent === 'login'
+    ? `${apiPath}/auth/${encodeURIComponent(provider)}`
+    : `${apiPath}/platform/oauth/${encodeURIComponent(provider)}/start`;
+  const url = new URL(startPath, baseUrl.origin);
+  if (intent !== 'login') url.searchParams.set('intent', intent);
   if (rememberMe) url.searchParams.set('rememberMe', 'true');
   return url.href;
 }

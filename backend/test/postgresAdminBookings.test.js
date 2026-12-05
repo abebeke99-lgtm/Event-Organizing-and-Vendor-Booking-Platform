@@ -85,6 +85,21 @@ function createFakeDatabase() {
     setSettings(rows) { settings = rows; },
     async query(sql, values = []) {
       statements.push({ sql, values });
+      if (sql.includes('AS total_bookings')) {
+        return {
+          rows: [{
+            total_bookings: 1,
+            pending_bookings: 1,
+            confirmed_bookings: 0,
+            cancelled_bookings: 0,
+            completed_bookings: 0,
+            rejected_bookings: 0,
+          }],
+        };
+      }
+      if (sql.startsWith('SELECT DISTINCT e.id')) return { rows: [{ id: 11, name: 'Wedding' }] };
+      if (sql.startsWith('SELECT DISTINCT s.id')) return { rows: [{ id: 14, name: 'Photography' }] };
+      if (sql.startsWith('SELECT DISTINCT b.service_description')) return { rows: [] };
       if (sql.includes('SELECT COUNT(*) AS total')) return { rows: [{ total: 1 }] };
       if (sql.includes('FROM bookings b') && sql.includes('FOR UPDATE OF b')) return { rows: [{ ...booking }] };
       if (sql.startsWith('SELECT id FROM vendor_profiles')) return { rows: [{ id: booking.vendor_id }] };
@@ -130,7 +145,7 @@ test('PostgreSQL admin booking API enforces access and returns filtered paginate
   const harness = createHarness(database);
   const base = await harness.start();
   try {
-    const response = await fetch(`${base}/bookings?q=BK-000021&status=requested&categoryId=3&dateFrom=2035-07-01&dateTo=2035-07-30&sortBy=scheduled_date&sortDirection=asc&page=2&pageSize=5`);
+    const response = await fetch(`${base}/bookings?q=BK-000021&bookingId=BK-000021&customerName=Event%20Customer&providerName=Bright%20Photos&status=requested&statusGroup=pending&categoryId=3&eventId=11&serviceId=14&bookingDate=2035-01-01&dateFrom=2035-07-01&dateTo=2035-07-30&sortBy=scheduled_date&sortDirection=asc&page=2&pageSize=5`);
     assert.equal(response.status, 200);
     const result = await response.json();
     assert.equal(result.data[0].reference, 'BK-000021');
@@ -138,12 +153,40 @@ test('PostgreSQL admin booking API enforces access and returns filtered paginate
     assert.equal(result.pagination.page, 2);
     assert.equal(result.pagination.pageSize, 5);
     assert.equal(result.pagination.total, 1);
+    assert.deepEqual(result.summary, {
+      total: 1, pending: 1, confirmed: 0, cancelled: 0, completed: 0, rejected: 0,
+    });
     const listQuery = database.statements.find(({ sql }) => sql.includes('COALESCE(s.category_id, vp.category_id)') && sql.includes('LIMIT $'));
     assert.match(listQuery.sql, /b\.status = \$\d+/);
+    assert.match(listQuery.sql, /b\.status = ANY\(\$\d+::text\[\]\)/);
+    assert.match(listQuery.sql, /b\.created_at::date = \$\d+::date/);
+    assert.match(listQuery.sql, /b\.event_id = \$\d+/);
+    assert.match(listQuery.sql, /b\.service_id = \$\d+/);
     assert.match(listQuery.sql, /::date >= \$\d+::date/);
     assert.ok(listQuery.values.includes(3));
+    assert.ok(listQuery.values.includes(11));
+    assert.ok(listQuery.values.includes(14));
     assert.ok(listQuery.values.includes('21'));
     assert.ok(listQuery.sql.includes('OFFSET $'));
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('PostgreSQL booking filter options use real booked events and services', async () => {
+  const database = createFakeDatabase();
+  const harness = createHarness(database);
+  const base = await harness.start();
+  try {
+    const response = await fetch(`${base}/bookings/filters`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      data: {
+        events: [{ id: 11, name: 'Wedding' }],
+        services: [{ id: 14, name: 'Photography' }],
+        serviceDescriptions: [],
+      },
+    });
   } finally {
     await harness.stop();
   }

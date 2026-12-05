@@ -11,7 +11,7 @@ export async function authenticateAdministrator(request, email, password, rememb
     method: 'POST',
     body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe }),
   });
-  const loginUser = loginResponse?.user;
+  const loginUser = loginResponse?.user ?? loginResponse?.data?.user;
   const loginRole = mainRoleForRole(loginUser?.role);
   if (!loginUser || loginUser.id == null || typeof loginUser.email !== 'string'
     || loginRole !== 'admin') {
@@ -33,7 +33,7 @@ export async function authenticateAdministrator(request, email, password, rememb
     }
     throw sessionError;
   }
-  const sessionUser = sessionResponse?.user;
+  const sessionUser = sessionResponse?.user ?? sessionResponse?.data?.user;
   const roles = typeof sessionUser?.roles === 'string'
     ? sessionUser.roles.split(',').map((role) => role.trim())
     : sessionUser?.roles;

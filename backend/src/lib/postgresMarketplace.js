@@ -17,7 +17,7 @@ export async function loadPostgresPublicServices(database, vendorIds) {
   const vendorFilter = Array.isArray(vendorIds) ? ' AND s.vendor_id = ANY($1::bigint[])' : '';
   const result = await database.query(
     `SELECT s.id, s.vendor_id, s.category_id, s.title, s.description, s.price, s.created_at,
-            COALESCE(NULLIF(TRIM(s.currency), ''), 'ETB') AS currency, s.status,
+            COALESCE(NULLIF(TRIM(s.currency), ''), 'ETB') AS currency, s.status, s.is_featured,
             vp.business_name, vp.city, vp.verification_status,
             COALESCE(sc.service_menu_name, sc.name) AS category,
             (SELECT COUNT(*) FROM bookings b
@@ -32,7 +32,8 @@ export async function loadPostgresPublicServices(database, vendorIds) {
      JOIN vendor_profiles vp ON vp.id = s.vendor_id
      JOIN users u ON u.id = vp.user_id AND u.status = 'active'
      LEFT JOIN service_categories sc ON sc.id = s.category_id AND sc.is_active = TRUE
-     WHERE s.status = 'active' AND vp.verification_status = 'verified'
+     WHERE s.status = 'active' AND s.approval_status = 'approved'
+       AND vp.verification_status = 'verified'
        AND (s.category_id IS NULL OR sc.id IS NOT NULL)${vendorFilter}
      ORDER BY s.id ASC`,
     Array.isArray(vendorIds) ? [vendorIds] : [],
@@ -55,7 +56,7 @@ export async function loadPostgresPublicServices(database, vendorIds) {
        JOIN services s ON s.id = p.service_id
        JOIN vendor_profiles vp ON vp.id = s.vendor_id
        JOIN users u ON u.id = vp.user_id AND u.status = 'active'
-       WHERE p.is_active = TRUE AND s.status = 'active'
+       WHERE p.is_active = TRUE AND s.status = 'active' AND s.approval_status = 'approved'
          AND vp.verification_status = 'verified' AND p.service_id = ANY($1::bigint[])
        ORDER BY p.price, p.id`,
       [ids],
@@ -146,7 +147,8 @@ export async function loadPostgresPublicVendors(database, services = null) {
   const result = await database.query(
     `SELECT vp.id, vp.user_id, vp.business_name, vp.city, vp.description, vp.verification_status,
             vp.is_featured, vp.created_at, sc.name AS category,
-            (SELECT MIN(s.price) FROM services s WHERE s.vendor_id = vp.id AND s.status = 'active') AS min_price,
+            (SELECT MIN(s.price) FROM services s
+             WHERE s.vendor_id = vp.id AND s.status = 'active' AND s.approval_status = 'approved') AS min_price,
             (SELECT COUNT(*) FROM bookings b
              WHERE b.vendor_id = vp.id AND b.status NOT IN ('cancelled', 'rejected')) AS booking_count,
             COALESCE((SELECT ROUND(AVG(r.rating), 1) FROM reviews r
@@ -233,7 +235,7 @@ export async function loadPostgresPublicVendorPage(database, rawFilters = {}) {
     candidateConditions.push(`vp.category_id = ${bind(category.id)}`);
   }
 
-  const serviceEligibility = `s.status = 'active'
+  const serviceEligibility = `s.status = 'active' AND s.approval_status = 'approved'
     AND (s.category_id IS NULL OR service_category.id IS NOT NULL)`;
   if (filters.search) {
     const search = bind(filters.search);
@@ -273,7 +275,7 @@ export async function loadPostgresPublicVendorPage(database, rawFilters = {}) {
               sc.name AS category,
               COALESCE(public_price.price,
                 (SELECT MIN(s.price) FROM services s
-                 WHERE s.vendor_id = vp.id AND s.status = 'active')) AS min_price,
+                 WHERE s.vendor_id = vp.id AND s.status = 'active' AND s.approval_status = 'approved')) AS min_price,
               (SELECT COUNT(*) FROM bookings b
                WHERE b.vendor_id = vp.id AND b.status NOT IN ('cancelled', 'rejected')) AS booking_count,
               COALESCE(review_stats.rating, 0) AS rating,

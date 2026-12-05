@@ -25,6 +25,7 @@ let profile = {
   status: 'active',
   email_verified: true,
   created_at: '2024-01-02 10:00:00',
+  last_login_at: '2026-12-01 10:00:00',
   roles: 'Admin',
   permission_keys: ADMIN_TEST_PERMISSION_KEYS,
   profile_photo: null,
@@ -131,6 +132,8 @@ async function execute(queryText, values = []) {
       phone: profile.phone,
       status: profile.status,
       created_at: profile.created_at,
+      last_login_at: profile.last_login_at,
+      preferred_language: profile.preferred_language,
       roles: profile.roles,
       has_profile_photo: Boolean(profile.profile_photo),
     }]];
@@ -263,6 +266,8 @@ test('administrator profile is scoped to the authenticated session and omits sec
   assert.equal(result.data.id, profile.id);
   assert.equal(result.data.roles, 'Admin');
   assert.equal(result.data.status, 'active');
+  assert.equal(result.data.last_login_at, profile.last_login_at);
+  assert.equal(result.data.preferred_language, 'en');
   assert.equal('password_hash' in result.data, false);
   assert.equal('profile_photo' in result.data, false);
   const profileQuery = statements.find(({ sql }) => sql.includes('has_profile_photo'));

@@ -3,15 +3,6 @@ import { ArrowLeft, ArrowRight, Eye, Star } from 'lucide-react';
 import HomepageImage from './HomepageImage.jsx';
 import './posts.css';
 
-export const POST_CATEGORIES = [
-  'Announcement',
-  'News',
-  'Event Highlight',
-  'Vendor Spotlight',
-  'Tips & Guides',
-  'Promotion',
-];
-
 function publishedDate(value, style = 'medium') {
   if (!value) return '';
   const parsed = new Date(value);
@@ -66,6 +57,8 @@ export default function PostsFeed({
   returnToCustomerUpdates = false,
 }) {
   const [posts, setPosts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [categoryLoadError, setCategoryLoadError] = useState('');
   const [category, setCategory] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -79,6 +72,23 @@ export default function PostsFeed({
     recommended: { posts: [], error: '' },
   });
   const [homepageCollectionsLoading, setHomepageCollectionsLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api('/content-categories', { signal: controller.signal })
+      .then((response) => {
+        if (!Array.isArray(response?.data)) throw new Error('Content categories returned an invalid response.');
+        setCategories(response.data.map((item) => item.name));
+        setCategoryLoadError('');
+      })
+      .catch((issue) => {
+        if (issue.name !== 'AbortError' && !controller.signal.aborted) {
+          setCategories([]);
+          setCategoryLoadError(issue.message || 'Content categories could not be loaded.');
+        }
+      });
+    return () => controller.abort();
+  }, [api]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -210,8 +220,9 @@ export default function PostsFeed({
       </div>
     </>}
     {showFilters && !compact && !homepageSections && <nav className="posts-category-tabs" aria-label="Filter updates by category">
-      {['', ...POST_CATEGORIES].map((item) => <button key={item || 'all'} type="button" aria-pressed={category === item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item || 'All'}</button>)}
+      {['', ...categories].map((item) => <button key={item || 'all'} type="button" aria-pressed={category === item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item || 'All'}</button>)}
     </nav>}
+    {showFilters && categoryLoadError && <p className="posts-collection-status posts-collection-error" role="alert">{categoryLoadError}</p>}
     {!homepageSections && loading && <div className="posts-skeleton-grid" role="status" aria-label="Loading updates">
       {Array.from({ length: compact ? 3 : 4 }, (_, index) => <div className="posts-skeleton" key={index}><span/><span/><span/></div>)}
     </div>}

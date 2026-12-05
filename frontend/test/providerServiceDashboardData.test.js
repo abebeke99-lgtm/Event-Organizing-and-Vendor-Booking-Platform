@@ -8,6 +8,10 @@ const workspaceSource = await readFile(
   new URL('../src/ProviderServiceWorkspace.jsx', import.meta.url),
   'utf8',
 );
+const appSource = await readFile(
+  new URL('../src/App.jsx', import.meta.url),
+  'utf8',
+);
 
 test('provider service dashboard loads only the active section data', () => {
   assert.deepEqual(getProviderServiceDashboardEndpoints('overview'), [
@@ -18,7 +22,16 @@ test('provider service dashboard loads only the active section data', () => {
     'messages', 'booking-requests', 'bookings',
   ]);
   assert.deepEqual(getProviderServiceDashboardEndpoints('reviews'), ['overview', 'reviews']);
+  assert.deepEqual(getProviderServiceDashboardEndpoints('notifications'), ['notifications']);
   assert.deepEqual(getProviderServiceDashboardEndpoints('unknown'), []);
+});
+
+test('provider notifications load from the vendor API and render read and empty states', () => {
+  assert.match(appSource, /requestDashboardData\(api, owner, `\/vendor\/\$\{endpoint\}`/);
+  assert.match(workspaceSource, /if \(view === 'notifications'\)/);
+  assert.match(workspaceSource, /api\('\/vendor\/notifications\/read-all'/);
+  assert.match(workspaceSource, /No notifications yet\./);
+  assert.match(workspaceSource, /item\.createdAt/);
 });
 
 test('provider dashboard tabs open the existing actionable booking requests workflow', () => {

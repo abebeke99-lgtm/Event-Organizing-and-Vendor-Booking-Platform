@@ -36,7 +36,6 @@ function createDatabase() {
   let nextVerificationId = 1;
   let nextInsertError = null;
   let nextQueryError = null;
-  let missingVerificationTokenSchema = false;
 
   async function query(sql, values = []) {
     if (nextQueryError && sql.startsWith(nextQueryError.prefix)) {
@@ -108,8 +107,8 @@ function createDatabase() {
         password_hash: values[4],
         digital_id: digitalId,
         fid_number: values[5],
-        status: 'pending',
-        email_verified: false,
+        status: 'active',
+        email_verified: true,
         registration_review_status: null,
         created_at: new Date(),
       });
@@ -117,13 +116,6 @@ function createDatabase() {
       return { rows: [createdUser], rowCount: 1 };
     }
     if (sql.startsWith('INSERT INTO account_verification_otps')) {
-      if (missingVerificationTokenSchema) {
-        missingVerificationTokenSchema = false;
-        throw Object.assign(new Error('column verification_token_hash does not exist'), {
-          code: '42703',
-          column: 'verification_token_hash',
-        });
-      }
       const [userId, otpHash, verificationTokenHash] = values;
       const challenge = {
         id: nextVerificationId++,
@@ -253,9 +245,6 @@ function createDatabase() {
     setNextQueryError(prefix, error) {
       nextQueryError = { prefix, error };
     },
-    setMissingVerificationTokenSchema() {
-      missingVerificationTokenSchema = true;
-    },
     setSuperAdmin(enabled) {
       assignments.set(adminId, enabled ? 5 : 1);
     },
@@ -266,6 +255,21 @@ function createDatabase() {
         full_name: 'Existing Pending Account',
         email,
         status: 'pending',
+        registration_review_status: null,
+        created_at: new Date(),
+      });
+      assignments.set(id, 3);
+      return id;
+    },
+    createUnverifiedUser(email) {
+      const id = nextId++;
+      users.set(id, {
+        id,
+        full_name: 'Existing Unverified Account',
+        email,
+        password_hash: 'existing-password-hash',
+        status: 'active',
+        email_verified: false,
         registration_review_status: null,
         created_at: new Date(),
       });
@@ -306,7 +310,7 @@ function createDatabase() {
   };
 }
 
-test('PostgreSQL admin creates pending password accounts and preserves legacy invitation recovery', async (context) => {
+test('PostgreSQL admin creates active password accounts and preserves legacy invitation recovery', async (context) => {
   const database = createDatabase();
   const invitations = [];
   const verificationEmails = [];
@@ -316,6 +320,14 @@ test('PostgreSQL admin creates pending password accounts and preserves legacy in
   let failVerificationDelivery = false;
   let verificationTokenSequence = 0;
   const verificationSecret = 'test-account-verification-secret-32-bytes';
+  const emailConfiguration = {
+    host: 'smtp.example.test',
+    port: 587,
+    secure: false,
+    user: 'test-smtp-user',
+    password: 'test-smtp-password',
+    from: 'EventHub <no-reply@example.test>',
+  };
   const app = express();
   app.set('trust proxy', 1);
   app.locals.database = database;
@@ -329,14 +341,7 @@ test('PostgreSQL admin creates pending password accounts and preserves legacy in
       if (failDelivery) throw new Error('test delivery failure');
       invitations.push(message);
     },
-    accountVerificationEmailConfiguration: {
-      host: 'smtp.example.test',
-      port: 587,
-      secure: false,
-      user: 'test-smtp-user',
-      password: 'test-smtp-password',
-      from: 'EventHub <no-reply@example.test>',
-    },
+    emailConfiguration,
     accountVerificationEmailSender: async (message) => {
       attemptedVerificationEmails.push(message);
       if (failVerificationDelivery) {
@@ -409,18 +414,18 @@ test('PostgreSQL admin creates pending password accounts and preserves legacy in
       storage,
       emailConfigured: () => true,
       emailSender: async () => {},
-      accountVerificationEmailConfiguration: {
-        host: 'smtp.example.test',
-        port: 587,
-        secure: false,
-        user: 'test-smtp-user',
-        password: 'test-smtp-password',
-        from: 'EventHub <no-reply@example.test>',
+      emailConfiguration: null,
+      accountVerificationEmailSender: async () => {
+        throw new Error('Admin user creation must not send verification email.');
       },
-      accountVerificationEmailSender: async (message) => verificationEmails.push(message),
-      otpHmacSecret: 'test-account-verification-secret-32-bytes',
-      otpExpiryMinutes: '10',
-      verificationOtpGenerator: () => '123456',
+      otpHmacSecret: null,
+      otpExpiryMinutes: '',
+      verificationOtpGenerator: () => {
+        throw new Error('Admin user creation must not generate an OTP.');
+      },
+      verificationTokenGenerator: () => {
+        throw new Error('Admin user creation must not generate a verification token.');
+      },
       frontendUrl: 'https://eventhub.example.test',
     }));
     const server = app.listen(0, '127.0.0.1');
@@ -445,23 +450,23 @@ test('PostgreSQL admin creates pending password accounts and preserves legacy in
       headers: { Cookie: `admin_session=${adminToken}` },
       body: form,
     });
-    assert.equal(createdResponse.status, 201);
+    assert.equal(createdResponse.status, 201, await createdResponse.clone().text());
     const createdBody = await createdResponse.json();
     const created = createdBody.data;
     assert.match(created.digital_id, /^EH-[A-F0-9]{32}$/);
     assert.equal(created.username, 'photo_customer');
     assert.equal(created.has_profile_photo, true);
     const storedUser = database.users.get(created.id);
-    assert.equal(storedUser.status, 'pending');
+    assert.equal(storedUser.status, 'active');
     assert.match(storedUser.password_hash, /^\$2[aby]\$/);
-    assert.equal(storedUser.email_verified, false);
+    assert.equal(storedUser.email_verified, true);
     assert.equal(storedUser.profile_photo, undefined);
     assert.equal(typeof storedUser.profile_photo_object_key, 'string');
     assert.equal(storedObjects.size, 1);
-    assert.equal(verificationEmails.length, 1);
+    assert.equal(verificationEmails.length, 0);
     assert.equal(JSON.stringify(createdBody).includes('PhotoAccountPassword9'), false);
     assert.equal(JSON.stringify(createdBody).includes('password_hash'), false);
-    assert.equal(database.verificationChallenges.has(created.id), true);
+    assert.equal(database.verificationChallenges.has(created.id), false);
 
     const photoResponse = await fetch(`${baseUrl}/users/${created.id}/profile-photo`, {
       headers: { Cookie: `admin_session=${adminToken}` },
@@ -519,99 +524,53 @@ test('PostgreSQL admin creates pending password accounts and preserves legacy in
       fid_number: '123456',
     },
   });
-  assert.equal(providerResponse.status, 201);
+  assert.equal(providerResponse.status, 201, await providerResponse.clone().text());
   const providerBody = await providerResponse.json();
   const providerId = providerBody.data.id;
   const provider = database.users.get(providerId);
-  assert.equal(provider.status, 'pending');
+  assert.equal(provider.status, 'active');
   assert.equal(database.assignments.get(providerId), 3);
   assert.match(provider.password_hash, /^\$2[aby]\$/);
-  assert.equal(provider.email_verified, false);
+  assert.equal(provider.email_verified, true);
   assert.equal(provider.registration_review_status, null);
   assert.match(provider.digital_id, /^EH-[A-F0-9]{32}$/);
   assert.equal(provider.fid_number, '123456');
   assert.equal(provider.vendorProfile, undefined);
   assert.equal(providerBody.data.digital_id, provider.digital_id);
   assert.equal(providerBody.data.fid_number, provider.fid_number);
-  assert.equal(providerBody.data.status, 'pending');
+  assert.equal(providerBody.data.status, 'active');
   assert.equal(JSON.stringify(providerBody).includes('password_hash'), false);
   assert.equal(JSON.stringify(providerBody).includes('ShouldNotBeAccepted123!'), false);
   assert.equal(JSON.stringify(providerBody).includes('confirmPassword'), false);
   assert.equal(JSON.stringify(providerBody).includes('setupUrl'), false);
   assert.equal(JSON.stringify(providerBody).includes('token'), false);
   assert.equal(provider.vendorProfile, undefined);
-  assert.equal(verificationEmails.length, 2);
-  assert.equal(database.verificationChallenges.has(providerId), true);
-  assert.equal(providerBody.verificationSent, true);
-  const providerVerificationUrl = new URL(verificationEmails.at(-1).verificationUrl);
-  const providerVerificationToken = new URLSearchParams(providerVerificationUrl.hash.slice(1)).get('token');
-  const providerChallenge = database.verificationChallenges.get(providerId);
-  assert.equal(verifyAccountVerificationToken(
-    providerVerificationToken,
-    providerId,
-    providerChallenge.verification_token_hash,
-    verificationSecret,
-  ), true);
-  assert.equal(providerChallenge.verification_token_hash.length, 64);
+  assert.equal(verificationEmails.length, 0);
+  assert.equal(database.verificationChallenges.has(providerId), false);
+  assert.equal(providerBody.verificationSent, undefined);
   assert.equal(JSON.stringify(providerBody).includes('password_hash'), false);
 
-  const userCountBeforeMissingSchema = database.users.size;
-  database.setMissingVerificationTokenSchema();
-  const missingSchemaResponse = await request('/users', {
-    method: 'POST',
-    body: {
-      full_name: 'Schema Missing User',
-      email: 'schema-missing@example.test',
-      role_id: 2,
-      password: 'NeverExposeThisPassword9',
-    },
-  });
-  assert.equal(missingSchemaResponse.status, 503);
-  const missingSchemaBody = await missingSchemaResponse.json();
-  assert.equal(missingSchemaBody.code, 'EMAIL_VERIFICATION_UNAVAILABLE');
-  assert.doesNotMatch(JSON.stringify(missingSchemaBody), /verification_token_hash|NeverExposeThisPassword9|token/i);
-  assert.equal(database.users.size, userCountBeforeMissingSchema);
-
+  const legacyUnverifiedUserId = database.createUnverifiedUser('legacy-unverified@example.test');
   failVerificationDelivery = true;
-  const failedVerificationCreate = await request('/users', {
-    method: 'POST',
-    body: {
-      full_name: 'SMTP Failure User',
-      email: 'smtp-failure@example.test',
-      role_id: 2,
-      password: 'NeverExposeThisPassword9',
-    },
-  });
-  assert.equal(failedVerificationCreate.status, 503);
-  const failedVerificationBody = await failedVerificationCreate.json();
-  assert.equal(failedVerificationBody.code, 'ACCOUNT_CREATED_VERIFICATION_EMAIL_FAILED');
-  assert.equal(failedVerificationBody.accountCreated, true);
-  assert.doesNotMatch(JSON.stringify(failedVerificationBody), /smtp-password|NeverExposeThisPassword9|verification_token_hash/i);
-  const failedVerificationUserId = failedVerificationBody.data.id;
-  assert.equal(database.users.get(failedVerificationUserId).email_verified, false);
-  assert.ok(database.verificationChallenges.get(failedVerificationUserId).used_at);
-
-  const oldAttempt = attemptedVerificationEmails.at(-1);
-  const oldToken = new URLSearchParams(new URL(oldAttempt.verificationUrl).hash.slice(1)).get('token');
-  const oldHash = database.verificationChallenges.get(failedVerificationUserId).verification_token_hash;
+  const failedLegacyResend = await request(`/users/${legacyUnverifiedUserId}/resend-invite`, { method: 'POST' });
+  assert.equal(failedLegacyResend.status, 503);
   failVerificationDelivery = false;
-  const verificationResend = await request(`/users/${failedVerificationUserId}/resend-invite`, { method: 'POST' });
-  assert.equal(verificationResend.status, 200);
-  assert.deepEqual(await verificationResend.json(), {
-    message: 'If eligible, the account email has been sent.',
-  });
+  const successfulLegacyResend = await request(`/users/${legacyUnverifiedUserId}/resend-invite`, { method: 'POST' });
+  assert.equal(successfulLegacyResend.status, 200);
+  const oldAttempt = attemptedVerificationEmails.at(-2);
+  const oldToken = new URLSearchParams(new URL(oldAttempt.verificationUrl).hash.slice(1)).get('token');
+  const oldHash = database.verificationChallengeHistory.at(-2).verification_token_hash;
   const newAttempt = verificationEmails.at(-1);
   const newToken = new URLSearchParams(new URL(newAttempt.verificationUrl).hash.slice(1)).get('token');
-  const newChallenge = database.verificationChallenges.get(failedVerificationUserId);
+  const newChallenge = database.verificationChallenges.get(legacyUnverifiedUserId);
   assert.notEqual(newChallenge.verification_token_hash, oldHash);
-  assert.equal(database.verificationChallengeHistory.find((challenge) =>
-    challenge.verification_token_hash === oldHash).used_at instanceof Date, true);
-  assert.equal(verifyAccountVerificationToken(oldToken, failedVerificationUserId, newChallenge.verification_token_hash, verificationSecret), false);
-  assert.equal(verifyAccountVerificationToken(newToken, failedVerificationUserId, newChallenge.verification_token_hash, verificationSecret), true);
+  assert.equal(database.verificationChallengeHistory.at(-2).used_at instanceof Date, true);
+  assert.equal(verifyAccountVerificationToken(oldToken, legacyUnverifiedUserId, newChallenge.verification_token_hash, verificationSecret), false);
+  assert.equal(verifyAccountVerificationToken(newToken, legacyUnverifiedUserId, newChallenge.verification_token_hash, verificationSecret), true);
 
   let lastResendResponse;
   for (let attempt = 0; attempt < 11; attempt += 1) {
-    lastResendResponse = await request(`/users/${failedVerificationUserId}/resend-invite`, {
+    lastResendResponse = await request(`/users/${legacyUnverifiedUserId}/resend-invite`, {
       method: 'POST',
       ip: '198.51.100.251',
     });
@@ -724,11 +683,11 @@ test('PostgreSQL admin creates pending password accounts and preserves legacy in
   const vendorBody = await vendorResponse.json();
   const vendor = database.users.get(vendorBody.data.id);
   assert.equal(database.assignments.get(vendor.id), 3);
-  assert.equal(vendor.status, 'pending');
+  assert.equal(vendor.status, 'active');
   assert.match(vendor.password_hash, /^\$2[aby]\$/);
-  assert.equal(vendor.email_verified, false);
+  assert.equal(vendor.email_verified, true);
   assert.deepEqual(vendor.vendorProfile, { business_name: 'Test Venue', category_id: 7 });
-  assert.equal(vendorBody.verificationSent, true);
+  assert.equal(vendorBody.verificationSent, undefined);
 
   const customerResponse = await request('/users', {
     method: 'POST',
@@ -743,11 +702,11 @@ test('PostgreSQL admin creates pending password accounts and preserves legacy in
   assert.equal(customerResponse.status, 201);
   const customerBody = await customerResponse.json();
   assert.equal(database.assignments.get(customerBody.data.id), 2);
-  assert.equal(database.users.get(customerBody.data.id).status, 'pending');
+  assert.equal(database.users.get(customerBody.data.id).status, 'active');
   assert.match(database.users.get(customerBody.data.id).password_hash, /^\$2[aby]\$/);
-  assert.equal(database.users.get(customerBody.data.id).email_verified, false);
-  assert.equal(database.verificationChallenges.has(customerBody.data.id), true);
-  assert.equal(customerBody.verificationSent, true);
+  assert.equal(database.users.get(customerBody.data.id).email_verified, true);
+  assert.equal(database.verificationChallenges.has(customerBody.data.id), false);
+  assert.equal(customerBody.verificationSent, undefined);
   assert.equal(database.users.get(customerBody.data.id).vendorProfile, undefined);
 
   const accountCountBeforeRollback = database.users.size;

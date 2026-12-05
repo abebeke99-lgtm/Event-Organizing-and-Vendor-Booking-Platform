@@ -21,7 +21,10 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     phaseStartedAt = Date.now();
   };
   const suffix = randomUUID();
-  const phoneSuffix = suffix.replace(/\D/g, '').padEnd(10, '0').slice(0, 10);
+  const phoneSuffix = suffix.replace(/\D/g, '').padEnd(8, '0').slice(0, 8);
+  const vendorPhoneSuffix = String((Number(phoneSuffix) + 1) % 100_000_000).padStart(8, '0');
+  const customerPhoneSuffix = String((Number(phoneSuffix) + 2) % 100_000_000).padStart(8, '0');
+  const adminPhoneSuffix = String((Number(phoneSuffix) + 3) % 100_000_000).padStart(8, '0');
   const adminEmail = `pg-admin-${suffix}@example.invalid`;
   const adminRoleName = `integration-admin-${suffix}`;
   const testRoleName = 'Provider';
@@ -145,6 +148,17 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
         storage: profilePhotoStorage,
         invitationEmailConfigured: () => true,
         invitationEmailSender: async (message) => invitationMessages.push(message),
+        accountVerificationEmailConfiguration: {
+          host: 'smtp.example.test',
+          port: 587,
+          secure: false,
+          user: 'smtp-user',
+          password: 'test-password',
+          from: 'EventHub <no-reply@example.test>',
+        },
+        accountVerificationEmailSender: async () => {},
+        verificationOtpHmacSecret: randomBytes(48).toString('base64'),
+        verificationOtpExpiryMinutes: 10,
         notificationEmailConfigured: () => notificationEmailConfigured,
         notificationEmailSender: (...args) => notificationEmailSender(...args),
       });
@@ -474,10 +488,10 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     userId = createdUser.data.id;
     assert.equal(invitationMessages.length, 0);
     assert.equal(createdUser.data.status, 'active');
-    assert.equal(createdUser.data.username, `pg_created_${phoneSuffix}`);
+    assert.match(createdUser.data.username, /^pg_user_[a-f0-9_]+$/);
     assert.equal(createdUser.data.has_profile_photo, true);
     assert.match(createdUser.data.digital_id, /^EH-[A-F0-9]{32}$/);
-    assert.equal(createdUser.data.fid_number, `FID-${suffix}`);
+    assert.equal(createdUser.data.fid_number, `${phoneSuffix}${phoneSuffix}`);
     assert.equal(JSON.stringify(createdUser).includes('password_hash'), false);
     const storedCreatedUser = await database.runtimeAdapter.query(
       `SELECT password_hash, username, digital_id, fid_number, status, email_verified,
@@ -485,11 +499,11 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
        FROM users WHERE id = $1`,
       [userId],
     );
-    assert.equal(storedCreatedUser.rows[0].username, `pg_created_${phoneSuffix}`);
+    assert.equal(storedCreatedUser.rows[0].username, createdUser.data.username);
     assert.equal(storedCreatedUser.rows[0].digital_id, createdUser.data.digital_id);
-    assert.equal(storedCreatedUser.rows[0].fid_number, `FID-${suffix}`);
+    assert.equal(storedCreatedUser.rows[0].fid_number, `${phoneSuffix}${phoneSuffix}`);
     assert.equal(storedCreatedUser.rows[0].status, 'active');
-    assert.equal(storedCreatedUser.rows[0].email_verified, false);
+    assert.equal(storedCreatedUser.rows[0].email_verified, true);
     assert.notEqual(storedCreatedUser.rows[0].password_hash, 'StrongPass123!');
     assert.equal(storedCreatedUser.rows[0].profile_photo, null);
     assert.equal(storedCreatedUser.rows[0].profile_photo_mime, 'image/jpeg');
@@ -505,9 +519,8 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: `pg-user-${suffix}@example.invalid`, password: 'StrongPass123!' }),
     });
-    assert.equal(organizerLogin.status, 403);
-    assert.equal((await organizerLogin.json()).code, 'EMAIL_VERIFICATION_REQUIRED');
-    assert.equal(organizerLogin.headers.get('set-cookie'), null);
+    assert.equal(organizerLogin.status, 200);
+    assert.match(organizerLogin.headers.get('set-cookie') || '', /^platform_session=/);
 
     await assert.rejects(
       database.inTransaction((client) => client.query(
@@ -526,11 +539,9 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
       method: 'POST',
       body: {
         full_name: 'Postgres Admin Created Vendor',
-        username: `pg_vendor_${phoneSuffix}`,
         email: `pg-vendor-${suffix}@example.invalid`,
-        phone: `+1666${phoneSuffix}`,
+        phone: `+2519${vendorPhoneSuffix}`,
         password: 'StrongPass123!',
-        confirmPassword: 'StrongPass123!',
         role_id: roles.get('provider').id,
         business_name: `Integration Vendor ${suffix}`,
         category_id: activeCategory.rows[0].id,
@@ -548,24 +559,21 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
        WHERE u.id = $1`,
       [invitedVendorId],
     );
-    assert.deepEqual(vendorAccountState.rows[0], { role: 'provider', email_verified: false });
+    assert.deepEqual(vendorAccountState.rows[0], { role: 'provider', email_verified: true });
     const vendorLogin = await fetch(`${apiOrigin}/api/platform/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: `pg-vendor-${suffix}@example.invalid`, password: 'StrongPass123!' }),
     });
-    assert.equal(vendorLogin.status, 403);
-    assert.equal((await vendorLogin.json()).code, 'EMAIL_VERIFICATION_REQUIRED');
-    assert.equal(vendorLogin.headers.get('set-cookie'), null);
+    assert.equal(vendorLogin.status, 200);
+    assert.match(vendorLogin.headers.get('set-cookie') || '', /^platform_session=/);
     const customerCreation = await request('/users', {
       method: 'POST',
       body: {
         full_name: 'Postgres Admin Created Customer',
-        username: `pg_customer_${phoneSuffix}`,
         email: `pg-customer-${suffix}@example.invalid`,
-        phone: `+1777${phoneSuffix}`,
+        phone: `+2519${customerPhoneSuffix}`,
         password: 'StrongPass123!',
-        confirmPassword: 'StrongPass123!',
         role_id: roles.get('customer').id,
       },
     });
@@ -587,15 +595,13 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
       method: 'POST',
       body: {
         full_name: 'Postgres Admin Created Administrator',
-        username: `pg_admin_${phoneSuffix}`,
         email: `pg-created-admin-${suffix}@example.invalid`,
-        phone: `+1888${phoneSuffix}`,
+        phone: `+2519${adminPhoneSuffix}`,
         password: 'StrongPass123!',
-        confirmPassword: 'StrongPass123!',
         role_id: platformAdminRoleId,
       },
     });
-    assert.equal(adminCreation.status, 400);
+    assert.equal(adminCreation.status, 403);
     const rejectedAdminAccount = await database.runtimeAdapter.query(
       'SELECT id FROM users WHERE email = $1',
       [`pg-created-admin-${suffix}@example.invalid`],
@@ -618,6 +624,10 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     );
     assert.equal(providerRoleStatus.rows[0].is_active, true);
 
+    await database.runtimeAdapter.query(
+      'UPDATE users SET status = \'active\', email_verified = TRUE WHERE id = $1',
+      [userId],
+    );
     const setUserSession = await database.runtimeAdapter.query(
       `INSERT INTO user_sessions (token_hash, user_id, expires_at)
        VALUES ($1, $2, NOW() + INTERVAL '1 hour')`,

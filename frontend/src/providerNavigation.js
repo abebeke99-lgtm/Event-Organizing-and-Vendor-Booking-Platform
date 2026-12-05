@@ -14,13 +14,18 @@ export const PROVIDER_NAVIGATION_KEYS = Object.freeze([
   'provider-booking-requests',
   'provider-confirmed-bookings',
   'provider-booking-history',
+  'provider-event-bookings',
   'provider-manage-quotations',
+  'provider-event-quotations',
   'provider-payments-earnings',
   'provider-budget-expenses',
   'provider-messages',
+  'provider-event-messages',
   'provider-notifications',
+  'provider-event-notifications',
   'provider-reviews-ratings',
   'provider-business-reports',
+  'provider-event-reports',
   'provider-profile-settings',
   'provider-account-settings',
 ]);
@@ -63,6 +68,7 @@ export const providerNavigation = Object.freeze([
       { key: 'provider-booking-requests', labelKey: 'nav.provider.bookingRequests', route: '/provider/dashboard?workspace=services&view=requests', icon: 'Inbox', permission: 'bookings.view_own', workspace: 'services', view: 'requests', capability: 'services' },
       { key: 'provider-confirmed-bookings', labelKey: 'nav.provider.confirmedBookings', route: '/provider/dashboard?workspace=services&view=confirmed', icon: 'CircleCheck', permission: 'bookings.view_own', workspace: 'services', view: 'confirmed', capability: 'services' },
       { key: 'provider-booking-history', labelKey: 'nav.provider.bookingHistory', route: '/provider/dashboard?workspace=services&view=history', icon: 'History', permission: 'bookings.view_own', workspace: 'services', view: 'history', capability: 'services' },
+      { key: 'provider-event-bookings', labelKey: 'nav.provider.bookingManagement', route: '/provider/dashboard?workspace=events&view=bookings', icon: 'ClipboardList', permission: 'bookings.view_own', workspace: 'events', view: 'bookings', capability: 'events' },
     ],
   },
   {
@@ -70,6 +76,7 @@ export const providerNavigation = Object.freeze([
     labelKey: 'nav.provider.quotations',
     items: [
       { key: 'provider-manage-quotations', labelKey: 'nav.provider.manageQuotations', route: '/provider/dashboard?workspace=services&view=quotations', icon: 'FileText', permission: 'quotes.manage_own', workspace: 'services', view: 'quotations', capability: 'services' },
+      { key: 'provider-event-quotations', labelKey: 'nav.provider.manageQuotations', route: '/provider/dashboard?workspace=events&view=quotations', icon: 'FileText', permission: 'quotes.manage_own', workspace: 'events', view: 'quotations', capability: 'events' },
     ],
   },
   {
@@ -85,7 +92,9 @@ export const providerNavigation = Object.freeze([
     labelKey: 'nav.provider.communication',
     items: [
       { key: 'provider-messages', labelKey: 'nav.provider.messages', route: '/provider/dashboard?workspace=services&view=messages', icon: 'MessagesSquare', permission: 'messages.view', workspace: 'services', view: 'messages', capability: 'services' },
+      { key: 'provider-event-messages', labelKey: 'nav.provider.messages', route: '/provider/dashboard?workspace=events&view=messages', icon: 'MessagesSquare', permission: 'messages.view', workspace: 'events', view: 'messages', capability: 'events' },
       { key: 'provider-notifications', labelKey: 'nav.provider.notifications', route: '/provider/dashboard?workspace=services&view=notifications', icon: 'Bell', permission: 'notifications.view_own', workspace: 'services', view: 'notifications', capability: 'services' },
+      { key: 'provider-event-notifications', labelKey: 'nav.provider.notifications', route: '/provider/dashboard?workspace=events&view=notifications', icon: 'Bell', permission: 'notifications.view_own', workspace: 'events', view: 'notifications', capability: 'events' },
       { key: 'provider-reviews-ratings', labelKey: 'nav.provider.reviewsRatings', route: '/provider/dashboard?workspace=services&view=reviews', icon: 'Star', permission: 'reviews.view_own', workspace: 'services', view: 'reviews', capability: 'services' },
     ],
   },
@@ -94,6 +103,7 @@ export const providerNavigation = Object.freeze([
     labelKey: 'nav.provider.reports',
     items: [
       { key: 'provider-business-reports', labelKey: 'nav.provider.businessReports', route: '/provider/dashboard?workspace=services&view=reports', icon: 'ChartNoAxesCombined', permission: 'dashboard.reports', workspace: 'services', view: 'reports', capability: 'services' },
+      { key: 'provider-event-reports', labelKey: 'nav.provider.businessReports', route: '/provider/dashboard?workspace=events&view=reports', icon: 'ChartNoAxesCombined', permission: 'dashboard.reports', workspace: 'events', view: 'reports', capability: 'events' },
     ],
   },
   {
@@ -108,4 +118,110 @@ export const providerNavigation = Object.freeze([
 
 export function providerNavigationFlat() {
   return providerNavigation.flatMap((group) => group.items);
+}
+
+export const PROVIDER_DASHBOARD_SECTIONS = Object.freeze([
+  {
+    id: 'provider-section-dashboard',
+    labelKey: 'nav.provider.dashboard',
+    icon: 'LayoutDashboard',
+    defaultItemKey: 'provider-overview',
+    itemKeys: ['provider-overview'],
+    views: ['events:overview', 'services:overview'],
+  },
+  {
+    id: 'provider-section-events',
+    labelKey: 'nav.provider.eventManagement',
+    icon: 'CalendarDays',
+    defaultItemKey: 'provider-my-events',
+    itemKeys: ['provider-my-events', 'provider-event-calendar', 'provider-saved-services', 'provider-guest-management'],
+    views: ['events:events', 'events:calendar', 'events:saved-services', 'events:guests', 'events:vendors', 'events:favorites', 'events:coordination'],
+  },
+  {
+    id: 'provider-section-services',
+    labelKey: 'nav.provider.serviceManagement',
+    icon: 'BriefcaseBusiness',
+    defaultItemKey: 'provider-my-services',
+    itemKeys: ['provider-find-services', 'provider-my-services', 'provider-posts', 'provider-pricing-packages', 'provider-availability-calendar'],
+    views: ['events:services', 'services:services', 'services:add-edit-services', 'services:categories', 'services:pricing', 'services:availability', 'services:posts'],
+  },
+  {
+    id: 'provider-section-bookings',
+    labelKey: 'nav.provider.bookingManagement',
+    icon: 'ClipboardList',
+    defaultItemKey: 'provider-booking-requests',
+    itemKeys: ['provider-event-bookings', 'provider-booking-requests', 'provider-confirmed-bookings', 'provider-booking-history', 'provider-event-quotations', 'provider-manage-quotations'],
+    views: ['events:bookings', 'events:quotations', 'services:requests', 'services:confirmed', 'services:history', 'services:quotations'],
+  },
+  {
+    id: 'provider-section-customers',
+    labelKey: 'nav.provider.customerManagement',
+    icon: 'Users',
+    defaultItemKey: 'provider-event-messages',
+    itemKeys: ['provider-event-messages', 'provider-messages', 'provider-event-notifications', 'provider-notifications', 'provider-reviews-ratings'],
+    views: ['events:messages', 'events:notifications', 'services:messages', 'services:notifications', 'services:reviews'],
+  },
+  {
+    id: 'provider-section-finances',
+    labelKey: 'nav.provider.financialManagement',
+    icon: 'WalletCards',
+    defaultItemKey: 'provider-payments-earnings',
+    itemKeys: ['provider-payments-earnings', 'provider-budget-expenses'],
+    views: ['events:budget', 'services:payments'],
+  },
+  {
+    id: 'provider-section-business',
+    labelKey: 'nav.provider.businessManagement',
+    icon: 'Building2',
+    defaultItemKey: 'provider-business-profile',
+    itemKeys: ['provider-business-profile', 'provider-vendor-verification'],
+    views: ['services:profile', 'services:verification'],
+  },
+  {
+    id: 'provider-section-reports',
+    labelKey: 'nav.provider.reports',
+    icon: 'ChartNoAxesCombined',
+    defaultItemKey: 'provider-event-reports',
+    itemKeys: ['provider-event-reports', 'provider-business-reports'],
+    views: ['events:reports', 'services:reports'],
+  },
+  {
+    id: 'provider-section-support',
+    labelKey: 'nav.provider.support',
+    icon: 'LifeBuoy',
+    defaultItemKey: null,
+    itemKeys: [],
+    views: [],
+    externalPath: '/contact',
+  },
+  {
+    id: 'provider-section-account',
+    labelKey: 'nav.provider.settings',
+    icon: 'Settings',
+    defaultItemKey: 'provider-profile-settings',
+    itemKeys: ['provider-profile-settings', 'provider-account-settings'],
+    views: ['events:profile', 'events:settings', 'services:account', 'services:settings'],
+  },
+]);
+
+export function getAuthorizedProviderNavigationItems(user) {
+  const normalizePermission = (value) => String(value ?? '').trim().replace(/:/g, '.').replace(/\.+/g, '.');
+  const permissions = (Array.isArray(user?.permissions) ? user.permissions : [])
+    .map(normalizePermission)
+    .filter(Boolean);
+  const hasPermission = (permission) => permissions.includes('*')
+    || permissions.includes('admin.*')
+    || permissions.includes(normalizePermission(permission));
+  const hasEventCapability = Boolean(user?.providerCapabilities?.events);
+  const hasServiceCapability = Boolean(user?.providerCapabilities?.services);
+
+  return providerNavigationFlat().filter((item) => (!item.capability
+    || (item.capability === 'events' ? hasEventCapability : hasServiceCapability))
+    && hasPermission(item.permission));
+}
+
+export function getProviderDashboardSectionId(workspace, view) {
+  const route = `${workspace}:${view}`;
+  return PROVIDER_DASHBOARD_SECTIONS.find((section) => section.views.includes(route))?.id
+    || 'provider-section-dashboard';
 }

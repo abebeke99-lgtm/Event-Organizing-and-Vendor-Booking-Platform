@@ -1,6 +1,5 @@
 const adminMenuItems = [
   { id: 'overview', label: 'Dashboard' },
-  { id: 'users', label: 'User Management' },
   { id: 'vendors', label: 'Vendor Management' },
   { id: 'vendor-verification', label: 'Vendor Verification' },
   { id: 'categories', label: 'Categories' },

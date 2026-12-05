@@ -15,34 +15,41 @@ function dayOffset(offset) {
 }
 
 function responseFor(sql) {
+  if (sql.includes('SELECT id, type, title, status, created_at') && sql.includes('activity')) {
+    return [{ id: '18', type: 'booking', title: 'New booking: Gala', status: 'accepted', created_at: new Date().toISOString() }];
+  }
   if (sql.includes('AS administrators')) {
     return [{ total: '4', administrators: '1', customers: '1', providers: '2' }];
   }
   if (sql.includes('AS published')) return [{ total: '3', published: '2', upcoming: '1' }];
   if (sql.includes('AS pending_authorized')) return [{ total: '4', successful: '2', pending_authorized: '1' }];
-  if (sql.includes('FROM vendor_profiles') && sql.includes('AS pending')) {
+  if (sql.includes('FROM visible_vendor_profiles') && sql.includes('AS pending')) {
     return [{ total: '2', verified: '1', pending: '1' }];
   }
-  if (sql.includes('FROM refund_requests')) return [{ total: '1' }];
-  if (sql.includes('FROM complaints')) return [{ total: '2', open: '1' }];
-  if (sql.includes('FROM reviews')) return [{ total: '5' }];
-  if (sql.includes('GROUP BY period, currency')) {
-    return [{ period: dayOffset(-2), currency: 'ETB', total: '125.25' }];
+  if (sql.includes('FROM visible_services')) return [{ total: '2', pending: '0' }];
+  if (sql.includes('AS period') && sql.includes('FROM visible_payments')) {
+    return [
+      { period: dayOffset(-2), currency: 'ETB', total: '125.25' },
+      { period: dayOffset(-2), currency: 'NAN', total: '900' },
+    ];
   }
-  if (sql.includes('GROUP BY currency')) return [{ currency: 'ETB', total: '250.50' }];
-  if (sql.includes('AS period') && sql.includes('FROM users')) {
+  if (sql.includes('GROUP BY UPPER(BTRIM(p.currency))')) {
+    return [
+      { currency: 'ETB', total: '250.50' },
+      { currency: 'NAN', total: '900' },
+    ];
+  }
+  if (sql.includes('AS period') && sql.includes('FROM visible_users')) {
     return [{ period: dayOffset(-2), total: '2' }];
   }
-  if (sql.includes('AS period') && sql.includes('FROM bookings')) {
+  if (sql.includes('AS period') && sql.includes('FROM visible_bookings')) {
     return [{ period: dayOffset(-1), total: '3' }];
   }
-  if (sql.includes('AS pending') && sql.includes('FROM bookings')) {
+  if (sql.includes('AS pending') && sql.includes('FROM visible_bookings')) {
     return [{ total: '6', pending: '2', confirmed: '1', completed: '2', cancelled: '1' }];
   }
-  if (sql.includes('FROM (') && sql.includes('activity')) {
-    return [{ id: '18', type: 'booking', title: 'New booking: Gala', status: 'accepted', created_at: new Date().toISOString() }];
-  }
-  if (sql.includes('FROM bookings b') && sql.includes('LEFT JOIN events e')) return [];
+  if (sql.includes('FROM refund_requests')) return [{ total: '1' }];
+  if (sql.includes('AS payment_status')) return [];
   if (sql.includes('WHERE start_date >= CURRENT_DATE')) return [];
   throw new Error(`Unexpected dashboard query: ${sql}`);
 }
@@ -69,6 +76,11 @@ test('dashboard date ranges validate presets and custom dates', () => {
   assert.equal(dashboardDateRangeSchema.safeParse({
     range: '30days',
     from: dayOffset(-3),
+    to: dayOffset(0),
+  }).success, false);
+  assert.equal(dashboardDateRangeSchema.safeParse({
+    range: 'custom',
+    from: dayOffset(-366),
     to: dayOffset(0),
   }).success, false);
   assert.equal(dashboardDateRangeSchema.safeParse({ range: 'all-time' }).success, false);
@@ -124,35 +136,44 @@ test('overview runs PostgreSQL queries in parallel and returns zero-filled numer
 
   const result = await loadAdminDashboardOverview(database, period);
 
-  assert.equal(queries.length, 15);
-  assert.equal(maximumConcurrentQueries, 15);
+  assert.equal(queries.length, 14);
+  assert.equal(maximumConcurrentQueries, 14);
   for (const { sql, values } of queries) {
-    for (let index = 0; index < values.length; index += 2) {
-      assert.deepEqual(values.slice(index, index + 2), [from, to]);
+    assert.match(sql, /WITH test_users AS/);
+    if (values.length > 0) {
+      for (let index = 0; index < values.length; index += 2) {
+        assert.deepEqual(values.slice(index, index + 2), [from, to]);
+      }
     }
     assert.doesNotMatch(sql, /\?|DATE_FORMAT|DATE_ADD|execute\(/i);
   }
-  const recentActivityQuery = queries.find(({ sql }) => sql.includes("'vendor_application'"));
-  assert.equal(recentActivityQuery.values.length, 6);
-  assert.deepEqual(recentActivityQuery.values, [from, to, from, to, from, to]);
-  assert.match(recentActivityQuery.sql, /u\.deleted_at IS NULL/);
+  const recentActivityQuery = queries.find(({ sql }) => sql.includes("'provider_registration'"));
+  assert.equal(recentActivityQuery.values.length, 16);
+  assert.deepEqual(recentActivityQuery.values, Array(8).fill([from, to]).flat());
+  assert.equal((recentActivityQuery.sql.match(/'event'::text/g) || []).length, 1);
+  assert.equal((recentActivityQuery.sql.match(/'service'::text/g) || []).length, 1);
+  assert.match(recentActivityQuery.sql, /visible_vendor_profiles/);
   assert.match(queries.find(({ sql }) => sql.includes('AS administrators')).sql, /u\.deleted_at IS NULL/);
-  assert.match(queries.find(({ sql }) => sql.includes('AS period') && sql.includes('FROM users')).sql, /deleted_at IS NULL/);
+  const allUsersQuery = queries.find(({ sql }) => sql.includes('AS administrators'));
+  assert.deepEqual(allUsersQuery.values, []);
+  const revenueQuery = queries.find(({ sql }) => sql.includes('GROUP BY UPPER(BTRIM(p.currency))'));
+  assert.match(revenueQuery.sql, /status IN \('paid', 'partially_refunded'\)/);
+  assert.match(revenueQuery.sql, /'ETB', 'EUR', 'USD'/);
+  assert.match(revenueQuery.sql, /rr\.status = 'succeeded'/);
   assert.deepEqual(result.period, { from, to });
   assert.deepEqual(result.users, {
     total: 4, administrators: 1, customers: 1, providers: 2,
   });
   assert.deepEqual(result.vendors, { total: 2, verified: 1, pending: 1 });
-  assert.deepEqual(result.events, { total: 3, published: 2, upcoming: 1 });
+  assert.deepEqual(result.events, { total: 3, published: 2, pending: 0, upcoming: 1 });
   assert.deepEqual(result.bookings, {
     total: 6, pending: 2, confirmed: 1, completed: 2, cancelled: 1,
   });
   assert.deepEqual(result.payments, {
     total: 4, successful: 2, pendingAuthorized: 1, refundRequests: 1,
   });
-  assert.deepEqual(result.complaints, { open: 1, total: 2 });
-  assert.deepEqual(result.reviews, { total: 5 });
-  assert.deepEqual(result.revenue, [{ currency: 'ETB', total: '250.50' }]);
+  assert.deepEqual(result.revenue, [{ currency: 'ETB', total: 250.5 }]);
+  assert.equal(result.charts.revenue.some((row) => row.currency === 'NAN'), false);
   assert.deepEqual(result.charts.registrations, [
     { period: from, total: 2 }, { period: dayOffset(-1), total: 0 }, { period: to, total: 0 },
   ]);
@@ -171,6 +192,23 @@ test('overview runs PostgreSQL queries in parallel and returns zero-filled numer
     status: 'accepted',
     created_at: result.recentActivity[0].created_at,
   }]);
+  assert.equal(result.systemStatus.backend, 'operational');
+  assert.equal(result.systemStatus.database, 'connected');
+});
+
+test('overview never reports more verified providers than provider accounts', async () => {
+  const result = await loadAdminDashboardOverview({
+    async query(sql) {
+      if (sql.includes('FROM visible_vendor_profiles') && sql.includes('AS pending')) {
+        return { rows: [{ total: 8, verified: 9, pending: 7 }] };
+      }
+      return { rows: responseFor(sql) };
+    },
+  }, resolveDashboardDateRange({ range: 'today' }));
+
+  assert.equal(result.users.providers, 2);
+  assert.equal(result.vendors.verified, 2);
+  assert.equal(result.vendors.pending, 2);
 });
 
 test('overview omits payment aggregates and transaction activity without financial permission', async () => {

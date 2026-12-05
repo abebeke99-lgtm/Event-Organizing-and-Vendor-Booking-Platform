@@ -10,6 +10,7 @@ const ADMIN_PERMISSION_SET = Object.freeze([
   'bookings.view', 'bookings.create', 'bookings.edit', 'bookings.cancel', 'bookings.approve', 'bookings.reject', 'bookings.manage_status', 'bookings.view_all', 'bookings.manage', 'bookings.moderate', 'bookings.export',
   'quotations.view', 'quotations.create', 'quotations.edit', 'quotations.approve', 'quotations.reject', 'quotations.manage',
   'payments.view', 'payments.process', 'payments.refund', 'payments.manage', 'payments.export', 'payments.reports',
+  'loyalty.view', 'loyalty.create', 'loyalty.edit', 'loyalty.adjust',
   'categories.view', 'categories.create', 'categories.edit', 'categories.delete',
   'content.view', 'content.create', 'content.edit', 'content.delete', 'content.publish', 'content.manage',
   'messages.view', 'messages.send', 'messages.delete', 'notifications.view', 'notifications.manage',
@@ -196,6 +197,9 @@ export function getAdminRequestPermission(req) {
   if (/^\/(?:api\/)?users\/me\/avatar(?:\/|$)/.test(pathname)) {
     return method === 'GET' || method === 'HEAD' ? 'profile.view' : 'profile.edit';
   }
+  if (pathname === '/system-info') return 'system.settings.manage';
+  if (/^\/integrations(?:\/|$)/.test(pathname)) return 'system.settings.manage';
+  if (/^\/settings\/security(?:\/|$)/.test(pathname)) return 'system.security.manage';
   const actionFor = (module) => {
     if (/\/export(?:\/|$)/i.test(pathname)) return `${module}.export`;
     if (/\/(?:status|moderation|decision|verify|approve)(?:\/|$)/i.test(pathname)) {
@@ -237,6 +241,8 @@ export function getAdminRequestPermission(req) {
   if (/^\/users(?:\/|$)/.test(pathname)) return actionFor('users');
   if (/^\/dashboard(?:\/|$)/.test(pathname)) return 'dashboard.view';
   if (/^\/reports(?:\/|$)/.test(pathname)) return actionFor('reports');
+  if (/^\/loyalty-customers\/\d+\/adjustments$/.test(pathname)) return 'loyalty.adjust';
+  if (/^\/loyalty-(?:programs|customers)(?:\/|$)/.test(pathname)) return actionFor('loyalty');
   if (/^\/audit-logs(?:\/|$)/.test(pathname)) return actionFor('audit_logs');
   if (/^\/settings(?:\/|$)/.test(pathname) || /^\/security(?:\/|$)/.test(pathname)
     || /^\/location(?:\/|$)/.test(pathname)) {
@@ -250,12 +256,21 @@ export function getAdminRequestPermission(req) {
     if (/\/featured(?:\/|$)/.test(pathname)) return 'vendors.approve';
     return actionFor('vendors');
   }
-  if (/^\/categories\/\d+\/status$/.test(pathname)) return 'events.edit';
-  if (/^\/categories\/\d+\/image(?:\/|$)/.test(pathname)) {
-    return method === 'GET' ? 'events.view' : 'events.edit';
+  if (/^\/services(?:\/|$)/.test(pathname)) {
+    if (method === 'POST' && /^\/services\/\d+\/(?:approve|reconsider)$/.test(pathname)) return 'services.approve';
+    if (method === 'POST' && /^\/services\/\d+\/reject$/.test(pathname)) return 'services.reject';
+    if (method === 'PATCH' && /^\/services\/\d+\/featured$/.test(pathname)) return 'services.publish';
+    return actionFor('services');
   }
-  if (/^\/events(?:\/|$)/.test(pathname) || /^\/categories(?:\/|$)/.test(pathname)
-    || /^\/event-package-requests(?:\/|$)/.test(pathname)) {
+  if (/^\/(?:service-)?categories(?:\/|$)/.test(pathname)) {
+    if (/^\/(?:service-)?categories\/\d+\/status$/.test(pathname)) return 'categories.edit';
+    if (/^\/(?:service-)?categories\/\d+\/image(?:\/|$)/.test(pathname)) {
+      return method === 'GET' ? 'categories.view' : 'categories.edit';
+    }
+    if (/^\/(?:service-)?categories\/\d+\/history(?:\/|$)/.test(pathname)) return 'categories.view';
+    return actionFor('categories');
+  }
+  if (/^\/events(?:\/|$)/.test(pathname) || /^\/event-package-requests(?:\/|$)/.test(pathname)) {
     return actionFor('events');
   }
   if (/^\/bookings\/export(?:\/|$)/.test(pathname)) return 'bookings.export';
@@ -268,6 +283,8 @@ export function getAdminRequestPermission(req) {
     return actionFor('payments');
   }
   if (/^\/notifications(?:\/|$)/.test(pathname)) {
+    if (pathname === '/notifications/management' && method === 'GET') return 'notifications.view';
+    if (/^\/notifications\/(?:recipients|campaigns)(?:\/|$)/.test(pathname)) return 'notifications.manage';
     if (/\/(?:read|read-all|retry)(?:\/|$)/.test(pathname)) return 'notifications.manage';
     return method === 'GET' ? 'notifications.view' : 'notifications.manage';
   }
@@ -285,17 +302,75 @@ export function getAdminRequestPermission(req) {
   return null;
 }
 
+export function getAdminRoutesWithoutPermissionPolicies(adminRouters = []) {
+  const missingPolicies = new Map();
+  const joinPath = (prefix, suffix) => (
+    `${prefix.replace(/\/+$/, '')}/${suffix.replace(/^\/+/, '')}`.replace(/\/+/g, '/')
+  );
+  const nestedMountPath = (layer) => {
+    if (layer.regexp?.fast_slash) return '';
+    if (layer.keys?.length) return null;
+    const source = layer.regexp?.source || '';
+    const lookaheadIndex = source.indexOf('(?=');
+    if (!source.startsWith('^') || lookaheadIndex < 0) return null;
+    let prefix = source.slice(1, lookaheadIndex);
+    if (prefix.endsWith('\\/?')) prefix = prefix.slice(0, -3);
+    return prefix.replace(/\\(.)/g, '$1');
+  };
+  const inspectRouter = (router, mountPath) => {
+    if (!Array.isArray(router?.stack)) return;
+    for (const layer of router.stack) {
+      const route = layer.route;
+      if (route) {
+        const paths = Array.isArray(route.path) ? route.path : [route.path];
+        const methods = Object.entries(route.methods || {})
+          .filter(([, enabled]) => enabled)
+          .map(([method]) => method.toUpperCase());
+        for (const routePath of paths) {
+          const pathPattern = typeof routePath === 'string'
+            ? joinPath(mountPath, routePath)
+            : `${mountPath}/[unresolved-route-pattern]`;
+          const policyPath = pathPattern.replace(/:[^/]+/g, '1');
+          for (const method of methods) {
+            if (getAdminRequestPermission({ method, originalUrl: policyPath })) continue;
+            missingPolicies.set(`${method} ${pathPattern}`, { method, path: pathPattern });
+          }
+        }
+      } else if (Array.isArray(layer.handle?.stack)) {
+        const prefix = nestedMountPath(layer);
+        const childPath = prefix === null
+          ? `${mountPath}/[unresolved-nested-router]`
+          : joinPath(mountPath, prefix);
+        if (prefix === null) {
+          missingPolicies.set(`* ${childPath}`, { method: '*', path: childPath });
+        } else {
+          inspectRouter(layer.handle, childPath);
+        }
+      }
+    }
+  };
+  for (const { mountPath = '/api/admin', router } of adminRouters) {
+    inspectRouter(router, mountPath);
+  }
+  return [...missingPolicies.values()].sort((left, right) => (
+    left.path.localeCompare(right.path) || left.method.localeCompare(right.method)
+  ));
+}
+
 export function requireAdminRequestPermission(req, res, next) {
   if (req.admin?.is_super_admin) return next();
   const requiredPermission = getAdminRequestPermission(req);
   if (!requiredPermission) {
-    return res.status(403).json({ error: 'Access denied. No permission policy is configured for this endpoint.' });
+    const message = process.env.NODE_ENV === 'production'
+      ? 'Access denied.'
+      : 'Access denied. No permission policy is configured for this endpoint.';
+    return res.status(403).json({ message, requiredPermission: null });
   }
   const permissions = normalizePermissionKeys(
     req.user?.permissions ?? req.permissions ?? req.admin?.permissions ?? [],
   );
   if (!hasPermission(permissions, requiredPermission)) {
-    return res.status(403).json({ error: 'Access denied.' });
+    return res.status(403).json({ message: 'Access denied.', requiredPermission });
   }
   return next();
 }

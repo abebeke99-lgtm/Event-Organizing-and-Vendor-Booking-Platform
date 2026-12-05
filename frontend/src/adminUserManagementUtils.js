@@ -1,7 +1,12 @@
 const userStatuses = new Set(['active', 'suspended', 'pending']);
 const registrationReviewStatuses = new Set(['pending', 'approved', 'rejected']);
+const verificationStatuses = new Set(['pending', 'approved', 'verified', 'rejected']);
 const userSortFields = new Set(['id', 'full_name', 'email', 'status', 'created_at', 'roles']);
-const userListFilterKeys = ['q', 'status', 'registrationReviewStatus', 'role', 'dateFrom', 'dateTo', 'sortBy', 'sortDirection'];
+const userListFilterKeys = [
+  'q', 'status', 'registrationReviewStatus', 'verificationStatus', 'role', 'userType',
+  'dateFrom', 'dateTo', 'sortBy', 'sortDirection',
+];
+const userTypes = new Set(['customer', 'organizer', 'vendor', 'admin']);
 export const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
 const allowedProfilePhotoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -51,7 +56,11 @@ export function parseUserManagementQuery(search = '') {
     registrationReviewStatus: registrationReviewStatuses.has(params.get('registrationReviewStatus'))
       ? params.get('registrationReviewStatus')
       : '',
+    verificationStatus: verificationStatuses.has(params.get('verificationStatus'))
+      ? params.get('verificationStatus')
+      : '',
     role: role.length > 0 && role.length <= 80 ? role : '',
+    userType: userTypes.has(params.get('userType')) ? params.get('userType') : '',
     dateFrom: validDateRange ? dateFrom : '',
     dateTo: validDateRange ? dateTo : '',
     sortBy: userSortFields.has(params.get('sortBy')) ? params.get('sortBy') : 'created_at',
@@ -61,7 +70,9 @@ export function parseUserManagementQuery(search = '') {
 
 export function updateUserManagementQuery(search, filters) {
   const params = new URLSearchParams(typeof search === 'string' ? search : '');
-  for (const key of ['q', 'status', 'registrationReviewStatus', 'role', 'dateFrom', 'dateTo']) {
+  for (const key of [
+    'q', 'status', 'registrationReviewStatus', 'verificationStatus', 'role', 'userType', 'dateFrom', 'dateTo',
+  ]) {
     const value = String(filters[key] || '').trim();
     if (value) params.set(key, value);
     else params.delete(key);
@@ -78,6 +89,7 @@ export function validateCreateUserForm(form, translate, allowedRoleIds = null) {
   const email = String(form.email ?? '').trim();
   const phone = String(form.phone ?? '').trim();
   const password = String(form.password ?? '');
+  const confirmPassword = String(form.confirm_password ?? '');
   if (!fullName) {
     errors.full_name = translate('adminUserFullNameRequired');
   } else if (fullName.length < 3) {
@@ -101,6 +113,11 @@ export function validateCreateUserForm(form, translate, allowedRoleIds = null) {
     || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)
     || new TextEncoder().encode(password).length > 72) {
     errors.password = translate('adminUserPasswordWeak');
+  }
+  if (!confirmPassword) {
+    errors.confirm_password = translate('adminUserConfirmPasswordRequired');
+  } else if (confirmPassword !== password) {
+    errors.confirm_password = translate('adminUserPasswordMismatch');
   }
   if (!form.role_id) {
     errors.role_id = translate('adminUserAccountTypeRequired');

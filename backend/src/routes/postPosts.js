@@ -17,20 +17,12 @@ const uploadExtensions = new Map([
   ['image/png', '.png'],
   ['image/webp', '.webp'],
 ]);
-const categories = [
-  'Announcement',
-  'News',
-  'Event Highlight',
-  'Vendor Spotlight',
-  'Tips & Guides',
-  'Promotion',
-];
 const idSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const postSchema = z.object({
   title: z.string().trim().min(2).max(200),
   description: z.string().trim().min(2).max(20000),
   summary: z.preprocess((value) => value === '' ? undefined : value, z.string().trim().max(200).optional()),
-  category: z.enum(categories),
+  category: z.string().trim().min(2).max(120),
   status: z.enum(['draft', 'published']).default('draft'),
   is_featured: z.union([
     z.boolean(),
@@ -42,7 +34,7 @@ const listSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(12),
   status: z.enum(['draft', 'published', 'archived']).optional(),
-  category: z.enum(categories).optional(),
+  category: z.string().trim().min(2).max(120).optional(),
   search: z.string().trim().max(120).default(''),
 }).strict();
 const publicListSchema = z.object({
@@ -50,7 +42,7 @@ const publicListSchema = z.object({
   limit: z.coerce.number().int().min(1).max(30).default(9),
   sort: z.enum(['featured', 'latest', 'recommended']).default('featured'),
   featured: z.enum(['true', 'false']).optional(),
-  category: z.enum(categories).optional(),
+  category: z.string().trim().min(2).max(120).optional(),
 }).strict();
 
 await mkdir(POST_UPLOADS_DIRECTORY, { recursive: true });
@@ -166,6 +158,16 @@ function requireProviderPostPermission(req, res, next) {
   return res.status(403).json({ error: 'Access denied.' });
 }
 
+async function categoryIsActive(database, category) {
+  const result = await database.query(
+    `SELECT id FROM content_categories
+     WHERE is_active = TRUE AND LOWER(BTRIM(name)) = LOWER(BTRIM($1))
+     LIMIT 1`,
+    [category],
+  );
+  return Boolean(result.rows[0]);
+}
+
 function applyPublicFilters(query, values, category, featured) {
   const clauses = ["post.status = 'published'", 'post.published_at IS NOT NULL', 'post.published_at <= NOW()'];
   if (category) {
@@ -263,6 +265,13 @@ export function createPostRouters({ database }) {
 
   publicRouter.get('/posts', asyncHandler(listPublished));
   publicRouter.get('/posts/:id', asyncHandler(getPublished));
+  publicRouter.get('/content-categories', asyncHandler(async (_req, res) => {
+    const result = await database.query(
+      'SELECT id, name FROM content_categories WHERE is_active = TRUE ORDER BY LOWER(name), id',
+    );
+    res.set('Cache-Control', 'public, max-age=60');
+    return res.json({ data: result.rows.map((row) => ({ ...row, id: Number(row.id) })) });
+  }));
   publicRouter.use((_req, res) => res.status(403).json({ error: 'Access denied.' }));
   customerRouter.get('/', asyncHandler(listPublished));
   customerRouter.get('/:id', asyncHandler(getPublished));
@@ -288,8 +297,9 @@ export function createPostRouters({ database }) {
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const [items, count] = await Promise.all([
       database.query(
-        `SELECT * FROM posts ${where}
-         ORDER BY updated_at DESC, id DESC
+        `SELECT posts.*, author.full_name AS author_name
+         FROM posts LEFT JOIN users author ON author.id = posts.author_id ${where}
+         ORDER BY posts.updated_at DESC, posts.id DESC
          LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
         [...values, limit, (page - 1) * limit],
       ),
@@ -309,7 +319,12 @@ export function createPostRouters({ database }) {
   adminRouter.get('/posts/:id', asyncHandler(async (req, res) => {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Post ID is invalid.' });
-    const result = await database.query('SELECT * FROM posts WHERE id = $1', [id.data]);
+    const result = await database.query(
+      `SELECT posts.*, author.full_name AS author_name
+       FROM posts LEFT JOIN users author ON author.id = posts.author_id
+       WHERE posts.id = $1`,
+      [id.data],
+    );
     if (!result.rows[0]) return res.status(404).json({ error: 'Post not found.' });
     return res.json({ data: normalizePost(result.rows[0]) });
   }));
@@ -338,6 +353,10 @@ export function createPostRouters({ database }) {
     if (!parsed.success) {
       await removeUpload(req.file?.path);
       return validationError(res, parsed.error);
+    }
+    if (!await categoryIsActive(database, parsed.data.category)) {
+      await removeUpload(req.file?.path);
+      return res.status(400).json({ error: 'Choose an active content category.' });
     }
     const invalidImage = await validateUpload(req.file);
     if (invalidImage) return res.status(400).json({ error: invalidImage });
@@ -391,6 +410,10 @@ export function createPostRouters({ database }) {
           [id.data],
         );
         if (!previous.rows[0]) return null;
+        const categoryUnchanged = previous.rows[0].category.trim().toLowerCase() === record.category.trim().toLowerCase();
+        if (!categoryUnchanged && !await categoryIsActive(transaction, record.category)) {
+          return { invalidCategory: true };
+        }
         const result = await transaction.query(
           `UPDATE posts SET title = $1, description = $2, summary = $3, category = $4,
              image_url = COALESCE($5, image_url), status = $6, is_featured = $7,
@@ -418,6 +441,10 @@ export function createPostRouters({ database }) {
     if (!updated) {
       await removeUpload(req.file?.path);
       return res.status(404).json({ error: 'Post not found.' });
+    }
+    if (updated.invalidCategory) {
+      await removeUpload(req.file?.path);
+      return res.status(400).json({ error: 'Choose an active content category.' });
     }
     if (req.file && updated.previousImage !== updated.post.image_url) {
       await removeOldPostImage(updated.previousImage);
@@ -586,6 +613,10 @@ export function createPostRouters({ database }) {
       await removeUpload(req.file?.path);
       return validationError(res, parsed.error);
     }
+    if (!await categoryIsActive(database, parsed.data.category)) {
+      await removeUpload(req.file?.path);
+      return res.status(400).json({ error: 'Choose an active content category.' });
+    }
     const invalidImage = await validateUpload(req.file);
     if (invalidImage) return res.status(400).json({ error: invalidImage });
     const record = parsed.data;
@@ -638,6 +669,10 @@ export function createPostRouters({ database }) {
           [id.data, req.platformUser.id],
         );
         if (!previous.rows[0]) return null;
+        const categoryUnchanged = previous.rows[0].category.trim().toLowerCase() === record.category.trim().toLowerCase();
+        if (!categoryUnchanged && !await categoryIsActive(transaction, record.category)) {
+          return { invalidCategory: true };
+        }
         const result = await transaction.query(
           `UPDATE posts SET title = $1, description = $2, summary = $3, category = $4,
              image_url = COALESCE($5, image_url)
@@ -663,6 +698,10 @@ export function createPostRouters({ database }) {
     if (!updated) {
       await removeUpload(req.file?.path);
       return res.status(404).json({ error: 'Post not found.' });
+    }
+    if (updated.invalidCategory) {
+      await removeUpload(req.file?.path);
+      return res.status(400).json({ error: 'Choose an active content category.' });
     }
     if (req.file && updated.previousImage !== updated.post.image_url) {
       await removeOldPostImage(updated.previousImage);

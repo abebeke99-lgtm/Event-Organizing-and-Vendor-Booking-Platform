@@ -4,6 +4,7 @@ import { getDatabaseDialect, getStartupConfigurationErrors } from './lib/startup
 import { closeSmtpTransports, validateEmailVerificationConfiguration } from './lib/passwordResetEmail.js';
 import { inspectExistingEventHubServer } from './lib/devServerGuard.js';
 import { createSocketServer, listenForPostgresNotifications } from './lib/socketServer.js';
+import { startNotificationCampaignScheduler } from './lib/notificationCampaignScheduler.js';
 import { createR2Storage } from './lib/r2Storage.js';
 
 const configuredDialect = process.env.DB_DIALECT?.trim();
@@ -74,7 +75,8 @@ if (errors.length) {
     const app = createApp({ paymentProviders, databaseDialect, storage });
     const server = createServer(app);
     const io = createSocketServer(server, { database: pool });
-    const stopNotificationListener = await listenForPostgresNotifications(pool, io);
+    const stopNotificationListener = await listenForPostgresNotifications(io);
+    const stopNotificationCampaignScheduler = startNotificationCampaignScheduler({ database: pool });
     server.listen(PORT, HOST, () => {
       console.log(`Admin API listening on ${HOST}:${PORT}`);
     });
@@ -84,6 +86,7 @@ if (errors.length) {
       if (!resourceClosePromise) {
         resourceClosePromise = (async () => {
           try {
+            stopNotificationCampaignScheduler();
             await new Promise((resolve, reject) => {
               io.close((error) => error ? reject(error) : resolve());
             });

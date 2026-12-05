@@ -1,4 +1,4 @@
-.admin-audit-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.admin-audit-heading { display: flex; justify-content: flex-end; align-items: flex-start; gap: 16px; }
 .admin-audit-heading > .button { display: inline-flex; align-items: center; gap: 7px; }
 .admin-audit-notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; margin: 16px 0; border: 1px solid color-mix(in srgb, var(--primary, #6246ea) 22%, var(--border, #e1e5ed)); border-radius: 10px; background: color-mix(in srgb, var(--primary, #6246ea) 4%, var(--surface, #fff)); color: var(--muted, #667085); font-size: 13px; line-height: 1.5; }
 .admin-audit-notice svg { flex: 0 0 auto; color: var(--primary, #6246ea); }

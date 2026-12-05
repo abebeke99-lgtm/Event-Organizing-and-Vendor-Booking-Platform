@@ -6,13 +6,11 @@ import { translate } from '../src/language.js';
 const dashboardSource = await readFile(new URL('../src/AdminDashboardOverview.jsx', import.meta.url), 'utf8');
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 
-test('admin dashboard checks email-verification status only for settings managers and shows a warning when unavailable', () => {
-  assert.match(dashboardSource, /hasAdminPermission\(authSessionState\?\.user, 'system\.settings\.manage'\)/);
-  assert.match(dashboardSource, /\/admin\/settings\/email-verification-status/);
-  assert.match(dashboardSource, /typeof response\.data\?\.emailVerificationConfigured !== 'boolean'/);
-  assert.match(dashboardSource, /emailVerificationAdminWarning[\s\S]*?emailVerificationStatus === 'unavailable'/);
-  assert.match(dashboardSource, /onNavigate\('settings'\)/);
-  assert.match(dashboardSource, /emailVerificationStatusError/);
+test('admin dashboard health separates backend and database connectivity', () => {
+  assert.match(dashboardSource, /Backend \{data\.systemStatus\?\.backend === 'operational' \? 'available' : 'unavailable'\}/);
+  assert.match(dashboardSource, /Database \{data\.systemStatus\?\.database === 'connected' \? 'connected' : 'unavailable'\}/);
+  assert.match(dashboardSource, /Last successful health check/);
+  assert.doesNotMatch(dashboardSource, /email-verification-status/);
 });
 
 test('email-verification warnings are translated in English and Amharic', () => {

@@ -162,8 +162,8 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
       [eventId, vendorId, 'Neon payment integration booking', '45.00'],
     )).rows[0].id;
     paymentId = (await database.runtimeAdapter.query(
-      `INSERT INTO payments (booking_id, amount, currency, provider, provider_reference, status)
-       VALUES ($1, $2, 'ETB', $3, $4, 'pending') RETURNING id`,
+      `INSERT INTO payments (booking_id, amount, currency, provider, provider_reference, payment_method, status)
+       VALUES ($1, $2, 'ETB', $3, $4, 'chapa', 'pending') RETURNING id`,
       [bookingId, '20.00', provider.name, `transaction-${suffix}`],
     )).rows[0].id;
 
@@ -389,7 +389,7 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
     });
     assert.equal(customerAdminPayments.status, 403);
     const paymentPage = await fetch(
-      `${baseUrl}/api/admin/payments?page=1&pageSize=1&status=successful&dateFrom=${dateFilter}&dateTo=${dateFilter}&q=${encodeURIComponent(`transaction-${suffix}`)}`,
+      `${baseUrl}/api/admin/payments?page=1&pageSize=1&status=successful&method=chapa&sortBy=amount&sortDirection=asc&dateFrom=${dateFilter}&dateTo=${dateFilter}&q=${encodeURIComponent(`transaction-${suffix}`)}`,
       { headers: { Cookie: adminCookie }, signal: AbortSignal.timeout(15000) },
     );
     assert.equal(paymentPage.status, 200);
@@ -403,7 +403,7 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
     assert.equal(paymentDetail.status, 200);
     assert.equal((await paymentDetail.json()).data.payment.id, Number(paymentId));
     const paymentExport = await fetch(
-      `${baseUrl}/api/admin/payments/export?status=successful&dateFrom=${dateFilter}&dateTo=${dateFilter}`,
+      `${baseUrl}/api/admin/payments/export?status=successful&method=chapa&dateFrom=${dateFilter}&dateTo=${dateFilter}`,
       { headers: { Cookie: adminCookie }, signal: AbortSignal.timeout(15000) },
     );
     assert.equal(paymentExport.status, 200);
@@ -413,6 +413,7 @@ test('Neon PostgreSQL payment provider events persist atomically and deduplicate
       { headers: { Cookie: adminCookie }, signal: AbortSignal.timeout(15000) },
     );
     assert.equal(paymentReport.status, 200);
+    assert.ok(Array.isArray((await paymentReport.json()).data.processedRefunds));
 
     const failedPaymentId = (await database.runtimeAdapter.query(
       `INSERT INTO payments (booking_id, amount, currency, provider, provider_reference, status)

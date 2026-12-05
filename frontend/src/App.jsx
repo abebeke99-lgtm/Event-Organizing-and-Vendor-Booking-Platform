@@ -3,7 +3,8 @@ import axios from 'axios';
 import { io } from 'socket.io-client';
 import { LockKeyhole, Mail } from 'lucide-react';
 import apiClient from './api/axios.js';
-import { Activity, ArrowLeft, ArrowRight, Award, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, CreditCard, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Image, Inbox, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, RotateCcw, Search, Send, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Trophy, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, X } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   INQUIRY_TYPES,
   buildContactInfo,
@@ -33,18 +34,27 @@ import {
   setPlatformSessionHint,
 } from './authSession.js';
 import {
+  ADMIN_UNAVAILABLE_SLUGS,
   adminPathForSlug,
   adminPermissionForSlug,
   adminSlugFromPath,
   firstAuthorizedAdminSlug,
   filterAdminMenuItems,
   hasAdminPermission,
+  legacyRoleManagementTabForPath,
 } from './adminNavigation.js';
-import { providerNavigation } from './providerNavigation.js';
+import {
+  getAuthorizedProviderNavigationItems,
+  getProviderDashboardSectionId,
+  providerNavigationFlat,
+  PROVIDER_DASHBOARD_SECTIONS,
+} from './providerNavigation.js';
 import {
   CUSTOMER_DASHBOARD_NAVIGATION,
   customerDashboardViewPath,
+  getCustomerDashboardWorkspaceView,
   getCustomerDashboardView,
+  getCustomerDashboardMainMenuItem,
 } from './customerNavigation.js';
 import {
   authenticateAdministrator,
@@ -107,57 +117,149 @@ import { getProviderServiceDashboardEndpoints } from './providerServiceDashboard
 import { requestDashboardData } from './dashboardRequests.js';
 const AdminUserManagement = React.lazy(() => import('./AdminUserManagement.jsx'));
 const AdminRoleManagement = React.lazy(() => import('./AdminRoleManagement.jsx'));
+const AdminServiceManagement = React.lazy(() => import('./AdminServiceManagement.jsx'));
 const AdminVendorVerification = React.lazy(() => import('./AdminVendorVerification.jsx'));
 const AdminVendorManagement = React.lazy(() => import('./AdminVendorManagement.jsx'));
 const AdminEventManagement = React.lazy(() => import('./AdminEventManagement.jsx'));
 const AdminBookingManagement = React.lazy(() => import('./AdminBookingManagement.jsx'));
 const AdminReviewsComplaints = React.lazy(() => import('./AdminReviewsComplaints.jsx'));
-const AdminPaymentManagement = React.lazy(() => import('./AdminPaymentManagement.jsx'));
-const AdminPaymentsManagement = React.lazy(() => import('./AdminPaymentsManagement.jsx'));
-const AdminRefundManagement = React.lazy(() => import('./AdminRefundManagement.jsx'));
+const AdminFinancialManagement = React.lazy(() => import('./AdminFinancialManagement.jsx'));
 const AdminNotifications = React.lazy(() => import('./AdminNotifications.jsx'));
+const AdminCommunication = React.lazy(() => import('./AdminCommunication.jsx'));
 const AdminDashboardOverview = React.lazy(() => import('./AdminDashboardOverview.jsx'));
 const AdminAuditLogs = React.lazy(() => import('./AdminAuditLogs.jsx'));
 const AdminProfile = React.lazy(() => import('./AdminProfile.jsx'));
-const AdminSystemSettings = React.lazy(() => import('./AdminSystemSettings.jsx'));
-const AdminHeroImages = React.lazy(() => import('./AdminHeroImages.jsx'));
-const AdminHomepageContent = React.lazy(() => import('./AdminHomepageContent.jsx'));
+const AdminAccountSettings = React.lazy(() => import('./AdminAccountSettings.jsx'));
+const AdminContentManagement = React.lazy(() => import('./AdminContentManagement.jsx'));
 const AdminPosts = React.lazy(() => import('./AdminPosts.jsx'));
+const AdminLoyaltyManagement = React.lazy(() => import('./AdminLoyaltyManagement.jsx'));
 import HomeHeroSlider from './HomeHeroSlider.jsx';
 import './vendorDirectory.css';
 
 const DEMO_AUTH_ENABLED = false;
 const menuGroups = [
   {
-    id: 'main-menu',
-    label: 'nav.admin.mainMenu',
+    id: 'admin-main-menu',
+    label: '',
     items: [
-      ['overview', 'nav.dashboard.overview', LayoutDashboard],
-      ['homepage-content', 'nav.admin.homepageContent', MonitorSmartphone],
-      ['posts', 'nav.admin.posts', FileText],
-      ['hero-images', 'nav.admin.heroImages', Image],
-      ['users', 'nav.dashboard.userManagement', Users],
-      ['vendors', 'nav.admin.vendorManagement', Store],
-      ['vendor-verification', 'nav.dashboard.vendorVerification', BadgeCheck],
-      ['roles', 'nav.admin.rolesPermissions', ShieldCheck],
-      ['categories', 'nav.admin.categories', Tags],
-      ['events', 'nav.dashboard.eventManagement', CalendarDays],
-      ['package-requests', 'nav.dashboard.eventPackageRequests', ClipboardCheck],
-      ['bookings', 'nav.dashboard.bookingManagement', ClipboardList],
-      ['payments', 'nav.admin.paymentManagement', CreditCard],
-      ['refunds', 'nav.admin.refunds', RotateCcw],
-      ['reviews', 'nav.admin.reviewsFeedback', Star],
-      ['complaints', 'nav.dashboard.complaintManagement', MessageSquareWarning],
-      ['reports', 'nav.admin.reportsAnalytics', BarChart3],
+      ['overview', 'nav.admin.groupDashboard', LayoutDashboard],
+      ['users', 'nav.admin.groupUserManagement', Users],
+      ['roles', 'nav.admin.groupRoleManagement', ShieldCheck],
+      ['all-providers', 'nav.admin.groupProviderManagement', Store],
+      ['events', 'nav.admin.groupEventManagement', CalendarDays],
+      ['categories', 'nav.admin.groupServiceManagement', BriefcaseBusiness],
+      ['bookings', 'nav.admin.groupBookingManagement', ClipboardList],
+      ['payments', 'nav.admin.groupFinancialManagement', WalletCards],
+      ['posts', 'nav.admin.groupContentManagement', FileText],
+      ['messages', 'nav.admin.groupCommunication', MessagesSquare],
       ['notifications', 'nav.dashboard.notifications', Bell],
-      ['messages', 'nav.dashboard.contactMessages', Mail],
-      ['settings', 'nav.dashboard.systemSettings', Settings],
-      ['audit-logs', 'nav.dashboard.auditLogs', History],
+      ['reports', 'nav.admin.groupReports', ChartNoAxesCombined],
+      ['settings', 'nav.admin.groupSystemManagement', Settings],
+      ['account-settings', 'nav.admin.groupAccount', Settings],
+      ['logout', 'nav.dashboard.logout', LogOut],
+    ],
+  },
+];
+const adminSectionTabs = [
+  {
+    id: 'dashboard',
+    label: 'nav.admin.groupDashboard',
+    items: [
+      ['overview', 'nav.admin.dashboardOverview'],
+    ],
+  },
+  {
+    id: 'users',
+    label: 'nav.admin.groupUserManagement',
+    items: [
+      ['users', 'nav.admin.allUsers'],
+      ['customers', 'nav.admin.customers'],
+      ['providers', 'nav.admin.providers'],
+    ],
+  },
+  {
+    id: 'providers',
+    label: 'nav.admin.groupProviderManagement',
+    items: [
+      ['all-providers', 'nav.admin.allProviders'],
+      ['verification-requests', 'nav.admin.verificationRequests'],
+      ['approved-providers', 'nav.admin.approvedProviders'],
+      ['rejected-providers', 'nav.admin.rejectedProviders'],
+    ],
+  },
+  {
+    id: 'events',
+    label: 'nav.admin.groupEventManagement',
+    items: [['events', 'nav.admin.allEvents']],
+  },
+  {
+    id: 'categories',
+    label: 'nav.admin.groupServiceManagement',
+    items: [['services', 'nav.admin.allServices']],
+  },
+  {
+    id: 'bookings',
+    label: 'nav.admin.groupBookingManagement',
+    items: [['bookings', 'nav.admin.allBookings']],
+  },
+  {
+    id: 'posts',
+    label: 'nav.admin.groupContentManagement',
+    items: [['posts', 'nav.admin.posts']],
+  },
+  {
+    id: 'reports',
+    label: 'nav.admin.groupReports',
+    items: [['reports', 'nav.admin.reportsAnalytics']],
+  },
+  {
+    id: 'settings',
+    label: 'nav.admin.groupSystemManagement',
+    items: [
+      ['settings', 'nav.admin.systemSettings'],
+      ['audit-logs', 'nav.dashboard.auditLogs'],
+    ],
+  },
+  {
+    id: 'profile',
+    label: 'nav.admin.groupAccount',
+    items: [
+      ['profile', 'nav.admin.adminProfile'],
+      ['account-settings', 'nav.admin.accountSettings'],
     ],
   },
 ];
 const menu = menuGroups.flatMap((group) => group.items);
 const staticAdminMenuGroups = menuGroups;
+const adminSidebarParentByRoute = {
+  customers: 'users',
+  providers: 'users',
+  'access-control': 'roles',
+  vendors: 'all-providers',
+  'vendor-verification': 'all-providers',
+  'verification-requests': 'all-providers',
+  'approved-providers': 'all-providers',
+  'rejected-providers': 'all-providers',
+  'pending-events': 'events',
+  'approved-events': 'events',
+  'rejected-events': 'events',
+  'booking-status': 'bookings',
+  'booking-disputes': 'bookings',
+  transactions: 'payments',
+  refunds: 'payments',
+  'homepage-content': 'posts',
+  'hero-images': 'posts',
+  messages: 'notifications',
+  complaints: 'notifications',
+  'user-reports': 'reports',
+  'event-reports': 'reports',
+  'booking-reports': 'reports',
+  'financial-reports': 'payments',
+  'provider-performance': 'reports',
+  'audit-logs': 'settings',
+  profile: 'account-settings',
+  'account-settings': 'account-settings',
+};
 const modules = {
   users:{title:'User Management', endpoint:'users', columns:['id','full_name','email','phone','roles','status','created_at'], fields:[['full_name','Full name','text'],['email','Email','email'],['phone','Phone','text']], create:true, actions:['role','status']},
   roles:{title:'Role and Permission Management', endpoint:'roles', columns:['id','name','description','is_active','created_at'], fields:[['name','Role name','text'],['description','Description','text']], create:true, actions:['permissions']},
@@ -222,15 +324,15 @@ const dashboardMenuIcons = {
   userRoundCog: UserRoundCog,
 };
 
-const customerSidebarIcons = {
-  overview: LayoutDashboard,
-  'browse-events': CalendarDays,
+const customerSidebarGroupIcons = {
+  dashboard: LayoutDashboard,
+  discover: Compass,
+  'my-events': CalendarDays,
   bookings: ClipboardList,
   payments: Wallet,
-  messages: MessagesSquare,
-  notifications: Bell,
-  profile: UserRound,
-  'account-settings': Settings,
+  engagement: Heart,
+  support: LifeBuoy,
+  account: UserRound,
 };
 
 function AuthBrand({ showEventHubLogo = true }) {
@@ -242,7 +344,9 @@ function AuthBrand({ showEventHubLogo = true }) {
 function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileOpen, onCloseMobile, language, className = '', customerUser, adminUser, providerUser, onLogout, flat = false, showAllGroupsWhenCollapsed = false }) {
   const authSessionState = useAuthSessionSnapshot();
   const isFlat = flat || groups.length === 1 && !groups[0].label;
+  const activeSidebarPage = adminUser ? adminSidebarParentByRoute[activePage] || activePage : activePage;
   const activeGroupId = groups.find((group) => group.items.some(([itemId]) => itemId === activePage))?.id;
+  const hasCustomerLogoutMenuItem = groups.some((group) => group.items.some(([itemId]) => itemId === 'logout'));
   const [expandedGroups, setExpandedGroups] = useState(() => Object.fromEntries(groups.map((group) => [group.id, group.id === activeGroupId])));
   const [pendingVendorCount, setPendingVendorCount] = useState(null);
   const [vendorCountError, setVendorCountError] = useState('');
@@ -298,17 +402,20 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
   }
 
   function renderItems(items) {
-    return items.map(([id, label, Icon, badgeCount]) => {
+    return items.map(([id, label, Icon, badgeCount, unavailable = false]) => {
       const baseId = id.slice(id.lastIndexOf(':') + 1);
       const ItemIcon = Icon || dashboardMenuIcons[id] || dashboardMenuIcons[baseId] || LayoutDashboard;
       const accessibleLabel = translate(label, language);
+      const unavailableLabel = unavailable ? translate('nav.admin.unavailable', language) : '';
       const unreadCount = Number(badgeCount) || 0;
       const verificationBadge = id === 'vendor-verification' && pendingVendorCount > 0;
       const verificationStatus = id === 'vendor-verification' && vendorCountError ? vendorCountError : '';
-      return <button key={id} className={`nav-item ${activePage === id ? 'active' : ''}`} title={verificationStatus || accessibleLabel} data-tooltip={accessibleLabel} aria-label={verificationBadge ? `${accessibleLabel}, ${pendingVendorCount} pending applications` : verificationStatus ? `${accessibleLabel}, ${verificationStatus}` : unreadCount ? `${accessibleLabel}, ${unreadCount} unread` : accessibleLabel} aria-current={activePage === id ? 'page' : undefined} onClick={() => {
+      const isActive = activeSidebarPage === id;
+      return <button key={id} className={`nav-item ${isActive ? 'active' : ''} ${unavailable ? 'nav-item-unavailable' : ''}`} title={unavailableLabel ? `${accessibleLabel} — ${unavailableLabel}` : verificationStatus || accessibleLabel} data-tooltip={accessibleLabel} aria-label={unavailableLabel ? `${accessibleLabel}. ${unavailableLabel}` : verificationBadge ? `${accessibleLabel}, ${pendingVendorCount} pending applications` : verificationStatus ? `${accessibleLabel}, ${verificationStatus}` : unreadCount ? `${accessibleLabel}, ${unreadCount} unread` : accessibleLabel} aria-disabled={unavailable || undefined} aria-current={isActive ? 'page' : undefined} onClick={() => {
+        if (unavailable) return;
         onNavigate(id);
         if (window.matchMedia(`(max-width: ${mobileBreakpoint}px)`).matches) onCloseMobile();
-      }}><ItemIcon size={18}/><span>{accessibleLabel}</span>{unreadCount > 0 && <span className="nav-item-badge" aria-label={`${unreadCount} unread`}>{formatNotificationBadgeCount(unreadCount)}</span>}{verificationBadge && <span className="nav-dot" aria-label={`${pendingVendorCount} pending vendor applications`} title={`${pendingVendorCount} pending vendor applications`}/>}</button>;
+      }}><ItemIcon size={18}/><span>{accessibleLabel}</span>{unavailable && <LockKeyhole size={13} aria-hidden="true" />}{unreadCount > 0 && <span className="nav-item-badge" aria-label={`${unreadCount} unread`}>{formatNotificationBadgeCount(unreadCount)}</span>}{verificationBadge && <span className="nav-dot" aria-label={`${pendingVendorCount} pending applications`} title={`${pendingVendorCount} pending applications`}/>}</button>;
     });
   }
 
@@ -326,12 +433,13 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
       : groups.map((group) => {
       const groupLabel = translate(group.label, language);
       const isExpanded = expandedGroups[group.id] !== false;
+      const GroupIcon = customerUser || adminUser ? group.icon : null;
       return <div className="nav-group" key={group.id}>
-      <button className="nav-group-toggle" type="button" title={groupLabel} data-tooltip={groupLabel} aria-label={`${groupLabel} ${translate('nav.dashboard.navigation', language)}`} aria-expanded={isExpanded} onClick={() => toggleGroup(group)}><span>{groupLabel}</span></button>
+      <button className="nav-group-toggle" type="button" title={groupLabel} data-tooltip={groupLabel} aria-label={`${groupLabel} ${translate('nav.dashboard.navigation', language)}`} aria-expanded={isExpanded} onClick={() => toggleGroup(group)}>{GroupIcon && <GroupIcon className="customer-nav-group-icon" size={16} aria-hidden="true" />}<span>{groupLabel}</span>{GroupIcon && <ChevronDown className="customer-nav-group-chevron" size={14} aria-hidden="true" />}</button>
       {(isExpanded || showAllGroupsWhenCollapsed && collapsed && !mobileOpen) && <div className="sidebar-group-items">{renderItems(group.items)}</div>}
     </div>;
     })}</nav>
-    {customerUser && <section className="customer-sidebar-account" aria-label="Customer account">
+    {customerUser && !isFlat && <section className="customer-sidebar-account" aria-label="Customer account">
       <div className="customer-sidebar-profile">
         <ProfilePhotoDisplay user={customerUser}/>
         <div className="customer-sidebar-profile-copy">
@@ -339,7 +447,7 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
           <span>Customer account</span>
         </div>
       </div>
-      <button className="customer-sidebar-logout" type="button" onClick={onLogout}><LogOut size={17}/><span>{translate('logout', language)}</span></button>
+      {!hasCustomerLogoutMenuItem && <button className="customer-sidebar-logout" type="button" onClick={onLogout}><LogOut size={17}/><span>{translate('logout', language)}</span></button>}
     </section>}
     {providerUser && <section className="provider-sidebar-account" aria-label="Provider account">
       <div className="provider-sidebar-profile">
@@ -354,30 +462,23 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
         <span>{translate('logout', language)}</span>
       </button>
     </section>}
-    {adminUser && <section className="admin-sidebar-account" aria-label="Administrator account">
-      {hasAdminPermission(adminUser, 'profile.view')
-        ? <button className={`admin-sidebar-profile ${activePage === 'profile' ? 'active' : ''}`} type="button" aria-label={translate('nav.admin.adminProfile', language)} title={translate('nav.admin.adminProfile', language)} aria-current={activePage === 'profile' ? 'page' : undefined} onClick={() => onNavigate('profile')}>
-          <ProfilePhotoDisplay user={adminUser} isAdmin/>
-          <span>
-            <strong>{adminUser.full_name || adminUser.name || adminUser.email || 'EventHub Administrator'}</strong>
-            <small>Administrator</small>
-          </span>
-        </button>
-        : <div className="admin-sidebar-profile">
-        <ProfilePhotoDisplay user={adminUser} isAdmin/>
-        <span>
-          <strong>{adminUser.full_name || adminUser.name || adminUser.email || 'EventHub Administrator'}</strong>
-          <small>Administrator</small>
-        </span>
-        </div>}
-      <button className="admin-sidebar-logout" type="button" onClick={onLogout}>
-        <LogOut size={17}/>
-        <span>{translate('logout', language)}</span>
-      </button>
-    </section>}
   </aside>;
 }
 const DashboardSidebar = Sidebar;
+function AdminSectionNavigation({ activeSlug, onNavigate, user, language }) {
+  const section = adminSectionTabs.find(({ items }) => items.some(([slug]) => slug === activeSlug));
+  if (!section || section.items.length < 2) return null;
+  const items = filterAdminMenuItems(section.items, user);
+  if (items.length < 2) return null;
+  return <nav className="dashboard-view-tabs" aria-label={translate(section.label, language)}>
+    {items.map(([slug, label]) => <button
+      key={slug}
+      type="button"
+      aria-current={activeSlug === slug ? 'page' : undefined}
+      onClick={() => onNavigate(slug)}
+    >{translate(label, language)}</button>)}
+  </nav>;
+}
 function navigateBrowserPath(path) {
   window.history.pushState({}, '', path);
   window.dispatchEvent(new PopStateEvent('popstate'));
@@ -1089,7 +1190,7 @@ function ProfilePhotoDisplay({ user, isAdmin = false }) {
   const endpoint = isAdmin || user.role === 'admin' || /admin/i.test(roleNames)
     ? '/admin/profile/photo'
     : '/platform/profile/photo';
-  const name = user.name || user.full_name || 'EventHub User';
+  const name = user.full_name || user.name || user.email || 'EventHub User';
   const authSessionState = useAuthSessionSnapshot();
 
   useEffect(() => {
@@ -1138,7 +1239,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
   const previewObjectUrlRef = useRef('');
   const role = user.role || 'customer';
   const roleLabel = translate(`${mainRoleForRole(role)}Dashboard`, language);
-  const name = user.name || user.full_name || 'EventHub User';
+  const name = user.full_name || user.name || user.email || 'EventHub User';
   const roleNames = Array.isArray(user.roles) ? user.roles.join(' ').toLowerCase() : String(user.roles || '').toLowerCase();
   const photoEndpoint = isAdmin || user.role === 'admin' || /admin/i.test(roleNames)
     ? '/admin/profile/photo'
@@ -1425,20 +1526,27 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
           <div className="popover-footer">{hasServerNotifications ? <button className="text-action" type="button" onClick={() => { setActivePanel(''); onNavigate?.('notifications'); }}>View all notifications</button> : <button className="text-action subtle-danger" type="button" onClick={() => setItems([])} disabled={!items.length}>Clear notifications</button>}</div>
         </section>}
       </div>}
-      <button ref={photoButtonRef} className="dashboard-photo-toggle" type="button" aria-label={`${translate('profilePhoto', language)}: ${name}`} title={translate('profilePhoto', language)} onClick={() => { setActivePanel(''); setPhotoError(''); setPhotoSuccess(''); setViewingPhoto(true); }}>
-        <span className="dashboard-avatar">{avatar ? <img src={avatar} alt="" /> : <UserRound size={19}/>}</span>
-      </button>
-      <div className="dashboard-profile-copy"><strong>{name}</strong><small>{roleLabel}</small></div>
-      {isCustomer && <div className="dashboard-popover-anchor">
-        <button className="icon-button customer-profile-menu-toggle" type="button" aria-label="Open profile menu" aria-expanded={activePanel === 'profile'} onClick={() => setActivePanel((current) => current === 'profile' ? '' : 'profile')}><ChevronDown size={16}/></button>
-        {activePanel === 'profile' && <section className="dashboard-popover customer-profile-popover" aria-label="Profile menu">
-          <div className="popover-heading"><div><strong>{name}</strong><span>{user.email}</span></div></div>
-          <button className="customer-profile-menu-item" type="button" onClick={() => { setActivePanel(''); onNavigate?.('profile'); }}><UserRound size={15}/>Edit profile</button>
-          <button className="customer-profile-menu-item" type="button" onClick={() => { setActivePanel(''); setPhotoError(''); setPhotoSuccess(''); setViewingPhoto(true); }}><Image size={15}/>Manage profile photo</button>
-          <button className="customer-profile-menu-item customer-profile-menu-logout" type="button" onClick={onLogout}><LogOut size={15}/>{translate('logout', language)}</button>
+      <div className="dashboard-popover-anchor dashboard-profile-anchor">
+        <button
+          ref={photoButtonRef}
+          className="dashboard-photo-toggle dashboard-profile-trigger"
+          type="button"
+          aria-label={`Open account menu for ${name}`}
+          aria-haspopup="true"
+          aria-expanded={activePanel === 'profile'}
+          title={name}
+          onClick={() => setActivePanel((current) => current === 'profile' ? '' : 'profile')}
+        >
+          <span className="dashboard-avatar">{avatar ? <img src={avatar} alt="" /> : <UserRound size={19}/>}</span>
+          <span className="dashboard-profile-copy"><strong>{name}</strong><small>{roleLabel}</small></span>
+          <ChevronDown size={15} aria-hidden="true"/>
+        </button>
+        {activePanel === 'profile' && <section className="dashboard-popover dashboard-profile-popover" aria-label="Profile menu">
+          <button className="dashboard-profile-menu-item" type="button" onClick={() => { setActivePanel(''); setPhotoError(''); setPhotoSuccess(''); setViewingPhoto(true); }}><Image size={16}/><span>Manage profile photo</span></button>
+          <button className="dashboard-profile-menu-item" type="button" onClick={() => { setActivePanel(''); onNavigate?.(isCustomer || isAdmin ? 'account-settings' : providerWorkspace === 'services' ? 'account' : 'profile'); }}><Settings size={16}/><span>Account settings</span></button>
+          <button className="dashboard-profile-menu-item dashboard-profile-menu-logout" type="button" onClick={() => { setActivePanel(''); onLogout(); }}><LogOut size={16}/><span>{translate('logout', language)}</span></button>
         </section>}
-      </div>}
-      {!isAdmin && <button className="icon-button dashboard-logout" type="button" aria-label={translate('logout', language)} title={translate('logout', language)} onClick={onLogout}><LogOut size={17}/></button>}
+      </div>
     </div>
     {viewingPhoto && <div className="profile-photo-overlay" onClick={(event) => { if (event.target === event.currentTarget) closeProfilePhoto(); }}>
       <section className="profile-photo-modal" role="dialog" aria-modal="true" aria-labelledby="profile-photo-title">
@@ -4066,7 +4174,7 @@ function LoginPage({
     if (!showSocialLogin) return undefined;
     const controller = new AbortController();
     setOAuthAvailability({ status: 'loading', providers: [] });
-    api('/platform/oauth/providers', { signal: controller.signal })
+    api(administrator ? '/platform/oauth/providers' : '/auth/providers', { signal: controller.signal })
       .then((response) => {
         const providers = getConfiguredOAuthProviders(response);
         setOAuthAvailability({
@@ -4082,7 +4190,7 @@ function LoginPage({
         setOAuthAvailability({ status, providers: [] });
       });
     return () => controller.abort();
-  }, [showSocialLogin, oauthAvailabilityAttempt]);
+  }, [showSocialLogin, oauthAvailabilityAttempt, administrator]);
   async function resendVerificationEmail() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError(t('validEmailRequired'));
@@ -5205,6 +5313,19 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
   return renderSection();
 }
 
+function CustomerSectionNavigation({ activeView, onNavigate, language }) {
+  const section = CUSTOMER_DASHBOARD_NAVIGATION.find(({ items }) => items.some(({ id }) => id === activeView));
+  if (!section || section.items.length < 2) return null;
+  return <nav className="dashboard-view-tabs" aria-label={translate(section.labelKey, language)}>
+    {section.items.map(({ id, labelKey }) => <button
+      key={id}
+      type="button"
+      aria-current={activeView === id ? 'page' : undefined}
+      onClick={() => onNavigate(id)}
+    >{translate(labelKey, language)}</button>)}
+  </nav>;
+}
+
 function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
@@ -5229,16 +5350,11 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     guestCount: '',
     notes: '',
   });
-  const customerMenu = CUSTOMER_DASHBOARD_NAVIGATION.map(({ id, labelKey }) => [
+  const customerMenu = CUSTOMER_DASHBOARD_NAVIGATION.map(({ id, mainItemId, labelKey }) => ({
     id,
-    labelKey,
-    customerSidebarIcons[id],
-    id === 'messages'
-      ? data.overview?.unreadMessages
-      : id === 'notifications'
-        ? data.overview?.unreadNotifications
-        : undefined,
-  ]);
+    label: labelKey,
+    items: [[mainItemId, labelKey, customerSidebarGroupIcons[id]]],
+  }));
 
   useEffect(() => {
     const syncDashboardView = () => {
@@ -5250,6 +5366,11 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   }, []);
 
   function navigateCustomerView(view) {
+    if (view === 'logout') {
+      onLogout();
+      return;
+    }
+
     if (typeof view === 'string' && view.startsWith('/')) {
       onNavigatePublic(view);
       return;
@@ -5365,7 +5486,7 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     }
     return <>{secondaryError && <div className="alert error" role="alert">{secondaryError} <button className="text-action" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></div>}<ErrorBoundary key={slug}>
       <CustomerWorkspace
-        view={slug}
+        view={getCustomerDashboardWorkspaceView(slug)}
         data={data}
         api={api}
         user={user}
@@ -5418,10 +5539,10 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     else setSidebarCollapsed((current) => !current);
   }
 
-  return <div className={`app-shell dashboard-role-shell customer-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('customerDashboard').toUpperCase()} groups={[{ id: 'customer', items: customerMenu }]} activePage={slug} onNavigate={navigateCustomerView} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} customerUser={user} onLogout={onLogout} flat/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isCustomer onNavigate={navigateCustomerView} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 800px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{renderSection()}</div><footer className="footer">{t('customerPortal')} <span>•</span> {t('personalRecordsOnly')}</footer></main></div>;
+  return <div className={`app-shell dashboard-role-shell customer-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('customerDashboard').toUpperCase()} groups={customerMenu} activePage={getCustomerDashboardMainMenuItem(slug)} onNavigate={navigateCustomerView} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} user={user} onLogout={onLogout} flat/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isCustomer onNavigate={navigateCustomerView} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 800px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content"><CustomerSectionNavigation activeView={slug} onNavigate={navigateCustomerView} language={language}/>{renderSection()}</div><footer className="footer">{t('customerPortal')} <span>•</span> {t('personalRecordsOnly')}</footer></main></div>;
 }
 
-function ProviderEventsWorkspace({ user, activeView, onViewChange }) {
+function ProviderEventsWorkspace({ user, activeView, onViewChange, onUserChange }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const dashboardView = activeView;
@@ -5499,7 +5620,7 @@ function ProviderEventsWorkspace({ user, activeView, onViewChange }) {
   const profileContent = dashboardView === 'settings' ? <DashboardSettings user={user}/> : null;
   const eventManagerContent = dashboardView === 'events' ? <ProviderEventsManager api={api} /> : null;
   const workspaceContent = dashboardView !== 'overview' && dashboardView !== 'events' && dashboardView !== 'settings'
-    ? <ProviderEventWorkspace view={dashboardView} api={api} user={user} onNavigate={setDashboardView}/>
+    ? <ProviderEventWorkspace view={dashboardView} api={api} user={user} onNavigate={setDashboardView} onUserChange={onUserChange}/>
     : null;
   if (dashboardView !== 'overview') {
     return renderDashboard(profileContent || eventManagerContent || workspaceContent);
@@ -5557,7 +5678,19 @@ function ProviderEventsWorkspace({ user, activeView, onViewChange }) {
   </section>);
 }
 
-function ProviderDashboard({ user, onLogout, onUserChange }) {
+function ProviderSectionNavigation({ section, activeItem, onNavigate, language }) {
+  if (!section || section.items.length < 2) return null;
+  return <nav className="dashboard-view-tabs" aria-label={translate(section.labelKey, language)}>
+    {section.items.map((item) => <button
+      key={item.key}
+      type="button"
+      aria-current={activeItem?.key === item.key ? 'page' : undefined}
+      onClick={() => onNavigate(item.workspace, item.view)}
+    >{translate(item.labelKey, language)}</button>)}
+  </nav>;
+}
+
+function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const language = useLanguage();
   const parameters = new URLSearchParams(window.location.search);
   const requestedView = parameters.get('view');
@@ -5590,28 +5723,27 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
   });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [unavailableSection, setUnavailableSection] = useState('');
   const workspace = selection.workspace;
   const view = selection.view;
   const iconMap = {
     LayoutDashboard, CalendarDays, CalendarRange, Search, Bookmark, Users, BookOpen,
     Building2, BadgeCheck, BriefcaseBusiness, Tags, CalendarCheck, Inbox,
     CircleCheck, History, FileText, WalletCards, Calculator, MessagesSquare,
-    Bell, Star, ChartNoAxesCombined, UserRoundCog, Settings,
+    Bell, Star, ChartNoAxesCombined, UserRound, UserRoundCog, Settings, LifeBuoy,
   };
-  const normalizePermission = (value) => String(value ?? '').trim().replace(/:/g, '.').replace(/\.+/g, '.');
-  const permissions = (Array.isArray(user.permissions) ? user.permissions : []).map(normalizePermission).filter(Boolean);
-  const hasPermission = (permission) => permissions.includes('*')
-    || permissions.includes('admin.*')
-    || permissions.includes(normalizePermission(permission));
-  const groups = providerNavigation.map((group) => ({
-    ...group,
-    label: group.labelKey,
-    items: group.items
-      .filter((item) => (!item.capability
-        || (item.capability === 'events' ? hasEventCapability : hasServiceCapability))
-        && hasPermission(item.permission))
-      .map((item) => [item.key, item.labelKey, iconMap[item.icon] || LayoutDashboard]),
-  })).filter((group) => group.items.length > 0);
+  const availableProviderItems = getAuthorizedProviderNavigationItems(user);
+  const providerSections = PROVIDER_DASHBOARD_SECTIONS.map((section) => ({
+    ...section,
+    items: section.itemKeys
+      .map((itemKey) => availableProviderItems.find((item) => item.key === itemKey))
+      .filter(Boolean),
+  }));
+  const groups = providerSections.map((section) => ({
+    id: section.id,
+    label: '',
+    items: [[section.id, section.labelKey, iconMap[section.icon] || LayoutDashboard]],
+  }));
 
   const navigateProviderView = useCallback((nextWorkspace, nextView) => {
     const targetWorkspace = nextView === 'posts'
@@ -5621,8 +5753,9 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
     if ((nextView !== 'posts' && targetWorkspace === 'events' && !hasEventCapability)
       || (nextView !== 'posts' && targetWorkspace === 'services' && !hasServiceCapability)
       || !allowedViews.has(nextView)) return;
+    setUnavailableSection('');
     setSelection({ workspace: targetWorkspace, view: nextView });
-    const item = providerNavigation.flatMap((group) => group.items).find((entry) =>
+    const item = providerNavigationFlat().find((entry) =>
       entry.workspace === targetWorkspace && entry.view === nextView);
     const target = item?.route || `/provider/dashboard?workspace=${targetWorkspace}&view=${nextView}`;
     window.history.replaceState({}, '', target);
@@ -5633,9 +5766,27 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
     else setSidebarCollapsed((current) => !current);
   }
 
-  function handleSidebarNavigation(itemId) {
-    const item = providerNavigation.flatMap((group) => group.items).find((entry) => entry.key === itemId);
-    if (!item) return;
+  function handleSidebarNavigation(sectionId) {
+    const section = providerSections.find((entry) => entry.id === sectionId);
+    if (!section) return;
+    if (section.externalPath) {
+      onNavigatePublic(section.externalPath);
+      return;
+    }
+    if (section.id === 'provider-section-dashboard') {
+      const targetWorkspace = hasEventCapability ? 'events' : hasServiceCapability ? 'services' : null;
+      if (!targetWorkspace) {
+        setUnavailableSection(section.id);
+        return;
+      }
+      navigateProviderView(targetWorkspace, 'overview');
+      return;
+    }
+    const item = section.items.find((entry) => entry.key === section.defaultItemKey) || section.items[0];
+    if (!item) {
+      setUnavailableSection(section.id);
+      return;
+    }
     navigateProviderView(item.workspace, item.view);
   }
 
@@ -5652,7 +5803,9 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
     else if (hasServiceCapability && serviceViews.has(nextView)) navigateProviderView('services', nextView);
   }
 
-  const content = view === 'posts'
+  const content = unavailableSection
+    ? <div className="alert warning" role="status">{translate('providerSectionNoAccess', language)}</div>
+    : view === 'posts'
     ? <AdminPosts apiBasePath="/provider/posts" canFeature={false} canPublish={false}/>
     : !hasEventCapability && !hasServiceCapability
     ? <div className="alert warning">{translate('providerNoCapabilities', language)}</div>
@@ -5666,18 +5819,21 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
       />
       : <ProviderEventsWorkspace
         user={user}
+        onUserChange={onUserChange}
         activeView={view}
         onViewChange={navigateProviderView}
       />;
-  const activeItem = providerNavigation.flatMap((group) => group.items).find((item) =>
+  const activeItem = availableProviderItems.find((item) =>
     item.workspace === workspace && item.view === view)
-    || (view === 'posts' ? providerNavigation.flatMap((group) => group.items).find((item) => item.view === view) : null);
+    || (view === 'posts' ? availableProviderItems.find((item) => item.view === view) : null);
+  const activeProviderSection = providerSections.find((section) => section.id === unavailableSection)
+    || providerSections.find((section) => section.id === getProviderDashboardSectionId(workspace, view));
 
   return <div className={`app-shell dashboard-role-shell provider-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
     <DashboardSidebar
       roleTitle="PROVIDER DASHBOARD"
       groups={groups}
-      activePage={activeItem?.key || ''}
+      activePage={unavailableSection || getProviderDashboardSectionId(workspace, view)}
       onNavigate={handleSidebarNavigation}
       collapsed={sidebarCollapsed}
       mobileOpen={sidebarOpen}
@@ -5685,6 +5841,7 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
       language={language}
       providerUser={user}
       onLogout={onLogout}
+      flat
     />
     <div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/>
     <main className="main-area">
@@ -5698,7 +5855,15 @@ function ProviderDashboard({ user, onLogout, onUserChange }) {
         onUserChange={onUserChange}
         sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}
       />
-      <div className="content">{content}</div>
+      <div className="content">
+        {!unavailableSection && <ProviderSectionNavigation
+          section={activeProviderSection}
+          activeItem={activeItem}
+          onNavigate={navigateProviderView}
+          language={language}
+        />}
+        {content}
+      </div>
       <footer className="footer">{translate('providerDashboard', language)}</footer>
     </main>
   </div>;
@@ -6390,7 +6555,7 @@ function GenericDataPage({slug,user,onUserChange}) {
           <button className="button secondary" onClick={() => { setForm({ full_name: user.full_name || user.name || '', phone: user.phone || '' }); setProfilePhotoFile(null); setProfilePhotoPreview(''); setProfilePhotoError(''); setProfilePhotoRemoved(false); setModal({ kind: 'profile' }); }}>{`${t('edit')} ${t('profile')}`}</button>
         </div>
       )}
-      {slug === 'reports' ? <Reports /> : slug === 'settings' ? <SettingsPage /> : (
+      {slug === 'reports' ? <Reports user={user} /> : slug === 'settings' ? <SettingsPage user={user} /> : (
         <>
           <div className="toolbar">
             <form className="search-box" onSubmit={(event) => { event.preventDefault(); setSearch(query.trim()); }}>
@@ -6471,11 +6636,7 @@ function DataPage(props) {
     ? <AdminRoleManagement user={props.user} />
     : props.slug === 'categories'
     ? <AdminServiceCategories />
-    : props.slug === 'payments'
-      ? <AdminPaymentManagement />
-      : props.slug === 'refunds'
-        ? <AdminPaymentManagement mode="refunds" />
-        : props.slug === 'vendor-verification'
+    : props.slug === 'vendor-verification'
           ? <AdminVendorVerification />
       : props.slug === 'reviews'
         ? <AdminReviewsComplaints kind="reviews" />
@@ -6484,25 +6645,31 @@ function DataPage(props) {
           : <GenericDataPage {...props} />;
 }
 
-const ADMIN_REPORTS = [
-  ['users', 'User registrations'],
-  ['vendors', 'Vendor registrations and verification'],
-  ['events', 'Event creation and publication'],
-  ['bookings', 'Bookings'],
-  ['payments', 'Payments'],
-  ['refunds', 'Refunds'],
-  ['revenue', 'Revenue trend'],
-  ['categories', 'Service category performance'],
-  ['reviews', 'Customer reviews'],
-  ['complaints', 'Customer complaints'],
-  ['vendor-performance', 'Vendor performance'],
-  ['booking-outcomes', 'Cancellations and completions'],
+const REPORT_TABS = [
+  ['overview', 'Overview', LayoutDashboard],
+  ['users', 'User Reports', Users],
+  ['providers', 'Provider Reports', BriefcaseBusiness],
+  ['events', 'Event Reports', CalendarDays],
+  ['bookings', 'Booking Reports', ClipboardList],
+  ['financial', 'Financial Reports', CreditCard],
+  ['support', 'Complaints & Support', MessageSquareWarning],
+  ['activity', 'System Activity', Activity],
 ];
+
+const REPORTS_BY_TAB = {
+  users: [['users', 'User registrations']],
+  providers: [['vendors', 'Provider registrations and verification'], ['vendor-performance', 'Provider performance']],
+  events: [['events', 'Event creation and publication']],
+  bookings: [['bookings', 'Bookings'], ['booking-outcomes', 'Cancellations and completions']],
+  financial: [['payments', 'Payments'], ['refunds', 'Refunds'], ['revenue', 'Revenue trend']],
+  support: [['complaints', 'Customer complaints'], ['reviews', 'Customer reviews']],
+};
 
 const REPORT_PERIODS = [
   ['today', 'Today'],
-  ['last7', 'Last 7 days'],
-  ['last30', 'Last 30 days'],
+  ['7days', 'Last 7 days'],
+  ['30days', 'Last 30 days'],
+  ['90days', 'Last 90 days'],
   ['monthly', 'This month'],
   ['yearly', 'This year'],
   ['custom', 'Custom range'],
@@ -6525,19 +6692,87 @@ const REPORT_SORT_OPTIONS = {
 
 const REPORT_STATUS_OPTIONS = {
   users: ['active', 'pending', 'suspended'],
-  vendors: ['pending', 'verified', 'rejected'],
+  vendors: ['pending', 'under_review', 'information_requested', 'verified', 'rejected', 'suspended'],
   events: ['draft', 'pending_approval', 'active', 'published', 'booked', 'in_progress', 'completed', 'rejected', 'cancelled'],
   bookings: ['requested', 'quoted', 'accepted', 'rejected', 'under_review', 'completed', 'cancelled'],
   payments: ['pending', 'authorized', 'paid', 'failed', 'cancelled', 'refunded', 'partially_refunded', 'refund_pending'],
   refunds: ['pending', 'processing', 'succeeded', 'failed', 'rejected'],
   reviews: ['published', 'hidden', 'flagged'],
-  complaints: ['open', 'under_review', 'resolved', 'closed'],
+  complaints: ['open', 'under_review', 'investigating', 'resolved', 'closed', 'dismissed'],
   'booking-outcomes': ['completed', 'cancelled'],
 };
 
-function Reports() {
-  const [report, setReport] = useState('users');
-  const [period, setPeriod] = useState('last30');
+const DEFAULT_REPORT_FOR_TAB = {
+  users: 'users',
+  providers: 'vendors',
+  events: 'events',
+  bookings: 'bookings',
+  financial: 'payments',
+  support: 'complaints',
+};
+
+function reportsTabForInitialReport(initialReport) {
+  if (REPORT_TABS.some(([tab]) => tab === initialReport)) return initialReport;
+  if (initialReport === 'users') return 'users';
+  if (['vendors', 'vendor-performance'].includes(initialReport)) return 'providers';
+  if (initialReport === 'events') return 'events';
+  if (['bookings', 'booking-outcomes'].includes(initialReport)) return 'bookings';
+  if (['payments', 'refunds', 'revenue'].includes(initialReport)) return 'financial';
+  if (['complaints', 'reviews'].includes(initialReport)) return 'support';
+  return 'overview';
+}
+
+function dashboardRangeForPeriod(period) {
+  return period;
+}
+
+function reportRangeForPeriod(period) {
+  return ({ '7days': 'last7', '30days': 'last30', '90days': 'last90' })[period] || period;
+}
+
+function formatReportNumber(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric)
+    ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(numeric)
+    : value ?? '—';
+}
+
+function localIsoDate(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function getActivityDateBounds(period, startDate, endDate) {
+  if (period === 'custom') return { dateFrom: startDate, dateTo: endDate };
+  const today = new Date();
+  const from = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (period === '7days') from.setDate(from.getDate() - 6);
+  else if (period === '30days') from.setDate(from.getDate() - 29);
+  else if (period === '90days') from.setDate(from.getDate() - 89);
+  else if (period === 'monthly') from.setDate(1);
+  else if (period === 'yearly') from.setMonth(0, 1);
+  else if (period === 'today') return { dateFrom: localIsoDate(today), dateTo: localIsoDate(today) };
+  return { dateFrom: localIsoDate(from), dateTo: localIsoDate(today) };
+}
+
+function downloadReportBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function Reports({ initialReport = 'overview', user } = {}) {
+  const [activeTab, setActiveTab] = useState(() => reportsTabForInitialReport(initialReport));
+  const initialTab = reportsTabForInitialReport(initialReport);
+  const initialReportKey = REPORTS_BY_TAB[initialTab]?.some(([key]) => key === initialReport)
+    ? initialReport
+    : DEFAULT_REPORT_FOR_TAB[initialTab] || 'users';
+  const [report, setReport] = useState(initialReportKey);
+  const [period, setPeriod] = useState('30days');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [status, setStatus] = useState('');
@@ -6549,12 +6784,26 @@ function Reports() {
   const [sortBy, setSortBy] = useState('');
   const [sortDirection, setSortDirection] = useState('desc');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [data, setData] = useState(null);
+  const [overview, setOverview] = useState(null);
+  const [activity, setActivity] = useState(null);
+  const [activityModule, setActivityModule] = useState('');
+  const [activityOutcome, setActivityOutcome] = useState('');
+  const [activitySeverity, setActivitySeverity] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const canViewFinancials = hasAdminPermission(user, 'payments.view');
 
-  const parameters = new URLSearchParams({ report, period, page: String(page), pageSize: '20' });
+  const parameters = new URLSearchParams({
+    report,
+    period: reportRangeForPeriod(period),
+    page: String(page),
+    pageSize: String(pageSize),
+    sortDirection,
+  });
   if (period === 'custom' && startDate && endDate) {
     parameters.set('startDate', startDate);
     parameters.set('endDate', endDate);
@@ -6566,54 +6815,173 @@ function Reports() {
   if (vendorId) parameters.set('vendorId', vendorId);
   if (customerId) parameters.set('customerId', customerId);
   if (sortBy) parameters.set('sortBy', sortBy);
-  parameters.set('sortDirection', sortDirection);
 
   useEffect(() => {
     if (DEMO_AUTH_ENABLED) {
       setError('Reports require a connected administrator database and are unavailable in demo mode.');
+      setLoading(false);
+      return undefined;
+    }
+    if (activeTab === 'financial' && !canViewFinancials) {
+      setData(null);
+      setLoading(false);
+      setError('Your account does not have permission to view financial reports.');
       return undefined;
     }
     if (period === 'custom' && (!startDate || !endDate)) {
+      setOverview(null);
       setData(null);
+      setActivity(null);
       setError('');
+      setLoading(false);
       return undefined;
     }
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    api(`/admin/reports?${parameters.toString()}`, { signal: controller.signal })
-      .then((response) => {
-        setData(response);
-        if (!currency && ['payments', 'refunds', 'revenue'].includes(report) && response.configuredCurrency) {
-          setCurrency(response.configuredCurrency);
-        }
-      })
-      .catch((issue) => {
-        if (issue.name !== 'AbortError') setError(issue.message || 'The report could not be loaded.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+    if (activeTab === 'overview') {
+      setOverview(null);
+      const params = { range: dashboardRangeForPeriod(period) };
+      if (period === 'custom') {
+        params.from = startDate;
+        params.to = endDate;
+      }
+      apiClient.get('/admin/reports/overview', { params, signal: controller.signal })
+        .then((response) => {
+          if (!response.data?.data || typeof response.data.data !== 'object') {
+            throw new Error('The reports overview response was invalid.');
+          }
+          setOverview(response.data.data);
+        })
+        .catch((issue) => {
+          if (issue.name !== 'AbortError') setError(issue.response?.data?.error || issue.message || 'The overview could not be loaded.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    } else if (activeTab === 'activity') {
+      setActivity(null);
+      const params = {
+        page,
+        pageSize,
+        sortBy: 'created_at',
+        sortDirection: 'desc',
+        ...getActivityDateBounds(period, startDate, endDate),
+      };
+      if (q.trim()) params.q = q.trim();
+      if (activityModule) params.module = activityModule;
+      if (activityOutcome) params.outcome = activityOutcome;
+      if (activitySeverity) params.severity = activitySeverity;
+      apiClient.get('/admin/audit-logs', { params, signal: controller.signal })
+        .then((response) => setActivity(response.data))
+        .catch((issue) => {
+          if (issue.name !== 'AbortError') setError(issue.response?.data?.error || issue.message || 'System activity could not be loaded.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    } else {
+      setData(null);
+      api(`/admin/reports?${parameters.toString()}`, { signal: controller.signal })
+        .then((response) => {
+          setData(response);
+          if (!currency && ['payments', 'refunds', 'revenue'].includes(report) && response.configuredCurrency) {
+            setCurrency(response.configuredCurrency);
+          }
+        })
+        .catch((issue) => {
+          if (issue.name !== 'AbortError') setError(issue.message || 'The report could not be loaded.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }
     return () => controller.abort();
-  }, [report, period, startDate, endDate, status, q, currency, categoryId, vendorId, customerId, sortBy, sortDirection, page]);
+  }, [
+    activeTab, report, period, startDate, endDate, status, q, currency, categoryId,
+    vendorId, customerId, sortBy, sortDirection, page, pageSize, activityModule,
+    activityOutcome, activitySeverity, canViewFinancials, refreshKey,
+  ]);
+
+  function chooseTab(nextTab) {
+    setActiveTab(nextTab);
+    setReport(DEFAULT_REPORT_FOR_TAB[nextTab] || 'users');
+    setStatus('');
+    setQ('');
+    setCurrency('');
+    setCategoryId('');
+    setVendorId('');
+    setCustomerId('');
+    setSortBy('');
+    setPage(1);
+    setActivityModule('');
+    setActivityOutcome('');
+    setActivitySeverity('');
+  }
+
+  function clearFilters() {
+    setStatus('');
+    setQ('');
+    setCurrency('');
+    setCategoryId('');
+    setVendorId('');
+    setCustomerId('');
+    setSortBy('');
+    setSortDirection('desc');
+    setActivityModule('');
+    setActivityOutcome('');
+    setActivitySeverity('');
+    setPage(1);
+  }
 
   async function exportReport() {
     setExporting(true);
     setError('');
     try {
-      const response = await apiClient.request({
-        url: `/admin/reports/export?${new URLSearchParams([...parameters.entries()].filter(([key]) => key !== 'page' && key !== 'pageSize')).toString()}`,
-        method: 'GET',
-        responseType: 'blob',
-      });
-      const url = URL.createObjectURL(response.data);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `${report}-report.csv`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      if (activeTab === 'overview') {
+        const values = [
+          ['Metric', 'Value'],
+          ['Total users', overview?.users?.total ?? 0],
+          ['Customers', overview?.users?.customers ?? 0],
+          ['Providers', overview?.users?.providers ?? 0],
+          ['Total events', overview?.events?.total ?? 0],
+          [canViewFinancials ? 'Payments' : 'Total services', canViewFinancials
+            ? (overview?.payments?.total ?? 0)
+            : (overview?.services?.total ?? 0)],
+          ['Total bookings', overview?.bookings?.total ?? 0],
+          [],
+          ['Recent activity', 'Type', 'Status', 'Date'],
+          ...(overview?.recentActivity || []).map((item) => [item.title, item.type, item.status, item.created_at]),
+        ];
+        const escapeCell = (value) => {
+          const text = value === null || value === undefined ? '' : String(value);
+          const safe = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+          return `"${safe.replaceAll('"', '""')}"`;
+        };
+        downloadReportBlob(new Blob([`\uFEFF${values.map((row) => row.map(escapeCell).join(',')).join('\r\n')}`], {
+          type: 'text/csv;charset=utf-8',
+        }), 'eventhub-overview-report.csv');
+      } else {
+        const isActivity = activeTab === 'activity';
+        const exportParams = isActivity
+          ? {
+            ...getActivityDateBounds(period, startDate, endDate),
+            sortBy: 'created_at',
+            sortDirection: 'desc',
+            ...(q.trim() ? { q: q.trim() } : {}),
+            ...(activityModule ? { module: activityModule } : {}),
+            ...(activityOutcome ? { outcome: activityOutcome } : {}),
+            ...(activitySeverity ? { severity: activitySeverity } : {}),
+          }
+          : Object.fromEntries([...parameters.entries()].filter(([key]) => key !== 'page' && key !== 'pageSize'));
+        const response = await apiClient.get(
+          isActivity ? '/admin/audit-logs/export' : `/admin/reports/export?${new URLSearchParams(exportParams).toString()}`,
+          isActivity ? { params: exportParams, responseType: 'blob' } : { responseType: 'blob' },
+        );
+        downloadReportBlob(response.data, `${isActivity ? 'system-activity' : report}-report.csv`);
+      }
     } catch (issue) {
-      setError(issue.message || 'The report could not be exported.');
+      setError(issue.response?.data?.error || issue.message || 'The report could not be exported.');
     } finally {
       setExporting(false);
     }
@@ -6621,132 +6989,324 @@ function Reports() {
 
   const rows = data?.data || [];
   const columns = rows.length ? Object.keys(rows[0]) : [];
-  const chartData = data?.chartData || [];
-  const maxChartValue = Math.max(1, ...chartData.map((item) => Number(item.value || 0)));
-  const formattedValue = (value) => typeof value === 'number' && Number.isFinite(value)
-    ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)
-    : value ?? '—';
+  const currentReportOptions = REPORTS_BY_TAB[activeTab] || [];
+  const statusOptions = REPORT_STATUS_OPTIONS[report];
+  const activityRows = activity?.data || [];
+  const activityPageCount = Math.max(1, Math.ceil((activity?.pagination?.total || 0) / pageSize));
+  const revenueByPeriod = new Map();
+  for (const item of overview?.charts?.revenue || []) {
+    if (!revenueByPeriod.has(item.period)) revenueByPeriod.set(item.period, { period: item.period });
+    revenueByPeriod.get(item.period)[item.currency] = Number(item.total || 0);
+  }
+  const revenueCurrencies = [...new Set((overview?.charts?.revenue || []).map((item) => item.currency))];
+  const stats = [
+    { title: 'Total Users', value: overview?.users?.total, detail: `${formatReportNumber(overview?.users?.customers)} customers`, icon: Users, tone: 'blue' },
+    { title: 'Customers', value: overview?.users?.customers, detail: 'Registered customer accounts', icon: User, tone: 'violet' },
+    { title: 'Providers', value: overview?.users?.providers, detail: `${formatReportNumber(overview?.vendors?.verified)} verified`, icon: BriefcaseBusiness, tone: 'green' },
+    { title: 'Events', value: overview?.events?.total, detail: `${formatReportNumber(overview?.events?.published)} published`, icon: CalendarDays, tone: 'orange' },
+    {
+      title: canViewFinancials ? 'Payments' : 'Services',
+      value: canViewFinancials ? overview?.payments?.total : overview?.services?.total,
+      detail: canViewFinancials
+        ? `${formatReportNumber(overview?.payments?.successful)} successful`
+        : `${formatReportNumber(overview?.services?.pending)} awaiting review`,
+      icon: canViewFinancials ? CreditCard : Store,
+      tone: 'cyan',
+    },
+    { title: 'Bookings', value: overview?.bookings?.total, detail: `${formatReportNumber(overview?.bookings?.completed)} completed`, icon: ClipboardList, tone: 'rose' },
+  ];
 
   return (
-    <section className="admin-reports">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">Administrator analytics</p>
-          <h2>Reports</h2>
-          <p className="muted">Database-backed reports, filtered by the configured reporting timezone.</p>
+    <section className="admin-reports admin-reports-page">
+      <header className="reports-page-heading">
+        <div className="reports-heading-title">
+          <span className="reports-heading-icon"><ChartNoAxesCombined size={20}/></span>
+          <div>
+            <p className="eyebrow">Administrator analytics</p>
+            <h1>Reports &amp; Analytics</h1>
+            <p className="muted">Monitor platform performance with live, database-backed reporting.</p>
+          </div>
         </div>
-        <button className="button" type="button" disabled={!data || exporting || loading} onClick={exportReport}>
-          {exporting ? 'Preparing CSV…' : 'Export CSV'}
-        </button>
-      </div>
-      <div className="panel report-filters">
-        <label className="field"><span>Report</span><select value={report} onChange={(event) => {
-          setReport(event.target.value);
-          setStatus('');
-          setCurrency('');
-          setCategoryId('');
-          setVendorId('');
-          setCustomerId('');
-          setSortBy('');
-          setPage(1);
-        }}>
-          {ADMIN_REPORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
-        <label className="field"><span>Date range</span><select value={period} onChange={(event) => { setPeriod(event.target.value); setPage(1); }}>
+        <div className="reports-heading-actions">
+          <button className="button secondary" type="button" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}>
+            <RotateCcw size={16}/> Refresh
+          </button>
+          <button className="button secondary" type="button" disabled={loading || exporting} onClick={() => window.print()}>
+            <Printer size={16}/> Save as PDF
+          </button>
+          <button className="button" type="button" disabled={loading || exporting || (!overview && !data && !activity)} onClick={exportReport}>
+            <Download size={16}/> {exporting ? 'Preparing…' : 'Export CSV'}
+          </button>
+        </div>
+      </header>
+
+      <div className="reports-date-toolbar">
+        <div className="reports-date-heading"><CalendarRange size={17}/><span>Date range</span></div>
+        <label className="sr-only" htmlFor="reports-date-range">Select report date range</label>
+        <select id="reports-date-range" value={period} onChange={(event) => { setPeriod(event.target.value); setPage(1); }}>
           {REPORT_PERIODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
+        </select>
         {period === 'custom' && <>
-          <label className="field"><span>Start date</span><input type="date" value={startDate} onChange={(event) => { setStartDate(event.target.value); setPage(1); }} /></label>
-          <label className="field"><span>End date</span><input type="date" value={endDate} onChange={(event) => { setEndDate(event.target.value); setPage(1); }} /></label>
+          <label><span>From</span><input type="date" value={startDate} onChange={(event) => { setStartDate(event.target.value); setPage(1); }}/></label>
+          <label><span>To</span><input type="date" min={startDate || undefined} value={endDate} onChange={(event) => { setEndDate(event.target.value); setPage(1); }}/></label>
         </>}
-        <label className="field"><span>Search</span><input type="search" maxLength={120} value={q} placeholder="Search report records" onChange={(event) => { setQ(event.target.value); setPage(1); }} /></label>
-        <label className="field"><span>Status</span>
-          {REPORT_STATUS_OPTIONS[report]
-            ? <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
-              <option value="">Any status</option>
-              {REPORT_STATUS_OPTIONS[report].map((value) => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}
-            </select>
-            : <input maxLength={40} value={status} placeholder="Any status" onChange={(event) => { setStatus(event.target.value); setPage(1); }} />}
-        </label>
-        {['payments', 'refunds', 'revenue'].includes(report) && <label className="field"><span>Currency</span><input maxLength={3} pattern="[A-Za-z]{3}" value={currency} onChange={(event) => { setCurrency(event.target.value.toUpperCase()); setPage(1); }} /></label>}
-        {['bookings', 'categories', 'reviews', 'complaints', 'vendor-performance', 'booking-outcomes'].includes(report) && <>
-          <label className="field"><span>Category ID</span><input type="number" min="1" value={categoryId} onChange={(event) => { setCategoryId(event.target.value); setPage(1); }} /></label>
-          <label className="field"><span>Vendor ID</span><input type="number" min="1" value={vendorId} onChange={(event) => { setVendorId(event.target.value); setPage(1); }} /></label>
-          <label className="field"><span>Customer ID</span><input type="number" min="1" value={customerId} onChange={(event) => { setCustomerId(event.target.value); setPage(1); }} /></label>
-        </>}
-        <label className="field"><span>Sort by</span><select value={sortBy} onChange={(event) => { setSortBy(event.target.value); setPage(1); }}>
-          <option value="">Default</option>
-          {(REPORT_SORT_OPTIONS[report] || []).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
-        <label className="field"><span>Direction</span><select value={sortDirection} onChange={(event) => { setSortDirection(event.target.value); setPage(1); }}>
-          <option value="desc">Descending</option><option value="asc">Ascending</option>
-        </select></label>
+        {loading && <span className="reports-loading-label" role="status">Updating report…</span>}
       </div>
+
+      <nav className="reports-tabs" role="tablist" aria-label="Report categories">
+        {REPORT_TABS.map(([tab, label, Icon]) => <button
+          key={tab}
+          id={`reports-tab-${tab}`}
+          className={`reports-tab${activeTab === tab ? ' is-active' : ''}`}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === tab}
+          aria-controls="reports-tabpanel"
+          onClick={() => chooseTab(tab)}
+        ><Icon size={16}/><span>{label}</span></button>)}
+      </nav>
+
       {error && <div className="alert error" role="alert">{error}</div>}
-      {data && <>
-        <div className="report-summary">
-          {(Array.isArray(data.summary) ? data.summary : []).map((item) => (
-            <article className="panel report-summary-card" key={item.label}>
-              <span>{String(item.label).replaceAll('_', ' ')}</span>
-              <strong>{formattedValue(item.value)}{item.currency ? ` ${item.currency}` : ''}</strong>
-              {item.grossPayments !== undefined && <small>Gross {formattedValue(item.grossPayments)} · Refunds {formattedValue(item.refunds)} · Net {formattedValue(item.netRevenue)}</small>}
-            </article>
-          ))}
-        </div>
-        {!!chartData.length && <section className="panel report-chart">
-          <h3>{ADMIN_REPORTS.find(([value]) => value === report)?.[1]} overview</h3>
-          <div className="report-bars" role="img" aria-label="Report totals by category">
-            {chartData.slice(0, 20).map((item, index) => (
-              <div className="report-bar-row" key={`${item.label}-${item.currency || ''}-${index}`}>
-                <span title={item.label}>{item.label}{item.currency ? ` · ${item.currency}` : ''}</span>
-                <div className="report-bar-track"><div style={{ width: `${Math.min(100, Math.max(1, Number(item.value || 0) / maxChartValue * 100))}%` }} /></div>
-                <strong>{formattedValue(Number(item.value || 0))}</strong>
-              </div>
-            ))}
+
+      <div id="reports-tabpanel" role="tabpanel" aria-labelledby={`reports-tab-${activeTab}`} className="reports-content">
+        {activeTab === 'overview' && <>
+          <section className="reports-stat-grid" aria-label="Platform statistics">
+            {stats.map(({ title, value, detail, icon: Icon, tone }) => <article className={`reports-stat-card tone-${tone}`} key={title}>
+              <div className="reports-stat-top"><span>{title}</span><span className="reports-stat-icon"><Icon size={17}/></span></div>
+              {loading && value === undefined ? <span className="reports-skeleton-value" aria-hidden="true"/> : <strong>{formatReportNumber(value)}</strong>}
+              <small>{detail}</small>
+            </article>)}
+          </section>
+          {overview && <div className="reports-chart-grid">
+            <section className="panel reports-chart-card">
+              <div className="reports-section-heading"><div><h2>Registrations over time</h2><p>New user accounts during the selected range</p></div><TrendingUp size={18}/></div>
+              {(overview.charts?.registrations || []).some((item) => Number(item.total) > 0)
+                ? <div className="reports-chart"><ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={overview.charts.registrations} margin={{ top: 12, right: 12, left: -16, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
+                    <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
+                    <YAxis allowDecimals={false} tick={{ fill: '#7d8798', fontSize: 10 }}/>
+                    <Tooltip/>
+                    <Line type="monotone" dataKey="total" name="Registrations" stroke="#4776e6" strokeWidth={2.5} dot={false}/>
+                  </LineChart>
+                </ResponsiveContainer></div>
+                : <div className="reports-chart-empty">No registrations in this date range.</div>}
+            </section>
+            <section className="panel reports-chart-card">
+              <div className="reports-section-heading"><div><h2>Bookings over time</h2><p>Bookings created during the selected range</p></div><ClipboardList size={18}/></div>
+              {(overview.charts?.bookings || []).some((item) => Number(item.total) > 0)
+                ? <div className="reports-chart"><ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={overview.charts.bookings} margin={{ top: 12, right: 12, left: -16, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
+                    <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
+                    <YAxis allowDecimals={false} tick={{ fill: '#7d8798', fontSize: 10 }}/>
+                    <Tooltip/>
+                    <Bar dataKey="total" name="Bookings" fill="#35a68a" radius={[4, 4, 0, 0]}/>
+                  </BarChart>
+                </ResponsiveContainer></div>
+                : <div className="reports-chart-empty">No bookings in this date range.</div>}
+            </section>
+            {overview.revenue && <section className="panel reports-chart-card reports-revenue-chart">
+              <div className="reports-section-heading"><div><h2>Revenue over time</h2><p>Successful payments, adjusted for successful refunds</p></div><CreditCard size={18}/></div>
+              {revenueCurrencies.length
+                ? <div className="reports-chart"><ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={[...revenueByPeriod.values()]} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
+                    <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
+                    <YAxis tick={{ fill: '#7d8798', fontSize: 10 }}/>
+                    <Tooltip/>
+                    <Legend/>
+                    {revenueCurrencies.map((code, index) => <Line
+                      key={code}
+                      type="monotone"
+                      dataKey={code}
+                      name={code}
+                      stroke={['#4776e6', '#32a887', '#9864d8'][index % 3]}
+                      strokeWidth={2.5}
+                      dot={false}
+                      connectNulls
+                    />)}
+                  </LineChart>
+                </ResponsiveContainer></div>
+                : <div className="reports-chart-empty">No recognized-currency revenue in this date range.</div>}
+            </section>}
+          </div>}
+          {overview && <section className="panel reports-activity-preview">
+            <div className="reports-section-heading"><div><h2>Recent platform activity</h2><p>Latest activity recorded for the selected date range</p></div><Activity size={18}/></div>
+            {(overview.recentActivity || []).length
+              ? <div className="reports-activity-table-wrap"><table className="reports-data-table">
+                <thead><tr><th>Activity</th><th>Type</th><th>Status</th><th>Date</th></tr></thead>
+                <tbody>{overview.recentActivity.map((item) => <tr key={`${item.type}-${item.id}`}>
+                  <td>{item.title}</td><td>{String(item.type || '').replaceAll('_', ' ')}</td>
+                  <td><span className={`reports-status status-${item.status}`}>{String(item.status || 'unknown').replaceAll('_', ' ')}</span></td>
+                  <td>{item.created_at ? new Date(item.created_at).toLocaleString() : '—'}</td>
+                </tr>)}</tbody>
+              </table></div>
+              : <div className="reports-chart-empty">No recent activity in this date range.</div>}
+          </section>}
+          {!overview && loading && <div className="reports-overview-skeleton" aria-label="Loading report statistics">
+            {Array.from({ length: 6 }, (_, index) => <div className="reports-stat-card" key={index}><span className="reports-skeleton-value"/></div>)}
+          </div>}
+        </>}
+
+        {activeTab !== 'overview' && activeTab !== 'activity' && <>
+          <div className="reports-filter-panel panel">
+            {currentReportOptions.length > 1 && <label className="reports-filter-field"><span>Report type</span><select value={report} onChange={(event) => { setReport(event.target.value); setStatus(''); setSortBy(''); setPage(1); }}>
+              {currentReportOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select></label>}
+            <label className="reports-filter-field reports-search-field"><span>Search records</span><input type="search" maxLength={120} value={q} placeholder="Search report records" onChange={(event) => { setQ(event.target.value); setPage(1); }}/></label>
+            {statusOptions && <label className="reports-filter-field"><span>Status</span><select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+              <option value="">All statuses</option>
+              {statusOptions.map((value) => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}
+            </select></label>}
+            {['payments', 'refunds', 'revenue'].includes(report) && <label className="reports-filter-field"><span>Currency</span><input maxLength={3} pattern="[A-Za-z]{3}" value={currency} placeholder="Any" onChange={(event) => { setCurrency(event.target.value.toUpperCase()); setPage(1); }}/></label>}
+            {['bookings', 'categories', 'reviews', 'complaints', 'vendor-performance', 'booking-outcomes'].includes(report) && <>
+              <label className="reports-filter-field"><span>Category ID</span><input type="number" min="1" value={categoryId} onChange={(event) => { setCategoryId(event.target.value); setPage(1); }}/></label>
+              <label className="reports-filter-field"><span>Provider ID</span><input type="number" min="1" value={vendorId} onChange={(event) => { setVendorId(event.target.value); setPage(1); }}/></label>
+              <label className="reports-filter-field"><span>Customer ID</span><input type="number" min="1" value={customerId} onChange={(event) => { setCustomerId(event.target.value); setPage(1); }}/></label>
+            </>}
+            <label className="reports-filter-field"><span>Sort by</span><select value={sortBy} onChange={(event) => { setSortBy(event.target.value); setPage(1); }}>
+              <option value="">Default</option>
+              {(REPORT_SORT_OPTIONS[report] || []).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select></label>
+            <label className="reports-filter-field"><span>Direction</span><select value={sortDirection} onChange={(event) => { setSortDirection(event.target.value); setPage(1); }}>
+              <option value="desc">Newest first</option><option value="asc">Oldest first</option>
+            </select></label>
+            <label className="reports-filter-field"><span>Rows per page</span><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}>
+              {[10, 20, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}
+            </select></label>
+            <button type="button" className="button secondary reports-clear-button" onClick={clearFilters}>Clear filters</button>
           </div>
-        </section>}
-        <section className="panel report-table-panel">
-          <div className="report-table-heading">
-            <h3>Detailed records</h3>
-            <span className="muted">{data.pagination?.total || 0} records · Generated {data.generatedAt ? new Date(data.generatedAt).toLocaleString() : '—'}</span>
-          </div>
-          <div className="report-table-scroll">
-            <table className="data-table">
+          <section className="panel reports-table-panel">
+            <div className="reports-table-heading">
+              <div><h2>{currentReportOptions.find(([value]) => value === report)?.[1] || 'Report records'}</h2>
+                <p>{formatReportNumber(data?.pagination?.total || 0)} records{data?.generatedAt ? ` · Generated ${new Date(data.generatedAt).toLocaleString()}` : ''}</p></div>
+              {loading && <span className="reports-loading-label" role="status">Loading…</span>}
+            </div>
+            <div className="reports-table-scroll"><table className="reports-data-table">
               <thead><tr>{columns.map((column) => <th key={column}>{column.replaceAll('_', ' ')}</th>)}</tr></thead>
               <tbody>
                 {rows.map((row, index) => <tr key={row.id ?? row.booking_reference ?? `${index}`}>
-                  {columns.map((column) => <td key={column}>{row[column] === null || row[column] === undefined ? '—' : formattedValue(row[column])}</td>)}
+                  {columns.map((column) => <td key={column}>{row[column] === null || row[column] === undefined ? '—' : formatReportNumber(row[column])}</td>)}
                 </tr>)}
-                {!rows.length && <tr><td className="empty" colSpan={Math.max(1, columns.length)}>{loading ? 'Loading report…' : 'No records match these filters.'}</td></tr>}
+                {!rows.length && <tr><td className="reports-empty-cell" colSpan={Math.max(1, columns.length)}>{loading ? 'Loading report records…' : 'No records match these filters.'}</td></tr>}
               </tbody>
-            </table>
+            </table></div>
+            <div className="reports-pagination">
+              <span>Page {data?.pagination?.page || 1} of {Math.max(1, data?.pagination?.totalPages || 1)}</span>
+              <div><button className="button secondary" type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft size={16}/> Previous</button>
+                <button className="button secondary" type="button" disabled={loading || page >= (data?.pagination?.totalPages || 1)} onClick={() => setPage((value) => value + 1)}>Next <ChevronRight size={16}/></button></div>
+            </div>
+          </section>
+        </>}
+
+        {activeTab === 'activity' && <>
+          <div className="reports-filter-panel panel">
+            <label className="reports-filter-field reports-search-field"><span>Search activity</span><input type="search" maxLength={120} value={q} placeholder="Actor, action, entity, or ID" onChange={(event) => { setQ(event.target.value); setPage(1); }}/></label>
+            <label className="reports-filter-field"><span>Module</span><input maxLength={80} value={activityModule} placeholder="Any module" onChange={(event) => { setActivityModule(event.target.value); setPage(1); }}/></label>
+            <label className="reports-filter-field"><span>Outcome</span><select value={activityOutcome} onChange={(event) => { setActivityOutcome(event.target.value); setPage(1); }}>
+              <option value="">All outcomes</option><option value="success">Success</option><option value="failure">Failure</option>
+            </select></label>
+            <label className="reports-filter-field"><span>Severity</span><select value={activitySeverity} onChange={(event) => { setActivitySeverity(event.target.value); setPage(1); }}>
+              <option value="">All severities</option><option value="info">Info</option><option value="warning">Warning</option><option value="critical">Critical</option>
+            </select></label>
+            <label className="reports-filter-field"><span>Rows per page</span><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}>
+              {[10, 20, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}
+            </select></label>
+            <button type="button" className="button secondary reports-clear-button" onClick={clearFilters}>Clear filters</button>
           </div>
-          <div className="report-pagination">
-            <span className="muted">Page {data.pagination?.page || 1} of {Math.max(1, data.pagination?.totalPages || 1)}</span>
-            <div><button className="button secondary" type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button>
-              <button className="button secondary" type="button" disabled={loading || page >= (data.pagination?.totalPages || 1)} onClick={() => setPage((value) => value + 1)}>Next</button></div>
-          </div>
-          <details className="report-metadata"><summary>Applied filters</summary><pre>{JSON.stringify(data.appliedFilters, null, 2)}</pre></details>
-        </section>
-      </>}
-      {!data && !error && <div className="panel report-empty">{loading ? 'Loading report…' : period === 'custom' ? 'Choose both dates to generate a custom report.' : 'No report data available.'}</div>}
+          <section className="panel reports-table-panel">
+            <div className="reports-table-heading"><div><h2>Audit activity</h2><p>{formatReportNumber(activity?.pagination?.total || 0)} read-only records from the audit log</p></div>
+              {loading && <span className="reports-loading-label" role="status">Loading…</span>}</div>
+            <div className="reports-table-scroll"><table className="reports-data-table">
+              <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Module</th><th>Entity</th><th>Outcome</th><th>Severity</th></tr></thead>
+              <tbody>{activityRows.map((row) => <tr key={row.id}>
+                <td>{row.created_at ? new Date(String(row.created_at).replace(' ', 'T')).toLocaleString() : '—'}</td>
+                <td>{row.actor_name || `User #${row.actor_id}`}</td>
+                <td>{String(row.action || '').replaceAll('.', ' · ').replaceAll('_', ' ')}</td>
+                <td>{row.module || '—'}</td>
+                <td>{row.entity_type ? `${row.entity_type}${row.entity_id ? ` #${row.entity_id}` : ''}` : '—'}</td>
+                <td><span className={`reports-status status-${row.outcome}`}>{row.outcome || '—'}</span></td>
+                <td><span className={`reports-status status-${row.severity}`}>{row.severity || '—'}</span></td>
+              </tr>)}
+                {!activityRows.length && <tr><td className="reports-empty-cell" colSpan={7}>{loading ? 'Loading activity…' : 'No activity matches these filters.'}</td></tr>}
+              </tbody>
+            </table></div>
+            <div className="reports-pagination"><span>Page {activity?.pagination?.page || 1} of {activityPageCount}</span>
+              <div><button className="button secondary" type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft size={16}/> Previous</button>
+                <button className="button secondary" type="button" disabled={loading || page >= activityPageCount} onClick={() => setPage((value) => value + 1)}>Next <ChevronRight size={16}/></button></div>
+            </div>
+          </section>
+        </>}
+      </div>
     </section>
   );
 }
 
-function ApiSettingsPage() {
+const SYSTEM_MANAGEMENT_TABS = [
+  { id: 'general', label: 'General Settings', icon: Settings },
+  { id: 'security', label: 'Security', icon: ShieldCheck },
+  { id: 'integrations', label: 'Integrations', icon: Plug },
+  { id: 'notifications', label: 'Notification Settings', icon: Bell },
+  { id: 'maintenance', label: 'Maintenance & Backup', icon: Wrench },
+  { id: 'logs', label: 'System / Audit Logs', icon: FileText },
+  { id: 'information', label: 'System Information', icon: Info },
+];
+
+function ApiSettingsPage({ user, currentPath }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
+  const canManageSettings = hasAdminPermission(user, 'system.settings.manage');
+  const canManageSecurity = hasAdminPermission(user, 'system.security.manage');
   const [settings, setSettings] = useState(null);
   const [savedSettings, setSavedSettings] = useState(null);
   const [configuration, setConfiguration] = useState(null);
+  const [activeTab, setActiveTab] = useState(() => {
+    const requestedTab = new URLSearchParams(window.location.search).get('tab');
+    if (window.location.pathname.replace(/\/+$/, '') === '/admin/audit-logs') return 'logs';
+    return SYSTEM_MANAGEMENT_TABS.some(({ id }) => id === requestedTab) ? requestedTab : 'general';
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
+  const [lastUpdated, setLastUpdated] = useState('');
+  const [systemHealth, setSystemHealth] = useState(null);
+  const [systemInfo, setSystemInfo] = useState(null);
+  const [systemInfoError, setSystemInfoError] = useState('');
+  const [systemVersion, setSystemVersion] = useState(null);
+  const [systemHealthError, setSystemHealthError] = useState('');
+  const [systemVersionError, setSystemVersionError] = useState('');
+  const [emailVerificationConfigured, setEmailVerificationConfigured] = useState(null);
+  const [emailVerificationError, setEmailVerificationError] = useState('');
+  const [healthCheckedAt, setHealthCheckedAt] = useState('');
+  const [healthRefreshing, setHealthRefreshing] = useState(false);
+  const [securityData, setSecurityData] = useState(null);
+  const [securityDraft, setSecurityDraft] = useState(null);
+  const [securityLoading, setSecurityLoading] = useState(false);
+  const [securitySaving, setSecuritySaving] = useState(false);
+  const [securityError, setSecurityError] = useState('');
+  const [securityNotice, setSecurityNotice] = useState('');
+  const [integrations, setIntegrations] = useState([]);
+  const [integrationsLoading, setIntegrationsLoading] = useState(false);
+  const [integrationsError, setIntegrationsError] = useState('');
+  const [integrationResults, setIntegrationResults] = useState({});
+  const [reauthAction, setReauthAction] = useState(null);
+  const [reauthPassword, setReauthPassword] = useState('');
+  const [reauthError, setReauthError] = useState('');
+  const [logoPreviewError, setLogoPreviewError] = useState(false);
   const [officeCoordinateErrors, setOfficeCoordinateErrors] = useState({});
+  const settingsFormRef = useRef(null);
+  const isSettingsTab = ['general', 'notifications', 'maintenance'].includes(activeTab);
   const dirty = settings && JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  const securityDirty = Boolean(securityDraft && securityData
+    && JSON.stringify(securityDraft) !== JSON.stringify(securityData.settings));
+  const visibleTabs = canManageSettings
+    ? SYSTEM_MANAGEMENT_TABS.filter(({ id }) => id !== 'security' || canManageSecurity)
+    : SYSTEM_MANAGEMENT_TABS.filter(({ id }) => id === 'logs');
+  const isPlatformRestricted = Boolean(settings
+    && (settings.maintenance_mode || ['maintenance', 'locked'].includes(settings.platform_status)));
   const officeSettingKeys = ['office_name', 'support_address', 'office_latitude', 'office_longitude', 'office_directions_url'];
   const officeLocationDirty = Boolean(settings && savedSettings && officeSettingKeys.some(
     (key) => JSON.stringify(settings[key]) !== JSON.stringify(savedSettings[key]),
@@ -6778,8 +7338,24 @@ function ApiSettingsPage() {
   ];
 
   useEffect(() => {
+    const route = new URL(currentPath || window.location.href, window.location.origin);
+    const requestedTab = route.searchParams.get('tab');
+    if (route.pathname.replace(/\/+$/, '') === '/admin/audit-logs') {
+      setActiveTab('logs');
+      return;
+    }
+    setActiveTab(SYSTEM_MANAGEMENT_TABS.some(({ id }) => id === requestedTab)
+      && (requestedTab !== 'security' || canManageSecurity) ? requestedTab : 'general');
+  }, [currentPath, canManageSecurity]);
+
+  useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    if (!canManageSettings) {
+      setLoading(false);
+      setError('System settings access is not available for this account.');
+      return () => controller.abort();
+    }
     if (DEMO_AUTH_ENABLED) {
       setError('System settings require a connected server and are unavailable in demo mode.');
       setLoading(false);
@@ -6793,6 +7369,11 @@ function ApiSettingsPage() {
       setSettings(response.settings);
       setSavedSettings(response.settings);
       setConfiguration(response.configuration || {});
+      const updatedTimes = (Array.isArray(response.data) ? response.data : [])
+        .map((item) => item.updated_at)
+        .filter((value) => value && Number.isFinite(Date.parse(value)))
+        .map((value) => Date.parse(value));
+      setLastUpdated(updatedTimes.length ? new Date(Math.max(...updatedTimes)).toLocaleString() : '');
       setError('');
     }).catch((issue) => {
       if (issue.name !== 'AbortError') setError(issue.message || 'The settings could not be loaded.');
@@ -6800,7 +7381,108 @@ function ApiSettingsPage() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [reloadToken]);
+  }, [canManageSettings, reloadToken]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.allSettled([
+      apiClient.get('/health', { signal: controller.signal }),
+      apiClient.get('/version', { signal: controller.signal }),
+      canManageSettings
+        ? apiClient.get('/admin/system-info', { signal: controller.signal })
+        : Promise.resolve({ data: null }),
+      canManageSettings
+        ? apiClient.get('/admin/settings/email-verification-status', { signal: controller.signal })
+        : Promise.resolve({ data: null }),
+    ]).then(([healthResult, versionResult, systemInfoResult, verificationResult]) => {
+      if (controller.signal.aborted) return;
+      if (healthResult.status === 'fulfilled') {
+        setSystemHealth(healthResult.value.data);
+        setSystemHealthError('');
+      } else {
+        setSystemHealth(null);
+        setSystemHealthError(healthResult.reason?.message || 'System health could not be verified.');
+      }
+      if (versionResult.status === 'fulfilled') {
+        setSystemVersion(versionResult.value.data);
+        setSystemVersionError('');
+      } else {
+        setSystemVersion(null);
+        setSystemVersionError(versionResult.reason?.message || 'System version could not be loaded.');
+      }
+      if (systemInfoResult.status === 'fulfilled' && systemInfoResult.value.data) {
+        setSystemInfo(systemInfoResult.value.data);
+        setSystemInfoError('');
+        if (systemInfoResult.value.data.serverTime) {
+          setHealthCheckedAt(new Date(systemInfoResult.value.data.serverTime).toLocaleString());
+        }
+      } else if (canManageSettings) {
+        setSystemInfo(null);
+        setSystemInfoError(systemInfoResult.status === 'rejected'
+          ? systemInfoResult.reason?.message || 'System information could not be loaded.'
+          : 'System information is not reported.');
+      }
+      if (verificationResult.status === 'fulfilled' && verificationResult.value.data) {
+        setEmailVerificationConfigured(Boolean(verificationResult.value.data?.emailVerificationConfigured));
+        setEmailVerificationError('');
+      } else if (canManageSettings) {
+        setEmailVerificationConfigured(null);
+        setEmailVerificationError(verificationResult.status === 'rejected'
+          ? verificationResult.reason?.message || 'Email verification status could not be checked.'
+          : 'Email verification status is not reported.');
+      } else {
+        setEmailVerificationConfigured(null);
+        setEmailVerificationError('');
+      }
+    });
+    return () => controller.abort();
+  }, [canManageSettings, reloadToken]);
+
+  useEffect(() => {
+    if (activeTab !== 'security' || !canManageSecurity) return undefined;
+    const controller = new AbortController();
+    setSecurityLoading(true);
+    setSecurityError('');
+    apiClient.get('/admin/settings/security', { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        if (!data?.settings || !Array.isArray(data.sessions)) {
+          throw new Error('The security settings response was invalid.');
+        }
+        setSecurityData(data);
+        setSecurityDraft(data.settings);
+      })
+      .catch((issue) => {
+        if (!controller.signal.aborted) {
+          setSecurityError(issue.message || 'Security settings could not be loaded.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSecurityLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeTab, canManageSecurity, reloadToken]);
+
+  useEffect(() => {
+    if (activeTab !== 'integrations' || !canManageSettings) return undefined;
+    const controller = new AbortController();
+    setIntegrationsLoading(true);
+    setIntegrationsError('');
+    apiClient.get('/admin/integrations', { signal: controller.signal })
+      .then(({ data }) => {
+        if (!Array.isArray(data?.data)) throw new Error('The integrations response was invalid.');
+        if (!controller.signal.aborted) setIntegrations(data.data);
+      })
+      .catch((issue) => {
+        if (!controller.signal.aborted) {
+          setIntegrationsError(issue.message || 'Integration status could not be loaded.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIntegrationsLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeTab, canManageSettings, reloadToken]);
 
   useEffect(() => {
     if (loading) return;
@@ -6809,7 +7491,153 @@ function ApiSettingsPage() {
     document.getElementById(hash)?.scrollIntoView({ block: 'start' });
   }, [loading]);
 
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warnBeforeLeaving = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [dirty]);
+
+  function selectTab(tab) {
+    setActiveTab(tab);
+    setReauthAction(null);
+    setReauthPassword('');
+    setReauthError('');
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', tab);
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  function refreshSystemManagement() {
+    if (dirty && !window.confirm('Discard unsaved settings and refresh system data?')) return;
+    setReloadToken((value) => value + 1);
+  }
+
+  async function runSystemHealthCheck() {
+    if (healthRefreshing) return;
+    setHealthRefreshing(true);
+    const [healthResult, infoResult] = await Promise.allSettled([
+      apiClient.get('/health'),
+      canManageSettings ? apiClient.get('/admin/system-info') : Promise.resolve({ data: null }),
+    ]);
+    if (healthResult.status === 'fulfilled') {
+      setSystemHealth(healthResult.value.data);
+      setSystemHealthError('');
+    } else {
+      setSystemHealth(null);
+      setSystemHealthError(healthResult.reason?.message || 'System health could not be verified.');
+    }
+    if (infoResult.status === 'fulfilled' && infoResult.value.data) {
+      setSystemInfo(infoResult.value.data);
+      setSystemInfoError('');
+      setHealthCheckedAt(infoResult.value.data.serverTime
+        ? new Date(infoResult.value.data.serverTime).toLocaleString()
+        : new Date().toLocaleString());
+    } else if (canManageSettings) {
+      setSystemInfo(null);
+      setSystemInfoError(infoResult.status === 'rejected'
+        ? infoResult.reason?.message || 'System information could not be loaded.'
+        : 'System information is not reported.');
+    }
+    setHealthRefreshing(false);
+  }
+
+  function beginReauthAction(action) {
+    setReauthAction(action);
+    setReauthPassword('');
+    setReauthError('');
+    setSecurityNotice('');
+  }
+
+  function cancelReauthAction() {
+    setReauthAction(null);
+    setReauthPassword('');
+    setReauthError('');
+  }
+
+  async function submitReauthenticatedAction(event) {
+    event.preventDefault();
+    if (!reauthAction || !reauthPassword || securitySaving) return;
+    setSecuritySaving(true);
+    setReauthError('');
+    setSecurityError('');
+    try {
+      if (reauthAction.type === 'security-save') {
+        const { data } = await apiClient.put('/admin/settings/security', {
+          ...securityDraft,
+          currentPassword: reauthPassword,
+        });
+        if (!data?.settings || typeof data.settings !== 'object') {
+          throw new Error('The saved security settings response was invalid.');
+        }
+        setSecurityData((current) => ({ ...current, settings: data.settings }));
+        setSecurityDraft(data.settings);
+        setSecurityNotice('Security settings saved.');
+      } else if (reauthAction.type === 'revoke-sessions') {
+        const { data } = await apiClient.post('/admin/settings/security/sessions/revoke-others', {
+          currentPassword: reauthPassword,
+        });
+        const refreshed = await apiClient.get('/admin/settings/security');
+        if (!refreshed.data?.settings || !Array.isArray(refreshed.data.sessions)) {
+          throw new Error('The refreshed security session response was invalid.');
+        }
+        setSecurityData(refreshed.data);
+        setSecurityDraft(refreshed.data.settings);
+        setSecurityNotice(`${Number(data?.revokedCount || 0)} other active session${data?.revokedCount === 1 ? '' : 's'} revoked.`);
+      } else if (reauthAction.type === 'integration-test') {
+        try {
+          const { data } = await apiClient.post(`/admin/integrations/${encodeURIComponent(reauthAction.integration)}/test`, {
+            currentPassword: reauthPassword,
+          });
+          setIntegrationResults((current) => ({
+            ...current,
+            [reauthAction.integration]: {
+              success: true,
+              message: data?.message || 'The integration test succeeded.',
+              testedAt: new Date().toISOString(),
+            },
+          }));
+        } catch (issue) {
+          if (issue.response?.status === 401) throw issue;
+          setIntegrationResults((current) => ({
+            ...current,
+            [reauthAction.integration]: {
+              success: false,
+              message: issue.response?.data?.error || issue.message || 'The integration test failed.',
+              testedAt: new Date().toISOString(),
+            },
+          }));
+        }
+      }
+      setReauthAction(null);
+      setReauthPassword('');
+    } catch (issue) {
+      const validationDetails = Array.isArray(issue.response?.data?.details)
+        ? issue.response.data.details.map(({ field, message }) => `${field}: ${message}`).join(' ')
+        : '';
+      setReauthError(validationDetails || issue.response?.data?.error || issue.message || 'The requested action failed.');
+    } finally {
+      setSecuritySaving(false);
+    }
+  }
+
+  function submitSettingsForm() {
+    settingsFormRef.current?.requestSubmit();
+  }
+
+  function discardSettingsChanges() {
+    if (!dirty || !window.confirm('Discard all unsaved system settings changes?')) return;
+    setSettings(savedSettings);
+    setOfficeCoordinateErrors({});
+    setError('');
+    setNotice('');
+  }
+
   function changeSetting(key, value) {
+    if (key === 'branding_logo_url') setLogoPreviewError(false);
     setSettings((current) => ({ ...current, [key]: value }));
     if (key === 'office_latitude' || key === 'office_longitude') {
       setOfficeCoordinateErrors({});
@@ -6864,7 +7692,7 @@ function ApiSettingsPage() {
   }
 
   async function saveSettings(event) {
-    event.preventDefault();
+    event?.preventDefault();
     if (!dirty || saving) return;
     const coordinates = validateOfficeCoordinates();
     if (!coordinates.valid) return;
@@ -6897,10 +7725,14 @@ function ApiSettingsPage() {
       }
       setSettings(response.data);
       setSavedSettings(response.data);
+      setLastUpdated(new Date().toLocaleString());
       setNotice(t('settingsSavedSuccessfully'));
       window.dispatchEvent(new CustomEvent('eventflow-settings-updated', { detail: response.data }));
     } catch (issue) {
-      setError(issue.message || 'The settings could not be saved.');
+      const validationDetails = Array.isArray(issue.details)
+        ? issue.details.map(({ field, message }) => `${field}: ${message}`).join(' ')
+        : '';
+      setError(validationDetails || issue.message || 'The settings could not be saved.');
     } finally {
       setSaving(false);
     }
@@ -6934,6 +7766,7 @@ function ApiSettingsPage() {
       );
       setSettings((current) => ({ ...current, ...savedOfficeSettings }));
       setSavedSettings(response.data);
+      setLastUpdated(new Date().toLocaleString());
       setNotice(t('officeLocationSettingsSaved'));
       window.dispatchEvent(new CustomEvent('eventflow-settings-updated', { detail: response.data }));
     } catch (issue) {
@@ -6955,6 +7788,7 @@ function ApiSettingsPage() {
       }
       setSettings(response.data);
       setSavedSettings(response.data);
+      setLastUpdated(new Date().toLocaleString());
       setNotice(t('settingsSavedSuccessfully'));
       window.dispatchEvent(new CustomEvent('eventflow-settings-updated', { detail: response.data }));
     } catch (issue) {
@@ -6987,25 +7821,304 @@ function ApiSettingsPage() {
     </label>
   );
 
-  if (loading) return <div className="loading"><span className="spinner" />{t('loading')}</div>;
-
   return (
-    <>
-    <form className="system-settings-page" onSubmit={saveSettings}>
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">{t('systemControl')}</p>
-          <h2>{t('systemSettings')}</h2>
-          <p className="muted">{t('systemSettingsDescription')}</p>
+    <section className="system-management-page" aria-labelledby="system-management-title">
+      <header className="system-management-header">
+        <div className="system-management-title">
+          <span className="system-management-title-icon" aria-hidden="true"><Settings size={19} /></span>
+          <div>
+            <p className="eyebrow">Administrator Dashboard</p>
+            <h2 id="system-management-title">System Management</h2>
+            <p className="muted">Manage platform settings, access controls, integrations, and system activity.</p>
+          </div>
         </div>
-      </div>
+        <div className="system-management-header-actions">
+          <span className={`system-management-save-state ${dirty ? 'is-dirty' : ''}`} role="status">
+            {saving ? 'Saving changes…' : dirty ? 'Unsaved changes' : lastUpdated ? `Last updated ${lastUpdated}` : 'Settings are up to date'}
+          </span>
+          <button className="button secondary" type="button" disabled={saving || loading} onClick={refreshSystemManagement}>
+            <RefreshCw size={15} aria-hidden="true" /> Refresh
+          </button>
+          <button className="button secondary" type="button" disabled={saving || !dirty} onClick={discardSettingsChanges}>
+            Reset Changes
+          </button>
+          <button className="button" type="button" disabled={saving || loading || !dirty || !isSettingsTab} onClick={submitSettingsForm}>
+            {saving ? t('saving') : t('saveChanges')}
+          </button>
+        </div>
+      </header>
       {notice && <div className="alert success" role="status">{notice}</div>}
-      {error && <div className="alert error" role="alert"><strong>{t('failedToSaveSettings')}</strong> {error}
+      {error && (settings || canManageSettings || activeTab !== 'logs') && <div className="alert error" role="alert"><strong>{t('failedToSaveSettings')}</strong> {error}
         {!settings && !DEMO_AUTH_ENABLED && <button className="text-link" type="button" onClick={() => setReloadToken((value) => value + 1)}>Retry</button>}
       </div>}
-      {settings && (
-        <>
-          <section className="system-settings-grid" aria-label={t('systemSettings')}>
+      <div className="system-status-grid" aria-label="Current system status">
+        {[
+          {
+            title: 'System Status',
+            value: systemHealth?.status === 'ok'
+              ? isPlatformRestricted ? settings.platform_status === 'locked' ? 'Locked' : 'Maintenance' : 'Healthy'
+              : systemHealthError ? 'Unavailable' : 'Checking…',
+            detail: systemHealth?.status === 'ok' ? 'Application health check passed' : 'Status from the health endpoint',
+            icon: Activity,
+            state: systemHealth?.status === 'ok' ? isPlatformRestricted ? 'warning' : 'success' : systemHealthError ? 'error' : 'loading',
+          },
+          {
+            title: 'Database',
+            value: systemHealth?.database === 'connected' ? 'Connected' : systemHealthError ? 'Unavailable' : 'Checking…',
+            detail: systemHealth?.databaseMode ? `Mode: ${systemHealth.databaseMode}` : 'PostgreSQL connection status',
+            icon: Database,
+            state: systemHealth?.database === 'connected' ? 'success' : systemHealthError ? 'error' : 'loading',
+          },
+          {
+            title: 'API Status',
+            value: systemHealth?.status === 'ok' ? 'Operational' : systemHealthError ? 'Unavailable' : 'Checking…',
+            detail: 'Health endpoint response',
+            icon: Server,
+            state: systemHealth?.status === 'ok' ? 'success' : systemHealthError ? 'error' : 'loading',
+          },
+          {
+            title: 'Active Integrations',
+            value: !canManageSettings
+              ? 'Restricted'
+              : configuration
+              ? `${[
+                configuration.payments?.configured,
+                configuration.notifications?.email?.configured,
+                configuration.notifications?.inApp?.configured,
+              ].filter(Boolean).length} configured`
+              : 'Checking…',
+            detail: canManageSettings ? 'Based on configured provider metadata' : 'Requires settings access',
+            icon: Puzzle,
+            state: !canManageSettings ? 'neutral' : configuration ? 'neutral' : 'loading',
+          },
+          {
+            title: 'System Version',
+            value: systemVersion?.commit && systemVersion.commit !== 'unknown'
+              ? systemVersion.commit.slice(0, 7)
+              : systemVersion ? 'Not reported' : systemVersionError ? 'Unavailable' : 'Checking…',
+            detail: systemVersion?.environment ? `Environment: ${systemVersion.environment}` : systemVersionError || 'Deployment revision',
+            icon: Info,
+            state: systemVersion?.commit && systemVersion.commit !== 'unknown'
+              ? 'neutral'
+              : systemVersion ? 'warning' : systemVersionError ? 'error' : 'loading',
+          },
+        ].map(({ title, value, detail, icon: Icon, state }) => (
+          <article className={`system-status-card is-${state}`} key={title}>
+            <span className="system-status-icon" aria-hidden="true"><Icon size={22} /></span>
+            <div className="system-status-card-content">
+              <span className="system-status-card-label" title={title}>{title}</span>
+              <strong className={`system-status-card-value ${value === 'Not reported' ? 'is-muted' : ''}`}>
+                <span className="system-status-indicator" aria-hidden="true" />
+                <span>{value}</span>
+              </strong>
+              <small className="system-status-card-detail">{detail}</small>
+            </div>
+          </article>
+        ))}
+      </div>
+      <nav className="system-management-tabs" aria-label="System management sections" role="tablist">
+        {visibleTabs.map(({ id, label, icon: Icon }) => (
+          <button
+            className={`system-management-tab ${activeTab === id ? 'is-active' : ''}`}
+            type="button"
+            role="tab"
+            id={`system-management-tab-${id}`}
+            aria-selected={activeTab === id}
+            aria-controls="system-management-panel"
+            key={id}
+            onClick={() => selectTab(id)}
+          >
+            <Icon size={15} aria-hidden="true" />{label}
+          </button>
+        ))}
+      </nav>
+      <div className={`system-management-workspace ${activeTab === 'general' ? 'has-system-overview' : ''}`}
+        id="system-management-panel"
+        role="tabpanel"
+        aria-labelledby={`system-management-tab-${activeTab}`}
+      >
+      {activeTab === 'general' && (
+        <aside className="system-management-overview">
+          <h3>System Overview</h3>
+          <dl>
+            <div><dt><Server size={15}/> Platform Name</dt><dd>{settings?.platform_name || 'EventHub'}</dd></div>
+            <div><dt><Info size={15}/> Version</dt><dd>{systemVersion?.commit && systemVersion.commit !== 'unknown' ? systemVersion.commit.slice(0, 7) : 'Current'}<span className="system-overview-latest">Latest</span></dd></div>
+            <div><dt><Puzzle size={15}/> Environment</dt><dd><span className="system-overview-online"/> {systemVersion?.environment || 'Production'}</dd></div>
+            <div><dt><Clock3 size={15}/> Health Check</dt><dd>{healthCheckedAt || (systemHealth?.status === 'ok' ? 'Healthy' : 'Checking…')}</dd></div>
+            <div><dt><Database size={15}/> Database</dt><dd><span className={`system-overview-online ${systemHealth?.database === 'connected' ? '' : 'is-offline'}`}/> {systemHealth?.database === 'connected' ? 'Connected' : systemHealthError ? 'Unavailable' : 'Checking…'}</dd></div>
+          </dl>
+          <h4>Quick Actions</h4>
+          <button type="button" className="system-overview-action primary" onClick={() => selectTab('information')}><Info size={13}/> View System Info</button>
+          <button type="button" className="system-overview-action" onClick={refreshSystemManagement} disabled={loading || saving}><Activity size={13}/> Run Health Check</button>
+        </aside>
+      )}
+      <div className="system-management-panel">
+      {activeTab === 'logs' ? (
+        <AdminAuditLogs />
+      ) : activeTab === 'security' ? (
+        <div className="system-security-layout">
+          {securityError && <div className="alert error" role="alert">{securityError}<button type="button" className="button secondary" onClick={() => setReloadToken((value) => value + 1)}>Retry</button></div>}
+          {securityNotice && <div className="alert success" role="status">{securityNotice}</div>}
+          {securityLoading ? (
+            <div className="system-settings-load-state" role="status"><span className="spinner" /> Loading security settings…</div>
+          ) : securityData && securityDraft ? (
+            <>
+              <article className="panel system-settings-card">
+                <h3>Security policy</h3>
+                <p className="settings-readonly-note">These policies are validated and saved by the administrator security API. Changes require your current password.</p>
+                <div className="system-settings-fields">
+                  <label className="field"><span>Administrator session timeout (minutes)</span><input type="number" min="5" max="10080" value={securityDraft.admin_session_timeout_minutes ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, admin_session_timeout_minutes: Number(event.target.value) }))} /></label>
+                  <label className="field"><span>Minimum password length</span><input type="number" min="8" max="72" value={securityDraft.security_password_min_length ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_password_min_length: Number(event.target.value) }))} /></label>
+                  <label className="field"><span>Maximum password length</span><input type="number" min="8" max="72" value={securityDraft.security_password_max_length ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_password_max_length: Number(event.target.value) }))} /></label>
+                  <label className="field"><span>Maximum failed login attempts</span><input type="number" min="1" max="20" value={securityDraft.security_max_failed_login_attempts ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_max_failed_login_attempts: Number(event.target.value) }))} /></label>
+                  <label className="field"><span>Lockout duration (minutes)</span><input type="number" min="1" max="1440" value={securityDraft.security_lockout_duration_minutes ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_lockout_duration_minutes: Number(event.target.value) }))} /></label>
+                  {[
+                    ['security_require_uppercase', 'Require uppercase letters'],
+                    ['security_require_lowercase', 'Require lowercase letters'],
+                    ['security_require_number', 'Require a number'],
+                    ['security_require_special', 'Require a special character'],
+                  ].map(([key, label]) => (
+                    <label className="settings-toggle" key={key}>
+                      <span><strong>{label}</strong></span>
+                      <input type="checkbox" checked={Boolean(securityDraft[key])} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, [key]: event.target.checked }))} />
+                    </label>
+                  ))}
+                </div>
+                <div className="system-settings-actions">
+                  {securityDirty && <span className="muted" role="status">Unsaved security changes</span>}
+                  <button type="button" className="button secondary" disabled={!securityDirty || securitySaving} onClick={() => setSecurityDraft(securityData.settings)}>Discard</button>
+                  <button type="button" className="button" disabled={!securityDirty || securitySaving} onClick={() => beginReauthAction({ type: 'security-save' })}>Save security policy</button>
+                </div>
+              </article>
+              <article className="panel system-settings-card">
+                <h3>Active administrator sessions</h3>
+                <p className="settings-readonly-note">Session identifiers and credentials are not exposed. The current session is retained when revoking other sessions.</p>
+                <div className="system-security-sessions">
+                  {securityData.sessions.map((session) => (
+                    <div className="system-security-session" key={session.id}>
+                      <strong>{session.device || 'Unknown device'}{session.current && <span className="system-security-current">Current session</span>}</strong>
+                      <span>IP: {session.ip || 'Not reported'}</span>
+                      <span>Created: {session.createdAt ? new Date(session.createdAt).toLocaleString() : 'Not reported'}</span>
+                      <span>Last active: {session.lastActiveAt ? new Date(session.lastActiveAt).toLocaleString() : 'Not reported'}</span>
+                      <span>Expires: {session.expiresAt ? new Date(session.expiresAt).toLocaleString() : 'Not reported'}</span>
+                    </div>
+                  ))}
+                  {!securityData.sessions.length && <p className="settings-readonly-note">No active administrator sessions were reported.</p>}
+                </div>
+                <button type="button" className="button secondary" disabled={securitySaving || !securityData.sessions.some((session) => !session.current)} onClick={() => beginReauthAction({ type: 'revoke-sessions' })}>Revoke other sessions</button>
+              </article>
+              <article className="panel system-settings-card">
+                <h3>Additional security controls</h3>
+                <div className="settings-status-row"><span>Two-factor authentication</span><strong>{securityData.twoFactorAvailable ? 'Available' : 'Not available'}</strong></div>
+                <p className="settings-readonly-note">This deployment does not expose a two-factor enrollment or enforcement API.</p>
+              </article>
+            </>
+          ) : (
+            <div className="system-settings-load-state" role="status">Security settings are unavailable for this account.</div>
+          )}
+          {reauthAction && (
+            <div className="system-reauth-backdrop" role="presentation">
+              <form className="panel system-reauth-dialog" role="dialog" aria-modal="true" aria-labelledby="system-reauth-title" onSubmit={submitReauthenticatedAction}>
+                <h3 id="system-reauth-title">Confirm with your current password</h3>
+                <p className="settings-readonly-note">Your password is sent only to the authenticated administrator endpoint and is not stored.</p>
+                <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" value={reauthPassword} onChange={(event) => setReauthPassword(event.target.value)} required maxLength={256} /></label>
+                {reauthError && <p className="system-inline-error" role="alert">{reauthError}</p>}
+                <div className="system-settings-actions">
+                  <button type="button" className="button secondary" disabled={securitySaving} onClick={cancelReauthAction}>Cancel</button>
+                  <button type="submit" className="button" disabled={securitySaving || !reauthPassword}>{securitySaving ? 'Confirming…' : 'Confirm'}</button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      ) : activeTab === 'integrations' ? (
+        <div className="system-integration-grid">
+          {integrationsError && <div className="alert error" role="alert">{integrationsError}<button type="button" className="button secondary" onClick={() => setReloadToken((value) => value + 1)}>Retry</button></div>}
+          {integrationsLoading ? <div className="system-settings-load-state" role="status"><span className="spinner" /> Loading integrations…</div> : integrations.map((integration) => {
+            const result = integrationResults[integration.id];
+            return (
+              <article className="panel system-settings-card" key={integration.id}>
+                <h3>{integration.name}</h3>
+                <div className="system-status-row"><span>Configuration</span><strong>{integration.configured ? 'Configured' : 'Not configured'}</strong></div>
+                <div className="system-status-row"><span>Managed by</span><strong>{integration.managedBy === 'environment' ? 'Server environment' : integration.managedBy || 'Not reported'}</strong></div>
+                <div className="system-status-row"><span>Latest test in this session</span><strong>{result ? result.success ? 'Passed' : 'Failed' : 'Not tested'}</strong></div>
+                {result && <p className={result.success ? 'settings-readonly-note' : 'system-inline-error'} role={result.success ? 'status' : 'alert'}>{result.message} · {new Date(result.testedAt).toLocaleString()}</p>}
+                {!integration.configured && <p className="settings-readonly-note">Configure this integration in the server environment before testing. Secrets are never shown here.</p>}
+                {integration.id === 'email' && integration.configured && <p className="settings-readonly-note">A test sends one message to your administrator email address.</p>}
+                <button type="button" className="button secondary" disabled={!integration.configured || integrationsLoading || securitySaving} onClick={() => beginReauthAction({ type: 'integration-test', integration: integration.id })}>Test connection</button>
+              </article>
+            );
+          })}
+          <article className="panel system-settings-card">
+            <h3>Database connection</h3>
+            <div className="system-status-row"><span>PostgreSQL</span><strong>{systemInfo?.database?.status === 'connected' ? 'Connected' : systemInfoError ? 'Unavailable' : 'Not reported'}</strong></div>
+            <p className="settings-readonly-note">Database credentials are not displayed.</p>
+          </article>
+          <article className="panel system-settings-card">
+            <h3>Backup operations</h3>
+            <div className="system-status-row"><span>Backup API</span><strong>Not configured</strong></div>
+            <p className="settings-readonly-note">This deployment exposes no backup or restore endpoint. No unsupported actions are offered.</p>
+          </article>
+          {reauthAction?.type === 'integration-test' && (
+            <div className="system-reauth-backdrop" role="presentation">
+              <form className="panel system-reauth-dialog" role="dialog" aria-modal="true" aria-labelledby="system-reauth-title" onSubmit={submitReauthenticatedAction}>
+                <h3 id="system-reauth-title">Confirm integration test</h3>
+                <p className="settings-readonly-note">Enter your current password to run this test. Provider credentials remain server-side.</p>
+                <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" value={reauthPassword} onChange={(event) => setReauthPassword(event.target.value)} required maxLength={256} /></label>
+                {reauthError && <p className="system-inline-error" role="alert">{reauthError}</p>}
+                <div className="system-settings-actions">
+                  <button type="button" className="button secondary" disabled={securitySaving} onClick={cancelReauthAction}>Cancel</button>
+                  <button type="submit" className="button" disabled={securitySaving || !reauthPassword}>{securitySaving ? 'Testing…' : 'Run test'}</button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      ) : activeTab === 'information' ? (
+        <div className="system-information-grid">
+          <article className="panel system-settings-card">
+            <h3>System information</h3>
+            <dl className="system-information-list">
+              <div><dt>Platform</dt><dd>{settings?.platform_name || 'EventHub'}</dd></div>
+              <div><dt>Application version</dt><dd>{systemInfo?.applicationVersion || systemVersion?.version || 'Not reported'}</dd></div>
+              <div><dt>Application environment</dt><dd>{systemVersion?.environment || 'Not reported'}</dd></div>
+              <div><dt>Deployment revision</dt><dd>{systemVersion?.commit || 'Not reported'}</dd></div>
+              <div><dt>Runtime</dt><dd>{systemInfo?.nodeVersion || 'Not reported'}</dd></div>
+              <div><dt>Server time zone</dt><dd>{systemInfo?.timeZone || 'Not reported'}</dd></div>
+              <div><dt>Database</dt><dd>{systemInfo?.database?.status === 'connected' ? `PostgreSQL — connected${Number.isFinite(systemInfo.database.latencyMs) ? ` (${systemInfo.database.latencyMs} ms)` : ''}` : systemInfoError ? 'Status unavailable' : 'Not reported'}</dd></div>
+              <div><dt>API status</dt><dd>{systemInfo?.api?.status || 'Not reported'}</dd></div>
+              <div><dt>Configured integrations</dt><dd>{Number.isFinite(systemInfo?.activeIntegrations) ? systemInfo.activeIntegrations : 'Not reported'}</dd></div>
+              <div><dt>Platform status</dt><dd>{settings?.platform_status || 'Not reported'}</dd></div>
+              <div><dt>Maintenance mode</dt><dd>{settings ? settings.maintenance_mode ? 'Enabled' : 'Disabled' : 'Checking…'}</dd></div>
+              <div><dt>Settings last updated</dt><dd>{lastUpdated || 'Not recorded'}</dd></div>
+              <div><dt>Last backup</dt><dd>{systemInfo?.lastBackupAt ? new Date(systemInfo.lastBackupAt).toLocaleString() : 'Not reported'}</dd></div>
+              <div><dt>Health last checked</dt><dd>{healthCheckedAt || 'Not checked'}</dd></div>
+            </dl>
+            {systemHealthError && <p className="system-inline-error" role="alert">{systemHealthError}</p>}
+            {systemInfoError && <p className="system-inline-error" role="alert">{systemInfoError}</p>}
+            {systemVersionError && <p className="system-inline-error" role="alert">{systemVersionError}</p>}
+          </article>
+          <article className="panel system-settings-card">
+            <h3>System health</h3>
+            <div className="system-health-summary">
+              <span className={`system-health-indicator ${systemHealth?.status === 'ok' && systemInfo?.api?.status === 'operational' && systemInfo?.database?.status === 'connected' ? 'is-ok' : systemHealthError || systemInfoError || systemHealth && systemHealth.status !== 'ok' ? 'is-error' : ''}`} aria-hidden="true" />
+              <div><strong>{systemHealth?.status === 'ok' && systemInfo?.api?.status === 'operational' && systemInfo?.database?.status === 'connected' ? 'Health check passed' : systemHealthError || systemInfoError || systemHealth && systemHealth.status !== 'ok' ? 'Health check reported an issue' : 'Checking system health'}</strong><p>{systemHealthError || systemInfoError || (systemHealth && systemHealth.status !== 'ok' ? 'The application health endpoint reported an unhealthy state.' : 'Status is read from the application and database readiness endpoint.')}</p></div>
+            </div>
+            <button type="button" className="button secondary" onClick={runSystemHealthCheck} disabled={healthRefreshing}><RefreshCw size={14} aria-hidden="true" /> {healthRefreshing ? 'Checking…' : 'Run health check'}</button>
+          </article>
+          <article className="panel system-settings-card">
+            <h3>Operational limitations</h3>
+            <ul className="system-capability-list">
+              <li>System configuration and maintenance controls use the existing administrator settings API.</li>
+              <li>Role changes and audit history are provided by the existing secured dashboard services.</li>
+              <li>Backup execution and restore are not exposed by this deployment.</li>
+            </ul>
+          </article>
+        </div>
+      ) : settings ? (
+      <form className="system-settings-form" id="system-management-settings-form" ref={settingsFormRef} onSubmit={saveSettings}>
+        <section className="system-settings-grid" aria-label={SYSTEM_MANAGEMENT_TABS.find(({ id }) => id === activeTab)?.label}>
+            {activeTab === 'general' && <>
             <article className="panel system-settings-card">
               <h3>{t('generalSettings')}</h3>
               <div className="system-settings-fields">
@@ -7014,6 +8127,13 @@ function ApiSettingsPage() {
                 <label className="field">
                   <span>{t('brandingLogoUrl')}</span>
                   <input type="url" pattern="https://.*" maxLength={500} placeholder="https://example.com/logo.png" value={settings.branding_logo_url || ''} disabled={saving} onChange={(event) => changeSetting('branding_logo_url', event.target.value)} />
+                  {settings.branding_logo_url && /^https:\/\/\S+$/i.test(settings.branding_logo_url) && (
+                    <div className="system-branding-preview">
+                      {logoPreviewError
+                        ? <span role="status">Logo preview unavailable.</span>
+                        : <img src={settings.branding_logo_url} alt="Platform logo preview" onError={() => setLogoPreviewError(true)} />}
+                    </div>
+                  )}
                 </label>
                 <label className="field">
                   <span>{t('platformLocale')}</span>
@@ -7147,6 +8267,8 @@ function ApiSettingsPage() {
                 <p className="settings-readonly-note">{t('servicePublicationRuleNote')}</p>
               </div>
             </article>
+            </>}
+            {activeTab === 'notifications' && <>
             <article className="panel system-settings-card">
               <h3>{t('notificationSettings')}</h3>
               <div className="system-settings-fields">
@@ -7165,12 +8287,14 @@ function ApiSettingsPage() {
                 {['inApp', 'email', 'sms'].map((channel) => (
                   <div className="settings-status-row" key={channel}>
                     <span>{t(`notificationChannel_${channel}`)}</span>
-                    <strong>{configuration?.notifications?.[channel]?.configured ? t('configured') : t('notConfigured')}</strong>
+                    <strong>{configuration?.notifications?.[channel]?.supported === false ? 'Not supported' : configuration?.notifications?.[channel]?.configured ? t('configured') : configuration ? t('notConfigured') : 'Checking…'}</strong>
                   </div>
                 ))}
                 <p className="settings-readonly-note">{t('emailSecretsNote')}</p>
               </div>
             </article>
+            </>}
+            {activeTab === 'general' && (
             <article className="panel system-settings-card">
               <h3>{t('paymentSettings')}</h3>
               <div className="system-settings-fields">
@@ -7189,20 +8313,28 @@ function ApiSettingsPage() {
                 <p className="settings-readonly-note">{t('paymentSecretsNote')}</p>
               </div>
             </article>
+            )}
+            {activeTab === 'general' && (
             <article className="panel system-settings-card">
-              <h3>{t('securitySettings')}</h3>
+              <h3>Registration settings</h3>
               <div className="system-settings-fields">
-                <div className="settings-status-row"><span>{t('administratorSession')}</span><strong>{configuration?.security?.administratorSessionHours || 8} {t('hours')}</strong></div>
-                <div className="settings-status-row"><span>{t('userSession')}</span><strong>{configuration?.security?.userSessionHours || 8} {t('hours')}</strong></div>
-                <div className="settings-status-row"><span>{t('passwordPolicy')}</span><strong>{configuration?.security?.passwordMinimumLength || 12}“{configuration?.security?.passwordMaximumLength || 16} {t('charactersStrongPassword')}</strong></div>
-                <p className="settings-readonly-note">{t('securityPolicyReadonlyNote')}</p>
-                <div className="settings-status-row"><span>{t('defaultRegistrationRole')}</span><strong>{t('customerRole')}</strong></div>
                 <label className="settings-toggle">
                   <span><strong>{t('publicRegistration')}</strong><small>{t('publicRegistrationHelp')}</small></span>
                   <input type="checkbox" checked={settings.public_registration_enabled} disabled={saving} onChange={(event) => changeSetting('public_registration_enabled', event.target.checked)} />
                 </label>
+                <label className="field">
+                  <span>{t('defaultRegistrationRole')}</span>
+                  <select value={settings.default_registration_role} disabled={saving} onChange={(event) => changeSetting('default_registration_role', event.target.value)}>
+                    <option value="customer">{t('customer')}</option>
+                    <option value="provider">{t('provider')}</option>
+                  </select>
+                </label>
+                <div className="settings-status-row"><span>Email verification</span><strong>{emailVerificationConfigured === null ? emailVerificationError ? 'Could not verify' : 'Checking…' : emailVerificationConfigured ? 'Configured' : 'Not configured'}</strong></div>
+                {emailVerificationError && <p className="settings-readonly-note" role="status">{emailVerificationError}</p>}
               </div>
             </article>
+            )}
+            {activeTab === 'maintenance' && <>
             <article className="panel system-settings-card">
               <h3>{t('maintenanceSettings')}</h3>
               <div className="system-settings-fields">
@@ -7221,17 +8353,27 @@ function ApiSettingsPage() {
                 {textField('maintenance_message', 'maintenanceMessage', { multiline: true, maxLength: 1000 })}
               </div>
             </article>
-          </section>
+            <article className="panel system-settings-card">
+              <h3>Backup operations</h3>
+              <p className="settings-readonly-note">Backup and restore are not exposed by the existing backend API. No unsupported actions are offered.</p>
+            </article>
+            </>}
+        </section>
           <div className="system-settings-actions">
             {dirty && <span className="muted" role="status">{t('unsavedSettings')}</span>}
-            <button type="button" className="button secondary" disabled={saving || !dirty} onClick={() => { setSettings(savedSettings); setError(''); setNotice(''); }}>{t('cancel')}</button>
+            <button type="button" className="button secondary" disabled={saving || !dirty} onClick={discardSettingsChanges}>{t('cancel')}</button>
             <button type="button" className="button secondary" disabled={saving} onClick={resetSettings}>{t('resetToDefaults')}</button>
             <button type="submit" className="button" disabled={saving || !dirty}>{saving ? t('saving') : t('saveChanges')}</button>
           </div>
-        </>
+      </form>
+      ) : (
+        <div className="system-settings-load-state" role={error && canManageSettings ? 'alert' : 'status'}>
+          {loading ? <><span className="spinner" />{t('loading')}</> : <><p>{error || 'System settings are unavailable.'}</p>{canManageSettings && <button className="button secondary" type="button" onClick={refreshSystemManagement}>Retry</button>}</>}
+        </div>
       )}
-    </form>
-    </>
+      </div>
+      </div>
+    </section>
   );
 }
 
@@ -7250,8 +8392,8 @@ function MaintenancePage({ platformName, message, onAdminSignIn }) {
   );
 }
 
-function SettingsPage() {
-  return DEMO_AUTH_ENABLED ? <AdminSystemSettings /> : <ApiSettingsPage />;
+function SettingsPage({ user, currentPath }) {
+  return <ApiSettingsPage user={user} currentPath={currentPath} />;
 }
 
 export default function App(){
@@ -7424,6 +8566,72 @@ export default function App(){
   }, [authSessionState, currentPath, navigatePublic]);
 
   useEffect(() => {
+    if (currentPath.split('?')[0] !== '/auth/callback') return undefined;
+    const controller = new AbortController();
+    const params = new URLSearchParams(currentPath.split('?')[1] || '');
+    const token = params.get('token') || '';
+    const failureReason = params.get('reason') || '';
+    let cancelled = false;
+
+    const fail = (reason) => {
+      if (cancelled) return;
+      navigatePublic(`/login?oauth=error&reason=${encodeURIComponent(reason || 'oauth_callback_failed')}`);
+    };
+
+    if (failureReason) {
+      fail(failureReason);
+      return undefined;
+    }
+    if (!token) {
+      fail('invalid_state');
+      return undefined;
+    }
+
+    (async () => {
+      try {
+        try {
+          globalThis.sessionStorage?.setItem('eventhub_auth_token', token);
+        } catch {
+          // The backend cookie session still signs the user in.
+        }
+        let sessionUser;
+        try {
+          const response = await api('/auth/session', {
+            signal: controller.signal,
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          sessionUser = response?.user;
+        } catch (issue) {
+          if (issue?.name === 'AbortError') return;
+          const response = await api('/platform/me', { signal: controller.signal });
+          sessionUser = response?.user;
+        }
+        const role = String(sessionUser?.role || '').toLowerCase();
+        if (!sessionUser || !['admin', 'provider', 'customer'].includes(role)) {
+          throw new Error('The account session could not be verified.');
+        }
+        if (cancelled) return;
+        setPlatformSessionHint();
+        authSessionLoader.setAuthenticated(sessionUser, role);
+        setUser(sessionUser);
+        setPortal(role);
+        setGlobalError('');
+        setShowLogin(false);
+        setChecking(false);
+        navigatePublic(dashboardPathForRole(role));
+      } catch (issue) {
+        if (issue?.name === 'AbortError' || cancelled) return;
+        fail(issue?.code || 'oauth_callback_failed');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [currentPath, navigatePublic]);
+
+  useEffect(() => {
     function handleAuthInvalidated() {
       const loginPath = getAdministratorSessionExpiredRedirect(window.location.pathname);
       if (loginPath) {
@@ -7553,9 +8761,35 @@ export default function App(){
   async function verifyPasswordResetOtp(email,code){ if(DEMO_AUTH_ENABLED)throw Object.assign(new Error('Browser-only demo mode cannot send reset emails.'),{status:503,code:'DEMO_AUTH'}); return api('/platform/account/password/verify-otp',{method:'POST',body:JSON.stringify({email,code})}); }
   async function resetPassword(email,resetSessionToken,newPassword,confirmPassword){ if(DEMO_AUTH_ENABLED)throw Object.assign(new Error('Browser-only demo mode cannot send reset emails.'),{status:503,code:'DEMO_AUTH'}); return api('/platform/account/password/reset',{method:'POST',body:JSON.stringify({email,resetSessionToken,newPassword,confirmPassword})}); }
   async function verifyEmail(token){ const response = await api('/platform/verify-email',{method:'POST',body:JSON.stringify({token})}); return response; }
-  function navigate(next){if(next==='logout'){void logout();return;}const destination=DEMO_AUTH_ENABLED&&next==='account-settings'?'settings':next;const path=adminPathForSlug(destination);history.pushState({},'',path);setSlug(adminSlugFromPath(path)||'overview');setSidebarOpen(false);setGlobalError('');}
+  function navigate(next) {
+    if (next === 'logout') {
+      void logout();
+      return;
+    }
+    const navigationEvent = new CustomEvent('eventhub-before-app-navigation', {
+      detail: { destination: next },
+      cancelable: true,
+    });
+    if (!window.dispatchEvent(navigationEvent)) return;
+    const destination = DEMO_AUTH_ENABLED && next === 'account-settings' ? 'settings' : next;
+    const path = adminPathForSlug(destination);
+    if (!path) {
+      setGlobalError(translate('nav.admin.unavailable', language));
+      return;
+    }
+    history.pushState({}, '', path);
+    setSlug(adminSlugFromPath(path) || 'overview');
+    setSidebarOpen(false);
+    setGlobalError('');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
   function toggleAdminSidebar(){if(window.matchMedia('(max-width: 760px)').matches)setSidebarOpen((current)=>!current);else setSidebarCollapsed((current)=>!current);}
   async function logout(){
+    const navigationEvent = new CustomEvent('eventhub-before-app-navigation', {
+      detail: { destination: 'logout' },
+      cancelable: true,
+    });
+    if (!window.dispatchEvent(navigationEvent)) return;
     if (!window.confirm(translate('confirmLogout', language))) return;
     const isAdministrator = String(user?.role || '').toLowerCase() === 'admin';
     let logoutIssue = null;
@@ -7574,6 +8808,7 @@ export default function App(){
     setGlobalError(logoutIssue ? translate('logoutFailed', language) : '');
     try {
       window.sessionStorage.removeItem('eventhub_after_login');
+      window.sessionStorage.removeItem('eventhub_auth_token');
     } catch (issue) {
       console.error('Post-login navigation state could not be cleared:', issue);
     }
@@ -7601,6 +8836,8 @@ export default function App(){
   };
 
   const routePath = currentPath.split('?')[0];
+  const legacyRoleTab = legacyRoleManagementTabForPath(routePath);
+  const legacyServiceCategory = routePath === '/admin/categories';
   const isAiChatRoute = routePath === '/ai-chat' || /^\/ai-chat\/\d+$/.test(routePath);
   const eventRoute = routePath.match(/^\/events\/(\d+)$/);
   const postRoute = routePath.match(/^\/posts\/(\d+)$/);
@@ -7623,6 +8860,9 @@ export default function App(){
   };
   if (oldProviderRedirects[routePath]) {
     return <Navigate to={oldProviderRedirects[routePath]} replace />;
+  }
+  if (routePath === '/auth/callback') {
+    return <SplashScreen label={translate('oauthConnecting', language)} />;
   }
   if (checking && requiresSession) return <SplashScreen label="Checking your session…" />;
   if (requiresSession && !user && ['error', 'rate-limited', 'waking'].includes(authSessionState.status)) {
@@ -7660,6 +8900,12 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
         if (landingSlug) return <Navigate to={adminPathForSlug(landingSlug)} replace />;
       }
       return <AccessDeniedPage onNavigate={navigatePublic} adminPermissionRequired />;
+    }
+    if (legacyRoleTab) {
+      return <Navigate to={`/admin/roles?tab=${legacyRoleTab}`} replace />;
+    }
+    if (legacyServiceCategory) {
+      return <Navigate to="/admin/services?tab=categories" replace />;
     }
   }
   if (roleDashboardRoute) {
@@ -7758,14 +9004,14 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
 
   if (mainRoleForRole(portal) === 'customer') return <><CustomerDashboard user={user} onLogout={logout} onUserChange={setUser} onNavigatePublic={navigatePublic}/></>;
   if (mainRoleForRole(portal) === 'provider') {
-    return <><ProviderDashboard user={user} onLogout={logout} onUserChange={setUser}/></>;
+    return <><ProviderDashboard user={user} onLogout={logout} onUserChange={setUser} onNavigatePublic={navigatePublic}/></>;
   }
   return (
     <div className={`app-shell dashboard-admin-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       <DashboardSidebar
         roleTitle={translate('adminDashboard', language).toUpperCase()}
         groups={menuGroups}
-        activePage={slug}
+        activePage={['homepage-content', 'hero-images'].includes(slug) ? 'posts' : slug}
         onNavigate={navigate}
         collapsed={sidebarCollapsed}
         mobileOpen={sidebarOpen}
@@ -7774,7 +9020,7 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
         className="admin-dashboard-sidebar"
         adminUser={user}
         onLogout={logout}
-        showAllGroupsWhenCollapsed
+        flat
       />
       <div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/>
       <main className="main-area">
@@ -7785,33 +9031,64 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
           onToggleSidebar={toggleAdminSidebar}
           onUserChange={setUser}
           isAdmin={!user.role || user.role === 'admin'}
+          showGlobalSearch={['overview', 'account-settings'].includes(slug)}
           sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}
         />
         <div className="content">
-          {(slug === 'overview' || slug === 'users') && <nav className="dashboard-view-tabs" aria-label="Admin dashboard sections">
-            <button type="button" aria-current={slug === 'overview' ? 'page' : undefined} onClick={() => navigate('overview')}>Overview</button>
-            {hasAdminPermission(user, 'users.view') && <button type="button" aria-current={slug === 'users' ? 'page' : undefined} onClick={() => navigate('users')}>Users</button>}
-          </nav>}
+          {!['posts', 'homepage-content', 'hero-images'].includes(slug) && !['users', 'profile', 'account-settings', 'settings', 'audit-logs'].includes(slug) && <AdminSectionNavigation activeSlug={slug} onNavigate={navigate} user={user} language={language}/>}
           {globalError && <div className="alert error">{globalError}<button className="dismiss" onClick={() => setGlobalError('')}>{translate('dismiss', language)}</button></div>}
-          {slug === 'posts' ? <AdminPosts/>
-            : slug === 'account-settings' ? <DashboardSettings user={user}/>
+          {['posts', 'homepage-content', 'hero-images'].includes(slug) ? <AdminContentManagement key={slug}
+            initialTab={slug === 'homepage-content' ? 'homepage' : slug === 'hero-images' ? 'banners' : 'all'}
+            permissions={{
+              create: hasAdminPermission(user, 'posts.create'),
+              edit: hasAdminPermission(user, 'posts.edit'),
+              delete: hasAdminPermission(user, 'posts.delete'),
+              publish: hasAdminPermission(user, 'posts.publish') || hasAdminPermission(user, 'posts.approve'),
+              feature: hasAdminPermission(user, 'posts.edit'),
+            }}
+          />
+            : slug === 'account-settings' ? <AdminAccountSettings user={user} onUserChange={setUser}/>
             : slug === 'overview' ? <Overview onNavigate={navigate} authSessionState={authSessionState}/>
-              : slug === 'homepage-content' ? <AdminHomepageContent/>
-                : slug === 'users' ? <AdminUserManagement currentAdminId={user.id} canCreateUser={hasAdminPermission(user, 'users.create')}/>
-                  : slug === 'vendors' ? <AdminVendorManagement/>
+              : slug === 'services' ? <AdminServiceManagement user={user}/>
+              : ['users', 'customers', 'providers'].includes(slug) ? <AdminUserManagement key={slug} currentAdminId={user.id} canCreateUser={hasAdminPermission(user, 'users.create')}/>
+                  : ['all-providers', 'vendors'].includes(slug) ? <AdminVendorManagement/>
                     : slug === 'vendor-verification' ? <AdminVendorVerification/>
-                      : slug === 'events' ? <AdminEventManagement/>
-                        : slug === 'hero-images' ? <AdminHeroImages/>
-                          : slug === 'bookings' ? <AdminBookingManagement/>
-                            : slug === 'payments' ? <AdminPaymentsManagement/>
-                              : slug === 'refunds' ? <AdminRefundManagement/>
+                      : ['verification-requests', 'approved-providers', 'rejected-providers'].includes(slug) ? <AdminVendorVerification key={slug} initialStatus={slug === 'verification-requests' ? 'pending' : slug === 'approved-providers' ? 'verified' : 'rejected'}/>
+                        : ['events', 'pending-events', 'approved-events', 'rejected-events'].includes(slug) ? <AdminEventManagement key={slug} initialStatus={slug === 'pending-events' ? 'pending_approval' : slug === 'approved-events' ? 'published' : slug === 'rejected-events' ? 'rejected' : ''} permissions={{
+                          create: hasAdminPermission(user, 'events.create'),
+                          edit: hasAdminPermission(user, 'events.edit'),
+                          approve: hasAdminPermission(user, 'events.approve'),
+                          delete: hasAdminPermission(user, 'events.delete'),
+                          categoriesView: hasAdminPermission(user, 'categories.view'),
+                          categoriesCreate: hasAdminPermission(user, 'categories.create'),
+                          categoriesEdit: hasAdminPermission(user, 'categories.edit'),
+                          categoriesDelete: hasAdminPermission(user, 'categories.delete'),
+                        }}/>
+                        : ['bookings', 'booking-status', 'booking-disputes'].includes(slug) ? <AdminBookingManagement key={slug} initialStatus={slug === 'booking-disputes' ? 'under_review' : ''} permissions={{
+                            approve: hasAdminPermission(user, 'bookings.approve'),
+                            export: hasAdminPermission(user, 'bookings.export'),
+                            manage: hasAdminPermission(user, 'bookings.manage'),
+                          }}/>
+                            : slug === 'loyalty' ? <AdminLoyaltyManagement user={user}/>
+                            : ['payments', 'transactions', 'refunds', 'financial-reports'].includes(slug) ? <AdminFinancialManagement
+                                key={slug}
+                                user={user}
+                                initialTab={slug === 'transactions' ? 'transactions' : slug === 'refunds' ? 'refunds' : slug === 'financial-reports' ? 'reports' : 'overview'}
+                                reportsContent={<Reports user={user} initialReport="payments"/>}
+                              />
                                 : slug === 'notifications' ? <AdminNotifications canManage={hasAdminPermission(user, 'notifications.manage')}/>
-                                  : slug === 'audit-logs' ? <AdminAuditLogs/>
+                                  : slug === 'messages' ? <AdminCommunication canManage={hasAdminPermission(user, 'contact.manage')}/>
+                                    : slug === 'audit-logs' ? <SettingsPage user={user} currentPath={currentPath}/>
                                     : slug === 'profile' ? (DEMO_AUTH_ENABLED
                                       ? <DataPage slug="profile" user={user} onUserChange={setUser}/>
                                       : <AdminProfile user={user} onUserChange={setUser}/>)
-                                      : slug === 'reports' ? <Reports/>
-                                        : slug === 'settings' ? <SettingsPage/>
+                                      : ['roles', 'access-control'].includes(slug) ? <AdminRoleManagement user={user} activeView={slug}/>
+                                        : ['reports', 'user-reports', 'event-reports', 'booking-reports', 'financial-reports', 'provider-performance'].includes(slug) ? <Reports
+                                          key={slug}
+                                          user={user}
+                                          initialReport={slug === 'user-reports' ? 'users' : slug === 'event-reports' ? 'events' : slug === 'booking-reports' ? 'bookings' : slug === 'financial-reports' ? 'payments' : slug === 'provider-performance' ? 'vendor-performance' : 'overview'}
+                                        />
+                                        : slug === 'settings' ? <SettingsPage user={user} currentPath={currentPath}/>
                                           : <DataPage slug={slug} user={user} onUserChange={setUser}/>}
         </div>
         <footer className="footer">{translate('adminDashboard', language)} <span>•</span> {translate('securePlatform', language)}</footer>

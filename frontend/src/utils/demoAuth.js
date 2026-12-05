@@ -2,13 +2,6 @@ export const DEMO_ACCOUNT_STORAGE_KEY = 'eventhub-demo-accounts';
 export const DEMO_SESSION_STORAGE_KEY = 'eventhub-demo-session';
 export const DEMO_PROFILE_STORAGE_KEY = 'eventhub-demo-profiles';
 
-export const DEMO_LOGIN_CREDENTIALS = [
-  { username: 'admin', email: 'admin@demo.eventhub', password: 'AdminDemo123', name: 'Demo Administrator', role: 'admin' },
-  { username: 'customer', email: 'customer@demo.eventhub', password: 'CustomerDemo12', name: 'Demo Customer', role: 'customer' },
-  { username: 'provider', email: 'provider@demo.eventhub', password: 'Provider12Ab', name: 'Demo Provider', role: 'provider' },
-  { username: 'vendor', email: 'vendor@demo.eventhub', password: 'VendorDemo12', name: 'Demo Vendor', role: 'provider' },
-];
-
 const DEMO_ROLES = new Set(['admin', 'customer', 'provider']);
 
 export function isValidDemoPassword(password) {
@@ -138,11 +131,4 @@ export function clearDemoSession(storage = globalThis.localStorage) {
     throw new Error('Demo storage is unavailable in this browser.');
   }
   storage.removeItem(DEMO_SESSION_STORAGE_KEY);
-}
-
-export function findDemoLogin(emailOrUsername, password) {
-  const identifier = typeof emailOrUsername === 'string' ? emailOrUsername.trim().toLowerCase() : '';
-  return DEMO_LOGIN_CREDENTIALS.find((credential) =>
-    (credential.email === identifier || credential.username === identifier) && credential.password === password
-  ) || null;
 }

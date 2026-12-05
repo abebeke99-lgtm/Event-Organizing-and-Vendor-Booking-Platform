@@ -191,6 +191,72 @@ test('homepage content migration is additive and stores durable image metadata',
   assert.doesNotMatch(sql, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
 });
 
+test('managed content category migration preserves existing records and is enabled for Neon validation', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/064_admin_content_categories.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE content_categories/i);
+  assert.match(migration, /CREATE UNIQUE INDEX content_categories_normalized_name_idx/i);
+  assert.match(migration, /INSERT INTO content_categories \(name\)[\s\S]*FROM posts[\s\S]*FROM homepage_content/i);
+  assert.match(migration, /DROP CONSTRAINT IF EXISTS homepage_content_category_check/i);
+  assert.match(migration, /ALTER COLUMN category TYPE VARCHAR\(120\)/i);
+  assert.match(migrationScript, /'064_admin_content_categories\.sql'/);
+  assert.match(databaseChecker, /'064_admin_content_categories\.sql'/);
+  assert.match(schema, /'content_categories'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
+test('admin loyalty programs migration is additive and enabled for Neon validation', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/065_admin_loyalty_programs.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE loyalty_programs/i);
+  assert.match(migration, /loyalty_programs_normalized_name_idx/i);
+  assert.match(migration, /'loyalty\.view'[\s\S]*'loyalty\.create'[\s\S]*'loyalty\.edit'/);
+  assert.match(migrationScript, /'065_admin_loyalty_programs\.sql'/);
+  assert.match(databaseChecker, /'065_admin_loyalty_programs\.sql'/);
+  assert.match(schema, /'loyalty_programs'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
+test('notification campaign migration preserves existing notifications and is enabled for Neon validation', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/066_admin_notification_campaigns.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE notification_campaigns/i);
+  assert.match(migration, /ADD COLUMN campaign_id BIGINT REFERENCES notification_campaigns/i);
+  assert.match(migration, /notification_campaigns_status_schedule_idx/i);
+  assert.match(migrationScript, /'066_admin_notification_campaigns\.sql'/);
+  assert.match(databaseChecker, /'066_admin_notification_campaigns\.sql'/);
+  assert.match(schema, /'notification_campaigns'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
+test('admin loyalty points migration is additive and enabled for Neon validation', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/067_admin_loyalty_points.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE loyalty_points_accounts/i);
+  assert.match(migration, /CREATE TABLE loyalty_points_transactions/i);
+  assert.match(migration, /loyalty_points_transactions_user_created_idx/i);
+  assert.match(migration, /'loyalty\.adjust'/);
+  assert.match(migrationScript, /'067_admin_loyalty_points\.sql'/);
+  assert.match(databaseChecker, /'067_admin_loyalty_points\.sql'/);
+  assert.match(databaseChecker, /loyalty_points_accounts/);
+  assert.match(databaseChecker, /loyalty_points_transactions_user_created_idx/);
+  assert.match(schema, /'loyalty_points_accounts'/);
+  assert.match(schema, /'loyalty_points_transactions'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
 test('vendor dashboard permissions are assigned only to active vendor roles', async () => {
   const sql = await readFile(new URL('../src/database/migrations/008_vendor_dashboard_permissions.sql', import.meta.url), 'utf8');
 
@@ -302,8 +368,9 @@ test('phone uniqueness migration canonicalizes Ethiopian mobile numbers and enfo
   assert.doesNotMatch(migration, /DROP\s+TABLE|TRUNCATE|DELETE\s+FROM/i);
 });
 
-test('email verification migration adds its column before backfill and is enabled for isolated Neon validation', async () => {
+test('email verification migrations support OTPs and links on isolated Neon', async () => {
   const migration = await readFile(new URL('../src/database/migrations/033_account_email_verification.sql', import.meta.url), 'utf8');
+  const verificationLinkMigration = await readFile(new URL('../src/database/migrations/055_account_verification_link_tokens.sql', import.meta.url), 'utf8');
   const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
   const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
   const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
@@ -321,6 +388,29 @@ test('email verification migration adds its column before backfill and is enable
   assert.match(migrationScript, /'033_account_email_verification\.sql'/);
   assert.match(databaseChecker, /'033_account_email_verification\.sql'/);
   assert.match(schema, /'account_verification_otps'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(verificationLinkMigration, /ADD COLUMN IF NOT EXISTS verification_token_hash CHAR\(64\)/i);
+  assert.match(migrationScript, /'055_account_verification_link_tokens\.sql'/);
+  assert.match(migrationScript, /column_name = 'verification_token_hash'/);
+  assert.match(databaseChecker, /'055_account_verification_link_tokens\.sql'/);
+  assert.match(databaseChecker, /column_name = 'verification_token_hash'/);
+  assert.doesNotMatch(verificationLinkMigration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
+test('platform email-change verification schema is registered for isolated Neon validation', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/056_account_email_change_otp_challenges.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS account_email_change_otp_challenges/i);
+  assert.match(migration, /user_id BIGINT NOT NULL UNIQUE REFERENCES users\(id\) ON DELETE CASCADE/i);
+  assert.match(migration, /pending_email VARCHAR\(254\) NOT NULL UNIQUE/i);
+  assert.match(migration, /failed_attempts SMALLINT NOT NULL DEFAULT 0/i);
+  assert.match(migrationScript, /'056_account_email_change_otp_challenges\.sql'/);
+  assert.match(databaseChecker, /'056_account_email_change_otp_challenges\.sql'/);
+  assert.match(databaseChecker, /actualTables\.has\('account_email_change_otp_challenges'\)/);
+  assert.match(schema, /'account_email_change_otp_challenges'/);
   assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
 });
 
@@ -584,6 +674,22 @@ test('customer dashboard task migration is additive and included in isolated Neo
   assert.match(migrationScript, /'052_customer_dashboard_tasks\.sql'/);
   assert.match(schema, /'customer_dashboard_tasks'/);
   assert.match(databaseChecker, /customer_dashboard_tasks/);
+});
+
+test('administrator dashboard task migration is included in isolated Neon setup and schema checks', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/054_dashboard_tasks.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS dashboard_tasks/i);
+  assert.match(migration, /user_id BIGINT NOT NULL REFERENCES users\(id\) ON DELETE CASCADE/i);
+  assert.match(migration, /idx_dashboard_tasks_user_status_created/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(migrationScript, /'054_dashboard_tasks\.sql'/);
+  assert.match(schema, /'dashboard_tasks'/);
+  assert.match(databaseChecker, /'054_dashboard_tasks\.sql'/);
+  assert.match(databaseChecker, /dashboard_tasks/);
 });
 
 test('passwordless invitation migration allows null hashes and is included in isolated Neon verification', async () => {

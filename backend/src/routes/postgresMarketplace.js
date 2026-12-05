@@ -67,6 +67,7 @@ const serviceFiltersSchema = z.object({
   minReviews: z.coerce.number().int().min(0).optional(),
   maxReviews: z.coerce.number().int().min(0).optional(),
   feature: z.string().trim().max(120).optional(),
+  featured: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
   availableOnly: z.enum(['true', 'false', '1', '0']).optional(),
   availableDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
     const date = new Date(`${value}T00:00:00.000Z`);

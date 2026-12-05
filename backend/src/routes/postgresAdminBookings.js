@@ -5,15 +5,23 @@ import { checkBookingDateAvailability, lockBookingVendor, releaseBookingDate, re
 import { loadSystemSettings } from '../lib/systemSettings.js';
 import { requirePermission } from '../middleware/rbac.js';
 
-const bookingStatuses = ['requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'rejected', 'cancelled', 'completed'];
+const bookingStatuses = ['requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'in_progress', 'rejected', 'cancelled', 'completed'];
 const paymentStatuses = ['unpaid', 'pending', 'authorized', 'paid', 'failed', 'refunded', 'partially_refunded', 'refund_pending'];
 const idSchema = z.coerce.number().int().positive();
 const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const bookingFilterShape = {
   q: z.string().trim().max(120).optional(),
+  bookingId: z.string().trim().max(32).regex(/^(?:BK-)?\d+$/i).optional(),
+  customerName: z.string().trim().max(120).optional(),
+  providerName: z.string().trim().max(120).optional(),
   status: z.enum(bookingStatuses).optional(),
+  statusGroup: z.enum(['pending', 'confirmed', 'completed', 'cancelled', 'rejected']).optional(),
   paymentStatus: z.enum(paymentStatuses).optional(),
   categoryId: z.coerce.number().int().positive().optional(),
+  eventId: z.coerce.number().int().positive().optional(),
+  serviceId: z.coerce.number().int().positive().optional(),
+  serviceDescription: z.string().trim().max(255).optional(),
+  bookingDate: dateOnlySchema.optional(),
   dateFrom: dateOnlySchema.optional(),
   dateTo: dateOnlySchema.optional(),
   sortBy: z.enum(['id', 'status', 'scheduled_date', 'created_at', 'quoted_amount', 'event_title', 'customer_name', 'vendor_name']).default('created_at'),
@@ -21,12 +29,13 @@ const bookingFilterShape = {
 };
 
 function validateDateRange(query, context) {
-  for (const key of ['dateFrom', 'dateTo']) {
+  for (const key of ['bookingDate', 'dateFrom', 'dateTo']) {
     const value = query[key];
     if (value) {
       const date = new Date(`${value}T00:00:00.000Z`);
       if (Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== value) {
-        context.addIssue({ code: 'custom', path: [key], message: `Enter a valid ${key === 'dateFrom' ? 'start' : 'end'} date.` });
+        const label = key === 'bookingDate' ? 'booking' : key === 'dateFrom' ? 'start' : 'end';
+        context.addIssue({ code: 'custom', path: [key], message: `Enter a valid ${label} date.` });
       }
     }
   }
@@ -65,11 +74,13 @@ const bookingSelect = `
          b.scheduled_date, b.quoted_amount, b.currency, b.status, b.moderation_reason, b.created_at,
          COALESCE(b.scheduled_date, e.start_date) AS event_start_date, e.start_date,
          e.title AS event_title, e.event_type, e.city AS event_city, e.venue AS event_venue,
+         e.cover_image_url AS event_image, customer.profile_photo_url AS customer_avatar,
          customer.id AS customer_id, customer.full_name AS customer_name,
          customer.email AS customer_email, customer.phone AS customer_phone,
          vp.business_name AS vendor_name, vendor_user.id AS vendor_user_id,
          vendor_user.full_name AS vendor_contact_name, vendor_user.email AS vendor_email,
-         vendor_user.phone AS vendor_phone, s.title AS service_title,
+         vendor_user.phone AS vendor_phone, vendor_user.profile_photo_url AS vendor_avatar,
+         s.title AS service_title,
          category.id AS category_id, category.name AS category_name,
          (SELECT p.status FROM payments p
           WHERE p.booking_id = b.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS payment_status,
@@ -102,7 +113,23 @@ function addFilters(query) {
       OR COALESCE(s.title, '') ILIKE ${term}
     )`);
   }
+  if (query.bookingId) {
+    const digits = query.bookingId.replace(/^BK-/i, '').replace(/^0+(?=\d)/, '');
+    clauses.push(`b.id::text = ${bind(digits)}`);
+  }
+  if (query.customerName) clauses.push(`(customer.full_name ILIKE ${bind(`%${query.customerName}%`)} OR customer.email ILIKE $${values.length})`);
+  if (query.providerName) clauses.push(`(vp.business_name ILIKE ${bind(`%${query.providerName}%`)} OR vendor_user.full_name ILIKE $${values.length})`);
   if (query.status) clauses.push(`b.status = ${bind(query.status)}`);
+  if (query.statusGroup) {
+    const statusGroups = {
+      pending: ['requested', 'under_review', 'quoted'],
+      confirmed: ['accepted', 'confirmed', 'in_progress'],
+      completed: ['completed'],
+      cancelled: ['cancelled'],
+      rejected: ['rejected'],
+    };
+    clauses.push(`b.status = ANY(${bind(statusGroups[query.statusGroup])}::text[])`);
+  }
   if (query.paymentStatus === 'unpaid') {
     clauses.push('NOT EXISTS (SELECT 1 FROM payments payment_filter WHERE payment_filter.booking_id = b.id)');
   } else if (query.paymentStatus) {
@@ -110,6 +137,10 @@ function addFilters(query) {
                           WHERE payment_filter.booking_id = b.id AND payment_filter.status = ${bind(query.paymentStatus)})`);
   }
   if (query.categoryId) clauses.push(`COALESCE(s.category_id, vp.category_id) = ${bind(query.categoryId)}`);
+  if (query.eventId) clauses.push(`b.event_id = ${bind(query.eventId)}`);
+  if (query.serviceId) clauses.push(`b.service_id = ${bind(query.serviceId)}`);
+  if (query.serviceDescription) clauses.push(`b.service_description = ${bind(query.serviceDescription)}`);
+  if (query.bookingDate) clauses.push(`b.created_at::date = ${bind(query.bookingDate)}::date`);
   if (query.dateFrom) clauses.push(`COALESCE(b.scheduled_date, e.start_date)::date >= ${bind(query.dateFrom)}::date`);
   if (query.dateTo) clauses.push(`COALESCE(b.scheduled_date, e.start_date)::date <= ${bind(query.dateTo)}::date`);
   return { where: clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '', values };
@@ -274,6 +305,37 @@ export function createPostgresAdminBookingsRouter({ database }) {
     }
   });
 
+  router.get('/bookings/filters', requirePermission('bookings.view'), async (_req, res, next) => {
+    try {
+      const [events, services, descriptions] = await Promise.all([
+        database.query(
+          `SELECT DISTINCT e.id, e.title AS name
+           FROM bookings b JOIN events e ON e.id = b.event_id
+           ORDER BY e.title, e.id`,
+        ),
+        database.query(
+          `SELECT DISTINCT s.id, s.title AS name
+           FROM bookings b JOIN services s ON s.id = b.service_id
+           ORDER BY s.title, s.id`,
+        ),
+        database.query(
+          `SELECT DISTINCT b.service_description AS name
+           FROM bookings b WHERE b.service_id IS NULL
+           ORDER BY b.service_description`,
+        ),
+      ]);
+      return res.json({
+        data: {
+          events: events.rows.map(({ id, name }) => ({ id: Number(id), name })),
+          services: services.rows.map(({ id, name }) => ({ id: Number(id), name })),
+          serviceDescriptions: descriptions.rows.map(({ name }) => name).filter(Boolean),
+        },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   router.get('/bookings/:id', requirePermission('bookings.view'), async (req, res, next) => {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Booking ID is invalid.' });
@@ -319,25 +381,44 @@ export function createPostgresAdminBookingsRouter({ database }) {
     const { page, pageSize, sortBy, sortDirection } = parsed.data;
     const { where, values } = addFilters(parsed.data);
     try {
-      const count = await database.query(
-        `SELECT COUNT(*) AS total
-         FROM bookings b JOIN events e ON e.id = b.event_id
-         JOIN users customer ON customer.id = e.organizer_id
-         JOIN vendor_profiles vp ON vp.id = b.vendor_id
-         JOIN users vendor_user ON vendor_user.id = vp.user_id
-         LEFT JOIN services s ON s.id = b.service_id${where}`,
-        values,
-      );
-      const pageValues = [...values, pageSize, (page - 1) * pageSize];
-      const rows = await database.query(
-        `${bookingSelect}${where}
-         ORDER BY ${sortColumns[sortBy]} ${sortDirection.toUpperCase()}, b.id DESC
-         LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
-        pageValues,
-      );
+      const [count, rows, summary] = await Promise.all([
+        database.query(
+          `SELECT COUNT(*) AS total
+           FROM bookings b JOIN events e ON e.id = b.event_id
+           JOIN users customer ON customer.id = e.organizer_id
+           JOIN vendor_profiles vp ON vp.id = b.vendor_id
+           JOIN users vendor_user ON vendor_user.id = vp.user_id
+           LEFT JOIN services s ON s.id = b.service_id${where}`,
+          values,
+        ),
+        database.query(
+          `${bookingSelect}${where}
+           ORDER BY ${sortColumns[sortBy]} ${sortDirection.toUpperCase()}, b.id DESC
+           LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+          [...values, pageSize, (page - 1) * pageSize],
+        ),
+        database.query(
+          `SELECT COUNT(*) AS total_bookings,
+                  COUNT(*) FILTER (WHERE status IN ('requested', 'under_review', 'quoted')) AS pending_bookings,
+                  COUNT(*) FILTER (WHERE status IN ('accepted', 'confirmed', 'in_progress')) AS confirmed_bookings,
+                  COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled_bookings,
+                  COUNT(*) FILTER (WHERE status = 'completed') AS completed_bookings,
+                  COUNT(*) FILTER (WHERE status = 'rejected') AS rejected_bookings
+           FROM bookings`,
+        ),
+      ]);
+      const counts = summary.rows[0] || {};
       return res.json({
         data: rows.rows.map(bookingOutput),
         pagination: { page, pageSize, total: Number(count.rows[0]?.total || 0) },
+        summary: {
+          total: Number(counts.total_bookings || 0),
+          pending: Number(counts.pending_bookings || 0),
+          confirmed: Number(counts.confirmed_bookings || 0),
+          cancelled: Number(counts.cancelled_bookings || 0),
+          completed: Number(counts.completed_bookings || 0),
+          rejected: Number(counts.rejected_bookings || 0),
+        },
       });
     } catch (error) {
       return next(error);

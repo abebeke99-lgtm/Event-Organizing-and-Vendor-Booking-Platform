@@ -18,6 +18,7 @@ import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { requireAdmin } from '../middleware/requireAdmin.js';
 import { phoneSchema } from '../lib/accountValidation.js';
+import { loadSystemSettings, validateSystemPassword } from '../lib/systemSettings.js';
 
 const profilePatchSchema = z.object({
   full_name: z.string().trim().min(1).max(160).optional(),
@@ -28,10 +29,7 @@ const languageSchema = z.object({ language: z.enum(['en', 'am']) }).strict();
 
 const passwordSchema = z.object({
   currentPassword: z.string().min(1).max(256),
-  newPassword: z.string().refine((password) => {
-    const length = Array.from(password).length;
-    return length >= 12 && length <= 16 && Buffer.byteLength(password, 'utf8') <= 72;
-  }),
+  newPassword: z.string().min(1).max(128),
 }).strict();
 
 const emailChangeSchema = z.object({
@@ -62,13 +60,15 @@ async function writeAudit(executor, { actorId, action, details, ip, severity = '
 async function loadProfile(database, userId) {
   const result = await database.query(
     `SELECT u.id, u.full_name, u.email, u.phone, u.status, u.created_at,
+            u.last_login_at, u.preferred_language,
             (u.profile_photo IS NOT NULL) AS has_profile_photo,
             STRING_AGG(DISTINCT r.name, ', ' ORDER BY r.name) AS roles
      FROM users u
      JOIN user_roles ur ON ur.user_id = u.id
      JOIN roles r ON r.id = ur.role_id
      WHERE u.id = $1
-     GROUP BY u.id, u.full_name, u.email, u.phone, u.status, u.created_at, u.profile_photo`,
+     GROUP BY u.id, u.full_name, u.email, u.phone, u.status, u.created_at,
+              u.last_login_at, u.preferred_language, u.profile_photo`,
     [userId],
   );
   return result.rows[0] || null;
@@ -167,17 +167,27 @@ export function createPostgresAdminProfileRouter({ database }) {
   router.post('/profile/password', asyncHandler(async (req, res) => {
     const parsed = passwordSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Provide your current password and a new password between 12 and 16 characters (maximum 72 UTF-8 bytes).',
-      });
+      return res.status(400).json({ error: 'Provide your current password and a valid new password.' });
     }
+    const securitySettings = await loadSystemSettings(database, [
+      'security_password_min_length',
+      'security_password_max_length',
+      'security_require_uppercase',
+      'security_require_lowercase',
+      'security_require_number',
+      'security_require_special',
+      'admin_session_timeout_minutes',
+    ]);
+    const passwordPolicyError = validateSystemPassword(parsed.data.newPassword, securitySettings);
+    if (passwordPolicyError) return res.status(400).json({ error: passwordPolicyError });
     if (parsed.data.currentPassword === parsed.data.newPassword) {
       return res.status(400).json({ error: 'Choose a new password different from your current password.' });
     }
 
     const cookieName = req.cookies?.admin_session ? 'admin_session' : 'platform_session';
     const nextToken = newSessionToken();
-    const expiresAt = new Date(Date.now() + sessionLifetimeMs);
+    const configuredSessionLifetime = securitySettings.admin_session_timeout_minutes * 60 * 1000;
+    const expiresAt = new Date(Date.now() + Math.min(sessionLifetimeMs, configuredSessionLifetime));
     try {
       await database.inTransaction(async (transaction) => {
         const accountResult = await transaction.query(

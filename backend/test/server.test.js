@@ -73,6 +73,8 @@ test('production configuration accepts DATABASE_URL with verified TLS and secure
     DATABASE_URL: 'postgresql://validation-user:placeholder-only@ep-eventhub-pooler.us-east-2.aws.neon.tech/eventhub?sslmode=require',
     DB_SSL: 'true',
     WEB_ORIGIN: 'https://infobekele.netlify.app',
+    CLIENT_URL: 'https://infobekele.netlify.app',
+    JWT_SECRET: 'test-secret-that-is-long-enough-for-validation',
     COOKIE_SECURE: 'true',
     COOKIE_SAME_SITE: 'none',
     NODE_ENV: 'production',
@@ -157,6 +159,8 @@ test('startup configuration validation reports missing environment variable name
     'WEB_ORIGIN',
     'COOKIE_SECURE',
     'COOKIE_SAME_SITE',
+    'JWT_SECRET',
+    'CLIENT_URL',
   ]);
   assert.equal(new Set(errors).size, errors.length);
 });
@@ -181,6 +185,8 @@ test('PostgreSQL startup validates the pooled runtime URL without requiring migr
     DB_DIALECT: 'postgres',
     DATABASE_URL: 'postgresql://test-user:test-password@ep-eventhub-pooler.us-east-2.aws.neon.tech/eventhub?sslmode=require',
     WEB_ORIGIN: 'http://localhost:5173',
+    CLIENT_URL: 'http://localhost:5173',
+    JWT_SECRET: 'test-secret-that-is-long-enough-for-validation',
     COOKIE_SECURE: 'false',
     COOKIE_SAME_SITE: 'lax',
     NODE_ENV: 'test',
@@ -247,6 +253,8 @@ test('production startup requires HTTPS origin and cross-site secure cookies', (
     DATABASE_URL: 'postgresql://test-user:test-password@ep-eventhub-pooler.us-east-2.aws.neon.tech/eventhub?sslmode=require',
     DB_SSL: 'true',
     WEB_ORIGIN: 'http://example.test',
+    CLIENT_URL: 'https://example.test',
+    JWT_SECRET: 'test-secret-that-is-long-enough-for-validation',
     COOKIE_SECURE: 'false',
     COOKIE_SAME_SITE: 'lax',
     NODE_ENV: 'production',
@@ -666,7 +674,10 @@ test('transient PostgreSQL auth database failures return 503 instead of 401 or 5
       headers: { Cookie: 'admin_session=test-session' },
     });
     assert.equal(response.status, 503);
-    assert.deepEqual(await response.json(), { message: 'Database is waking up, please retry' });
+    assert.deepEqual(await response.json(), {
+      message: 'Database is waking up, please retry',
+      code: 'ECONNRESET',
+    });
   } finally {
     await new Promise((resolve, reject) => {
       postgresServer.close((error) => error ? reject(error) : resolve());

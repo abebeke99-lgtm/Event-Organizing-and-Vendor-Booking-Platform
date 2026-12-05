@@ -20,7 +20,7 @@ const generatedUser = {
   roles: 'customer',
 };
 
-function createDatabase({ total = 1 } = {}) {
+function createDatabase({ total = 1, permissionKeys = ADMIN_TEST_PERMISSION_KEYS } = {}) {
   const statements = [];
   async function execute(sql, values = []) {
     statements.push({ sql, values });
@@ -32,7 +32,7 @@ function createDatabase({ total = 1 } = {}) {
         phone: null,
         status: 'active',
         roles: 'Admin',
-        permission_keys: ADMIN_TEST_PERMISSION_KEYS,
+        permission_keys: permissionKeys,
       }] : []];
     }
     if (sql.includes("setting_key IN ('platform_currency','report_timezone')")) {
@@ -97,6 +97,15 @@ test('report date presets use configured local calendar boundaries, including DS
   assert.equal(dstRange.endAt, '2026-03-09 04:00:00');
 });
 
+test('last 90 days report preset includes exactly 90 local calendar days', () => {
+  const range = resolveReportRange(
+    { period: 'last90' },
+    { timeZone: 'Africa/Addis_Ababa', now: new Date('2030-04-01T10:00:00.000Z') },
+  );
+  assert.equal(range.startDate, '2030-01-02');
+  assert.equal(range.endDate, '2030-04-01');
+});
+
 test('custom report ranges reject missing, invalid, reversed, and oversized boundaries', () => {
   assert.equal(reportQuerySchema.safeParse({ report: 'users', period: 'custom' }).success, false);
   assert.equal(reportQuerySchema.safeParse({
@@ -157,8 +166,45 @@ function adminRequest(path) {
 test('report endpoints require an authenticated administrator', async () => {
   const response = await fetch(`${baseUrl}/api/admin/reports?report=payments`);
   assert.equal(response.status, 401);
+  const overviewResponse = await fetch(`${baseUrl}/api/admin/reports/overview?range=30days`);
+  assert.equal(overviewResponse.status, 401);
   const exportResponse = await fetch(`${baseUrl}/api/admin/reports/export?report=payments`);
   assert.equal(exportResponse.status, 401);
+});
+
+test('reports overview reuses database analytics and validates its date range', async () => {
+  const response = await adminRequest('/api/admin/reports/overview?range=30days');
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(typeof result.data.users.total, 'number');
+  assert.equal(typeof result.data.events.total, 'number');
+  assert.equal(Array.isArray(result.data.charts.registrations), true);
+
+  const invalidResponse = await adminRequest('/api/admin/reports/overview?range=custom');
+  assert.equal(invalidResponse.status, 400);
+});
+
+test('reports overview omits financial analytics without payment-view permission', async () => {
+  const permissions = ADMIN_TEST_PERMISSION_KEYS.filter((permission) => permission !== 'payments.view');
+  const restrictedApp = createApp({ database: createDatabase({ permissionKeys: permissions }) });
+  const restrictedServer = restrictedApp.listen(0, '127.0.0.1');
+  await new Promise((resolve) => restrictedServer.once('listening', resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${restrictedServer.address().port}/api/admin/reports/overview?range=30days`, {
+      headers: { Cookie: `admin_session=${adminToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(Object.hasOwn(result.data, 'payments'), false);
+    assert.equal(Object.hasOwn(result.data, 'revenue'), false);
+    assert.equal(Object.hasOwn(result.data.charts, 'revenue'), false);
+  } finally {
+    await new Promise((resolve, reject) => {
+      restrictedServer.close((error) => error ? reject(error) : resolve());
+      restrictedServer.closeAllConnections();
+    });
+  }
 });
 
 test('report listing and CSV export share the same validated filters', async () => {

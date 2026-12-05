@@ -79,6 +79,7 @@ export function mapService(row) {
     rating: toNumber(row.rating),
     reviewCount: toNumber(row.review_count),
     bookingCount: toNumber(row.booking_count),
+    isFeatured: Boolean(row.is_featured),
     verified: row.verification_status === 'verified',
     createdAt: row.created_at || null,
     packages: [],

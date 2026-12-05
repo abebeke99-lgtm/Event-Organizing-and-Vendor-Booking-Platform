@@ -1,34 +1,27 @@
-const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
-const pool = new Pool({
-  connectionString: 'postgresql://neondb_owner:npg_WTUjZlB5D7AX@ep-hidden-boat-beduoeec-pooler.c-9.us-east-2.aws.neon.tech/eventhub?sslmode=require&channel_binding=require'
-});
+const { Pool } = require('pg');
+const { getDatabaseConnectionString } = require('./scripts/database/localPostgresConnection.cjs');
+
+const email = process.env.CHECK_USER_EMAIL?.trim();
+const password = process.env.CHECK_USER_PASSWORD;
+if (!email || !password) throw new Error('Set CHECK_USER_EMAIL and CHECK_USER_PASSWORD in the process environment.');
+
+const pool = new Pool({ connectionString: getDatabaseConnectionString() });
 
 async function main() {
-  // Check password hashes for the three test users and compare with expected passwords
-  const testUsers = [
-    { email: 'admin-fix@eventhub.test', expectedPassword: 'AdminDemo12', role: 'Admin' },
-    { email: 'customer@example.com', expectedPassword: 'CustomerDemo12', role: 'Customer' },
-    { email: 'vendor@example.com', expectedPassword: 'Provider12Ab', role: 'Provider' }
-  ];
-  
-  for (const user of testUsers) {
+  try {
     const { rows } = await pool.query(
-      "SELECT password_hash, id FROM users WHERE email = \$1",
-      [user.email]
+      'SELECT password_hash FROM users WHERE LOWER(email) = LOWER($1)',
+      [email],
     );
-    if (rows.length === 0) {
-      console.log(user.email, ': user not found');
-      continue;
-    }
-    const pwHash = rows[0].password_hash;
-    const match = await bcrypt.compare(user.expectedPassword, pwHash);
-    console.log(user.email, '(' + user.role + '):');
-    console.log('  password_hash:', pwHash ? pwHash.substring(0, 30) + '...' : 'NULL');
-    console.log('  bcrypt.compare("' + user.expectedPassword + '", hash):', match);
+    const hash = rows[0]?.password_hash;
+    console.log({ accountFound: rows.length > 0, passwordConfigured: Boolean(hash), passwordMatches: hash ? await bcrypt.compare(password, hash) : false });
+  } finally {
+    await pool.end();
   }
-  
-  await pool.end();
 }
 
-main().catch(err => console.error('Error:', err));
+main().catch((error) => {
+  console.error('Password check failed:', error.code || error.name || 'UNKNOWN');
+  process.exitCode = 1;
+});

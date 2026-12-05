@@ -6,6 +6,8 @@ import { formatCustomerMoney as money } from './customerMoney.js';
 import { buildCustomerPaymentReceipt } from './customerPaymentReceipt.js';
 import { MyEventBookingsPage } from './EventsExperience.jsx';
 import { MyTickets } from './components/dashboard/customer/MyTickets.jsx';
+import AccountEmailChangeForm from './components/account/AccountEmailChangeForm.jsx';
+import AccountPasswordFields from './components/account/AccountPasswordFields.jsx';
 import { clearComparedServices, getComparedServiceIds, getComparedVendorIds, toggleComparedService, toggleComparedVendor } from './navigationFeatureUtils.js';
 import ServiceCategoriesPage from './ServiceCategoriesPage.jsx';
 import { CustomerBookingsList } from './CustomerBookings.jsx';
@@ -440,7 +442,7 @@ function CustomerServiceDiscovery({
           return <article className="panel customer-catalog-card customer-service-card" key={service.id}>
             <ServiceCatalogImage service={service}/>
             <div className="customer-catalog-card-content">
-              <div className="customer-vendor-card-badges"><span className="pill">{service.category || translateText('customerUncategorizedService')}</span>{service.verified && <span className="customer-verified-badge"><BadgeCheck size={13}/>{translateText('customerVerified')}</span>}</div>
+              <div className="customer-vendor-card-badges"><span className="pill">{service.category || translateText('customerUncategorizedService')}</span>{service.isFeatured && <span className="customer-featured-badge"><Sparkles size={12}/>{translateText('customerFeatured')}</span>}{service.verified && <span className="customer-verified-badge"><BadgeCheck size={13}/>{translateText('customerVerified')}</span>}</div>
               <h3>{service.title}</h3>
               <p className="customer-vendor-category">{service.vendorName}</p>
               <p className="customer-vendor-location">{service.city || translateText('customerLocationNotListed')}</p>
@@ -547,7 +549,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
   }));
   const [refundForm, setRefundForm] = useState(null);
   const [profileForm, setProfileForm] = useState({ fullName: profile.fullName || user.full_name || user.name || '', phone: profile.phone || user.phone || '' });
-  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '' });
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [contactMessageForm, setContactMessageForm] = useState({
     full_name: user.full_name || user.name || '',
     email: user.email || '',
@@ -1114,6 +1116,11 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
 
   if (view === 'categories') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="SERVICE DIRECTORY" title="Service categories" description="Browse active categories and open matching services." />{categories.map((category) => <article className="panel customer-category-row" key={category.id}><div><strong>{category.name}</strong><p>{category.description}</p><small>{category.vendorCount ?? 0} vendors · {category.serviceCount ?? 0} services</small></div><button className="button secondary small" type="button" onClick={() => { const nextFilters = { ...filters, category: category.name }; setFilters(nextFilters); setCatalogPage((current) => ({ ...current, page: 1 })); updateCustomerCatalogUrl(nextFilters, 1); onNavigate('services'); }}>Browse services</button></article>)}{!categories.length && <EmptyState>No active categories available.</EmptyState>}</section>;
 
+  if (view === 'tickets') return <section className="customer-workspace">{feedback}
+    <PageHeading eyebrow="YOUR EVENT SPACE" title="My tickets" description="Review confirmed reservations and tickets awaiting payment." />
+    <MyEventBookingsPage api={api} onNavigate={onNavigatePublic} embedded dashboardSummaryOnly/>
+  </section>;
+
   if (view === 'bookings') return <CustomerBookingsList api={api} onNavigate={onNavigatePublic} />;
 
   if (view === 'history') return <CustomerBookingHistory api={api} onNavigate={onNavigatePublic} />;
@@ -1292,16 +1299,16 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
       <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { const response = await api('/customer/profile', { method: 'PATCH', body: JSON.stringify(profileForm) }); const savedPhone = response?.data?.phone || ''; setProfileForm((current) => ({ ...current, phone: savedPhone })); onUserChange?.((current) => current ? { ...current, full_name: profileForm.fullName, name: profileForm.fullName, phone: savedPhone } : current); return response; }, 'Profile updated.'); }}>
         <h3>Personal information</h3>
         <label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={profileForm.fullName} onChange={(event) => setProfileForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
-        <label className="field"><span>Email</span><input value={profile.email || user.email || ''} disabled /></label>
+        <label className="field"><span>Email</span><input type="email" value={user.email || profile.email || ''} disabled /></label>
         <label className="field"><span>Phone</span><input type="tel" maxLength="40" value={profileForm.phone} onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))} /></label>
         <div className="customer-account-meta"><span>Account status: <strong>{profile.status || user.status || 'active'}</strong></span><span>Registered: <strong>{profile.createdAt ? formatDate(profile.createdAt) : 'Not available'}</strong></span></div>
-        <p className="muted">Email changes require a separate verification flow and are not available here. Update your profile photo from the header.</p>
+        <p className="muted">Update your profile photo from the account menu in the dashboard header.</p>
         <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Save profile'}</button>
       </form>
-      <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { await api('/customer/profile/password', { method: 'POST', body: JSON.stringify(passwordForm) }); setPasswordForm({ currentPassword: '', newPassword: '' }); }, 'Password updated.'); }}>
+      <AccountEmailChangeForm className="panel customer-workspace-form" email={user.email || profile.email || ''} api={api} onEmailChanged={(email) => onUserChange?.((current) => current ? { ...current, email } : current)}/>
+      <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); if (passwordForm.newPassword !== passwordForm.confirmPassword) { setError('New password and confirmation do not match.'); return; } mutate(async () => { const { confirmPassword, ...passwordPayload } = passwordForm; await api('/customer/profile/password', { method: 'POST', body: JSON.stringify(passwordPayload) }); setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }, 'Password updated.'); }}>
         <h3>Change password</h3>
-        <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" required value={passwordForm.currentPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))} /></label>
-        <label className="field"><span>New password</span><input type="password" autoComplete="new-password" required minLength="12" maxLength="16" value={passwordForm.newPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, newPassword: event.target.value }))} /></label>
+        <AccountPasswordFields form={passwordForm} setForm={setPasswordForm} minLength={12} maxLength={16}/>
         <small>Use 12–16 characters and no more than 72 UTF-8 bytes.</small>
         <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</button>
       </form>
@@ -1310,18 +1317,17 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
 
   if (view === 'account-settings') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="ACCOUNT" title="Account Settings" description="Manage your password and sign-in security." />
     <div className="two-column-layout">
-      <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { await api('/customer/profile/password', { method: 'POST', body: JSON.stringify(passwordForm) }); setPasswordForm({ currentPassword: '', newPassword: '' }); }, 'Password updated.'); }}>
+      <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); if (passwordForm.newPassword !== passwordForm.confirmPassword) { setError('New password and confirmation do not match.'); return; } mutate(async () => { const { confirmPassword, ...passwordPayload } = passwordForm; await api('/customer/profile/password', { method: 'POST', body: JSON.stringify(passwordPayload) }); setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }, 'Password updated.'); }}>
         <h3>Change password</h3>
-        <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" required value={passwordForm.currentPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))} /></label>
-        <label className="field"><span>New password</span><input type="password" autoComplete="new-password" required minLength="12" maxLength="16" value={passwordForm.newPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, newPassword: event.target.value }))} /></label>
+        <AccountPasswordFields form={passwordForm} setForm={setPasswordForm} minLength={12} maxLength={16}/>
         <small>Use 12–16 characters and no more than 72 UTF-8 bytes.</small>
         <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</button>
       </form>
       <div className="panel customer-workspace-form">
         <h3>Sign-in information</h3>
-        <p>Email: <strong>{profile.email || user.email || 'Not available'}</strong></p>
+        <p>Email: <strong>{user.email || profile.email || 'Not available'}</strong></p>
         <p>Account status: <strong>{profile.status || user.status || 'active'}</strong></p>
-        <p className="muted">Email changes require a separate verification flow and are not available here.</p>
+        <p className="muted">Use My Profile to change your email after verifying the new address.</p>
       </div>
     </div>
   </section>;

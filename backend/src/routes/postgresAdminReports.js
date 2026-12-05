@@ -8,6 +8,7 @@ import {
   reportQuerySchema,
   resolveReportRange,
 } from '../lib/reportAnalytics.js';
+import { dashboardDateRangeSchema, loadAdminDashboardOverview, resolveDashboardDateRange } from '../lib/dashboardFilters.js';
 
 const EXPORT_ROW_LIMIT = 10000;
 const CAPTURED_PAYMENT_STATUSES = ['paid', 'refunded', 'partially_refunded', 'refund_pending'];
@@ -521,6 +522,24 @@ export function createPostgresAdminReportsRouter({ database }) {
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   const router = Router();
+  router.get('/reports/overview', requirePermission('reports.view'), async (req, res) => {
+    const parsed = dashboardDateRangeSchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Provide a valid date range no longer than 366 days.' });
+    }
+    try {
+      const period = resolveDashboardDateRange(parsed.data);
+      const includeFinancials = hasPermission(
+        req.permissions ?? req.user?.permissions ?? [],
+        'payments.view',
+      );
+      const data = await loadAdminDashboardOverview(normalizedDatabase, period, { includeFinancials });
+      return res.json({ data });
+    } catch (error) {
+      console.error('PostgreSQL administrator reports overview failed:', error?.code || error?.name || 'unknown error');
+      return res.status(500).json({ error: 'The reports overview could not be generated.' });
+    }
+  });
   router.get('/reports', requirePermission('reports.view'), (req, res) => loadReport(req, res, database, false));
   router.get('/reports/export', requirePermission('reports.export'), (req, res) => loadReport(req, res, database, true));
   return router;

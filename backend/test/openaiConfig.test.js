@@ -45,9 +45,12 @@ test('OpenAI API key configuration trims a real-looking secret without logging i
 
 test('backend environment loads from the repository root and backend workspace', async () => {
   const configUrl = pathToFileURL(resolve(backendDirectory, 'src', 'lib', 'openaiConfig.js')).href;
-  const backendEnvironment = dotenv.parse(
-    await readFile(resolve(backendDirectory, '.env'), 'utf8'),
-  );
+  let backendEnvironment = {};
+  try {
+    backendEnvironment = dotenv.parse(await readFile(resolve(backendDirectory, '.env'), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
   const expectedStatus = getOpenAiApiKeyStatus(backendEnvironment);
   const source = `import { getOpenAiApiKey, getOpenAiApiKeyStatus } from ${JSON.stringify(configUrl)};
 const key = process.env.OPENAI_API_KEY?.trim();

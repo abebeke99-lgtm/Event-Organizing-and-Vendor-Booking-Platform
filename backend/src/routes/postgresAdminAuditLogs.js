@@ -24,10 +24,17 @@ const listSchema = z.object({
   sortDirection: z.enum(['asc', 'desc']).default('desc'),
 }).strict();
 const exportSchema = listSchema.omit({ page: true, pageSize: true });
-const baseQuery = `FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id`;
+const baseQuery = `FROM audit_logs a
+  LEFT JOIN users u ON u.id = a.actor_id
+  LEFT JOIN LATERAL (
+    SELECT STRING_AGG(DISTINCT r.name, ', ' ORDER BY r.name) AS actor_role
+    FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+    WHERE ur.user_id = a.actor_id
+  ) actor_roles ON TRUE`;
 const selectFields = `SELECT a.id, a.actor_id, u.full_name AS actor_name, a.action,
   a.entity_type, a.entity_id, a.details, a.ip_address, a.request_id,
-  a.outcome, a.severity, a.created_at, split_part(a.action, '.', 1) AS module`;
+  a.user_agent, actor_roles.actor_role, a.outcome, a.severity, a.created_at,
+  split_part(a.action, '.', 1) AS module`;
 const sortColumns = {
   created_at: 'a.created_at',
   action: 'a.action',
@@ -178,8 +185,9 @@ export function createPostgresAdminAuditLogRouter({ database }) {
       values,
     );
     const headers = [
-      'id', 'actor_id', 'actor_name', 'action', 'module', 'entity_type', 'entity_id',
+      'id', 'actor_id', 'actor_name', 'actor_role', 'action', 'module', 'entity_type', 'entity_id',
       'outcome', 'severity', 'created_at', 'request_id', 'ip_address', 'details',
+      'user_agent',
     ];
     const lines = [
       headers.map(csvCell).join(','),

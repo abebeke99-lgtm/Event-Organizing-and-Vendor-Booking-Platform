@@ -50,12 +50,14 @@ export default function AdminVendorVerification({
   management = window.location.pathname === '/admin/vendors',
   dashboard = false,
   onNavigate,
+  initialStatus = '',
 } = {}) {
   const focusId = new URLSearchParams(window.location.search).get('focus');
+  const allowedStatuses = new Set(statusTabs.map(({ key }) => key));
   const [applications, setApplications] = useState([]);
   const [counts, setCounts] = useState({});
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 0 });
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(() => allowedStatuses.has(initialStatus) ? initialStatus : '');
   const [query, setQuery] = useState(/^\d+$/.test(focusId || '') ? focusId : '');
   const [search, setSearch] = useState(/^\d+$/.test(focusId || '') ? focusId : '');
   const [selectedId, setSelectedId] = useState(null);
@@ -66,12 +68,21 @@ export default function AdminVendorVerification({
   const [error, setError] = useState('');
   const [action, setAction] = useState(null);
   const [reason, setReason] = useState('');
+  const [accountStatus, setAccountStatus] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [categories, setCategories] = useState([]);
 
   const loadApplications = useCallback(async (page = 1) => {
     setLoading(true);
     setError('');
     try {
-      const requestParams = { page, pageSize, ...(search ? { q: search } : {}) };
+      const requestParams = {
+        page,
+        pageSize,
+        ...(search ? { q: search } : {}),
+        ...(management && accountStatus ? { accountStatus } : {}),
+        ...(management && categoryId ? { categoryId } : {}),
+      };
       const responses = dashboard
         ? await Promise.all(['pending', 'under_review'].map((applicationStatus) => (
           apiClient.get('/admin/vendor-verification', {
@@ -101,7 +112,7 @@ export default function AdminVendorVerification({
     } finally {
       setLoading(false);
     }
-  }, [dashboard, search, status]);
+  }, [accountStatus, categoryId, dashboard, management, search, status]);
 
   const loadDetail = useCallback(async (id) => {
     if (!id) {
@@ -124,6 +135,13 @@ export default function AdminVendorVerification({
   useEffect(() => {
     loadApplications(1);
   }, [loadApplications]);
+
+  useEffect(() => {
+    if (!management) return;
+    apiClient.get('/admin/categories', { params: { page: 1, pageSize: 100 } })
+      .then((response) => setCategories(Array.isArray(response.data?.data) ? response.data.data : []))
+      .catch(() => setCategories([]));
+  }, [management]);
 
   useEffect(() => {
     if (!dashboard) loadDetail(selectedId);
@@ -226,6 +244,27 @@ export default function AdminVendorVerification({
     }
   }
 
+  async function changeAccountStatus(nextStatus) {
+    if (!detail?.user_id || saving) return;
+    if (!window.confirm(`${nextStatus === 'suspended' ? 'Suspend' : 'Reactivate'} this provider account?`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await apiClient.patch(`/admin/users/${detail.user_id}/status`, {
+        status: nextStatus,
+        reason: nextStatus === 'suspended'
+          ? 'Provider account suspended by administrator.'
+          : 'Provider account restored after administrator review.',
+      });
+      setDetail((current) => current ? { ...current, account_status: nextStatus } : current);
+      await loadApplications(pagination.page);
+    } catch (issue) {
+      setError(issue.message || 'The provider account status could not be changed.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function downloadDocument(document) {
     setError('');
     try {
@@ -279,6 +318,14 @@ export default function AdminVendorVerification({
         <label className="av-search-field"><Search size={16}/><input aria-label={management ? 'Search vendors' : 'Search vendor applications'} placeholder={`Search business, owner, email, phone, or ${management ? 'vendor' : 'application'} ID`} value={query} onChange={(event) => setQuery(event.target.value)}/></label>
         <button className="button" type="submit">Search</button>
       </form>
+      {management && <form className="av-search av-provider-filters panel" onSubmit={(event) => event.preventDefault()}>
+        <label><span>Account status</span><select value={accountStatus} onChange={(event) => setAccountStatus(event.target.value)}>
+          <option value="">All account statuses</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="pending">Pending</option>
+        </select></label>
+        <label><span>Provider category</span><select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+          <option value="">All categories</option>{categories.map((category) => <option key={category.id} value={String(category.id)}>{category.name}</option>)}
+        </select></label>
+      </form>}
 
       <div className="av-layout">
         <section className="panel av-list-panel" aria-label={management ? 'Vendors' : 'Vendor applications'}>
@@ -316,6 +363,12 @@ export default function AdminVendorVerification({
                 <div><p className="eyebrow">{management ? 'VENDOR' : 'APPLICATION'} #{detail.id}</p><h3>{detail.business_name}</h3><span className={`av-status ${detail.verification_status}`}>{statusLabel(detail.verification_status)}</span></div>
                 {detail.verification_status === 'suspended' && <ShieldAlert className="av-warning" size={20}/>}
               </div>
+              {management && <div className="av-actions">
+                <span className={`pill ${detail.account_status || 'active'}`}>Account: {statusLabel(detail.account_status || 'active')}</span>
+                {detail.account_status === 'suspended'
+                  ? <button type="button" className="button secondary" disabled={saving} onClick={() => changeAccountStatus('active')}>Reactivate account</button>
+                  : <button type="button" className="button danger" disabled={saving} onClick={() => changeAccountStatus('suspended')}>Suspend account</button>}
+              </div>}
               {detail.verification_status === 'verified' && <div className="av-actions">
                 <button type="button" className={`button ${detail.is_featured ? 'secondary' : ''}`} onClick={toggleFeatured} disabled={saving}>
                   {detail.is_featured ? 'Remove from featured vendors' : 'Feature this vendor'}
@@ -329,6 +382,9 @@ export default function AdminVendorVerification({
                 <div><span className="av-info-icon">#</span><span><strong>Phone</strong><small>{detail.phone || 'Not provided'}</small></span></div>
                 <div><Building2 size={15}/><span><strong>Category</strong><small>{detail.category_name || 'Not selected'}</small></span></div>
                 <div><span className="av-info-icon">⌖</span><span><strong>Service area</strong><small>{detail.city || 'Not provided'}</small></span></div>
+                <div><span className="av-info-icon">⌂</span><span><strong>Business address</strong><small>{detail.address || 'Not provided'}</small></span></div>
+                <div><span className="av-info-icon">↗</span><span><strong>Website</strong><small>{detail.website || 'Not provided'}</small></span></div>
+                <div><Clock3 size={15}/><span><strong>Last login</strong><small>{detail.last_login_at ? formatDate(detail.last_login_at) : 'Never'}</small></span></div>
                 <div><Clock3 size={15}/><span><strong>Submitted</strong><small>{formatDate(detail.created_at)}</small></span></div>
               </div>
 
@@ -337,7 +393,7 @@ export default function AdminVendorVerification({
               <section className="av-subsection">
                 <h4><FileText size={16}/> Verification documents <span>{detail.documents.length}</span></h4>
                 {detail.documents.length ? <div className="av-documents">{detail.documents.map((document) => (
-                  <article key={document.id}><FileText size={17}/><span><strong>{document.original_name}</strong><small>{document.content_type} · {formatSize(document.file_size)} · {formatDate(document.created_at)}</small></span><button type="button" className="av-icon-button" aria-label={`Download ${document.original_name}`} onClick={() => downloadDocument(document)}><Download size={16}/></button></article>
+                  <article key={document.id}><FileText size={17}/><span><strong>{document.original_name}</strong><small>{document.document_type || 'Supporting document'}{document.document_number ? ` · No. ${document.document_number}` : ''}{document.expiration_date ? ` · Expires ${document.expiration_date}` : ''}</small><small>{document.content_type} · {formatSize(document.file_size)} · {formatDate(document.created_at)}</small></span><button type="button" className="av-icon-button" aria-label={`Download ${document.original_name}`} onClick={() => downloadDocument(document)}><Download size={16}/></button></article>
                 ))}</div> : <p>No verification documents have been submitted.</p>}
               </section>
 

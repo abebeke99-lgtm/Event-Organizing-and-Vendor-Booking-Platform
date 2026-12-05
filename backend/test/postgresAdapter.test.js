@@ -90,6 +90,26 @@ test('database normalization does not retry PostgreSQL errors with legacy placeh
   assert.deepEqual(statements, [{ text: sql, values: ['2026-01-01'] }]);
 });
 
+test('PostgreSQL adapter records failed SQL without recording bound parameter values', async () => {
+  const failure = Object.assign(new Error('column does not exist'), { code: '42703' });
+  const sql = 'SELECT secret_column FROM users WHERE id = $1';
+  const database = createPostgresAdapter({
+    async connect() {
+      return {
+        async query() {
+          throw failure;
+        },
+        release() {},
+      };
+    },
+  });
+
+  await assert.rejects(database.query(sql, ['private-value']), (error) => error === failure);
+  const { getFailedPostgresQuery } = await import('../src/lib/postgresAdapter.js');
+  assert.equal(getFailedPostgresQuery(failure), sql);
+  assert.equal(getFailedPostgresQuery(failure).includes('private-value'), false);
+});
+
 test('database normalization leaves the shared PostgreSQL pool proxy intact', () => {
   assert.strictEqual(normalizeDatabaseAdapter(pool), pool);
 });

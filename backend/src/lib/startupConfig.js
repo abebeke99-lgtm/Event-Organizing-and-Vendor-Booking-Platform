@@ -68,5 +68,18 @@ export function getStartupConfigurationErrors(environment = process.env) {
     errors.push('COOKIE_SAME_SITE (set to none in production)');
   }
 
+  const jwtSecret = environment.JWT_SECRET?.trim();
+  if (!jwtSecret) {
+    errors.push('JWT_SECRET (set a random secret of at least 32 characters)');
+  } else if (jwtSecret.length < 32) {
+    errors.push('JWT_SECRET (must be at least 32 characters)');
+  }
+
+  if (!environment.CLIENT_URL?.trim()) {
+    errors.push('CLIENT_URL (set the public frontend origin)');
+  } else if (!isValidOriginList(environment.CLIENT_URL, isProduction)) {
+    errors.push('CLIENT_URL (set an exact origin; production origins must use HTTPS)');
+  }
+
   return [...new Set(errors)];
 }

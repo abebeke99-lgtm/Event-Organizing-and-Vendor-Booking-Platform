@@ -16,7 +16,7 @@ function AdminDashboardLayout({ initialSlug = 'overview', children, pageTitle, p
       activeMenuItem={currentSlug}
       onMenuSelect={(id) => setCurrentSlug(id)}
       pageTitle={pageTitle || 'Dashboard Overview'}
-      pageEyebrow={pageEyebrow || 'ADMIN CONSOLE'}
+      pageEyebrow={pageEyebrow || ''}
     >
       {children}
     </DashboardLayout>

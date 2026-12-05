@@ -2,16 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, BookOpen, Eye, Pencil, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react';
 import apiClient from './api/axios.js';
 import HomepageImage from './HomepageImage.jsx';
-import { POST_CATEGORIES } from './PostsFeed.jsx';
 import './homepageContent.css';
 import './posts.css';
 
-const blankForm = { title: '', description: '', summary: '', category: POST_CATEGORIES[0], status: 'draft', is_featured: false };
+const blankForm = { title: '', description: '', summary: '', category: '', status: 'draft', is_featured: false };
 const errorMessage = (error) => error?.response?.data?.error || error?.message || 'The post could not be saved.';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : '—';
 
-export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = true, canPublish = true }) {
+export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = true, canPublish = true, embedded = false, createRequest = 0, editTargetId = null, editRequest = 0 }) {
   const [posts, setPosts] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
   const [capabilities, setCapabilities] = useState(null);
@@ -22,6 +22,7 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null);
   const [editor, setEditor] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [wasArchived, setWasArchived] = useState(false);
   const [form, setForm] = useState(blankForm);
@@ -33,6 +34,9 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
   const [formError, setFormError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
   const previewRef = useRef('');
+  const lastCreateRequest = useRef(0);
+  const lastEditRequest = useRef(0);
+  const initialFormRef = useRef(null);
 
   const loadPosts = useCallback(async () => {
     setLoading(true);
@@ -49,6 +53,32 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
   }, [apiBasePath, category, page, query, status]);
   useEffect(() => { void loadPosts(); }, [loadPosts]);
   useEffect(() => () => { if (previewRef.current) URL.revokeObjectURL(previewRef.current); }, []);
+  useEffect(() => {
+    let active = true;
+    apiClient.get(apiBasePath === '/provider/posts' ? '/content-categories' : '/admin/content-categories')
+      .then(({ data }) => {
+        if (active) setCategories(Array.isArray(data?.data) ? data.data : []);
+      })
+      .catch((error) => {
+        if (active) setNotice({ error: true, text: errorMessage(error) });
+      });
+    return () => { active = false; };
+  }, [apiBasePath]);
+  useEffect(() => {
+    if (createRequest <= 0 || lastCreateRequest.current === createRequest) return;
+    lastCreateRequest.current = createRequest;
+    closeEditor(true);
+    const nextForm = { ...blankForm, category: categories.find((item) => item.isActive !== false)?.name || '' };
+    initialFormRef.current = JSON.stringify(nextForm);
+    setForm(nextForm);
+    setEditor(true);
+  }, [categories, createRequest]);
+  useEffect(() => {
+    if (editRequest <= 0 || lastEditRequest.current === editRequest) return;
+    if (!editTargetId) return;
+    lastEditRequest.current = editRequest;
+    void openEdit({ id: editTargetId });
+  }, [editRequest, editTargetId]);
 
   function setImage(file) {
     if (!file) return;
@@ -66,9 +96,12 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
 
   function closeEditor(force = false) {
     if (saving && !force) return;
+    if (!force && editor && (JSON.stringify(form) !== initialFormRef.current || imageFile)
+      && !window.confirm('Discard your unsaved post changes?')) return;
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
     previewRef.current = '';
     setEditor(false);
+    setPreviewOpen(false);
     setEditingId(null);
     setWasArchived(false);
     setForm(blankForm);
@@ -76,10 +109,14 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
     setExistingImage('');
     setPreview('');
     setFormError('');
+    initialFormRef.current = null;
   }
 
   function openCreate() {
     closeEditor(true);
+    const nextForm = { ...blankForm, category: categories.find((item) => item.isActive !== false)?.name || '' };
+    initialFormRef.current = JSON.stringify(nextForm);
+    setForm(nextForm);
     setEditor(true);
   }
 
@@ -90,7 +127,9 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
       const data = response.data.data;
       setEditingId(data.id);
       setWasArchived(canPublish && data.status === 'archived');
-      setForm({ title: data.title, description: data.description, summary: data.summary || '', category: data.category, status: data.status === 'published' ? 'published' : 'draft', is_featured: canFeature && data.isFeatured });
+      const nextForm = { title: data.title, description: data.description, summary: data.summary || '', category: data.category, status: data.status === 'published' ? 'published' : 'draft', is_featured: canFeature && data.isFeatured };
+      initialFormRef.current = JSON.stringify(nextForm);
+      setForm(nextForm);
       setExistingImage(data.imageUrl || '');
       setPreview(data.imageUrl || '');
       setImageFile(null);
@@ -164,12 +203,12 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
   }
 
   return <section className="admin-posts">
-    <header className="admin-posts-heading"><div><p className="eyebrow">EDITORIAL</p><h1>Posts &amp; Announcements</h1><p>{canPublish ? 'Publish updates for the EventHub homepage and customer dashboard.' : 'Submit posts for Administrator review before they appear to Customers.'}</p></div><button className="button" type="button" onClick={openCreate}><Plus size={17}/>Create Post</button></header>
+    {!embedded && <header className="admin-posts-heading"><div><p className="eyebrow">EDITORIAL</p><h1>Posts &amp; Announcements</h1><p>{canPublish ? 'Publish updates for the EventHub homepage and customer dashboard.' : 'Submit posts for Administrator review before they appear to Customers.'}</p></div><button className="button" type="button" onClick={openCreate}><Plus size={17}/>Create Post</button></header>}
     {notice && <div className={`admin-posts-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : 'status'}>{notice.text}</div>}
     {capabilities && (!capabilities.archiving || !capabilities.viewCounts) && <p className="admin-posts-schema-note" role="status">Post archiving and view tracking will be available after the ordered Posts database migration is applied.</p>}
     <div className="admin-posts-toolbar">
       <form className="admin-posts-search" role="search" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); setPage(1); }}><label className="sr-only" htmlFor="admin-post-search">Search posts</label><input id="admin-post-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or description"/><button className="button secondary small" type="submit"><Search size={15}/>Search</button></form>
-      <label className="sr-only" htmlFor="admin-post-category">Filter by category</label><select id="admin-post-category" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }}><option value="">All categories</option>{POST_CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select>
+      <label className="sr-only" htmlFor="admin-post-category">Filter by category</label><select id="admin-post-category" value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }}><option value="">All categories</option>{categories.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select>
       <label className="sr-only" htmlFor="admin-post-status">Filter by status</label><select id="admin-post-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option><option value="draft">{canPublish ? 'Draft' : 'Pending review'}</option><option value="published">Published</option><option value="archived" disabled={capabilities == null || !capabilities.archiving}>Archived</option></select>
     </div>
     <div className="admin-posts-table-wrap"><table className="admin-posts-table"><thead><tr><th>Image</th><th>Post</th><th>Category</th><th>Status</th>{canFeature && <th>Featured</th>}<th>Date</th><th>Views</th><th>Actions</th></tr></thead><tbody>
@@ -206,11 +245,19 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
           <label className="field wide"><span>Title</span><input required minLength="2" maxLength="200" value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}/></label>
           <label className="field wide"><span>Description ({form.description.length}/20,000)</span><textarea required minLength="2" maxLength="20000" rows="7" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}/></label>
           <label className="field wide"><span>Summary (optional, max 200)</span><textarea maxLength="200" rows="2" value={form.summary} onChange={(event) => setForm((current) => ({ ...current, summary: event.target.value }))}/><small>{form.summary.length}/200 characters. Leave empty to generate from the description.</small></label>
-          <label className="field"><span>Category</span><select value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}>{POST_CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select></label>
+          <label className="field"><span>Category</span><select required value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}><option value="" disabled>Select a category</option>{categories.filter((item) => item.isActive !== false || item.name === form.category).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></label>
           {(canPublish || canFeature) && <div className="field"><span>Publication</span><div className="posts-editor-toggles">{canPublish && <label><input type="checkbox" checked={form.status === 'published'} onChange={(event) => setForm((current) => ({ ...current, status: event.target.checked ? 'published' : 'draft' }))}/> Publish</label>}{canFeature && <label><input type="checkbox" checked={form.is_featured} onChange={(event) => setForm((current) => ({ ...current, is_featured: event.target.checked }))}/> Feature</label>}</div></div>}
         </div>
-        <div className="admin-posts-editor-actions"><button className="button secondary" type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button className="button secondary" type="button" disabled={saving} onClick={(event) => void savePost(event, 'draft')}>{saving ? 'Saving…' : canPublish ? 'Save as Draft' : 'Submit for Review'}</button>{canPublish && <button className="button" type="button" disabled={saving} onClick={(event) => void savePost(event, 'published')}>{saving ? 'Saving…' : 'Publish'}</button>}</div>
+        <div className="admin-posts-editor-actions"><button className="button secondary" type="button" disabled={saving} onClick={() => setPreviewOpen(true)}>Preview</button><button className="button secondary" type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button className="button secondary" type="button" disabled={saving} onClick={(event) => void savePost(event, 'draft')}>{saving ? 'Saving…' : canPublish ? 'Save as Draft' : 'Submit for Review'}</button>{canPublish && <button className="button" type="button" disabled={saving} onClick={(event) => void savePost(event, 'published')}>{saving ? 'Saving…' : 'Publish'}</button>}</div>
       </form>
+    </div>}
+    {previewOpen && <div className="homepage-content-overlay" onMouseDown={(event) => event.target === event.currentTarget && setPreviewOpen(false)}>
+      <section className="homepage-content-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-post-preview-title">
+        <button className="homepage-content-close" type="button" aria-label="Close preview" onClick={() => setPreviewOpen(false)}><X size={19}/></button>
+        {preview && <HomepageImage className="homepage-content-detail-image" src={preview} alt={form.title || 'Post preview'}/>}
+        <div className="homepage-content-detail-body"><span className="homepage-content-status draft">Preview</span><h2 id="admin-post-preview-title">{form.title || 'Untitled post'}</h2><p>{form.summary || form.description || 'Add a description to preview this post.'}</p>{form.description && form.summary && <p>{form.description}</p>}<small>{form.category || 'No category selected'}</small></div>
+        <footer><button className="button" type="button" onClick={() => setPreviewOpen(false)}>Back to editing</button></footer>
+      </section>
     </div>}
     {deleteTarget && <div className="homepage-content-overlay"><section className="homepage-content-confirm" role="alertdialog" aria-modal="true" aria-labelledby="delete-post-title"><h2 id="delete-post-title">Delete this post?</h2><p><strong>{deleteTarget.title}</strong> and its uploaded image will be permanently removed.</p><div><button className="button secondary" type="button" onClick={() => setDeleteTarget(null)}>Cancel</button><button className="button danger" type="button" onClick={() => void deletePost()}>Delete</button></div></section></div>}
   </section>;

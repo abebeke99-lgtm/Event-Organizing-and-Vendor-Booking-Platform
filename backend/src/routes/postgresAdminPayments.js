@@ -18,6 +18,7 @@ const dateRangeSchema = z.object({
 const paymentFilterSchema = z.object({
   q: z.string().trim().max(120).optional(),
   status: z.enum(paymentStatuses).optional(),
+  method: z.string().trim().min(1).max(80).optional(),
   dateFrom: dateOnly.optional(),
   dateTo: dateOnly.optional(),
 }).strict();
@@ -35,6 +36,8 @@ function validateDateRange(query, context) {
 const paymentQuerySchema = paymentFilterSchema.extend({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  sortBy: z.enum(['id', 'amount', 'customer', 'event', 'payment_method', 'status', 'created_at']).default('created_at'),
+  sortDirection: z.enum(['asc', 'desc']).default('desc'),
 }).superRefine(validateDateRange);
 const paymentExportQuerySchema = paymentFilterSchema.superRefine(validateDateRange);
 const paymentReportQuerySchema = dateRangeSchema.superRefine(validateDateRange);
@@ -110,6 +113,17 @@ function addDateFilters(clauses, values, query, column) {
   }
 }
 
+function addTimestampDateFilters(clauses, values, query, column) {
+  if (query.dateFrom) {
+    values.push(query.dateFrom);
+    clauses.push(`${column} >= $${values.length}::date::timestamp`);
+  }
+  if (query.dateTo) {
+    values.push(query.dateTo);
+    clauses.push(`${column} < ($${values.length}::date + INTERVAL '1 day')::timestamp`);
+  }
+}
+
 function paymentFilters(query) {
   const clauses = [];
   const values = [];
@@ -127,6 +141,10 @@ function paymentFilters(query) {
   if (query.status) {
     values.push(query.status === 'successful' ? 'paid' : query.status);
     clauses.push(`p.status = $${values.length}`);
+  }
+  if (query.method) {
+    values.push(query.method);
+    clauses.push(`LOWER(COALESCE(p.payment_method, '')) = LOWER($${values.length})`);
   }
   addDateFilters(clauses, values, query, 'p.created_at');
   return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', values };
@@ -214,6 +232,16 @@ export function createPostgresAdminPaymentsRouter({ database }) {
     const query = parsed.data;
     if (!validateDates(query, res)) return;
     const { where, values } = paymentFilters(query);
+    const sortColumns = {
+      id: 'p.id',
+      amount: 'p.amount',
+      customer: 'u.full_name',
+      event: 'e.title',
+      payment_method: 'p.payment_method',
+      status: 'p.status',
+      created_at: 'p.created_at',
+    };
+    const direction = query.sortDirection === 'asc' ? 'ASC' : 'DESC';
     const count = await database.query(
       `SELECT COUNT(DISTINCT p.id) AS total FROM payments p
        JOIN bookings b ON b.id = p.booking_id JOIN events e ON e.id = b.event_id
@@ -223,7 +251,8 @@ export function createPostgresAdminPaymentsRouter({ database }) {
     const pageValues = [...values, query.pageSize, (query.page - 1) * query.pageSize];
     const rows = await database.query(
       `${paymentSelect} ${where} ${paymentGroup}
-       ORDER BY p.created_at DESC, p.id DESC LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
+       ORDER BY ${sortColumns[query.sortBy]} ${direction}, p.id DESC
+       LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
       pageValues,
     );
     const configured = anyPaymentProviderConfigured(req);
@@ -277,7 +306,23 @@ export function createPostgresAdminPaymentsRouter({ database }) {
        GROUP BY r.status, r.currency ORDER BY r.currency, r.status`,
       refundValues,
     );
-    return res.json({ data: { payments: payments.rows, refunds: refunds.rows } });
+    const processedRefundConditions = ["r.status = 'succeeded'", 'r.processed_at IS NOT NULL'];
+    const processedRefundValues = [];
+    addTimestampDateFilters(processedRefundConditions, processedRefundValues, parsed.data, 'r.processed_at');
+    const processedRefunds = await database.query(
+      `SELECT 'succeeded' AS status, r.currency, COUNT(*) AS count, COALESCE(SUM(r.amount), 0) AS amount
+       FROM refund_requests r
+       WHERE ${processedRefundConditions.join(' AND ')}
+       GROUP BY r.currency ORDER BY r.currency`,
+      processedRefundValues,
+    );
+    return res.json({
+      data: {
+        payments: payments.rows,
+        refunds: refunds.rows,
+        processedRefunds: processedRefunds.rows,
+      },
+    });
   }));
 
   router.get('/payments/:id', requirePermission('payments.view'), asyncHandler(async (req, res) => {

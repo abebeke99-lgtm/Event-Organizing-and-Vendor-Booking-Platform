@@ -6,14 +6,17 @@ import { translate } from '../src/language.js';
 const componentSource = await readFile(new URL('../src/AdminUserManagement.jsx', import.meta.url), 'utf8');
 const componentCss = await readFile(new URL('../src/adminUserManagement.css', import.meta.url), 'utf8');
 
-test('create-user form submits a password while retaining email verification and profile fields', () => {
+test('create-user form confirms the password without requiring email verification', () => {
   const createForm = componentSource.slice(
     componentSource.indexOf('function UserModal'),
     componentSource.indexOf('function ActionModal'),
   );
   assert.match(createForm, /adminUserPassword/);
-  assert.match(createForm, /adminUserInvitationPolicy/);
-  assert.doesNotMatch(createForm, /adminUserUsername|confirmPassword|set-password|setupUrl/i);
+  assert.match(createForm, /confirm_password/);
+  assert.match(createForm, /adminUserConfirmPassword/);
+  assert.match(createForm, /adminUserAdminCreatedAccountPolicy/);
+  assert.doesNotMatch(createForm, /adminUserInvitationPolicy|verification/i);
+  assert.doesNotMatch(createForm, /adminUserUsername|set-password|setupUrl/i);
   assert.match(createForm, /adminUserFidNumber/);
   assert.match(createForm, /adminUserRole/);
   assert.doesNotMatch(createForm, /password_hash|setupUrl|set-password|um-digital-id-field|adminUserDigitalIdGenerated/i);
@@ -36,7 +39,17 @@ test('create-user form offers only canonical roles and gates Admin on backend as
   assert.match(componentSource, /name !== 'admin'/);
 });
 
-test('create-account modal uses responsive grid styles and translated role/loading labels', () => {
+test('admin user creation succeeds without requiring an email-verification response', () => {
+  const saveUser = componentSource.slice(
+    componentSource.indexOf('async function saveUser'),
+    componentSource.indexOf('function startStatusChange', componentSource.indexOf('async function saveUser')),
+  );
+  assert.match(saveUser, /apiClient\.post\('\/admin\/users', payload, requestOptions\)/);
+  assert.match(saveUser, /setNotice\(translate\('adminUserCreated'\)\)/);
+  assert.doesNotMatch(saveUser, /verificationSent|EMAIL_VERIFICATION_UNAVAILABLE|ACCOUNT_CREATED_VERIFICATION_EMAIL_FAILED/);
+});
+
+test('create-account modal uses the compact responsive layout and translated role/loading labels', () => {
   const createForm = componentSource.slice(
     componentSource.indexOf('function UserModal'),
     componentSource.indexOf('function ActionModal'),
@@ -47,33 +60,50 @@ test('create-account modal uses responsive grid styles and translated role/loadi
   assert.match(createForm, /um-profile-photo-uploader/);
   assert.match(createForm, /um-camera-capture/);
   assert.match(createForm, /adminUserCapturePhoto/);
-  assert.match(createForm, /adminUserPersonalInformation/);
-  assert.match(createForm, /adminUserAccountInformation/);
-  assert.match(createForm, /adminUserAdditionalInformation/);
   assert.doesNotMatch(createForm, /um-digital-id-field/);
-  assert.match(componentCss, /\.um-create-modal\{[^}]*width:min\(700px,calc\(100vw - 32px\)\)[^}]*max-height:90vh/);
+  assert.match(componentCss, /\.um-create-modal\{[^}]*width:min\(640px,calc\(100vw - 32px\)\)[^}]*max-height:88vh/);
   assert.match(componentCss, /\.um-create-modal\{[^}]*border-radius:20px/);
   assert.match(componentCss, /\.um-create-form\{display:grid;flex:1 1 auto;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(componentCss, /\.um-create-modal\{width:100%;max-height:92vh/);
   assert.match(componentCss, /\.um-create-form\{grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(componentCss, /--um-modal-field-height:44px/);
+  assert.match(createForm, /adminUserCreateSubtitle/);
+  assert.match(createForm, /aria-modal: 'true'/);
   assert.equal(translate('adminUserChooseRole', 'en'), 'Choose a role');
   assert.equal(translate('adminUserChooseRole', 'am'), 'ሚና ይምረጡ');
   assert.ok(translate('adminUserCreating', 'en'));
   assert.ok(translate('adminUserCreating', 'am'));
 });
 
+test('create-account modal keeps concise password guidance and the security notice', () => {
+  const createForm = componentSource.slice(
+    componentSource.indexOf('function UserModal'),
+    componentSource.indexOf('function ActionModal'),
+  );
+  assert.doesNotMatch(createForm, /adminUserPasswordStrength|adminUserPasswordCheck|adminUserGenerateSecurePassword|adminUserCopyPassword/);
+  assert.match(createForm, /adminUserPasswordRequirements/);
+  assert.match(createForm, /adminUserAdminCreatedAccountPolicy/);
+  assert.match(createForm, /adminUserPasswordsMatch/);
+  assert.match(createForm, /adminUserDiscardChangesConfirm/);
+  assert.match(createForm, /initialFormRef/);
+});
+
+test('camera teardown ignores interrupted video playback and avoids setting errors after unmount', () => {
+  const createForm = componentSource.slice(
+    componentSource.indexOf('function UserModal'),
+    componentSource.indexOf('function ActionModal'),
+  );
+  assert.match(createForm, /video\.play\(\)\.catch\(\(issue\) => \{/);
+  assert.match(createForm, /issue\?\.name === 'AbortError' \|\| !mountedRef\.current/);
+});
+
 test('create-account and invitation-management messages are localized in English and Amharic', () => {
   for (const key of [
     'adminUserPassword',
-    'adminUserPasswordRequirements',
-    'adminUserInvitationPolicy',
-    'adminUserVerificationSent',
-    'adminUserVerificationEmailFailed',
+    'adminUserAdminCreatedAccountPolicy',
     'adminUserChangePhoto',
     'adminUserCapturePhoto',
     'adminUserPhotoRequirements',
-    'adminUserPersonalInformation',
-    'adminUserAccountInformation',
-    'adminUserAdditionalInformation',
     'adminUserFidNumber',
     'adminUserCreated',
     'adminUserInviteEmailFailed',
@@ -82,13 +112,20 @@ test('create-account and invitation-management messages are localized in English
     'adminUserResendVerificationFailed',
     'adminUserResendRateLimited',
     'adminUserVerificationUnavailable',
+    'adminUserVerificationConfigurationMissing',
     'adminUserEmailVerified',
     'adminUserEmailUnverified',
     'adminUserStatusInvited',
+    'adminUserCreateSubtitle',
+    'adminUserPasswordRequirements',
+    'adminUserPasswordsMatch',
+    'adminUserDiscardChangesConfirm',
   ]) {
     assert.ok(translate(key, 'en'));
     assert.ok(translate(key, 'am'));
   }
+  assert.match(componentSource, /verificationUnavailableMessage\(issue\)/);
+  assert.match(componentSource, /issue\.missingConfiguration/);
 });
 
 test('user table shows verification state and a resend action only for unverified accounts', () => {

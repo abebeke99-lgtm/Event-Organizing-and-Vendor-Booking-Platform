@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import multer from 'multer';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { normalizeDatabaseAdapter } from '../db.js';
@@ -175,6 +176,67 @@ export function createPostgresVendorRouter({ database, storage = null }) {
   wrapAsyncRoutes(router);
 
   router.use(requirePlatformUser);
+  router.use('/notifications', (req, res, next) => {
+    if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) {
+      return res.status(403).json({ error: 'Provider vendor access is required.' });
+    }
+    return next();
+  });
+  router.get('/notifications', async (req, res) => {
+    const result = await database.query(
+      `SELECT id, title, message, notification_type, related_entity_type, related_entity_id, status, created_at
+       FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
+      [req.platformUser.id],
+    );
+    return respond(res, result.rows.map((row) => ({
+      id: Number(row.id), title: row.title, message: row.message, type: row.notification_type,
+      relatedType: row.related_entity_type, relatedId: row.related_entity_id,
+      read: row.status === 'read', status: row.status, createdAt: row.created_at,
+    })));
+  });
+  router.post('/notifications/:id/read', async (req, res) => {
+    const id = parseId(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'A valid notification ID is required.' });
+    const result = await database.inTransaction(async (tx) => {
+      const changed = await tx.query(
+        `UPDATE notifications SET status = 'read', read_at = COALESCE(read_at, NOW())
+         WHERE id = $1 AND user_id = $2 AND status <> 'read' RETURNING id`,
+        [id.data, req.platformUser.id],
+      );
+      if (changed.rows.length) {
+        await tx.query(
+          `INSERT INTO notification_history (notification_id, actor_id, action)
+           VALUES ($1, $2, 'read')`,
+          [id.data, req.platformUser.id],
+        );
+        return true;
+      }
+      const existing = await tx.query(
+        'SELECT id FROM notifications WHERE id = $1 AND user_id = $2',
+        [id.data, req.platformUser.id],
+      );
+      return existing.rows.length > 0;
+    });
+    if (!result) return res.status(404).json({ error: 'Notification not found.' });
+    return res.json({ data: { id: id.data, read: true } });
+  });
+  router.post('/notifications/read-all', async (req, res) => {
+    const count = await database.inTransaction(async (tx) => {
+      const result = await tx.query(
+        `WITH changed AS (
+           UPDATE notifications SET status = 'read', read_at = COALESCE(read_at, NOW())
+           WHERE user_id = $1 AND status <> 'read' RETURNING id
+         ), history AS (
+           INSERT INTO notification_history (notification_id, actor_id, action)
+           SELECT id, $1, 'read' FROM changed RETURNING notification_id
+         )
+         SELECT COUNT(*)::integer AS changed FROM changed`,
+        [req.platformUser.id],
+      );
+      return result.rows[0].changed;
+    });
+    return res.json({ data: { changed: count } });
+  });
   router.use(async (req, res, next) => {
     if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     try {
@@ -389,6 +451,16 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       return res.status(409).json({ error: 'Documents cannot be added for this vendor status.' });
     }
     const name = sanitizeVendorDocumentName(req.query.filename);
+    const documentType = typeof req.query.documentType === 'string'
+      ? req.query.documentType.trim().slice(0, 80)
+      : null;
+    const documentNumber = typeof req.query.documentNumber === 'string'
+      ? req.query.documentNumber.trim().slice(0, 120)
+      : null;
+    const expirationDate = typeof req.query.expirationDate === 'string'
+      && /^\d{4}-\d{2}-\d{2}$/.test(req.query.expirationDate)
+      ? req.query.expirationDate
+      : null;
     const objectKey = storage
       ? createR2ObjectKey('vendor-documents', req.vendor.id, contentType)
       : null;
@@ -406,8 +478,9 @@ export function createPostgresVendorRouter({ database, storage = null }) {
         }
         const saved = await tx.query(
           `INSERT INTO vendor_verification_documents
-             (vendor_id, uploaded_by, original_name, content_type, file_size, content, object_key, sha256)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+             (vendor_id, uploaded_by, original_name, content_type, file_size, content, object_key, sha256,
+              document_type, document_number, expiration_date)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date) RETURNING id`,
           [
             req.vendor.id,
             req.platformUser.id,
@@ -417,6 +490,9 @@ export function createPostgresVendorRouter({ database, storage = null }) {
             storage ? null : req.body,
             objectKey,
             sha256Hex(req.body),
+            documentType,
+            documentNumber,
+            expirationDate,
           ],
         );
         const id = saved.rows[0].id;
@@ -1049,61 +1125,6 @@ export function createPostgresVendorRouter({ database, storage = null }) {
     return res.status(202).json({ data: { id: id.data, status: 'reported' } });
   });
 
-  router.get('/notifications', async (req, res) => {
-    const result = await database.query(
-      `SELECT id, title, message, notification_type, related_entity_type, related_entity_id, status, created_at
-       FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
-      [req.platformUser.id],
-    );
-    return respond(res, result.rows.map((row) => ({
-      id: Number(row.id), title: row.title, message: row.message, type: row.notification_type,
-      relatedType: row.related_entity_type, relatedId: row.related_entity_id,
-      read: row.status === 'read', status: row.status, createdAt: row.created_at,
-    })));
-  });
-
-  router.post('/notifications/:id/read', async (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id.success) return res.status(400).json({ error: 'A valid notification ID is required.' });
-    const result = await database.inTransaction(async (tx) => {
-      const changed = await tx.query(
-        `UPDATE notifications SET status = 'read', read_at = COALESCE(read_at, NOW())
-         WHERE id = $1 AND user_id = $2 AND status <> 'read' RETURNING id`,
-        [id.data, req.platformUser.id],
-      );
-      if (changed.rows.length) {
-        await tx.query(
-          `INSERT INTO notification_history (notification_id, actor_id, action)
-           VALUES ($1, $2, 'read')`,
-          [id.data, req.platformUser.id],
-        );
-        return true;
-      }
-      const existing = await tx.query('SELECT id FROM notifications WHERE id = $1 AND user_id = $2', [id.data, req.platformUser.id]);
-      return existing.rows.length > 0;
-    });
-    if (!result) return res.status(404).json({ error: 'Notification not found.' });
-    return res.json({ data: { id: id.data, read: true } });
-  });
-
-  router.post('/notifications/read-all', async (req, res) => {
-    const count = await database.inTransaction(async (tx) => {
-      const result = await tx.query(
-        `WITH changed AS (
-           UPDATE notifications SET status = 'read', read_at = COALESCE(read_at, NOW())
-           WHERE user_id = $1 AND status <> 'read' RETURNING id
-         ), history AS (
-           INSERT INTO notification_history (notification_id, actor_id, action)
-           SELECT id, $1, 'read' FROM changed RETURNING notification_id
-         )
-         SELECT COUNT(*)::integer AS changed FROM changed`,
-        [req.platformUser.id],
-      );
-      return result.rows[0].changed;
-    });
-    return res.json({ data: { changed: count } });
-  });
-
   router.get('/reports', async (req, res) => {
     const parsed = z.object({
       serviceId: z.coerce.number().int().positive().optional(),
@@ -1249,7 +1270,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
 
   router.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
-    if (error instanceof express.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+    if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
       return res.status(400).json({ error: 'Uploaded file exceeds the maximum permitted size.' });
     }
     if (Number.isInteger(error.status)) return res.status(error.status).json({ error: error.expose ? error.message : 'The request could not be completed.' });

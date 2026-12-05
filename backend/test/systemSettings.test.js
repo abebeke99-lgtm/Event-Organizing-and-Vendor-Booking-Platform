@@ -93,6 +93,12 @@ test('office location settings require a numeric coordinate pair within geograph
   }
 });
 
+test('Amharic is the default platform locale', () => {
+  assert.equal(DEFAULT_SYSTEM_SETTINGS.platform_locale, 'am');
+  assert.equal(mergeSystemSettings([]).platform_locale, 'am');
+  assert.equal(mergeSystemSettings([{ setting_key: 'platform_locale', setting_value: 'en' }]).platform_locale, 'en');
+});
+
 test('support contact defaults are present in Admin System Settings', () => {
   assert.equal(DEFAULT_SYSTEM_SETTINGS.support_phone, '+251986481821');
   assert.equal(DEFAULT_SYSTEM_SETTINGS.support_email, 'bekelea906@gmail.com');

@@ -215,13 +215,18 @@ test('language changes update localStorage immediately and survive storage write
   }
 });
 
-test('missing and unsupported stored language values initialize as English', async () => {
+test('missing and unsupported stored language values initialize as Amharic while explicit English is preserved', async () => {
   const stateKey = Symbol.for('eventflow.language-state');
   const originalState = globalThis[stateKey];
   const originalWindow = globalThis.window;
 
   try {
-    for (const storedLanguage of [null, 'unsupported']) {
+    for (const [storedLanguage, expectedLanguage] of [
+      [null, 'am'],
+      ['unsupported', 'am'],
+      ['am', 'am'],
+      ['en', 'en'],
+    ]) {
       delete globalThis[stateKey];
       globalThis.window = {
         localStorage: {
@@ -229,7 +234,7 @@ test('missing and unsupported stored language values initialize as English', asy
         },
       };
       const isolatedRuntime = await import(`../src/language.js?stored-language=${Date.now()}-${String(storedLanguage)}`);
-      assert.equal(isolatedRuntime.getLanguage(), 'en');
+      assert.equal(isolatedRuntime.getLanguage(), expectedLanguage);
     }
   } finally {
     if (originalState === undefined) delete globalThis[stateKey];

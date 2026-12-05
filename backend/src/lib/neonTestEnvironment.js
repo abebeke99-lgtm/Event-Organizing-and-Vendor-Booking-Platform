@@ -120,7 +120,7 @@ export async function loadNeonTestEnvironment({
   }
   assertNeonTestDatabaseIsIsolated(testEnvironment, [
     dotenv.parse(productionFileContents),
-    process.env,
+    environment,
   ]);
 
   return testEnvironment;

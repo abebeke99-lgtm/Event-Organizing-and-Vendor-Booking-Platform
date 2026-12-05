@@ -1,28 +1,97 @@
+const navigationItem = (id, labelKey) => Object.freeze({ id, labelKey });
+
 export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
-  Object.freeze({ id: 'overview', labelKey: 'nav.dashboard.overview' }),
-  Object.freeze({ id: 'updates', labelKey: 'nav.customer.posts' }),
-  Object.freeze({ id: 'vendors', labelKey: 'nav.customer.browseVendors' }),
-  Object.freeze({ id: 'services', labelKey: 'nav.customer.searchServices' }),
-  Object.freeze({ id: 'categories', labelKey: 'nav.customer.serviceCategories' }),
-  Object.freeze({ id: 'events', labelKey: 'nav.customer.myEvents' }),
-  Object.freeze({ id: 'guests', labelKey: 'nav.customer.guestList' }),
-  Object.freeze({ id: 'bookings', labelKey: 'nav.dashboard.myBookings' }),
-  Object.freeze({ id: 'tickets', labelKey: 'nav.customer.myTickets' }),
-  Object.freeze({ id: 'history', labelKey: 'nav.customer.bookingHistory' }),
-  Object.freeze({ id: 'favorites', labelKey: 'nav.customer.wishlist' }),
-  Object.freeze({ id: 'quotations', labelKey: 'nav.customer.requestQuotations' }),
-  Object.freeze({ id: 'payments', labelKey: 'nav.customer.payments' }),
-  Object.freeze({ id: 'reviews', labelKey: 'nav.customer.reviews' }),
-  Object.freeze({ id: 'support', labelKey: 'nav.customer.support' }),
-  Object.freeze({ id: 'profile', labelKey: 'nav.customer.myProfile' }),
+  Object.freeze({
+    id: 'dashboard',
+    mainItemId: 'overview',
+    labelKey: 'nav.customer.groupDashboard',
+    items: Object.freeze([
+      navigationItem('overview', 'nav.dashboard.overview'),
+    ]),
+  }),
+  Object.freeze({
+    id: 'discover',
+    mainItemId: 'vendors',
+    labelKey: 'nav.customer.groupDiscover',
+    items: Object.freeze([
+      navigationItem('vendors', 'nav.customer.browseVendors'),
+      navigationItem('services', 'nav.customer.searchServices'),
+      navigationItem('categories', 'nav.customer.serviceCategories'),
+      navigationItem('updates', 'nav.customer.posts'),
+    ]),
+  }),
+  Object.freeze({
+    id: 'my-events',
+    mainItemId: 'events',
+    labelKey: 'nav.customer.groupEvents',
+    items: Object.freeze([
+      navigationItem('events', 'nav.customer.myEvents'),
+      navigationItem('guests', 'nav.customer.guestList'),
+      navigationItem('tickets', 'nav.customer.myTickets'),
+    ]),
+  }),
+  Object.freeze({
+    id: 'bookings',
+    mainItemId: 'bookings',
+    labelKey: 'nav.customer.groupBookings',
+    items: Object.freeze([
+      navigationItem('bookings', 'nav.dashboard.myBookings'),
+      navigationItem('history', 'nav.customer.bookingHistory'),
+      navigationItem('quotations', 'nav.customer.requestQuotations'),
+    ]),
+  }),
+  Object.freeze({
+    id: 'payments',
+    mainItemId: 'payments',
+    labelKey: 'nav.customer.groupPayments',
+    items: Object.freeze([
+      navigationItem('payments', 'nav.customer.payments'),
+      navigationItem('invoices', 'nav.customer.invoices'),
+      navigationItem('refunds', 'nav.customer.refunds'),
+    ]),
+  }),
+  Object.freeze({
+    id: 'engagement',
+    mainItemId: 'favorites',
+    labelKey: 'nav.customer.groupEngagement',
+    items: Object.freeze([
+      navigationItem('favorites', 'nav.customer.wishlist'),
+      navigationItem('reviews', 'nav.customer.reviews'),
+      navigationItem('messages', 'nav.customer.messages'),
+    ]),
+  }),
+  Object.freeze({
+    id: 'support',
+    mainItemId: 'support',
+    labelKey: 'nav.customer.groupSupport',
+    items: Object.freeze([
+      navigationItem('support', 'nav.customer.support'),
+      navigationItem('complaints', 'nav.customer.complaints'),
+    ]),
+  }),
+  Object.freeze({
+    id: 'account',
+    mainItemId: 'profile',
+    labelKey: 'nav.customer.settings',
+    items: Object.freeze([
+      navigationItem('profile', 'nav.customer.myProfile'),
+      navigationItem('account-settings', 'nav.customer.settings'),
+      navigationItem('logout', 'logout'),
+    ]),
+  }),
 ]);
 
+export function getCustomerDashboardMainMenuItem(view) {
+  return CUSTOMER_DASHBOARD_NAVIGATION.find(({ items }) => items.some(({ id }) => id === view))
+    ?.mainItemId || 'overview';
+}
+
 const CUSTOMER_DASHBOARD_VIEWS = new Set([
-  ...CUSTOMER_DASHBOARD_NAVIGATION.map(({ id }) => id),
+  ...CUSTOMER_DASHBOARD_NAVIGATION.flatMap(({ items }) => items
+    .map(({ id }) => id)
+    .filter((id) => id !== 'logout')),
   'browse-events',
-  'messages',
   'notifications',
-  'account-settings',
 ]);
 
 export function getCustomerDashboardView(search) {
@@ -33,4 +102,10 @@ export function getCustomerDashboardView(search) {
 export function customerDashboardViewPath(view) {
   if (!CUSTOMER_DASHBOARD_VIEWS.has(view)) return null;
   return `/customer/dashboard?view=${encodeURIComponent(view)}`;
+}
+
+export function getCustomerDashboardWorkspaceView(view) {
+  if (view === 'invoices' || view === 'refunds') return 'payments';
+  if (view === 'complaints') return 'support';
+  return view;
 }

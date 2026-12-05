@@ -43,6 +43,9 @@ before(async () => {
   const database = {
     async query(sql, values = []) {
       calls.push({ sql, values });
+      if (sql.includes('FROM content_categories')) {
+        return { rows: values[0] === 'Announcement' ? [{ id: 1 }] : [] };
+      }
       if (sql.startsWith('INSERT INTO audit_logs')) {
         auditActions.push(values[1]);
         auditActors.push(values[0]);

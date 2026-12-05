@@ -24,6 +24,14 @@ function neonUrls(database = 'eventhub') {
   };
 }
 
+function productionNeonEnvironment() {
+  const urls = neonUrls();
+  return {
+    DATABASE_URL: urls.DATABASE_URL.replace('ep-test-pooler', 'ep-production-pooler'),
+    DIRECT_URL: urls.DIRECT_URL.replace('ep-test', 'ep-production'),
+  };
+}
+
 function verifiedTlsUrl(connectionString) {
   const url = new URL(connectionString);
   url.searchParams.set('sslmode', 'verify-full');
@@ -150,13 +158,14 @@ test('Neon test config loads only explicit local values without changing product
   const filePath = join(directory, '.env.neon-test');
   try {
     await writeFile(filePath, `DATABASE_URL=${neonTestEnvironment.DATABASE_URL}\nDIRECT_URL=${neonTestEnvironment.DIRECT_URL}\n`);
-    const environment = { NODE_ENV: 'development', DB_SSL: 'false', DATABASE_URL: 'postgresql://ignored' };
+    const production = productionNeonEnvironment();
+    const environment = { NODE_ENV: 'development', DB_SSL: 'false', ...production };
     const loaded = await loadNeonTestEnvironment({ environment, filePath });
     assert.equal(loaded.NODE_ENV, 'test');
     assert.equal(loaded.DB_SSL, 'true');
     assert.equal(loaded.DATABASE_URL, neonTestEnvironment.DATABASE_URL);
     assert.equal(loaded.DIRECT_URL, neonTestEnvironment.DIRECT_URL);
-    assert.equal(environment.DATABASE_URL, 'postgresql://ignored');
+    assert.equal(environment.DATABASE_URL, production.DATABASE_URL);
     assert.equal(environment.DB_SSL, 'false');
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -240,12 +249,13 @@ test('Neon test loader accepts BOM, CRLF, comments, export, spaces, quotes, and 
   const directory = await mkdtemp(join(tmpdir(), 'eventhub-neon-formats-'));
   const filePath = join(directory, '.env.neon-test');
   const urls = neonUrls();
+  const production = productionNeonEnvironment();
   try {
     await writeFile(
       filePath,
       `\uFEFF# ignored comment\r\nexport DATABASE_URL = "${urls.DATABASE_URL}" # pooled\r\n DIRECT_URL = '${urls.DIRECT_URL}'\r\n`,
     );
-    const loaded = await loadNeonTestEnvironment({ environment: {}, filePath });
+    const loaded = await loadNeonTestEnvironment({ environment: production, filePath });
     assert.deepEqual(
       { DATABASE_URL: loaded.DATABASE_URL, DIRECT_URL: loaded.DIRECT_URL },
       urls,
