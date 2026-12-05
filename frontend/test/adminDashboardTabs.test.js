@@ -38,6 +38,7 @@ test('administrator navigation hides loyalty and payment subsection links', () =
 test('administrator navigation separates user and role management into permission-gated sections', () => {
   assert.match(appSource, /function AdminSectionNavigation\(\{ activeSlug, onNavigate, user, language \}\)/);
   assert.match(appSource, /<AdminSectionNavigation activeSlug=\{slug\} onNavigate=\{navigate\} user=\{user\} language=\{language\}\/>/);
+  assert.match(appSource, /section\.id === 'providers'/);
   assert.match(appSource, /filterAdminMenuItems\(section\.items, user\)/);
   assert.match(appSource, /\['users', 'nav\.admin\.groupUserManagement', Users\]/);
   assert.match(appSource, /\['roles', 'nav\.admin\.groupRoleManagement', ShieldCheck\]/);

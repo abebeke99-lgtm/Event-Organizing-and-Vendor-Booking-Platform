@@ -32,7 +32,16 @@ export function createPostgresProfilePhotoRouter({ database, administrator = fal
     if (!photo?.profile_photo && !photo?.profile_photo_object_key) return res.status(204).end();
     if (photo.profile_photo_object_key) {
       if (!storage) return res.status(503).json({ error: 'Private file storage is unavailable.' });
-      const object = await storage.getObject({ key: photo.profile_photo_object_key });
+      let object;
+      try {
+        object = await storage.getObject({ key: photo.profile_photo_object_key });
+      } catch (error) {
+        if (error?.name === 'NoSuchKey' || error?.Code === 'NoSuchKey' || error?.$metadata?.httpStatusCode === 404) {
+          return res.status(204).end();
+        }
+        throw error;
+      }
+      if (!object?.body) return res.status(204).end();
       res.set({
         'Content-Disposition': 'inline',
         'Content-Type': photo.profile_photo_mime || object.contentType || 'application/octet-stream',

@@ -6,6 +6,18 @@
   --as-soft: #f7f8fb;
   color: var(--as-ink);
 }
+
+.backup-jobs-table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+.backup-jobs-table th, .backup-jobs-table td { padding: 10px; border-bottom: 1px solid var(--as-line); text-align: left; }
+.backup-jobs-table th { color: var(--as-muted); font-size: 12px; }
+
+@media (max-width: 390px) {
+  .backup-jobs-table, .backup-jobs-table tbody, .backup-jobs-table tr, .backup-jobs-table td { display: block; width: 100%; }
+  .backup-jobs-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+  .backup-jobs-table tr { border: 1px solid var(--as-line); border-radius: 8px; margin-bottom: 10px; }
+  .backup-jobs-table td { border: 0; display: flex; justify-content: space-between; gap: 12px; }
+  .backup-jobs-table td::before { content: attr(data-label); font-weight: 700; color: var(--as-muted); }
+}
 .as-page-header, .as-section-heading, .as-card-heading, .as-role-heading, .as-upload-heading {
   display: flex;
   align-items: flex-start;

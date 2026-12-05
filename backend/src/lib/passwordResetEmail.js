@@ -98,7 +98,11 @@ export function getPasswordResetEmailConfig(environment = process.env) {
   return validateEmailVerificationConfiguration(environment).smtpConfiguration;
 }
 
-function buildSmtpTransportOptions(config, { pool = false, authenticate = true } = {}) {
+function buildSmtpTransportOptions(config, {
+  pool = false,
+  authenticate = true,
+  timeoutMs = SMTP_SOCKET_TIMEOUT_MS,
+} = {}) {
   return {
     host: config.host,
     port: config.port,
@@ -106,9 +110,9 @@ function buildSmtpTransportOptions(config, { pool = false, authenticate = true }
     requireTLS: !config.secure,
     ...(authenticate ? { auth: { user: config.user, pass: config.password } } : {}),
     tls: { rejectUnauthorized: true },
-    connectionTimeout: SMTP_CONNECTION_TIMEOUT_MS,
-    greetingTimeout: SMTP_GREETING_TIMEOUT_MS,
-    socketTimeout: SMTP_SOCKET_TIMEOUT_MS,
+    connectionTimeout: Math.min(SMTP_CONNECTION_TIMEOUT_MS, timeoutMs),
+    greetingTimeout: Math.min(SMTP_GREETING_TIMEOUT_MS, timeoutMs),
+    socketTimeout: timeoutMs,
     ...(pool ? { pool: true, maxConnections: 2, maxMessages: 50 } : {}),
   };
 }
@@ -116,17 +120,17 @@ function buildSmtpTransportOptions(config, { pool = false, authenticate = true }
 export function createSmtpTransport(
   environment = process.env,
   transportFactory = nodemailer.createTransport,
-  { pool = false } = {},
+  { pool = false, timeoutMs = SMTP_SOCKET_TIMEOUT_MS } = {},
 ) {
   const config = getPasswordResetEmailConfig(environment);
   if (!config) throw new Error('SMTP configuration is incomplete or invalid.');
-  return transportFactory(buildSmtpTransportOptions(config, { pool }));
+  return transportFactory(buildSmtpTransportOptions(config, { pool, timeoutMs }));
 }
 
 export async function verifySmtpConnection(
   environment = process.env,
   transportFactory = nodemailer.createTransport,
-  { authenticate = true } = {},
+  { authenticate = true, timeoutMs = 10_000 } = {},
 ) {
   const validation = validateEmailVerificationConfiguration(environment);
   const config = authenticate
@@ -137,7 +141,7 @@ export async function verifySmtpConnection(
       ? 'SMTP connection or authentication configuration is incomplete or invalid.'
       : 'SMTP host, port, or TLS configuration is incomplete or invalid.');
   }
-  const transporter = transportFactory(buildSmtpTransportOptions(config, { authenticate }));
+  const transporter = transportFactory(buildSmtpTransportOptions(config, { authenticate, timeoutMs }));
   try {
     await transporter.verify();
   } finally {
@@ -437,12 +441,14 @@ function isRetryableSmtpError(error) {
     && retryableCommands.some((candidate) => command.startsWith(candidate));
 }
 
-function getTransportForSend(environment, transportFactory) {
-  if (transportFactory === nodemailer.createTransport) {
+function getTransportForSend(environment, transportFactory, timeoutMs) {
+  if (transportFactory === nodemailer.createTransport && timeoutMs === undefined) {
     return { transporter: sharedSmtpTransportPool.get(environment), closeAfterSend: false };
   }
   return {
-    transporter: createSmtpTransport(environment, transportFactory),
+    transporter: createSmtpTransport(environment, transportFactory, {
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    }),
     closeAfterSend: true,
   };
 }
@@ -458,19 +464,28 @@ function addProviderIdempotencyHeader(message, configuration) {
   };
 }
 
-export async function sendSmtpMessage(message, recipient, environment, transportFactory) {
+export async function sendSmtpMessage(
+  message,
+  recipient,
+  environment,
+  transportFactory,
+  { timeoutMs, maxAttempts = SMTP_MAX_SEND_ATTEMPTS } = {},
+) {
   const configuration = getPasswordResetEmailConfig(environment);
   if (!configuration) throw new Error('SMTP configuration is incomplete or invalid.');
   const idempotentMessage = addProviderIdempotencyHeader(message, configuration);
-  const { transporter, closeAfterSend } = getTransportForSend(environment, transportFactory);
+  const { transporter, closeAfterSend } = getTransportForSend(environment, transportFactory, timeoutMs);
   try {
     let result;
-    for (let attempt = 1; attempt <= SMTP_MAX_SEND_ATTEMPTS; attempt += 1) {
+    const attempts = Number.isInteger(maxAttempts)
+      ? Math.min(2, Math.max(1, maxAttempts))
+      : SMTP_MAX_SEND_ATTEMPTS;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
         result = await transporter.sendMail(idempotentMessage);
         break;
       } catch (error) {
-        if (attempt === SMTP_MAX_SEND_ATTEMPTS || !isRetryableSmtpError(error)) throw error;
+        if (attempt === attempts || !isRetryableSmtpError(error)) throw error;
         const delayMs = Math.min(
           SMTP_RETRY_BASE_DELAY_MS * (2 ** (attempt - 1)),
           SMTP_RETRY_MAX_DELAY_MS,

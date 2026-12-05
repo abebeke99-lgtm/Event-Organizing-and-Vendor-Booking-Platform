@@ -30,7 +30,7 @@ test('system settings accept typed, supported settings and preserve false values
     support_email: 'events@example.com',
     maintenance_mode: false,
     public_registration_enabled: false,
-    default_registration_role: 'provider',
+    default_registration_role: 'customer',
   });
 
   assert.equal(parsed.success, true);
@@ -38,7 +38,7 @@ test('system settings accept typed, supported settings and preserve false values
     support_email: 'events@example.com',
     maintenance_mode: false,
     public_registration_enabled: false,
-    default_registration_role: 'provider',
+    default_registration_role: 'customer',
   });
   assert.equal(serializeSystemSettingValue(false), 'false');
 });
@@ -47,6 +47,7 @@ test('system settings reject unsupported fields, privileged public roles, and in
   for (const settings of [
     { secret_key: 'do-not-store-here' },
     { default_registration_role: 'admin' },
+    { default_registration_role: 'provider' },
     { platform_status: 'paused' },
     { support_email: 'not-an-email' },
     { maintenance_message: '' },
@@ -56,7 +57,7 @@ test('system settings reject unsupported fields, privileged public roles, and in
   }
 });
 
-test('social link settings require a bounded array of HTTP(S) links', () => {
+test('social link settings require a bounded array of HTTPS links', () => {
   assert.equal(systemSettingsPatchSchema.safeParse({
     social_links: JSON.stringify([{ label: 'Site', url: 'https://example.com' }]),
   }).success, true);
@@ -64,6 +65,23 @@ test('social link settings require a bounded array of HTTP(S) links', () => {
     social_links: JSON.stringify([{ label: 'Unsafe', url: 'javascript:alert(1)' }]),
   }).success, false);
   assert.equal(systemSettingsPatchSchema.safeParse({ social_links: '{}' }).success, false);
+});
+
+test('Ethiopian phone settings normalize to E.164', () => {
+  assert.equal(systemSettingsPatchSchema.parse({ support_phone: '0912345678' }).support_phone, '+251912345678');
+  assert.equal(systemSettingsPatchSchema.parse({ support_phone: '0712345678' }).support_phone, '+251712345678');
+  assert.equal(systemSettingsPatchSchema.parse({ support_phone: '251912345678' }).support_phone, '+251912345678');
+});
+
+test('currencies in use must include the platform currency', () => {
+  assert.equal(systemSettingsPatchSchema.safeParse({
+    platform_currency: 'ETB',
+    currencies_in_use: '["ETB","USD"]',
+  }).success, true);
+  assert.equal(systemSettingsPatchSchema.safeParse({
+    platform_currency: 'ETB',
+    currencies_in_use: '["USD"]',
+  }).success, false);
 });
 
 test('office location settings require a numeric coordinate pair within geographic bounds', () => {
@@ -137,6 +155,24 @@ test('office directions URL accepts HTTPS only and enforces a length limit', () 
   assert.equal(systemSettingsPatchSchema.safeParse({
     office_directions_url: 'https://maps.example.test/office',
   }).success, true);
+});
+
+test('dashboard promo settings are configurable and restrict unsafe URLs', () => {
+  const parsed = systemSettingsPatchSchema.safeParse({
+    dashboard_promo_image_url: 'https://cdn.example.test/banner.jpg',
+    dashboard_promo_title: 'Platform update',
+    dashboard_promo_description: 'Configured platform information.',
+    dashboard_promo_button_label: 'Learn more',
+    dashboard_promo_button_url: '/admin/homepage-content',
+  });
+  assert.equal(parsed.success, true);
+  assert.equal(DEFAULT_SYSTEM_SETTINGS.dashboard_promo_image_url, '');
+  assert.equal(DEFAULT_SYSTEM_SETTINGS.dashboard_promo_button_url, '');
+  for (const url of ['javascript:alert(1)', '//outside.example.test', 'http://example.test']) {
+    assert.equal(systemSettingsPatchSchema.safeParse({
+      dashboard_promo_button_url: url,
+    }).success, false);
+  }
 });
 
 test('stored settings merge with safe defaults and parse boolean values strictly', () => {

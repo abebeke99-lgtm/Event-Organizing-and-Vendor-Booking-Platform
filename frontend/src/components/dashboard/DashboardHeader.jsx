@@ -237,7 +237,7 @@ function DashboardHeader({ user, onNavigate, onLogout, onToggleSidebar, roleTitl
         </form>
       )}
       <div className="dashboard-header-actions">
-        <LanguageSelector user={user} showIcon={false} />
+        {role !== 'admin' && <LanguageSelector user={user} showIcon={false} />}
         <ThemeToggle />
         {notificationEndpoint && <div className="public-notification-anchor">
           <button type="button" className="public-header-icon-button public-notification-toggle" aria-label={`${translate('notifications', language)}${unreadCount ? `, ${unreadCount} ${translate('unread', language)}` : ''}`} title={translate('notifications', language)} aria-expanded={notificationsOpen} aria-controls="header-notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}>

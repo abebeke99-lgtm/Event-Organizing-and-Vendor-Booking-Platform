@@ -53,6 +53,25 @@ test('provider discovery returns all provider identifiers and safe status fields
   });
 });
 
+test('provider discovery returns unconfigured providers when optional integration status fails', async () => {
+  await withOAuthServer(async (origin) => {
+    const response = await fetch(`${origin}/api/platform/oauth/providers`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      providers: [
+        { id: 'google', configured: false, status: 'not_configured' },
+        { id: 'microsoft', configured: false, status: 'not_configured' },
+      ],
+    });
+  }, {
+    oauthService: {
+      getProviderStatuses() {
+        throw new Error('Optional provider configuration is unavailable.');
+      },
+    },
+  });
+});
+
 test('only Google and Microsoft start routes use provider-specific authorization URLs', async () => {
   await withOAuthServer(async (origin) => {
     for (const provider of ['google', 'microsoft']) {

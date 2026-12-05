@@ -127,7 +127,8 @@
 .admin-settings-info-banner > svg { flex: none; }
 .admin-settings-info-banner span { font-size: 10px; line-height: 1.5; }
 
-.admin-settings-photo-row { align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid #e9edf4; }
+.admin-settings-photo-row { position: relative; align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid #e9edf4; }
+.admin-settings-photo-row:focus-visible { outline: 2px solid #2165a6; outline-offset: 3px; border-radius: 8px; }
 .admin-settings-avatar {
   position: relative;
   display: grid;
@@ -147,8 +148,8 @@
   right: -1px;
   bottom: 1px;
   display: grid;
-  width: 26px;
-  height: 26px;
+  width: 44px;
+  height: 44px;
   place-items: center;
   border: 2px solid #fff;
   border-radius: 50%;
@@ -156,6 +157,34 @@
   color: #fff;
   cursor: pointer;
 }
+.admin-settings-avatar > button:focus-visible { outline: 3px solid #172e52; outline-offset: 2px; }
+.admin-settings-photo-menu {
+  position: absolute;
+  z-index: 3;
+  top: 62px;
+  left: 64px;
+  display: grid;
+  min-width: 190px;
+  padding: 5px;
+  border: 1px solid #d9e1ed;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(23 39 69 / 18%);
+}
+.admin-settings-photo-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #293a55;
+  text-align: left;
+  cursor: pointer;
+}
+.admin-settings-photo-menu button:hover { background: #f0f3f8; }
 .admin-settings-photo-controls { display: grid; gap: 7px; min-width: 0; }
 .admin-settings-photo-actions { flex-wrap: wrap; gap: 7px; }
 .admin-settings-photo-controls > small { color: #718099; font-size: 9px; }
@@ -217,13 +246,69 @@
 .admin-settings-card-actions { justify-content: flex-start; }
 .admin-settings-card-actions button:disabled,
 .admin-settings-photo-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.admin-settings-photo-actions button { min-height: 44px; }
 .admin-settings-primary-button,
 .admin-settings-card-actions .admin-settings-primary-button { border-color: #603bd1; background: #603bd1; color: #fff; }
 .admin-settings-blue-button,
 .admin-settings-card-actions .admin-settings-blue-button { border-color: #2471ed; background: #2471ed; color: #fff; }
 .admin-settings-purple-button,
 .admin-settings-card-actions .admin-settings-purple-button { border-color: #653fd0; background: #653fd0; color: #fff; }
-.admin-settings-remove-button { border-color: #f3cbd0; background: #fff6f6; color: #b63f49; }
+.admin-settings-remove-button { border-color: #f3cbd0; background: #fff6f6; color: #8d2932; }
+.admin-settings-photo-error { color: #8d2932 !important; }
+.admin-settings-unsaved-photo { color: #34445f !important; font-weight: 700; }
+
+.admin-settings-camera-backdrop {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(10 18 32 / 72%);
+}
+.admin-settings-camera-dialog {
+  display: grid;
+  width: min(580px, 100%);
+  max-height: min(92dvh, 820px);
+  gap: 14px;
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid #d9e1ed;
+  border-radius: 14px;
+  background: #fff;
+  color: #293a55;
+  box-shadow: 0 18px 60px rgb(0 0 0 / 28%);
+}
+.admin-settings-camera-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.admin-settings-camera-heading h2 { margin: 0; color: #1b2c4e; font-size: 18px; }
+.admin-settings-camera-heading p { margin: 5px 0 0; color: #465873; font-size: 13px; line-height: 1.5; }
+.admin-settings-camera-close {
+  display: grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid #d9e1ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #293a55;
+  cursor: pointer;
+}
+.admin-settings-camera-preview {
+  display: block;
+  width: 100%;
+  max-height: 62dvh;
+  aspect-ratio: 4 / 3;
+  border-radius: 9px;
+  background: #111827;
+  object-fit: contain;
+}
+.admin-settings-camera-live { transform: scaleX(-1); }
+.admin-settings-camera-message { min-height: 24px; margin: 0; color: #34445f; font-size: 13px; line-height: 1.5; }
+.admin-settings-camera-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.admin-settings-camera-actions button { min-height: 44px; }
+.admin-settings-camera-dialog button:focus-visible,
+.admin-settings-photo-menu button:focus-visible { outline: 3px solid #2165a6; outline-offset: 2px; }
 
 .admin-settings-security-column { display: grid; min-width: 0; gap: 10px; scroll-margin-top: 20px; }
 .admin-settings-security-column .admin-settings-form { gap: 10px; }
@@ -354,3 +439,30 @@ html[data-theme="dark"] .admin-settings-info-banner,
 html[data-theme="dark"] .admin-settings-security-notice { border-color: #30466b; background: #1c304c; color: #b9d1ff; }
 html[data-theme="dark"] .admin-settings-secondary-button { border-color: var(--line); background: #1d304a; color: #c4d0e0; }
 html[data-theme="dark"] .admin-settings-preferences { border-color: var(--line); color: #bdc9da; }
+html[data-theme="dark"] .admin-settings-photo-menu,
+html[data-theme="dark"] .admin-settings-camera-dialog { border-color: #3a4d68; background: #17263b; color: #e2eaf5; }
+html[data-theme="dark"] .admin-settings-photo-menu button,
+html[data-theme="dark"] .admin-settings-camera-heading h2,
+html[data-theme="dark"] .admin-settings-camera-heading p,
+html[data-theme="dark"] .admin-settings-camera-message { color: #e2eaf5; }
+html[data-theme="dark"] .admin-settings-photo-menu button:hover { background: #263b58; }
+html[data-theme="dark"] .admin-settings-camera-close { border-color: #52647e; background: #1d304a; color: #e2eaf5; }
+html[data-theme="dark"] .admin-settings-unsaved-photo { color: #e2eaf5 !important; }
+html[data-theme="dark"] .admin-settings-photo-error { color: #ffb4b4 !important; }
+
+@media (max-width: 600px) {
+  .admin-settings-camera-backdrop { padding: 0; }
+  .admin-settings-camera-dialog {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    align-content: center;
+    gap: 12px;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 0;
+  }
+  .admin-settings-camera-preview { max-height: 58dvh; }
+  .admin-settings-camera-actions { justify-content: stretch; }
+  .admin-settings-camera-actions button { flex: 1 1 44%; }
+}

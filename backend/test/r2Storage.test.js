@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { test } from 'node:test';
@@ -32,6 +33,25 @@ test('R2 object keys constrain owner, area, and extension', () => {
   );
   assert.throws(() => createR2ObjectKey('../private', 12, 'image/png'), /valid storage area/);
   assert.throws(() => createR2ObjectKey('vendor-media', 12, 'text/html'), /valid storage area/);
+});
+
+test('R2 connection check only sends a bucket metadata request', async () => {
+  const commands = [];
+  const storage = createR2Storage({
+    environment,
+    client: {
+      async send(command) {
+        commands.push(command);
+        return {};
+      },
+    },
+  });
+
+  await storage.checkBucket();
+  assert.equal(commands.length, 1);
+  assert.ok(commands[0] instanceof HeadBucketCommand);
+  assert.equal(commands[0].input.Bucket, environment.R2_BUCKET_NAME);
+  storage.close();
 });
 
 test('R2 storage uploads, reads, signs, and deletes without contacting a live account', async () => {

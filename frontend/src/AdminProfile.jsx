@@ -3,6 +3,9 @@ import { Camera, Eye, EyeOff, KeyRound, UserRound } from 'lucide-react';
 import apiClient from './api/axios.js';
 import { translateText } from './language.js';
 import './adminProfile.css';
+import PasswordPolicyChecklist from './components/PasswordPolicyChecklist.jsx';
+import { usePasswordPolicy } from './usePasswordPolicy.js';
+import { getPasswordPolicyChecks } from './passwordPolicy.js';
 
 const passwordInitial = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
@@ -11,6 +14,7 @@ function errorText(error) {
 }
 
 export default function AdminProfile({ user, onUserChange }) {
+  const passwordPolicy = usePasswordPolicy();
   const [profile, setProfile] = useState(null);
   const [edit, setEdit] = useState({ full_name: '', phone: '' });
   const [emailDraft, setEmailDraft] = useState('');
@@ -243,6 +247,16 @@ export default function AdminProfile({ user, onUserChange }) {
     event.preventDefault();
     setError('');
     setNotice('');
+    if (!passwordPolicy.rules) {
+      setError(passwordPolicy.error || 'Password requirements could not be loaded.');
+      return;
+    }
+    const failedPolicyCheck = getPasswordPolicyChecks(password.newPassword, passwordPolicy.rules)
+      .find((check) => !check.passed);
+    if (failedPolicyCheck) {
+      setError(`New password requirement not met: ${failedPolicyCheck.label}.`);
+      return;
+    }
     if (password.newPassword !== password.confirmPassword) {
       setError('The new password and confirmation do not match.');
       return;
@@ -378,19 +392,19 @@ export default function AdminProfile({ user, onUserChange }) {
                   <label className="field">
                     <span>New password</span>
                     <span className="admin-profile-password-input">
-                      <input required type={visiblePasswords.new ? 'text' : 'password'} autoComplete="new-password" minLength={12} maxLength={16} value={password.newPassword} onChange={(event) => setPassword((current) => ({ ...current, newPassword: event.target.value }))}/>
+                      <input required type={visiblePasswords.new ? 'text' : 'password'} autoComplete="new-password" minLength={passwordPolicy.rules?.minLength || 8} maxLength={passwordPolicy.rules?.maxLength || 72} value={password.newPassword} onChange={(event) => setPassword((current) => ({ ...current, newPassword: event.target.value }))}/>
                       {passwordVisibilityControl('new')}
                     </span>
                   </label>
                   <label className="field">
                     <span>Confirm new password</span>
                     <span className="admin-profile-password-input">
-                      <input required type={visiblePasswords.confirm ? 'text' : 'password'} autoComplete="new-password" minLength={12} maxLength={16} value={password.confirmPassword} onChange={(event) => setPassword((current) => ({ ...current, confirmPassword: event.target.value }))}/>
+                      <input required type={visiblePasswords.confirm ? 'text' : 'password'} autoComplete="new-password" minLength={passwordPolicy.rules?.minLength || 8} maxLength={passwordPolicy.rules?.maxLength || 72} value={password.confirmPassword} onChange={(event) => setPassword((current) => ({ ...current, confirmPassword: event.target.value }))}/>
                       {passwordVisibilityControl('confirm')}
                     </span>
                   </label>
                 </div>
-                <p className="admin-profile-hint">{translateText('Use 12 to 16 characters. Any characters are allowed.')}</p>
+                <PasswordPolicyChecklist password={password.newPassword} rules={passwordPolicy.rules} loading={passwordPolicy.loading} error={passwordPolicy.error} />
                 <button className="button" type="submit" disabled={changingPassword}>{changingPassword ? 'Updating…' : 'Update password'}</button>
               </form>
             </section>

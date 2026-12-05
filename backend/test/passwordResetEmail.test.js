@@ -14,6 +14,7 @@ import {
   isStrongOtpEmailSecret,
   resolveOtpEmailSecret,
   sendPasswordResetOtpEmail,
+  sendSmtpMessage,
   validateEmailVerificationConfiguration,
   verifySmtpConnection,
 } from '../src/lib/passwordResetEmail.js';
@@ -71,6 +72,36 @@ test('password reset email supports Amharic and password-change notifications', 
   assert.match(reset.text, /ይህን ጥያቄ ካላቀረቡ/);
   assert.match(changed.subject, /password was changed/i);
   assert.match(changed.html, /&lt;Ada&gt;/);
+});
+
+test('test-email send can disable SMTP retries to avoid duplicate messages', async () => {
+  let sendAttempts = 0;
+  let transportClosed = false;
+  const transportFactory = () => ({
+    async sendMail() {
+      sendAttempts += 1;
+      const error = new Error('SMTP connection timed out.');
+      error.code = 'ETIMEDOUT';
+      error.command = 'CONN';
+      throw error;
+    },
+    close() {
+      transportClosed = true;
+    },
+  });
+
+  await assert.rejects(
+    sendSmtpMessage(
+      { to: 'admin@example.test', subject: 'Test' },
+      'admin@example.test',
+      verificationEnvironment,
+      transportFactory,
+      { timeoutMs: 1_000, maxAttempts: 1 },
+    ),
+    (error) => error.code === 'ETIMEDOUT',
+  );
+  assert.equal(sendAttempts, 1);
+  assert.equal(transportClosed, true);
 });
 
 test('account verification email includes a safely linked one-use verification token', () => {

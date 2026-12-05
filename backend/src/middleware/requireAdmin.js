@@ -17,7 +17,7 @@ async function findAdministrator(req) {
   const isPostgres = req.app?.locals?.databaseDialect === 'postgres';
   if (req.cookies?.admin_session) {
     const marker = isPostgres ? `$${values.length + 1}` : '?';
-    clauses.push(`EXISTS (SELECT 1 FROM admin_sessions s WHERE s.user_id = u.id AND s.token_hash = ${marker} AND s.expires_at > NOW())`);
+    clauses.push(`EXISTS (SELECT 1 FROM admin_sessions s WHERE s.user_id = u.id AND s.token_hash = ${marker} AND s.expires_at > NOW() AND s.revoked_at IS NULL)`);
     values.push(hashToken(req.cookies.admin_session));
   }
   if (req.cookies?.platform_session) {
@@ -60,6 +60,15 @@ if (isPostgres) {
       values,
     );
     const rows = Array.isArray(result) ? (result[0] || []) : (result?.rows || []);
+    if (!rows[0] && req.cookies?.admin_session) {
+      const revoked = await database.query(
+        `SELECT revocation_reason
+         FROM admin_sessions
+         WHERE token_hash = $1 AND revoked_at IS NOT NULL`,
+        [hashToken(req.cookies.admin_session)],
+      );
+      req.adminSessionRevokedByAdministrator = revoked.rows?.[0]?.revocation_reason === 'administrator_revoke';
+    }
     return rows[0] || null;
   }
   const [rows] = await database.execute(
@@ -78,6 +87,10 @@ if (isPostgres) {
     values,
   );
   return rows[0] || null;
+}
+
+export async function isAuthenticatedAdministrator(req) {
+  return Boolean(await findAdministrator(req));
 }
 
 async function hasActivePlatformSession(req) {
@@ -133,6 +146,9 @@ export async function requireAdmin(req, res, next) {
     const administrator = await findAdministrator(req);
     if (!administrator) {
       if (req.cookies?.admin_session) clearAdminCookie(res);
+      if (req.adminSessionRevokedByAdministrator) {
+        return res.status(401).json({ error: 'Your administrator session was ended by another administrator.' });
+      }
       if (req.cookies?.platform_session) {
         const database = req.app?.locals?.database || pool;
         if (req.app?.locals?.databaseDialect === 'postgres') {

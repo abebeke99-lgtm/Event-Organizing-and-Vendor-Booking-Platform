@@ -2,6 +2,7 @@ import express from 'express';
 import { Router } from 'express';
 import { z } from 'zod';
 import { normalizeDatabaseAdapter } from '../db.js';
+import { notifyAdminEvent } from '../lib/adminNotificationService.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { requirePlatformRole, requirePlatformUser } from '../middleware/requirePlatformUser.js';
@@ -2149,27 +2150,10 @@ function createPostgresCustomerRouter({ database }) {
           details: { bookingId: parsed.data.bookingId || null },
         });
 
-        const settings = await loadSystemSettings(tx, ['notify_admin_complaints']);
-        if (settings.notify_admin_complaints) {
-          const administrators = await tx.query(
-            `SELECT DISTINCT u.id FROM users u
-             JOIN user_roles ur ON ur.user_id = u.id
-             JOIN roles r ON r.id = ur.role_id
-             WHERE u.status = 'active' AND r.is_admin = TRUE AND r.is_active = TRUE`,
-          );
-          for (const administrator of administrators.rows) {
-            await notify(tx, {
-              userId: administrator.id,
-              title: 'New customer complaint',
-              message: `Complaint CMP-${String(id).padStart(6, '0')} requires review.`,
-              type: 'complaint',
-              relatedType: 'complaint',
-              relatedId: id,
-              actorId: req.platformUser.id,
-              idempotencyKey: `complaint:${id}:${administrator.id}`,
-            });
-          }
-        }
+        await notifyAdminEvent(tx, 'complaint.created', {
+          entityId: id,
+          actorId: req.platformUser.id,
+        });
         return id;
       });
       return res.status(201).json({
@@ -2210,27 +2194,10 @@ function createPostgresCustomerRouter({ database }) {
           [id.data, req.platformUser.id, record.status, JSON.stringify({ message: parsed.data.message })],
         );
         const replyId = Number(inserted.rows[0].id);
-        const settings = await loadSystemSettings(tx, ['notify_admin_complaints']);
-        if (settings.notify_admin_complaints) {
-          const administrators = await tx.query(
-            `SELECT DISTINCT u.id FROM users u
-             JOIN user_roles ur ON ur.user_id = u.id
-             JOIN roles r ON r.id = ur.role_id
-             WHERE u.status = 'active' AND r.is_admin = TRUE AND r.is_active = TRUE`,
-          );
-          for (const administrator of administrators.rows) {
-            await notify(tx, {
-              userId: administrator.id,
-              title: 'Customer support ticket updated',
-              message: `Support ticket CMP-${String(id.data).padStart(6, '0')} has a new customer reply.`,
-              type: 'complaint',
-              relatedType: 'complaint',
-              relatedId: id.data,
-              actorId: req.platformUser.id,
-              idempotencyKey: `complaint:${id.data}:reply:${replyId}:${administrator.id}`,
-            });
-          }
-        }
+        await notifyAdminEvent(tx, 'complaint.reply_added', {
+          entityId: replyId,
+          actorId: req.platformUser.id,
+        });
         await audit(tx, req, {
           actorId: req.platformUser.id,
           action: 'complaint.customer_reply',

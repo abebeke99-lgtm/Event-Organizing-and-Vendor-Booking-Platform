@@ -7,8 +7,13 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { hashToken } from '../lib/security.js';
-import { isStrongPassword } from '../lib/authFlow.js';
+import { notifyAdminEvent } from '../lib/adminNotificationService.js';
 import { phoneSchema } from '../lib/accountValidation.js';
+import {
+  loadSystemSettings,
+  SYSTEM_PASSWORD_POLICY_KEYS,
+  validateSystemPassword,
+} from '../lib/systemSettings.js';
 import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
 import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
 import {
@@ -1120,7 +1125,10 @@ export function createPostgresVendorRouter({ database, storage = null }) {
         actorId: req.platformUser.id, action: 'vendor.review_reported', entityType: 'review',
         entityId: id.data, details: { reason: parsed.data.reason },
       });
-      await notifyAdministrators(tx, req.platformUser.id, id.data);
+      await notifyAdminEvent(tx, 'review.reported', {
+        entityId: id.data,
+        actorId: req.platformUser.id,
+      });
     });
     return res.status(202).json({ data: { id: id.data, status: 'reported' } });
   });
@@ -1242,15 +1250,18 @@ export function createPostgresVendorRouter({ database, storage = null }) {
     } });
   });
 
-  router.post('/account/password', async (req, res) => {
+  router.post('/account/password', asyncHandler(async (req, res) => {
     const parsed = z.object({
       currentPassword: z.string().min(1).max(256),
-      newPassword: z.string().min(8).max(128).refine(isStrongPassword),
+      newPassword: z.string().min(1).max(128),
     }).strict().safeParse(req.body || {});
-    if (!parsed.success) return res.status(400).json({ error: 'Use at least 8 characters with uppercase and lowercase letters, a number, and a special character.' });
+    if (!parsed.success) return res.status(400).json({ error: 'Provide your current password and a valid new password.' });
     if (parsed.data.currentPassword === parsed.data.newPassword) {
       return res.status(400).json({ error: 'Choose a new password different from your current password.' });
     }
+    const passwordSettings = await loadSystemSettings(database, SYSTEM_PASSWORD_POLICY_KEYS);
+    const passwordPolicyError = validateSystemPassword(parsed.data.newPassword, passwordSettings);
+    if (passwordPolicyError) return res.status(400).json({ error: passwordPolicyError, field: 'newPassword' });
     const tokenHash = hashToken(req.cookies.platform_session);
     await database.inTransaction(async (tx) => {
       const account = await tx.query('SELECT password_hash FROM users WHERE id = $1 FOR UPDATE', [req.platformUser.id]);
@@ -1266,7 +1277,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       });
     });
     return res.json({ message: 'Password changed. Other account sessions have been signed out.' });
-  });
+  }));
 
   router.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
@@ -1293,29 +1304,3 @@ function isValidDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-async function notifyAdministrators(database, actorId, reviewId) {
-  const admins = await database.query(
-    `SELECT DISTINCT u.id FROM users u
-     JOIN user_roles ur ON ur.user_id = u.id
-     JOIN roles r ON r.id = ur.role_id
-     WHERE u.status = 'active' AND r.is_admin = TRUE AND r.is_active = TRUE`,
-  );
-  for (const admin of admins.rows) {
-    const inserted = await database.query(
-      `INSERT INTO notifications
-         (user_id, title, message, notification_type, related_entity_type, related_entity_id,
-          idempotency_key, delivery_channel, delivery_status)
-       VALUES ($1, 'Vendor reported a review', $2, 'review', 'review', $3, $4, 'in_app', 'delivered')
-       ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
-      [admin.id, `Review #${reviewId} was reported for administrator review.`, String(reviewId),
-        `vendor-review-report:${reviewId}:${actorId}`],
-    );
-    if (inserted.rows[0]) {
-      await database.query(
-        `INSERT INTO notification_history (notification_id, actor_id, action, details)
-         VALUES ($1, $2, 'created', $3::jsonb)`,
-        [inserted.rows[0].id, actorId, JSON.stringify({ source: 'vendor_review_report', channel: 'in_app' })],
-      );
-    }
-  }
-}

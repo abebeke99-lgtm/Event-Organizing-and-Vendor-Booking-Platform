@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  FileImage,
   Globe2,
   Hash,
   LockKeyhole,
@@ -15,6 +16,7 @@ import {
   Save,
   Settings,
   ShieldCheck,
+  SwitchCamera,
   Upload,
   UserRound,
   X,
@@ -22,6 +24,18 @@ import {
 import apiClient from './api/axios.js';
 import { setLanguage } from './language.js';
 import { getTheme, setTheme, useTheme } from './theme.js';
+import PasswordPolicyChecklist from './components/PasswordPolicyChecklist.jsx';
+import { usePasswordPolicy } from './usePasswordPolicy.js';
+import { getPasswordPolicyChecks } from './passwordPolicy.js';
+import {
+  cameraFailureMessage,
+  captureProfileCameraFrame,
+  formatProfilePhotoSize,
+  isCameraSecureContext,
+  requestProfileCamera,
+  stopProfileCamera,
+  validateProfilePhotoFile,
+} from './profilePhotoCamera.js';
 import './adminAccountSettings.css';
 
 const emptyPasswordForm = { current: '', next: '', confirm: '' };
@@ -76,15 +90,33 @@ function SectionCard({ icon: Icon, title, description, className = '', id, secti
 
 export default function AdminAccountSettings({ user, onUserChange }) {
   const photoInput = useRef(null);
+  const cameraFallbackInput = useRef(null);
+  const cameraVideo = useRef(null);
+  const cameraStream = useRef(null);
+  const cameraDialog = useRef(null);
+  const photoMenuButton = useRef(null);
+  const photoMenu = useRef(null);
   const profileSection = useRef(null);
+  const profilePhotoSection = useRef(null);
   const securitySection = useRef(null);
   const currentTheme = useTheme();
+  const passwordPolicy = usePasswordPolicy();
   const [profile, setProfile] = useState(null);
   const [form, setForm] = useState({ fullName: '', phone: '' });
   const [savedForm, setSavedForm] = useState({ fullName: '', phone: '' });
   const [photo, setPhoto] = useState(null);
+  const [photoName, setPhotoName] = useState('');
   const [photoPreview, setPhotoPreview] = useState('');
   const [savedPhoto, setSavedPhoto] = useState('');
+  const [photoError, setPhotoError] = useState('');
+  const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState('user');
+  const [cameraDeviceCount, setCameraDeviceCount] = useState(1);
+  const [cameraMessage, setCameraMessage] = useState('');
+  const [cameraError, setCameraError] = useState('');
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraReview, setCameraReview] = useState(null);
   const [activeSection, setActiveSection] = useState(() => (
     typeof window !== 'undefined' && window.location.hash === '#security' ? 'security' : 'profile'
   ));
@@ -156,40 +188,189 @@ export default function AdminAccountSettings({ user, onUserChange }) {
     if (photoPreview) URL.revokeObjectURL(photoPreview);
   }, [photoPreview]);
 
+  useEffect(() => () => {
+    if (cameraReview?.url) URL.revokeObjectURL(cameraReview.url);
+  }, [cameraReview]);
+
+  useEffect(() => {
+    if (!cameraOpen || cameraReview) return undefined;
+    let active = true;
+    const secureContext = isCameraSecureContext();
+    if (!secureContext) {
+      setCameraReady(false);
+      setCameraError(cameraFailureMessage(null, { secureContext: false }));
+      setCameraMessage('');
+      return undefined;
+    }
+
+    setCameraError('');
+    setCameraReady(false);
+    setCameraMessage('Your browser may ask for camera access. Choose Allow to continue. No audio is requested.');
+    requestProfileCamera(navigator.mediaDevices, cameraFacing)
+      .then(async (stream) => {
+        if (!active) {
+          stopProfileCamera(stream);
+          return;
+        }
+        cameraStream.current = stream;
+        const video = cameraVideo.current;
+        if (!video) throw new Error('The camera preview could not be opened.');
+        video.srcObject = stream;
+        await video.play();
+        if (!active) return;
+        setCameraReady(true);
+        setCameraMessage('Camera ready. The preview is mirrored; the saved photo will not be.');
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices?.();
+          if (active && Array.isArray(devices)) {
+            setCameraDeviceCount(devices.filter((device) => device.kind === 'videoinput').length);
+          }
+        } catch {
+          if (active) {
+            setCameraDeviceCount(1);
+            setCameraMessage('Camera ready. Camera switching is unavailable in this browser.');
+          }
+        }
+      })
+      .catch((issue) => {
+        if (!active) return;
+        stopCamera();
+        setCameraReady(false);
+        setCameraError(cameraFailureMessage(issue, { secureContext }));
+        setCameraMessage('');
+      });
+
+    return () => {
+      active = false;
+      stopCamera();
+    };
+  }, [cameraOpen, cameraFacing, cameraReview]);
+
+  useEffect(() => {
+    if (!cameraOpen) return undefined;
+    const previousFocus = document.activeElement;
+    const dialog = cameraDialog.current;
+    const focusableSelector = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    dialog?.querySelector(focusableSelector)?.focus();
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeCamera();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialog) return;
+      const focusable = [...dialog.querySelectorAll(focusableSelector)];
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'hidden') closeCamera();
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      const focusTarget = previousFocus?.isConnected ? previousFocus : photoMenuButton.current;
+      if (focusTarget?.isConnected) focusTarget.focus();
+    };
+  }, [cameraOpen]);
+
+  useEffect(() => {
+    if (!photoMenuOpen) return undefined;
+    const items = [...(photoMenu.current?.querySelectorAll('[role="menuitem"]') || [])];
+    items[0]?.focus();
+
+    function handleMenuKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setPhotoMenuOpen(false);
+        photoMenuButton.current?.focus();
+        return;
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const currentIndex = items.indexOf(document.activeElement);
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      const nextIndex = (currentIndex + direction + items.length) % items.length;
+      items[nextIndex]?.focus();
+    }
+
+    function handleOutsideClick(event) {
+      if (!photoMenu.current?.contains(event.target) && !photoMenuButton.current?.contains(event.target)) {
+        setPhotoMenuOpen(false);
+      }
+    }
+
+    document.addEventListener('keydown', handleMenuKeyDown);
+    document.addEventListener('pointerdown', handleOutsideClick);
+    return () => {
+      document.removeEventListener('keydown', handleMenuKeyDown);
+      document.removeEventListener('pointerdown', handleOutsideClick);
+    };
+  }, [photoMenuOpen]);
+
   useEffect(() => {
     function syncHash() {
+      if (window.location.pathname.replace(/\/+$/, '') !== '/admin/account-settings') return;
+      const photoRequested = window.location.hash === '#profile-photo';
       const section = window.location.hash === '#security' ? 'security' : 'profile';
       setActiveSection(section);
-      if (!['#profile', '#security'].includes(window.location.hash)) {
+      if (!['#profile', '#security', '#profile-photo'].includes(window.location.hash)) {
         window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#profile`);
       }
-      const target = section === 'security' ? securitySection.current : profileSection.current;
+      const target = section === 'security'
+        ? securitySection.current
+        : photoRequested ? profilePhotoSection.current : profileSection.current;
       target?.scrollIntoView({
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
         block: 'start',
       });
+      if (photoRequested) profilePhotoSection.current?.focus({ preventScroll: true });
     }
 
     window.addEventListener('hashchange', syncHash);
+    window.addEventListener('popstate', syncHash);
     if (!window.location.hash) {
       window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#profile`);
     }
-    return () => window.removeEventListener('hashchange', syncHash);
+    return () => {
+      window.removeEventListener('hashchange', syncHash);
+      window.removeEventListener('popstate', syncHash);
+    };
   }, []);
 
   useEffect(() => {
     if (loading || !profile) return undefined;
+    const photoRequested = window.location.hash === '#profile-photo';
     const section = window.location.hash === '#security' ? 'security' : 'profile';
     setActiveSection(section);
-    if (!['#profile', '#security'].includes(window.location.hash)) {
+    if (!['#profile', '#security', '#profile-photo'].includes(window.location.hash)) {
       window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#profile`);
     }
-    const target = section === 'security' ? securitySection.current : profileSection.current;
-    const frame = window.requestAnimationFrame(() => target?.scrollIntoView({ behavior: 'auto', block: 'start' }));
+    const target = section === 'security'
+      ? securitySection.current
+      : photoRequested ? profilePhotoSection.current : profileSection.current;
+    const frame = window.requestAnimationFrame(() => {
+      target?.scrollIntoView({ behavior: 'auto', block: 'start' });
+      if (photoRequested) profilePhotoSection.current?.focus({ preventScroll: true });
+    });
     return () => window.cancelAnimationFrame(frame);
   }, [loading, profile?.id]);
 
   const image = photoPreview || savedPhoto;
+  const hasSavedPhoto = Boolean(profile?.has_profile_photo || savedPhoto);
   const profileDirty = form.fullName !== savedForm.fullName || form.phone !== savedForm.phone;
   const passwordMismatch = Boolean(passwords.confirm && passwords.next !== passwords.confirm);
   const unsavedChanges = profileDirty || Boolean(photo) || themeDraft !== savedTheme
@@ -207,28 +388,135 @@ export default function AdminAccountSettings({ user, onUserChange }) {
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
   }, [unsavedChanges]);
 
+  useEffect(() => {
+    if (!unsavedChanges) return undefined;
+    function reportUnsavedChanges(event) {
+      if (event.detail?.destination === 'logout') event.detail.hasUnsavedChanges = true;
+    }
+    window.addEventListener('eventhub-before-app-navigation', reportUnsavedChanges);
+    return () => window.removeEventListener('eventhub-before-app-navigation', reportUnsavedChanges);
+  }, [unsavedChanges]);
+
   function updateProfileField(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
     setError('');
     setNotice('');
   }
 
+  function stopCamera() {
+    const stream = cameraStream.current;
+    cameraStream.current = null;
+    stopProfileCamera(stream);
+    if (cameraVideo.current) cameraVideo.current.srcObject = null;
+  }
+
+  function stagePhoto(file, cameraPhoto = false) {
+    const validationError = validateProfilePhotoFile(file);
+    if (validationError) {
+      setPhotoError(validationError);
+      return false;
+    }
+    setPhoto(file);
+    setPhotoPreview(URL.createObjectURL(file));
+    setPhotoError('');
+    setError('');
+    setNotice('');
+    if (cameraPhoto) setPhotoName('Camera photo');
+    else setPhotoName(file.name);
+    return true;
+  }
+
   function choosePhoto(event) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setError('Choose a JPG, JPEG, PNG, or WebP image.');
-      return;
+    stagePhoto(file);
+  }
+
+  function openCamera() {
+    setPhotoMenuOpen(false);
+    setCameraFacing('user');
+    setCameraDeviceCount(1);
+    setCameraReview(null);
+    setCameraReady(false);
+    setCameraError('');
+    setCameraMessage('');
+    setPhotoError('');
+    const getUserMedia = navigator.mediaDevices?.getUserMedia;
+    if (typeof getUserMedia !== 'function') {
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      if (isMobile && cameraFallbackInput.current) {
+        cameraFallbackInput.current.click();
+        return;
+      }
+      setCameraError(cameraFailureMessage(
+        Object.assign(new Error('Unsupported browser'), { name: 'NotSupportedError' }),
+        { secureContext: isCameraSecureContext() },
+      ));
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Choose an image no larger than 5 MB.');
-      return;
+    setCameraOpen(true);
+  }
+
+  function closeCamera() {
+    stopCamera();
+    setCameraReady(false);
+    setCameraOpen(false);
+    setCameraReview(null);
+  }
+
+  async function capturePhoto() {
+    setCameraError('');
+    setCameraReady(false);
+    try {
+      const blob = await captureProfileCameraFrame(cameraVideo.current);
+      const validationError = validateProfilePhotoFile(blob);
+      stopCamera();
+      if (validationError) {
+        setCameraReview({ blob, url: URL.createObjectURL(blob) });
+        setCameraError(validationError);
+        setCameraMessage('');
+        return;
+      }
+      setCameraReview({ blob, url: URL.createObjectURL(blob) });
+      setCameraMessage('');
+    } catch (issue) {
+      stopCamera();
+      setCameraError(issue.message || 'The camera photo could not be created. Use Choose Image instead.');
+      setCameraMessage('');
     }
-    setPhoto(file);
-    setPhotoPreview(URL.createObjectURL(file));
+  }
+
+  function acceptCameraPhoto() {
+    if (!cameraReview) return;
+    const file = new File([cameraReview.blob], 'camera-photo.jpg', {
+      type: cameraReview.blob.type,
+      lastModified: Date.now(),
+    });
+    if (stagePhoto(file, true)) closeCamera();
+  }
+
+  function cancelPhotoSelection() {
+    setPhoto(null);
+    setPhotoPreview('');
+    setPhotoError('');
+    setPhotoName('');
+    setNotice('');
+  }
+
+  function removePhoto() {
+    if (saving || !hasSavedPhoto || !window.confirm('Remove your current profile image?')) return;
+    setSaving(true);
     setError('');
     setNotice('');
+    apiClient.delete('/admin/profile/photo')
+      .then(() => {
+        setSavedPhoto('');
+        setProfile((current) => ({ ...current, has_profile_photo: false }));
+        onUserChange?.((current) => ({ ...current, profilePhotoUrl: '', profilePhotoVersion: Date.now() }));
+        setNotice('Profile image removed.');
+      })
+      .catch((issue) => setError(errorText(issue)))
+      .finally(() => setSaving(false));
   }
 
   async function saveProfile(event) {
@@ -261,9 +549,15 @@ export default function AdminAccountSettings({ user, onUserChange }) {
       const nextForm = { fullName, phone: response.data.user.phone || '' };
       setForm(nextForm);
       setSavedForm(nextForm);
-      setProfile((current) => ({ ...current, ...response.data.user }));
+      setProfile((current) => ({
+        ...current,
+        ...response.data.user,
+        ...(photo ? { has_profile_photo: true } : {}),
+      }));
       setPhoto(null);
       setPhotoPreview('');
+      setPhotoName('');
+      setPhotoError('');
       onUserChange?.((current) => ({
         ...current,
         ...response.data.user,
@@ -271,29 +565,6 @@ export default function AdminAccountSettings({ user, onUserChange }) {
         profilePhotoVersion: Date.now(),
       }));
       setNotice('Profile information saved.');
-    } catch (issue) {
-      setError(errorText(issue));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function removePhoto() {
-    if (saving) return;
-    if (photo) {
-      setPhoto(null);
-      setPhotoPreview('');
-      return;
-    }
-    if (!savedPhoto || !window.confirm('Remove your current profile image?')) return;
-    setSaving(true);
-    setError('');
-    setNotice('');
-    try {
-      await apiClient.delete('/admin/profile/photo');
-      setSavedPhoto('');
-      onUserChange?.((current) => ({ ...current, profilePhotoUrl: '', profilePhotoVersion: Date.now() }));
-      setNotice('Profile image removed.');
     } catch (issue) {
       setError(errorText(issue));
     } finally {
@@ -349,8 +620,14 @@ export default function AdminAccountSettings({ user, onUserChange }) {
   async function changePassword(event) {
     event.preventDefault();
     if (saving) return;
-    if (!validPasswordLength(passwords.next)) {
-      setError('Your new password must be 12 to 16 characters and no more than 72 UTF-8 bytes.');
+    if (!passwordPolicy.rules) {
+      setError(passwordPolicy.error || 'Password requirements could not be loaded.');
+      return;
+    }
+    const failedPolicyCheck = getPasswordPolicyChecks(passwords.next, passwordPolicy.rules)
+      .find((check) => !check.passed);
+    if (failedPolicyCheck) {
+      setError(`New password requirement not met: ${failedPolicyCheck.label}.`);
       return;
     }
     if (passwords.next === passwords.current) {
@@ -510,19 +787,54 @@ export default function AdminAccountSettings({ user, onUserChange }) {
             sectionRef={profileSection}
           >
             <form className="admin-settings-form" onSubmit={saveProfile}>
-              <div className="admin-settings-photo-row">
+              <div id="profile-photo" ref={profilePhotoSection} tabIndex={-1} className="admin-settings-photo-row">
                 <div className="admin-settings-avatar">
                   {image ? <img src={image} alt="Administrator profile"/> : <UserRound size={44}/>}
-                  <button type="button" aria-label="Choose profile image" onClick={() => photoInput.current?.click()} disabled={saving}><Camera size={14}/></button>
+                  <button
+                    ref={photoMenuButton}
+                    type="button"
+                    aria-label="Profile photo options"
+                    aria-haspopup="menu"
+                    aria-expanded={photoMenuOpen}
+                    aria-controls="admin-settings-photo-menu"
+                    onClick={() => setPhotoMenuOpen((open) => !open)}
+                    disabled={saving}
+                  >
+                    <Camera size={18} aria-hidden="true"/>
+                  </button>
                 </div>
+                {photoMenuOpen && <div id="admin-settings-photo-menu" ref={photoMenu} className="admin-settings-photo-menu" role="menu" aria-label="Profile photo options">
+                  <button type="button" role="menuitem" onClick={() => { setPhotoMenuOpen(false); photoInput.current?.click(); }}>
+                    <FileImage size={17} aria-hidden="true"/>Choose from files
+                  </button>
+                  <button type="button" role="menuitem" onClick={openCamera}>
+                    <Camera size={17} aria-hidden="true"/>Take photo
+                  </button>
+                </div>}
                 <div className="admin-settings-photo-controls">
                   <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto} hidden/>
+                  <input ref={cameraFallbackInput} type="file" accept="image/*" capture="user" onChange={choosePhoto} hidden/>
                   <div className="admin-settings-photo-actions">
-                    <button type="button" className="admin-settings-secondary-button" onClick={() => photoInput.current?.click()} disabled={saving}><Upload size={14}/> Choose Image</button>
-                    {(photo || savedPhoto) && <button type="button" className="admin-settings-remove-button" onClick={removePhoto} disabled={saving}><X size={14}/> Remove image</button>}
+                    <button type="button" className="admin-settings-secondary-button" onClick={() => photoInput.current?.click()} disabled={saving}>
+                      <Upload size={17} aria-hidden="true"/>Choose Image
+                    </button>
+                    <button type="button" className="admin-settings-secondary-button" onClick={openCamera} disabled={saving} aria-label="Take a photo with your camera">
+                      <Camera size={17} aria-hidden="true"/>Take photo
+                    </button>
+                    {hasSavedPhoto && <button type="button" className="admin-settings-remove-button" onClick={removePhoto} disabled={saving}>
+                      <X size={17} aria-hidden="true"/>Remove image
+                    </button>}
+                    {photo && <button type="button" className="admin-settings-secondary-button" onClick={cancelPhotoSelection} disabled={saving}>
+                      Cancel photo
+                    </button>}
                   </div>
                   <small>JPG, PNG, or WebP - max 5 MB</small>
-                  <small className="admin-settings-photo-name">{photo?.name || 'No file chosen'}</small>
+                  <small className="admin-settings-photo-name">
+                    {photo ? `${photoName || photo.name} · ${formatProfilePhotoSize(photo.size)}`
+                      : hasSavedPhoto ? 'Current photo' : 'No file chosen'}
+                  </small>
+                  {photo && <small className="admin-settings-unsaved-photo" role="status">Unsaved photo</small>}
+                  {photoError && <small className="admin-settings-photo-error" role="alert">{photoError}</small>}
                 </div>
               </div>
 
@@ -607,7 +919,12 @@ export default function AdminAccountSettings({ user, onUserChange }) {
                   {passwordField('next', 'New password', passwords.next, 'new-password')}
                   {passwordField('confirm', 'Confirm new password', passwords.confirm, 'new-password')}
                 </div>
-                <p className="admin-settings-help">Use 12 to 16 characters. Any characters are allowed.</p>
+                <PasswordPolicyChecklist
+                  password={passwords.next}
+                  rules={passwordPolicy.rules}
+                  loading={passwordPolicy.loading}
+                  error={passwordPolicy.error}
+                />
                 {passwordMismatch && <p className="admin-settings-inline-error" role="status">The new passwords do not match.</p>}
                 <div className="admin-settings-card-actions">
                   <button type="submit" className="admin-settings-purple-button" disabled={saving || !passwords.current || !passwords.next || !passwords.confirm || passwordMismatch}>
@@ -629,6 +946,67 @@ export default function AdminAccountSettings({ user, onUserChange }) {
           </div>
         </div>
       )}
+      {cameraOpen && <div className="admin-settings-camera-backdrop" onMouseDown={(event) => {
+        if (event.target === event.currentTarget) closeCamera();
+      }}>
+        <div ref={cameraDialog} className="admin-settings-camera-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-settings-camera-title" aria-describedby="admin-settings-camera-description">
+          <div className="admin-settings-camera-heading">
+            <div>
+              <h2 id="admin-settings-camera-title">{cameraReview ? 'Review photo' : 'Take a profile photo'}</h2>
+              <p id="admin-settings-camera-description">Camera access is used only for this photo. Audio is never requested.</p>
+            </div>
+            <button type="button" className="admin-settings-camera-close" onClick={closeCamera} aria-label="Cancel camera">
+              <X size={20} aria-hidden="true"/>
+            </button>
+          </div>
+          {cameraReview ? (
+            <img className="admin-settings-camera-preview" src={cameraReview.url} alt="Captured profile photo preview"/>
+          ) : (
+            <video
+              ref={cameraVideo}
+              className="admin-settings-camera-preview admin-settings-camera-live"
+              autoPlay
+              muted
+              playsInline
+              aria-label="Live camera preview"
+            />
+          )}
+          <p className="admin-settings-camera-message" id="admin-settings-camera-status" aria-live="polite" role="status">
+            {cameraError || cameraMessage}
+          </p>
+          <div className="admin-settings-camera-actions">
+            {cameraReview ? <>
+              <button type="button" className="admin-settings-secondary-button" onClick={() => {
+                setCameraReview(null);
+                setCameraError('');
+                setCameraMessage('Restarting camera preview…');
+              }}>
+                <Camera size={17} aria-hidden="true"/>Retake
+              </button>
+              <button type="button" className="admin-settings-primary-button" onClick={acceptCameraPhoto} disabled={Boolean(cameraError)}>
+                <Check size={17} aria-hidden="true"/>Use photo
+              </button>
+            </> : <>
+              {cameraDeviceCount > 1 && <button type="button" className="admin-settings-secondary-button" disabled={!cameraReady} onClick={() => {
+                setCameraFacing((facing) => facing === 'user' ? 'environment' : 'user');
+                setCameraMessage('Switching camera…');
+              }}>
+                <SwitchCamera size={17} aria-hidden="true"/>Switch camera
+              </button>}
+              <button type="button" className="admin-settings-primary-button" disabled={!cameraReady} onClick={capturePhoto}>
+                <Camera size={17} aria-hidden="true"/>Capture
+              </button>
+            </>}
+            <button type="button" className="admin-settings-secondary-button" onClick={closeCamera}>Cancel</button>
+            {cameraError && <button type="button" className="admin-settings-secondary-button" onClick={() => {
+              closeCamera();
+              photoInput.current?.click();
+            }}>
+              <Upload size={17} aria-hidden="true"/>Choose Image
+            </button>}
+          </div>
+        </div>
+      </div>}
     </section>
   );
 }

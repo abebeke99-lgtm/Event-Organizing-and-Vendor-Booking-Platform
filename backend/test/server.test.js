@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { once } from 'node:events';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createApp } from '../src/app.js';
+import { readdir } from 'node:fs/promises';
+import { createApp, REQUIRED_HEALTH_SCHEMA } from '../src/app.js';
 import {
   createDatabaseConfig,
   formatDatabaseError,
@@ -326,6 +327,25 @@ test('cookie options use Secure and SameSite=None in production and insecure Lax
 });
 
 let healthQueryCount = 0;
+const healthMigrationNames = (await readdir(new URL('../src/database/migrations/', import.meta.url)))
+  .filter((name) => /^\d+_.+\.sql$/i.test(name))
+  .sort();
+const healthSchemaColumns = Object.entries(REQUIRED_HEALTH_SCHEMA)
+  .flatMap(([table_name, columns]) => columns.map((column_name) => ({ table_name, column_name })));
+function healthyPostgresResponse(sql) {
+  if (sql === 'SELECT 1') {
+    healthQueryCount += 1;
+    return { rows: [{ '?column?': 1 }] };
+  }
+  if (sql.includes('information_schema.columns')) return { rows: healthSchemaColumns };
+  if (sql.includes("to_regclass('public.schema_migrations')")) {
+    return { rows: [{ table_name: 'schema_migrations' }] };
+  }
+  if (sql.includes('FROM public.schema_migrations')) {
+    return { rows: healthMigrationNames.map((migration_name) => ({ migration_name })) };
+  }
+  throw new Error(`Unexpected health query: ${sql}`);
+}
 const app = createApp({
   database: {
     async execute(sql) {
@@ -335,9 +355,7 @@ const app = createApp({
       return [[], []];
     },
     async query(sql) {
-      healthQueryCount += 1;
-      assert.equal(sql, 'SELECT 1');
-      return [[], []];
+      return healthyPostgresResponse(sql);
     },
   },
 });
@@ -583,7 +601,15 @@ test('database health route returns ready only after a successful database query
   const response = await fetch(`${baseUrl}/api/health`);
 
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: 'ok', database: 'connected' });
+  const body = await response.json();
+  assert.equal(body.status, 'ok');
+  assert.equal(body.database, 'connected');
+  assert.deepEqual(body.backend, { connected: true });
+  assert.equal(body.databaseConnection.connected, true);
+  assert.equal(typeof body.databaseConnection.provider, 'string');
+  assert.equal(typeof body.databaseConnection.environmentMode, 'string');
+  assert.equal(typeof body.databaseConnection.latencyMs, 'number');
+  assert.ok(Number.isFinite(Date.parse(body.timestamp)));
   assert.equal(healthQueryCount, 1);
 });
 
@@ -591,12 +617,19 @@ test('database readiness route succeeds only after a successful database query',
   const response = await fetch(`${baseUrl}/api/ready`);
 
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: 'ok', database: 'connected' });
+  const body = await response.json();
+  assert.equal(body.status, 'ok');
+  assert.equal(body.database, 'connected');
+  assert.equal(body.backend.connected, true);
+  assert.equal(body.databaseConnection.connected, true);
+  assert.equal(typeof body.databaseConnection.latencyMs, 'number');
+  assert.ok(Number.isFinite(Date.parse(body.timestamp)));
   assert.equal(healthQueryCount, 2);
 });
 
 test('database readiness route returns unavailable and a safe failure code when the query fails', async () => {
   const unavailableApp = createApp({
+    databaseDialect: 'postgres',
     database: {
       async query() {
         const error = new Error('Database password=health-test-secret mysql://user:health-test-secret@db.example:11713');
@@ -623,7 +656,14 @@ test('database readiness route returns unavailable and a safe failure code when 
     }
 
     assert.equal(response.status, 503);
-    assert.deepEqual(body, { status: 'error', database: 'unavailable' });
+    assert.equal(body.status, 'error');
+    assert.equal(body.database, 'unavailable');
+    assert.deepEqual(body.backend, { connected: true });
+    assert.equal(body.databaseConnection.connected, false);
+    assert.equal(body.databaseConnection.provider, 'postgresql');
+    assert.ok(['development', 'test', 'production', 'neon-test'].includes(body.databaseConnection.environmentMode));
+    assert.equal(typeof body.databaseConnection.latencyMs, 'number');
+    assert.ok(Number.isFinite(Date.parse(body.timestamp)));
     assert.equal(Object.hasOwn(body, 'error'), false);
     assert.doesNotMatch(JSON.stringify(body), /health-test-secret/);
     assert.doesNotMatch(loggedErrors.join(' '), /health-test-secret/);
@@ -639,14 +679,23 @@ test('database readiness route returns unavailable and a safe failure code when 
 test('PostgreSQL health route reports the PostgreSQL response shape', async () => {
   const postgresApp = createApp({
     databaseDialect: 'postgres',
-    database: { async query() { return { rows: [{ '?column?': 1 }] }; } },
+    database: { async query(sql) { return healthyPostgresResponse(sql); } },
   });
   const postgresServer = postgresApp.listen(0, '127.0.0.1');
   await once(postgresServer, 'listening');
   try {
     const response = await fetch(`http://127.0.0.1:${postgresServer.address().port}/api/health`);
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { status: 'ok', database: 'connected' });
+    const body = await response.json();
+    assert.equal(body.status, 'ok');
+    assert.equal(body.database, 'connected');
+    assert.equal(body.schema, 'ok');
+    assert.deepEqual(body.missingMigrations, []);
+    assert.deepEqual(body.backend, { connected: true });
+    assert.equal(body.databaseConnection.connected, true);
+    assert.equal(body.databaseConnection.provider, 'postgresql');
+    assert.ok(['development', 'test', 'production', 'neon-test'].includes(body.databaseConnection.environmentMode));
+    assert.ok(Number.isFinite(Date.parse(body.timestamp)));
   } finally {
     await new Promise((resolve, reject) => {
       postgresServer.close((error) => error ? reject(error) : resolve());

@@ -407,6 +407,10 @@ export default function AdminRoleManagement({ user, activeView = 'roles' }) {
     };
     const handleAppNavigation = (event) => {
       if (activeTabRef.current !== 'permissions' || !matrixDirtyRef.current) return;
+      if (event.detail?.destination === 'logout') {
+        event.detail.hasUnsavedChanges = true;
+        return;
+      }
       if (!window.confirm('Discard unsaved permission changes?')) {
         event.preventDefault();
         return;

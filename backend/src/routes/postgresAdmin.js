@@ -18,7 +18,7 @@ import {
   validateEmailVerificationConfiguration,
 } from '../lib/passwordResetEmail.js';
 import { hashToken, newSessionToken } from '../lib/security.js';
-import { phoneSchema, publicRegistrationPasswordSchema } from '../lib/accountValidation.js';
+import { phoneSchema } from '../lib/accountValidation.js';
 import {
   createAccountVerificationToken,
   createPasswordResetCode,
@@ -26,6 +26,11 @@ import {
   hashPasswordResetCode,
 } from '../lib/passwordResetSecurity.js';
 import { MAX_PROFILE_PHOTO_BYTES, validateProfilePhoto } from '../lib/profilePhoto.js';
+import {
+  loadSystemSettings,
+  SYSTEM_PASSWORD_POLICY_KEYS,
+  validateSystemPassword,
+} from '../lib/systemSettings.js';
 import { createR2ObjectKey, sha256Hex } from '../lib/r2Storage.js';
 import { dashboardDateRangeSchema, loadAdminDashboardOverview, resolveDashboardDateRange } from '../lib/dashboardFilters.js';
 import { createPostgresAdminProfileRouter } from './postgresAdminProfile.js';
@@ -336,6 +341,7 @@ export function createPostgresAdminRouter({
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
   const router = Router();
+  const dashboardCache = new Map();
   const getVerificationConfiguration = () => {
     const environment = {
       ...process.env,
@@ -399,6 +405,12 @@ export function createPostgresAdminRouter({
     resolveOwnerId: (req) => req.admin.id,
   }));
 
+  router.post('/dashboard/heartbeat', requirePermission('dashboard.view'), (req, res) => {
+    const lastCheck = new Date().toISOString();
+    req.app.locals.dashboardFrontendHeartbeat = lastCheck;
+    return res.json({ data: { status: 'connected', lastCheck } });
+  });
+
   router.get('/dashboard/overview', requirePermission('dashboard.view'), async (req, res, next) => {
     const isAuthenticatedAdmin = Boolean(req.admin || (req.user && req.user.role === 'admin') || (req.user && req.user.is_admin));
     if (!isAuthenticatedAdmin) {
@@ -417,7 +429,58 @@ export function createPostgresAdminRouter({
         req.permissions ?? req.admin?.permissions ?? req.user?.permissions ?? [],
         'payments.view',
       );
-      const data = await loadAdminDashboardOverview(database, period, { includeFinancials });
+      const cacheKey = JSON.stringify({
+        from: period.from,
+        to: period.to,
+        granularity: period.granularity,
+        includeFinancials,
+      });
+      if (parsed.data.refresh === '1') dashboardCache.delete(cacheKey);
+      const cached = dashboardCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        const healthCheckStartedAt = Date.now();
+        await database.query('SELECT 1');
+        const checkedAt = new Date().toISOString();
+        const frontendLastCheck = req.app.locals.dashboardFrontendHeartbeat || null;
+        const frontendFresh = frontendLastCheck
+          && Number.isFinite(Date.parse(frontendLastCheck))
+          && Date.now() - Date.parse(frontendLastCheck) <= 120_000;
+        const frontend = {
+          status: frontendFresh ? 'connected' : frontendLastCheck ? 'disconnected' : 'unknown',
+          lastCheck: frontendLastCheck,
+        };
+        return res.json({
+          data: {
+            ...cached.data,
+            systemStatus: {
+              ...cached.data.systemStatus,
+              overall: frontendFresh ? 'operational' : 'degraded',
+              backend: { status: 'connected', lastCheck: checkedAt },
+              database: {
+                ...cached.data.systemStatus.database,
+                status: 'connected',
+                latencyMs: Math.max(0, Date.now() - healthCheckStartedAt),
+                lastCheck: checkedAt,
+              },
+              frontend,
+            },
+          },
+        });
+      }
+      const data = await loadAdminDashboardOverview(database, period, {
+        includeFinancials,
+        frontendLastCheck: req.app.locals.dashboardFrontendHeartbeat || null,
+        applicationVersion: process.env.APP_VERSION || process.env.npm_package_version || null,
+        environment: process.env.NODE_ENV || 'development',
+      });
+      for (const [key, value] of dashboardCache) {
+        if (value.expiresAt <= Date.now()) dashboardCache.delete(key);
+      }
+      if (dashboardCache.size >= 64) {
+        const oldestKey = dashboardCache.keys().next().value;
+        if (oldestKey !== undefined) dashboardCache.delete(oldestKey);
+      }
+      dashboardCache.set(cacheKey, { data, expiresAt: Date.now() + 45_000 });
       return res.json({ data });
     } catch (error) {
       return next(error);
@@ -1517,7 +1580,16 @@ export function createPostgresAdminRouter({
       });
       if (photo.profile_photo_object_key) {
         if (!storage) return res.status(503).json({ error: 'Private file storage is unavailable.' });
-        const object = await storage.getObject({ key: photo.profile_photo_object_key });
+        let object;
+        try {
+          object = await storage.getObject({ key: photo.profile_photo_object_key });
+        } catch (error) {
+          if (error?.name === 'NoSuchKey' || error?.Code === 'NoSuchKey' || error?.$metadata?.httpStatusCode === 404) {
+            return res.status(204).end();
+          }
+          throw error;
+        }
+        if (!object?.body) return res.status(204).end();
         res.type(photo.profile_photo_mime || object.contentType || 'application/octet-stream');
         return res.send(object.body);
       }
@@ -1538,7 +1610,7 @@ export function createPostgresAdminRouter({
           message: 'Use 09XXXXXXXX or +2519XXXXXXXX.',
         })
         .transform((value) => value && value.startsWith('09') ? `+251${value.slice(1)}` : value),
-      password: publicRegistrationPasswordSchema,
+      password: z.string().min(1).max(128),
       role_id: z.coerce.number().int().positive(),
       fid_number: z.string().trim().max(120).nullable().optional()
         .transform((value) => value || null)
@@ -1554,6 +1626,11 @@ export function createPostgresAdminRouter({
     }
     let pendingPhotoObjectKey = null;
     try {
+      const passwordSettings = await loadSystemSettings(database, SYSTEM_PASSWORD_POLICY_KEYS);
+      const passwordPolicyError = validateSystemPassword(parsed.data.password, passwordSettings);
+      if (passwordPolicyError) {
+        return res.status(400).json({ error: passwordPolicyError, field: 'password' });
+      }
       const passwordHash = await bcrypt.hash(parsed.data.password, 12);
       const result = await database.inTransaction(async (client) => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`eventhub:admin-user-email:${parsed.data.email}`]);

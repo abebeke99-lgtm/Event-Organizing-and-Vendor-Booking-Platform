@@ -1,9 +1,25 @@
 import pg from 'pg';
 import { createPostgresPoolConfig } from './lib/postgresConfig.js';
-import { createPostgresAdapter } from './lib/postgresAdapter.js';
+import { createPostgresAdapter, getFailedPostgresQuery } from './lib/postgresAdapter.js';
 import { connectWithRetry, getPostgresErrorCause } from './lib/postgresRetry.js';
 
 const { Pool } = pg;
+
+function redactDiagnosticText(value) {
+  return String(value || '')
+    .replace(/(?:postgres(?:ql)?|mysql):\/\/[^\s"'<>]+/gi, '[DATABASE_URL_REDACTED]')
+    .replace(/\b(password|secret|token|authorization|cookie|client_secret|api[_-]?key)\b(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1$2[REDACTED]');
+}
+
+export function getPostgresErrorDiagnostics(error) {
+  const cause = getPostgresErrorCause(error);
+  return {
+    code: typeof cause?.code === 'string' ? cause.code : undefined,
+    message: redactDiagnosticText(cause?.message || error?.message || 'Unknown PostgreSQL error.'),
+    query: getFailedPostgresQuery(cause),
+    stack: redactDiagnosticText(error?.stack || cause?.stack || ''),
+  };
+}
 
 const POSTGRES_ERROR_MESSAGES = new Map([
   ['23502', 'A required database value is missing.'],

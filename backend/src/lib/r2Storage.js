@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -18,6 +19,7 @@ const EXTENSIONS_BY_TYPE = Object.freeze({
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
+  'application/octet-stream': 'dump',
 });
 
 export function getR2Configuration(environment = process.env) {
@@ -48,7 +50,7 @@ export function createR2ObjectKey(area, ownerId, contentType, id = randomUUID())
 function assertSafeObjectKey(key) {
   if (typeof key !== 'string' || key.length > 512 || key.startsWith('/')
     || key.split('/').some((part) => !part || part === '.' || part === '..')
-    || !/^[a-z0-9/_-]+\.(?:pdf|jpg|png|webp)$/i.test(key)) {
+    || !/^[a-z0-9/_-]+\.(?:pdf|jpg|png|webp|dump|enc)$/i.test(key)) {
     throw new TypeError('The storage object key is invalid.');
   }
 }
@@ -76,6 +78,12 @@ export function createR2Storage({
   const bucket = configuration.R2_BUCKET_NAME;
 
   return {
+    async checkBucket() {
+      await s3Client.send(
+        new HeadBucketCommand({ Bucket: bucket }),
+        { abortSignal: AbortSignal.timeout(10_000) },
+      );
+    },
     async putObject({ key, body, contentType }) {
       assertSafeObjectKey(key);
       if (!Buffer.isBuffer(body) || body.length === 0 || !EXTENSIONS_BY_TYPE[contentType]) {

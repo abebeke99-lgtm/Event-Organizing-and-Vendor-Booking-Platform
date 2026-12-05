@@ -1,14 +1,17 @@
 import { z } from 'zod';
+import { mergeSystemSettings } from './systemSettings.js';
 
 const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
 }, 'Enter a valid calendar date.');
+const supportedCurrencyCodes = ['ETB', 'EUR', 'USD'];
 
 export const dashboardDateRangeSchema = z.object({
-  range: z.enum(['today', '7days', '30days', '90days', 'monthly', 'yearly', 'custom']).default('30days'),
+  range: z.enum(['today', '7days', '30days', '90days', 'monthly', 'year', 'yearly', 'custom']).default('30days'),
   from: dateOnlySchema.optional(),
   to: dateOnlySchema.optional(),
+  refresh: z.enum(['0', '1']).optional(),
 }).strict().superRefine(({ range, from, to }, context) => {
   if (range === 'custom') {
     if (!from) context.addIssue({ code: z.ZodIssueCode.custom, path: ['from'], message: 'A start date is required.' });
@@ -35,8 +38,6 @@ export const dashboardDateRangeSchema = z.object({
 });
 
 const millisecondsPerDay = 24 * 60 * 60 * 1000;
-const supportedCurrencyCodes = ['ETB', 'EUR', 'USD'];
-
 function isoDate(date) {
   return date.toISOString().slice(0, 10);
 }
@@ -50,7 +51,7 @@ export function resolveDashboardDateRange({ range, from, to }, now = new Date())
     end = new Date(`${to}T00:00:00.000Z`);
   } else if (range === 'monthly') {
     start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
-  } else if (range === 'yearly') {
+  } else if (range === 'yearly' || range === 'year') {
     start = new Date(Date.UTC(today.getUTCFullYear(), 0, 1));
   } else {
     const days = range === 'today' ? 1 : range === '7days' ? 7 : range === '90days' ? 90 : 30;
@@ -62,11 +63,17 @@ export function resolveDashboardDateRange({ range, from, to }, now = new Date())
     range,
     from: isoDate(start),
     to: isoDate(end),
-    granularity: range === 'yearly' || dayCount > 90 ? 'monthly' : 'daily',
+    granularity: range === 'year' || range === 'yearly' || dayCount > 90 ? 'monthly' : 'daily',
   };
 }
 
-export function buildCreatedAtDateFilter({ from, to }, column = 'created_at', startIndex = 1) {
+export function buildCreatedAtDateFilter({ from, to }, column = 'created_at', startIndex = 1, timeZoneIndex = null) {
+  if (timeZoneIndex !== null) {
+    return {
+      sql: ` ${column} >= ($${startIndex}::date::timestamp AT TIME ZONE $${timeZoneIndex}) AND ${column} < (($${startIndex + 1}::date + INTERVAL '1 day')::timestamp AT TIME ZONE $${timeZoneIndex})`,
+      values: [],
+    };
+  }
   return {
     sql: ` ${column} >= $${startIndex}::date AND ${column} < ($${startIndex + 1}::date + INTERVAL '1 day')`,
     values: [from, to],
@@ -217,14 +224,80 @@ function revenueCurrencyFilter(paymentAlias) {
   return `UPPER(BTRIM(${paymentAlias}.currency)) IN ('ETB', 'EUR', 'USD')`;
 }
 
-export async function loadAdminDashboardOverview(database, period, { includeFinancials = true } = {}) {
+function percentChange(current, previous) {
+  if (previous <= 0) return null;
+  return Number((((current - previous) / previous) * 100).toFixed(2));
+}
+
+function sumValues(rows, key) {
+  return rows.reduce((total, row) => total + numberValue(row[key]), 0);
+}
+
+function previousPeriodFor(period) {
+  const millisecondsPerDay = 24 * 60 * 60 * 1000;
+  const start = Date.parse(`${period.from}T00:00:00.000Z`);
+  const end = Date.parse(`${period.to}T00:00:00.000Z`);
+  const length = Math.floor((end - start) / millisecondsPerDay) + 1;
+  const previousEnd = new Date(start - millisecondsPerDay);
+  const previousStart = new Date(start - length * millisecondsPerDay);
+  return { from: isoDate(previousStart), to: isoDate(previousEnd) };
+}
+
+export async function loadAdminDashboardOverview(database, period, {
+  includeFinancials = true,
+  frontendLastCheck = null,
+  applicationVersion = process.env.APP_VERSION || process.env.npm_package_version || null,
+  environment = process.env.NODE_ENV || 'development',
+} = {}) {
   if (typeof database?.query !== 'function') {
     throw new TypeError('PostgreSQL dashboard queries require Pool or Client query access.');
   }
 
+  const healthCheck = (async () => {
+    const startedAt = Date.now();
+    const result = await database.query('SELECT 1');
+    return { result, latencyMs: Math.max(0, Date.now() - startedAt) };
+  })();
+  const [settingsResult, healthResult] = await Promise.all([
+    database.query(
+      `SELECT setting_key, setting_value
+       FROM system_settings
+       WHERE setting_key = ANY($1::text[])`,
+      [[
+        'platform_name',
+        'platform_description',
+        'branding_logo_url',
+        'platform_currency',
+        'report_timezone',
+        'dashboard_promo_image_url',
+        'dashboard_promo_title',
+        'dashboard_promo_description',
+        'dashboard_promo_button_label',
+        'dashboard_promo_button_url',
+      ]],
+    ),
+    healthCheck,
+  ]);
+  if (!Array.isArray(settingsResult?.rows) || !Array.isArray(healthResult?.result?.rows)) {
+    throw new TypeError('PostgreSQL dashboard health or settings query returned an invalid result.');
+  }
+  const settings = mergeSystemSettings(settingsResult.rows);
+  const databaseCheckedAt = new Date().toISOString();
+  const databaseLatencyMs = healthResult.latencyMs;
   const query = (sql, values) => queryRows(database, sql, values, { includeFinancials });
+  const previousPeriod = previousPeriodFor(period);
+  const bucketExpression = period.granularity === 'monthly'
+    ? "date_trunc('month', created_at AT TIME ZONE $3)::date"
+    : "(created_at AT TIME ZONE $3)::date";
+  const periodStartExpression = period.granularity === 'monthly'
+    ? "date_trunc('month', $1::date)::date"
+    : '$1::date';
+  const periodEndExpression = period.granularity === 'monthly'
+    ? "date_trunc('month', $2::date)::date"
+    : '$2::date';
   const [users, vendors, events, bookings, payments, refunds, services, revenue, registrations,
-    bookingSeries, revenueSeries, recentActivity, recentBookings, upcomingEvents] = await Promise.all([
+    bookingSeries, revenueSeries, recentActivity, recentBookings, upcomingEvents,
+    analytics, previousTotals, platformRevenue] = await Promise.all([
     query(
       `SELECT COUNT(DISTINCT u.id)::int AS total,
               COUNT(DISTINCT u.id) FILTER (
@@ -294,21 +367,25 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
        ORDER BY currency`,
       []) : Promise.resolve([]),
     query(
-      `SELECT TO_CHAR(${period.granularity === 'monthly' ? "date_trunc('month', created_at)" : 'created_at::date'}, '${period.granularity === 'monthly' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period,
+      `SELECT TO_CHAR(${period.granularity === 'monthly'
+        ? "date_trunc('month', created_at AT TIME ZONE $3)"
+        : '(created_at AT TIME ZONE $3)::date'}, '${period.granularity === 'monthly' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period,
               COUNT(*)::int AS total
        FROM visible_users
-       WHERE ${buildCreatedAtDateFilter(period).sql}
+       WHERE ${buildCreatedAtDateFilter(period, 'created_at', 1, 3).sql}
        GROUP BY period
        ORDER BY period`,
-      [period.from, period.to]),
+      [period.from, period.to, settings.report_timezone]),
     query(
-      `SELECT TO_CHAR(${period.granularity === 'monthly' ? "date_trunc('month', created_at)" : 'created_at::date'}, '${period.granularity === 'monthly' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period,
+      `SELECT TO_CHAR(${period.granularity === 'monthly'
+        ? "date_trunc('month', created_at AT TIME ZONE $3)"
+        : '(created_at AT TIME ZONE $3)::date'}, '${period.granularity === 'monthly' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period,
               COUNT(*)::int AS total
        FROM visible_bookings
-       WHERE ${buildCreatedAtDateFilter(period).sql}
+       WHERE ${buildCreatedAtDateFilter(period, 'created_at', 1, 3).sql}
        GROUP BY period
        ORDER BY period`,
-      [period.from, period.to]),
+      [period.from, period.to, settings.report_timezone]),
     includeFinancials ? queryRows(database,
       `SELECT TO_CHAR(${period.granularity === 'monthly' ? "date_trunc('month', p.created_at)" : 'p.created_at::date'}, '${period.granularity === 'monthly' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period,
               UPPER(BTRIM(p.currency)) AS currency,
@@ -327,8 +404,7 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
          SELECT u.id::text AS id, 'customer_registration'::text AS type,
                 'New customer: ' || COALESCE(u.full_name, 'Customer') AS title, u.status, u.created_at
          FROM visible_users u
-         WHERE ${buildCreatedAtDateFilter(period, 'u.created_at', 1).sql}
-           AND EXISTS (
+         WHERE EXISTS (
              SELECT 1 FROM user_roles ur
              JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
              WHERE ur.user_id = u.id AND LOWER(r.name) IN ('customer', 'visitor', 'guest')
@@ -338,24 +414,20 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
          SELECT vp.id::text AS id, 'provider_registration'::text AS type,
                 'New provider: ' || vp.business_name AS title, vp.verification_status AS status, vp.created_at
          FROM visible_vendor_profiles vp
-         WHERE ${buildCreatedAtDateFilter(period, 'vp.created_at', 3).sql}
          UNION ALL
          SELECT vh.id::text AS id, 'provider_verification'::text AS type,
                 'Provider verification updated: ' || vp.business_name AS title,
                 vh.to_status AS status, vh.created_at
          FROM vendor_verification_history vh
          JOIN visible_vendor_profiles vp ON vp.id = vh.vendor_id
-         WHERE ${buildCreatedAtDateFilter(period, 'vh.created_at', 5).sql}
          UNION ALL
          SELECT e.id::text AS id, 'event'::text AS type,
                 'New event: ' || e.title AS title, e.status, e.created_at
          FROM visible_events e
-         WHERE ${buildCreatedAtDateFilter(period, 'e.created_at', 7).sql}
          UNION ALL
          SELECT s.id::text AS id, 'service'::text AS type,
                 'New service: ' || s.title AS title, s.status, s.created_at
          FROM visible_services s
-         WHERE ${buildCreatedAtDateFilter(period, 's.created_at', 9).sql}
          UNION ALL
          SELECT b.id::text AS id, 'booking'::text AS type,
                 'New booking: ' || e.title || ' for ' || COALESCE(u.full_name, 'Customer') AS title,
@@ -363,14 +435,12 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
          FROM visible_bookings b
          JOIN visible_events e ON e.id = b.event_id
          JOIN visible_users u ON u.id = e.organizer_id
-         WHERE ${buildCreatedAtDateFilter(period, 'b.created_at', 11).sql}
          ${includeFinancials ? `UNION ALL
          SELECT p.id::text AS id, 'payment'::text AS type,
                 'Successful payment: ' || UPPER(BTRIM(p.currency)) || ' ' || p.amount::text AS title,
                 p.status, p.created_at
          FROM visible_payments p
-         WHERE ${buildCreatedAtDateFilter(period, 'p.created_at', 13).sql}
-           AND p.status IN ('paid', 'partially_refunded')
+         WHERE p.status IN ('paid', 'partially_refunded')
            AND p.amount <> 'NaN'::numeric
            AND ${revenueCurrencyFilter('p')}
            AND p.amount > COALESCE((
@@ -382,12 +452,12 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
            ), 0)
          UNION ALL
          SELECT al.id::text AS id, 'admin_action'::text AS type,
-                'Admin action: ' || INITCAP(REPLACE(al.action, '_', ' ')) AS title,
+                'Admin action by ' || COALESCE(actor.full_name, 'Administrator') || ': '
+                  || INITCAP(REPLACE(al.action, '_', ' ')) AS title,
                 'completed'::text AS status, al.created_at
          FROM audit_logs al
          JOIN visible_users actor ON actor.id = al.actor_id
-         WHERE ${buildCreatedAtDateFilter(period, 'al.created_at', 15).sql}
-           AND al.action ~* '(approval|verification|suspend|delete|refund|payment|reject|publish|role|settings)'
+         WHERE al.action ~* '(approval|verification|suspend|delete|refund|payment|reject|publish|role|settings)'
            AND NOT (
              (LOWER(al.entity_type) = 'user' AND EXISTS (SELECT 1 FROM test_users tu WHERE tu.id::text = al.entity_id))
              OR (LOWER(al.entity_type) = 'event' AND EXISTS (SELECT 1 FROM test_events te WHERE te.id::text = al.entity_id))
@@ -398,11 +468,7 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
        ) activity
        ORDER BY created_at DESC, type, id DESC
        LIMIT 10`,
-      includeFinancials
-        ? [period.from, period.to, period.from, period.to, period.from, period.to, period.from, period.to,
-          period.from, period.to, period.from, period.to, period.from, period.to, period.from, period.to]
-        : [period.from, period.to, period.from, period.to, period.from, period.to,
-          period.from, period.to, period.from, period.to, period.from, period.to]),
+      []),
     query(
       `SELECT b.id, 'BK-' || LPAD(b.id::text, 6, '0') AS reference,
               u.full_name AS customer_name, e.title AS event_title,
@@ -430,6 +496,83 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
        ORDER BY start_date ASC, id ASC
        LIMIT 10`,
       []),
+    query(
+       `, periods AS (
+          SELECT generate_series(
+            ${periodStartExpression},
+            ${periodEndExpression},
+            INTERVAL '${period.granularity === 'monthly' ? '1 month' : '1 day'}'
+          )::date AS period
+        ),
+        event_totals AS (
+          SELECT ${bucketExpression} AS period, COUNT(*)::int AS total
+          FROM visible_events
+          WHERE ${buildCreatedAtDateFilter(period, 'created_at', 1, 3).sql}
+          GROUP BY 1
+        ),
+        booking_totals AS (
+          SELECT ${bucketExpression} AS period, COUNT(*)::int AS total
+          FROM visible_bookings
+          WHERE ${buildCreatedAtDateFilter(period, 'created_at', 1, 3).sql}
+          GROUP BY 1
+        ),
+        user_totals AS (
+          SELECT ${bucketExpression} AS period, COUNT(*)::int AS total
+          FROM visible_users
+          WHERE ${buildCreatedAtDateFilter(period, 'created_at', 1, 3).sql}
+          GROUP BY 1
+        )${includeFinancials ? `,
+        revenue_totals AS (
+          SELECT ${period.granularity === 'monthly'
+            ? "date_trunc('month', p.created_at AT TIME ZONE $3)::date"
+            : '(p.created_at AT TIME ZONE $3)::date'} AS period,
+                 COALESCE(SUM(${refundAdjustedAmountSql('p')}), 0)::numeric AS total
+          FROM visible_payments p
+          WHERE ${buildCreatedAtDateFilter(period, 'p.created_at', 1, 3).sql}
+            AND p.status IN ('paid', 'partially_refunded')
+            AND p.amount <> 'NaN'::numeric
+            AND UPPER(BTRIM(p.currency)) = $4
+          GROUP BY 1
+        )` : ''}
+        SELECT TO_CHAR(periods.period, '${period.granularity === 'monthly' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period,
+               COALESCE(event_totals.total, 0)::int AS events,
+               COALESCE(booking_totals.total, 0)::int AS bookings,
+               COALESCE(user_totals.total, 0)::int AS users,
+               ${includeFinancials ? 'COALESCE(revenue_totals.total, 0)::text' : "'0'::text"} AS revenue
+        FROM periods
+        LEFT JOIN event_totals USING (period)
+        LEFT JOIN booking_totals USING (period)
+        LEFT JOIN user_totals USING (period)
+        ${includeFinancials ? 'LEFT JOIN revenue_totals USING (period)' : ''}
+        ORDER BY periods.period`,
+       includeFinancials
+         ? [period.from, period.to, settings.report_timezone, settings.platform_currency]
+         : [period.from, period.to, settings.report_timezone]),
+    query(
+       `SELECT
+          (SELECT COUNT(*)::int FROM visible_events
+           WHERE ${buildCreatedAtDateFilter(previousPeriod, 'created_at', 1, 3).sql}) AS events,
+          (SELECT COUNT(*)::int FROM visible_bookings
+           WHERE ${buildCreatedAtDateFilter(previousPeriod, 'created_at', 1, 3).sql}) AS bookings,
+          (SELECT COUNT(*)::int FROM visible_users
+           WHERE ${buildCreatedAtDateFilter(previousPeriod, 'created_at', 1, 3).sql}) AS users
+          ${includeFinancials ? `,
+          (SELECT COALESCE(SUM(${refundAdjustedAmountSql('p')}), 0)::text
+           FROM visible_payments p
+           WHERE ${buildCreatedAtDateFilter(previousPeriod, 'p.created_at', 1, 3).sql}
+             AND p.status IN ('paid', 'partially_refunded')
+             AND p.amount <> 'NaN'::numeric
+             AND UPPER(BTRIM(p.currency)) = $4) AS revenue` : ''}`,
+       includeFinancials
+         ? [previousPeriod.from, previousPeriod.to, settings.report_timezone, settings.platform_currency]
+         : [previousPeriod.from, previousPeriod.to, settings.report_timezone]),
+    includeFinancials ? queryRows(database,
+       `SELECT COALESCE(SUM(${refundAdjustedAmountSql('p')}), 0)::text AS total
+        FROM visible_payments p
+        WHERE p.status IN ('paid', 'partially_refunded')
+          AND p.amount <> 'NaN'::numeric
+          AND UPPER(BTRIM(p.currency)) = $1`,
+       [settings.platform_currency]) : Promise.resolve([]),
   ]);
 
   const activityKeys = periodKeys(period);
@@ -439,8 +582,34 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
     revenueSeries.map((row) => [`${row.period}:${row.currency}`, numberValue(row.total)]),
   );
   const currencies = [...new Set(revenueSeries.map((row) => row.currency)
-    .filter((currency) => supportedCurrencyCodes.includes(currency)))].sort();
+    .filter((currency) => /^[A-Z]{3}$/.test(currency)))].sort();
   const providerCount = numberValue(users[0]?.providers);
+  const analyticsRows = analytics.map((row) => ({
+    period: row.period,
+    events: numberValue(row.events),
+    bookings: numberValue(row.bookings),
+    users: numberValue(row.users),
+    revenue: numberValue(row.revenue),
+  }));
+  const previous = previousTotals[0] || {};
+  const currentPeriodTotals = {
+    events: sumValues(analyticsRows, 'events'),
+    bookings: sumValues(analyticsRows, 'bookings'),
+    users: sumValues(analyticsRows, 'users'),
+    revenue: sumValues(analyticsRows, 'revenue'),
+  };
+  const previousPeriodTotals = {
+    events: numberValue(previous.events),
+    bookings: numberValue(previous.bookings),
+    users: numberValue(previous.users),
+    revenue: numberValue(previous.revenue),
+  };
+  const checkedAt = new Date().toISOString();
+  const parsedFrontendLastCheck = frontendLastCheck && Number.isFinite(Date.parse(frontendLastCheck))
+    ? new Date(frontendLastCheck).toISOString()
+    : null;
+  const frontendIsFresh = parsedFrontendLastCheck
+    && Date.now() - Date.parse(parsedFrontendLastCheck) <= 120_000;
 
   return {
     period: { from: period.from, to: period.to },
@@ -492,6 +661,62 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
         total: revenueByPeriodCurrency.get(`${key}:${currency}`) || 0,
       }))) } : {}),
     },
+    kpis: {
+      events: {
+        value: numberValue(events[0]?.total),
+        previousValue: previousPeriodTotals.events,
+        periodValue: currentPeriodTotals.events,
+        previousPeriodValue: previousPeriodTotals.events,
+        changePercent: percentChange(currentPeriodTotals.events, previousPeriodTotals.events),
+        sparkline: analyticsRows.map((row) => row.events),
+      },
+      bookings: {
+        value: numberValue(bookings[0]?.total),
+        previousValue: previousPeriodTotals.bookings,
+        periodValue: currentPeriodTotals.bookings,
+        previousPeriodValue: previousPeriodTotals.bookings,
+        changePercent: percentChange(currentPeriodTotals.bookings, previousPeriodTotals.bookings),
+        sparkline: analyticsRows.map((row) => row.bookings),
+      },
+      users: {
+        value: numberValue(users[0]?.total),
+        previousValue: previousPeriodTotals.users,
+        periodValue: currentPeriodTotals.users,
+        previousPeriodValue: previousPeriodTotals.users,
+        changePercent: percentChange(currentPeriodTotals.users, previousPeriodTotals.users),
+        sparkline: analyticsRows.map((row) => row.users),
+      },
+      ...(includeFinancials ? { revenue: {
+        value: numberValue(platformRevenue[0]?.total),
+        previousValue: previousPeriodTotals.revenue,
+        periodValue: currentPeriodTotals.revenue,
+        previousPeriodValue: previousPeriodTotals.revenue,
+        changePercent: percentChange(currentPeriodTotals.revenue, previousPeriodTotals.revenue),
+        sparkline: analyticsRows.map((row) => row.revenue),
+      } } : {}),
+    },
+    analytics: {
+      series: analyticsRows,
+      granularity: period.granularity,
+    },
+    promo: {
+      platformName: settings.platform_name,
+      platformDescription: settings.platform_description,
+      logoUrl: settings.branding_logo_url,
+      imageUrl: settings.dashboard_promo_image_url,
+      title: settings.dashboard_promo_title || settings.platform_name,
+      description: settings.dashboard_promo_description || settings.platform_description,
+      buttonLabel: settings.dashboard_promo_button_label,
+      buttonUrl: settings.dashboard_promo_button_url,
+    },
+    meta: {
+      lastUpdated: checkedAt,
+      range: period.range,
+      currency: settings.platform_currency,
+      timezone: settings.report_timezone,
+      appVersion: applicationVersion,
+      environment,
+    },
     recentActivity: normalizeActivity(recentActivity),
     recentBookings: recentBookings.map((row) => ({
       id: String(row.id),
@@ -512,9 +737,13 @@ export async function loadAdminDashboardOverview(database, period, { includeFina
       status: row.status,
     })),
     systemStatus: {
-      backend: 'operational',
-      database: 'connected',
-      checkedAt: new Date().toISOString(),
+      overall: frontendIsFresh ? 'operational' : 'degraded',
+      backend: { status: 'connected', lastCheck: checkedAt },
+      database: { status: 'connected', latencyMs: databaseLatencyMs, lastCheck: databaseCheckedAt },
+      frontend: {
+        status: frontendIsFresh ? 'connected' : parsedFrontendLastCheck ? 'disconnected' : 'unknown',
+        lastCheck: parsedFrontendLastCheck,
+      },
     },
   };
 }

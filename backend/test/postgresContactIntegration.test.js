@@ -29,7 +29,14 @@ test('Neon public contact endpoints read settings and persist submitted messages
 
     const healthResponse = await fetch(`${baseUrl}/api/health`);
     assert.equal(healthResponse.status, 200);
-    assert.deepEqual(await healthResponse.json(), { status: 'ok', database: 'connected' });
+    const health = await healthResponse.json();
+    assert.equal(health.status, 'ok');
+    assert.equal(health.database, 'connected');
+    assert.equal(health.backend.connected, true);
+    assert.equal(health.databaseConnection.connected, true);
+    assert.equal(health.databaseConnection.provider, 'postgresql');
+    assert.ok(['development', 'test', 'production', 'neon-test'].includes(health.databaseConnection.environmentMode));
+    assert.ok(Number.isFinite(Date.parse(health.timestamp)));
 
     const contactResponse = await fetch(`${baseUrl}/api/contact`);
     assert.equal(contactResponse.status, 200);

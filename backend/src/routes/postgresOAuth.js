@@ -12,6 +12,7 @@ import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { OAuthProviderError, createOAuthProviderService } from '../lib/oauthProviders.js';
 import { normalizeDatabaseAdapter } from '../db.js';
 import { getMainRoleName } from '../lib/rbac.js';
+import { getPostgresErrorDiagnostics } from '../postgresDb.js';
 
 const stateLifetimeMs = 10 * 60 * 1000;
 const supportedProviders = new Set(['google', 'microsoft']);
@@ -397,7 +398,23 @@ export function createPostgresOAuthRouter({
 
   router.get('/providers', (_req, res) => {
     res.set('Cache-Control', 'no-store');
-    return res.json({ providers: oauthService.getProviderStatuses() });
+    try {
+      return res.json({ providers: oauthService.getProviderStatuses() });
+    } catch (error) {
+      const diagnostics = getPostgresErrorDiagnostics(error);
+      console.error('[platform.oauth.providers] provider discovery failed', {
+        code: diagnostics.code || 'UNCLASSIFIED',
+        message: diagnostics.message,
+        stack: diagnostics.stack,
+      });
+      return res.json({
+        providers: [...supportedProviders].map((id) => ({
+          id,
+          configured: false,
+          status: 'not_configured',
+        })),
+      });
+    }
   });
 
   router.get('/:provider/start', oauthLimiter, async (req, res, next) => {

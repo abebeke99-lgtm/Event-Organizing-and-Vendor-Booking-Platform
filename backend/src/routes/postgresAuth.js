@@ -6,6 +6,7 @@ import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { appLogger } from '../lib/appLogger.js';
 import { buildRoleRedirect, hashToken } from '../lib/authFlow.js';
 import { getMainRoleName, getRolePermissionPolicy, getSystemLockState, isCriticalPermission } from '../lib/rbac.js';
+import { DEFAULT_MAINTENANCE_MESSAGE, sanitizeMaintenanceMessage } from '../lib/maintenance.js';
 import {
   emailSchema,
   parseLoginIdentifier,
@@ -20,13 +21,17 @@ import {
 } from '../lib/sessionCookie.js';
 import {
   DEFAULT_SYSTEM_SETTINGS,
+  SYSTEM_PASSWORD_POLICY_KEYS,
+  getSystemPasswordPolicyRules,
   loadSystemSettings,
   mergeSystemSettings,
   validateSystemPassword,
 } from '../lib/systemSettings.js';
 import { newSessionToken } from '../lib/security.js';
-import { isTransientPostgresError } from '../lib/postgresRetry.js';
+import { getPostgresErrorCause, isTransientPostgresError } from '../lib/postgresRetry.js';
+import { getPostgresErrorDiagnostics } from '../postgresDb.js';
 import { normalizeDatabaseAdapter } from '../db.js';
+import { notifyAdminEvent } from '../lib/adminNotificationService.js';
 import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import {
   getPasswordResetEmailConfig,
@@ -48,14 +53,6 @@ import {
   verifyPasswordResetCode,
 } from '../lib/passwordResetSecurity.js';
 
-const passwordPolicySettingKeys = [
-  'security_password_min_length',
-  'security_password_max_length',
-  'security_require_uppercase',
-  'security_require_lowercase',
-  'security_require_number',
-  'security_require_special',
-];
 const activeRegistrations = new Set();
 const registrationLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -121,6 +118,21 @@ const loginLimiter = createAuthRateLimiter({
   message: 'Too many sign-in attempts. Please try again later.',
   skipSuccessfulRequests: true,
 });
+
+function logRouteFailure(route, error) {
+  const diagnostics = getPostgresErrorDiagnostics(error);
+  console.error(`[${route}] request failed`, {
+    code: diagnostics.code || 'UNCLASSIFIED',
+    message: diagnostics.message,
+    query: diagnostics.query || undefined,
+    stack: diagnostics.stack,
+  });
+}
+
+function isMissingPostgresSchema(error) {
+  const code = getPostgresErrorCause(error)?.code;
+  return code === '42P01' || code === '42703';
+}
 function clearSessionCookie(res) {
   res.clearCookie('platform_session', getCookieOptions());
 }
@@ -170,26 +182,6 @@ function safePlatformPermissions(permissionKeys, role) {
   return [...new Set(values
     .map((key) => String(key ?? '').trim())
     .filter((key) => key && allowed.has(key) && !isCriticalPermission(key)))];
-}
-
-function getSafeLoginErrorDetails(error) {
-  const errorName = typeof error?.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(error.name)
-    ? error.name
-    : 'Error';
-  const errorCode = typeof error?.code === 'string' && /^[A-Za-z0-9_]{1,32}$/.test(error.code)
-    ? error.code
-    : 'UNCLASSIFIED';
-  const details = {
-    errorName,
-    errorCode,
-  };
-  for (const field of ['schema', 'table', 'column', 'constraint']) {
-    const value = error?.[field];
-    if (typeof value === 'string' && /^[A-Za-z_][A-Za-z0-9_$]*$/.test(value)) {
-      details[field] = value;
-    }
-  }
-  return details;
 }
 
 const providerRoleHistoryTableCache = new WeakMap();
@@ -288,12 +280,93 @@ async function inTransaction(database, work) {
   return database.inTransaction(work);
 }
 
-async function writeAudit(executor, { actorId, action, entityId, details, ip }) {
+async function writeAudit(executor, {
+  actorId,
+  action,
+  entityId,
+  details,
+  ip,
+  userAgent,
+  outcome = 'success',
+}) {
   await executor.query(
-    `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details, ip_address)
-     VALUES ($1, $2, 'user', $3, $4::jsonb, $5)`,
-    [actorId, action, String(entityId), JSON.stringify(details), ip || null],
+    `INSERT INTO audit_logs
+      (actor_id, action, entity_type, entity_id, details, ip_address, user_agent, outcome, severity)
+     VALUES ($1, $2, 'authentication', $3, $4::jsonb, $5, $6, $7, $8)`,
+    [
+      actorId || null,
+      action,
+      entityId === undefined || entityId === null ? null : String(entityId),
+      JSON.stringify(details),
+      ip || null,
+      userAgent ? String(userAgent).slice(0, 500) : null,
+      outcome,
+      outcome === 'failure' ? 'warning' : 'info',
+    ],
   );
+}
+
+async function appendLoginAttempt(executor, accountHash, ipHash, success) {
+  await executor.query(
+    `INSERT INTO system_login_attempt_events (account_hash, ip_hash, success)
+     VALUES ($1, $2, $3)`,
+    [accountHash, ipHash, success],
+  );
+}
+
+async function incrementLoginFailure(executor, identifierHash, lockoutSettings) {
+  return executor.query(
+    `INSERT INTO system_login_attempts
+       (identifier_hash, failed_attempts, locked_until, updated_at)
+     VALUES (
+       $1,
+       1,
+       CASE WHEN $2 <= 1 THEN NOW() + ($3::double precision * INTERVAL '1 minute') END,
+       NOW()
+     )
+     ON CONFLICT (identifier_hash) DO UPDATE
+     SET failed_attempts = CASE
+           WHEN system_login_attempts.locked_until IS NOT NULL
+             AND system_login_attempts.locked_until <= NOW() THEN 1
+           ELSE system_login_attempts.failed_attempts + 1
+         END,
+         locked_until = CASE
+           WHEN (CASE
+             WHEN system_login_attempts.locked_until IS NOT NULL
+               AND system_login_attempts.locked_until <= NOW() THEN 1
+             ELSE system_login_attempts.failed_attempts + 1
+           END) >= $2
+             THEN NOW() + ($3::double precision * INTERVAL '1 minute')
+           ELSE NULL
+         END,
+         updated_at = NOW()
+     RETURNING failed_attempts, locked_until`,
+    [
+      identifierHash,
+      lockoutSettings.security_max_failed_login_attempts,
+      lockoutSettings.security_lockout_duration_minutes,
+    ],
+  );
+}
+
+const securityCleanupDatabases = new WeakSet();
+
+function scheduleSecurityDataCleanup(database) {
+  if (!database || typeof database !== 'object' || securityCleanupDatabases.has(database)) return;
+  securityCleanupDatabases.add(database);
+  const timer = setInterval(() => {
+    database.query(
+      `DELETE FROM system_login_attempt_events
+       WHERE attempted_at < NOW() - INTERVAL '30 days'`,
+    ).then(() => database.query(
+      `DELETE FROM system_login_attempts
+       WHERE updated_at < NOW() - INTERVAL '30 days'
+         AND (locked_until IS NULL OR locked_until <= NOW())`,
+    )).catch((error) => {
+      console.error('Security login-attempt cleanup failed.', error);
+    });
+  }, 24 * 60 * 60 * 1000);
+  timer.unref();
 }
 
 async function createSession(executor, userId, lifetimeMs = SESSION_LIFETIME_MS) {
@@ -314,7 +387,7 @@ async function createAdminSession(executor, userId, lifetimeMs = SESSION_LIFETIM
   const configuredMinutes = Number(setting.rows[0]?.setting_value);
   const maximumLifetime = Number.isInteger(configuredMinutes)
     && configuredMinutes >= 5
-    && configuredMinutes <= 10080
+    && configuredMinutes <= 1440
     ? configuredMinutes * 60 * 1000
     : SESSION_LIFETIME_MS;
   const effectiveLifetime = Math.min(lifetimeMs, maximumLifetime);
@@ -329,48 +402,9 @@ async function createAdminSession(executor, userId, lifetimeMs = SESSION_LIFETIM
 }
 
 export async function createRegistrationNotifications(executor, {
-  name,
   userId,
-  role = 'customer',
 }) {
-  const setting = await executor.query(
-    `SELECT setting_value FROM system_settings
-     WHERE setting_key = 'notify_admin_user_registrations'`,
-  );
-  if (setting.rows[0] && !['true', '1'].includes(String(setting.rows[0].setting_value).toLowerCase())) {
-    return;
-  }
-  const admins = await executor.query(
-    `SELECT DISTINCT u.id
-     FROM users u
-     JOIN user_roles ur ON ur.user_id = u.id
-     JOIN roles r ON r.id = ur.role_id
-     WHERE u.status = 'active' AND r.is_admin = TRUE AND r.is_active = TRUE`,
-  );
-  for (const admin of admins.rows) {
-    const notification = await executor.query(
-      `INSERT INTO notifications
-         (user_id, title, message, notification_type, related_entity_type, related_entity_id,
-          idempotency_key, delivery_channel, delivery_status)
-       VALUES ($1, $2, $3, 'user_registration', 'user', $4, $5, 'in_app', 'delivered')
-       ON CONFLICT (idempotency_key) DO NOTHING
-       RETURNING id`,
-      [
-        admin.id,
-        'New user registration',
-        `${name} registered with the ${role} role.`,
-        String(userId),
-        `user-registration:${userId}:${admin.id}`,
-      ],
-    );
-    if (notification.rows[0]) {
-      await executor.query(
-        `INSERT INTO notification_history (notification_id, actor_id, action, details)
-         VALUES ($1, $2, 'created', $3::jsonb)`,
-        [notification.rows[0].id, userId, JSON.stringify({ source: 'user_registration', channel: 'in_app' })],
-      );
-    }
-  }
+  await notifyAdminEvent(executor, 'registration.created', { entityId: userId, actorId: userId });
 }
 
 export function createPostgresAuthRouter({
@@ -390,6 +424,7 @@ export function createPostgresAuthRouter({
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
     throw new TypeError('A PostgreSQL database adapter is required.');
   }
+  scheduleSecurityDataCleanup(database);
   const router = Router();
   const getVerificationConfiguration = () => {
     const environment = {
@@ -462,13 +497,20 @@ export function createPostgresAuthRouter({
       const result = await query(database, 'SELECT setting_key, setting_value FROM system_settings');
       const settings = mergeSystemSettings(result.rows);
       req.app.locals.systemSettings = { ...DEFAULT_SYSTEM_SETTINGS, ...settings };
-      const platformState = getSystemLockState(settings);
+      const maintenance = req.maintenanceSnapshot;
+      const platformState = getSystemLockState({
+        ...settings,
+        maintenance_mode: false,
+        platform_status: settings.platform_status === 'maintenance' ? 'open' : settings.platform_status,
+      });
       return res.json({
         data: {
           platformName: settings.platform_name,
           platformDescription: settings.platform_description,
-          maintenanceMode: platformState.locked,
-          maintenanceMessage: settings.maintenance_message,
+          maintenanceMode: Boolean(maintenance?.active) || platformState.locked,
+          maintenanceMessage: maintenance?.message
+            || sanitizeMaintenanceMessage(settings.maintenance_message || DEFAULT_MAINTENANCE_MESSAGE),
+          maintenanceEstimatedReturn: maintenance?.estimatedReturn || null,
           publicRegistrationEnabled: settings.public_registration_enabled,
           defaultRegistrationRole: settings.default_registration_role,
           emailVerificationConfigured: getVerificationConfiguration().configured,
@@ -481,6 +523,34 @@ export function createPostgresAuthRouter({
         },
       });
     } catch (error) {
+      if (isMissingPostgresSchema(error)) {
+        console.warn('[platform.availability] system_settings schema is missing; returning safe defaults.', {
+          code: getPostgresErrorCause(error)?.code,
+          message: getPostgresErrorDiagnostics(error).message,
+        });
+        const settings = { ...DEFAULT_SYSTEM_SETTINGS };
+        req.app.locals.systemSettings = settings;
+        const platformState = getSystemLockState(settings);
+        return res.json({
+          data: {
+            platformName: settings.platform_name,
+            platformDescription: settings.platform_description,
+            maintenanceMode: Boolean(req.maintenanceSnapshot?.active) || platformState.locked,
+            maintenanceMessage: req.maintenanceSnapshot?.message || settings.maintenance_message,
+            maintenanceEstimatedReturn: req.maintenanceSnapshot?.estimatedReturn || null,
+            publicRegistrationEnabled: settings.public_registration_enabled,
+            defaultRegistrationRole: settings.default_registration_role,
+            emailVerificationConfigured: getVerificationConfiguration().configured,
+            supportEmail: settings.support_email,
+            supportPhone: settings.support_phone,
+            brandingLogoUrl: settings.branding_logo_url,
+            platformLocale: settings.platform_locale,
+            platformCurrency: settings.platform_currency,
+            reportTimezone: settings.report_timezone,
+          },
+        });
+      }
+      logRouteFailure('platform.availability', error);
       return next(error);
     }
   });
@@ -506,7 +576,7 @@ export function createPostgresAuthRouter({
         database,
         `SELECT setting_key, setting_value FROM system_settings
          WHERE setting_key = ANY($1::varchar[])`,
-        [['public_registration_enabled', ...passwordPolicySettingKeys]],
+        [['public_registration_enabled', ...SYSTEM_PASSWORD_POLICY_KEYS]],
       );
       const registrationSettings = mergeSystemSettings(registrationSetting.rows);
       logRegistrationStep(req, activeStep, stepStartedAt);
@@ -754,6 +824,14 @@ export function createPostgresAuthRouter({
           }
           return res.status(202).json(genericVerificationResponse);
         } catch (error) {
+          if (isMissingPostgresSchema(error)) {
+            logRouteFailure('auth.login.security-schema', error);
+            return res.status(503).json({
+              message: 'Security schema is not up to date. Run migrations.',
+              code: 'DB_SCHEMA_INCOMPLETE',
+            });
+          }
+          logRouteFailure('auth.login', error);
           return next(error);
         }
       });
@@ -896,7 +974,7 @@ export function createPostgresAuthRouter({
     }
 
     try {
-      const passwordSettings = await loadSystemSettings(database, passwordPolicySettingKeys);
+      const passwordSettings = await loadSystemSettings(database, SYSTEM_PASSWORD_POLICY_KEYS);
       const passwordPolicyError = validateSystemPassword(parsed.data.password, passwordSettings);
       if (passwordPolicyError) return res.status(400).json({ error: passwordPolicyError });
       const passwordHash = await bcrypt.hash(parsed.data.password, 12);
@@ -1136,7 +1214,7 @@ export function createPostgresAuthRouter({
         }
         if (!resetCryptographyReady()) return resetServiceUnavailable(res);
         try {
-          const passwordSettings = await loadSystemSettings(database, passwordPolicySettingKeys);
+          const passwordSettings = await loadSystemSettings(database, SYSTEM_PASSWORD_POLICY_KEYS);
           const passwordPolicyError = validateSystemPassword(parsed.data.newPassword, passwordSettings);
           if (passwordPolicyError) return res.status(400).json({ error: passwordPolicyError });
           const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
@@ -1201,7 +1279,18 @@ export function createPostgresAuthRouter({
       });
   }
 
-  router.post('/login', loginLimiter, async (req, res) => {
+  if (!adminNamespace) {
+    router.get('/password-policy', async (_req, res, next) => {
+      try {
+        const settings = await loadSystemSettings(database, SYSTEM_PASSWORD_POLICY_KEYS);
+        return res.json({ rules: getSystemPasswordPolicyRules(settings) });
+      } catch (error) {
+        return next(error);
+      }
+    });
+  }
+
+  router.post('/login', loginLimiter, async (req, res, next) => {
     const schema = z.object({
       email: z.string().trim().min(1).max(254),
       password: z.string().min(1).max(128),
@@ -1219,22 +1308,6 @@ export function createPostgresAuthRouter({
         'security_max_failed_login_attempts',
         'security_lockout_duration_minutes',
       ]);
-      const identifierHash = hashToken(identifier.toLowerCase());
-      const lockout = await query(
-        database,
-        `SELECT CEIL(EXTRACT(EPOCH FROM (locked_until - NOW())))::integer AS retry_after
-         FROM system_login_attempts
-         WHERE identifier_hash = $1 AND locked_until > NOW()`,
-        [identifierHash],
-      );
-      if (lockout.rows[0]) {
-        const retryAfterSeconds = Math.max(1, Number(lockout.rows[0].retry_after) || 1);
-        res.setHeader('Retry-After', String(retryAfterSeconds));
-        return res.status(429).json({
-          message: 'Too many unsuccessful sign-in attempts. Try again after the lockout period.',
-          retryAfterSeconds,
-        });
-      }
       const result = await query(
         database,
         `SELECT u.id, u.full_name, u.email, u.phone, u.password_hash, u.digital_id, u.fid_number, u.status,
@@ -1275,6 +1348,42 @@ export function createPostgresAuthRouter({
          `,
         [identifier, phoneIdentifier],
       );
+      const accountCandidate = result.rows[0];
+      const accountHash = hashToken(accountCandidate
+        ? `account:${accountCandidate.id}`
+        : `identifier:${identifier.toLowerCase()}`);
+      const ipHash = hashToken(`ip:${String(req.ip || 'unknown')}`);
+      const lockoutHashes = [accountHash, ipHash];
+      const lockoutState = await query(
+        database,
+        `SELECT identifier_hash, failed_attempts, locked_until,
+                locked_until > NOW() AS is_locked,
+                locked_until IS NOT NULL AND locked_until <= NOW() AS lockout_expired,
+                GREATEST(1, CEIL(EXTRACT(EPOCH FROM (locked_until - NOW()))))::integer AS retry_after
+         FROM system_login_attempts
+         WHERE identifier_hash = ANY($1::char(64)[])`,
+        [lockoutHashes],
+      );
+      const activeLockouts = lockoutState.rows.filter((row) => row.is_locked);
+      if (activeLockouts.length) {
+        await inTransaction(database, (transaction) => appendLoginAttempt(
+          transaction,
+          accountHash,
+          ipHash,
+          false,
+        ));
+        const retryAfterSeconds = Math.max(
+          ...activeLockouts.map((row) => Number(row.retry_after) || 1),
+        );
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+        return res.status(429).json({
+          message: 'Too many unsuccessful sign-in attempts. Try again after the lockout period.',
+          retryAfterSeconds,
+        });
+      }
+      const expiredLockoutScopes = lockoutState.rows
+        .filter((row) => row.lockout_expired)
+        .map((row) => row.identifier_hash === accountHash ? 'account' : 'ip');
       let user;
       for (const candidate of result.rows) {
         if (candidate.password_hash && await bcrypt.compare(parsed.data.password, candidate.password_hash)) {
@@ -1283,38 +1392,59 @@ export function createPostgresAuthRouter({
         }
       }
       if (!user) {
-        await query(
-          database,
-          `INSERT INTO system_login_attempts
-             (identifier_hash, failed_attempts, locked_until, updated_at)
-           VALUES (
-             $1,
-             1,
-             CASE WHEN $2 <= 1 THEN NOW() + ($3::double precision * INTERVAL '1 minute') END,
-             NOW()
-           )
-           ON CONFLICT (identifier_hash) DO UPDATE
-           SET failed_attempts = CASE
-                 WHEN system_login_attempts.locked_until IS NOT NULL
-                   AND system_login_attempts.locked_until <= NOW() THEN 1
-                 ELSE system_login_attempts.failed_attempts + 1
-               END,
-               locked_until = CASE
-                 WHEN (CASE
-                   WHEN system_login_attempts.locked_until IS NOT NULL
-                     AND system_login_attempts.locked_until <= NOW() THEN 1
-                   ELSE system_login_attempts.failed_attempts + 1
-                 END) >= $2
-                   THEN NOW() + ($3::double precision * INTERVAL '1 minute')
-                 ELSE NULL
-               END,
-               updated_at = NOW()`,
-          [
-            identifierHash,
-            lockoutSettings.security_max_failed_login_attempts,
-            lockoutSettings.security_lockout_duration_minutes,
-          ],
-        );
+        const failure = await inTransaction(database, async (transaction) => {
+          await appendLoginAttempt(transaction, accountHash, ipHash, false);
+          const counters = await Promise.all(lockoutHashes.map((identifierHash) => (
+            incrementLoginFailure(transaction, identifierHash, lockoutSettings)
+          )));
+          const lockedScopes = counters
+            .map((counter, index) => counter.rows[0]?.locked_until
+              && Number(counter.rows[0]?.failed_attempts) === lockoutSettings.security_max_failed_login_attempts
+              ? (index === 0 ? 'account' : 'ip')
+              : null)
+            .filter(Boolean);
+          if (expiredLockoutScopes.length) {
+            await writeAudit(transaction, {
+              actorId: accountCandidate?.id || null,
+              action: 'auth.login_lockout_expired',
+              entityId: accountCandidate?.id || null,
+              details: { scopes: expiredLockoutScopes },
+              ip: req.ip,
+              userAgent: req.get('user-agent'),
+            });
+          }
+          if (lockedScopes.length) {
+            await writeAudit(transaction, {
+              actorId: accountCandidate?.id || null,
+              action: 'auth.login_lockout',
+              entityId: accountCandidate?.id || null,
+              details: {
+                scopes: lockedScopes,
+                failedAttemptLimit: lockoutSettings.security_max_failed_login_attempts,
+                durationMinutes: lockoutSettings.security_lockout_duration_minutes,
+              },
+              ip: req.ip,
+              userAgent: req.get('user-agent'),
+              outcome: 'failure',
+            });
+          }
+          return {
+            locked: lockedScopes.length > 0,
+            retryAfterSeconds: Math.max(...counters.map((counter) => {
+              const row = counter.rows[0];
+              return row?.locked_until
+                ? Math.max(1, Math.ceil((new Date(row.locked_until).getTime() - Date.now()) / 1000))
+                : 1;
+            })),
+          };
+        });
+        if (failure.locked) {
+          res.setHeader('Retry-After', String(failure.retryAfterSeconds));
+          return res.status(429).json({
+            message: 'Too many unsuccessful sign-in attempts. Try again after the lockout period.',
+            retryAfterSeconds: failure.retryAfterSeconds,
+          });
+        }
         return res.status(401).json({ message: 'Invalid username/email or password' });
       }
       const registrationPendingApproval = user.registration_review_status === 'pending';
@@ -1360,7 +1490,21 @@ export function createPostgresAuthRouter({
         : undefined;
       const token = await inTransaction(database, async (tx) => {
         await tx.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
-        await tx.query('DELETE FROM system_login_attempts WHERE identifier_hash = $1', [identifierHash]);
+        await appendLoginAttempt(tx, accountHash, ipHash, true);
+        await tx.query(
+          'DELETE FROM system_login_attempts WHERE identifier_hash = ANY($1::char(64)[])',
+          [lockoutHashes],
+        );
+        if (expiredLockoutScopes.length) {
+          await writeAudit(tx, {
+            actorId: user.id,
+            action: 'auth.login_lockout_expired',
+            entityId: user.id,
+            details: { scopes: expiredLockoutScopes },
+            ip: req.ip,
+            userAgent: req.get('user-agent'),
+          });
+        }
         const lifetimeMs = parsed.data.rememberMe
           ? REMEMBERED_SESSION_LIFETIME_MS
           : SESSION_LIFETIME_MS;
@@ -1392,19 +1536,7 @@ export function createPostgresAuthRouter({
         },
       });
     } catch (error) {
-      console.error('PostgreSQL platform login failed.', {
-        requestId: req.requestId,
-        ...getSafeLoginErrorDetails(error),
-      });
-      if (process.env.NODE_ENV === 'development') {
-        const stackTrace = typeof error?.stack === 'string'
-          ? error.stack.split('\n').slice(1).join('\n').trim()
-          : '';
-        if (stackTrace) {
-          console.error('PostgreSQL platform login stack trace:', stackTrace);
-        }
-      }
-      return res.status(500).json({ message: 'Sign-in is temporarily unavailable. Please try again.' });
+      return next(error);
     }
   });
 

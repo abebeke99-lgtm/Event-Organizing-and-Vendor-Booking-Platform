@@ -34,6 +34,11 @@ test('system settings hides the marked duplicate tabs and audit heading', () => 
   assert.match(auditSource, /Export filtered records/);
 });
 
+test('audit summary requests omit unset date filters', () => {
+  assert.match(auditSource, /\.\.\.\(effectiveFilters\.dateFrom \? \{ from: effectiveFilters\.dateFrom \} : \{\}\)/);
+  assert.match(auditSource, /\.\.\.\(effectiveFilters\.dateTo \? \{ to: effectiveFilters\.dateTo \} : \{\}\)/);
+});
+
 test('profile, email, password, and avatar controls retain their authenticated API flows', () => {
   for (const endpoint of [
     '/admin/profile/photo',
@@ -46,6 +51,35 @@ test('profile, email, password, and avatar controls retain their authenticated A
   }
   assert.match(settingsSource, /value=\{profile\.email \|\| ''\} readOnly/);
   assert.match(settingsSource, /#\{profile\.id\}/);
+});
+
+test('administrator image controls open file selection and camera capture separately', () => {
+  assert.match(settingsSource, /accept="image\/jpeg,image\/png,image\/webp" onChange=\{choosePhoto\}/);
+  assert.match(settingsSource, /accept="image\/\*" capture="user"/);
+  assert.match(settingsSource, /aria-label="Take a photo with your camera"/);
+  assert.match(settingsSource, /Take photo/);
+  assert.match(settingsSource, /role="dialog" aria-modal="true"/);
+  assert.match(settingsSource, /requestProfileCamera\(navigator\.mediaDevices, cameraFacing\)/);
+  assert.match(settingsSource, /event\.key === 'Escape'/);
+  assert.match(settingsSource, /event\.key !== 'Tab'/);
+  assert.match(settingsSource, /visibilitychange/);
+  assert.match(settingsSource, /function closeCamera\(\) \{\s*stopCamera\(\);/);
+  assert.match(settingsSource, /return \(\) => \{\s*active = false;\s*stopCamera\(\);/);
+  assert.match(settingsSource, /if \(document\.visibilityState === 'hidden'\) closeCamera\(\)/);
+  assert.match(settingsSource, /setCameraReview\(null\);[\s\S]*?Retake/);
+  assert.match(settingsSource, /acceptCameraPhoto/);
+  assert.match(settingsSource, /cameraError && <button[\s\S]*?Choose Image/);
+  assert.match(settingsSource, /validateProfilePhotoFile\(blob\)/);
+  assert.match(settingsSource, /setCameraOpen\(false\)/);
+});
+
+test('profile photo remove and helper text reflect saved and staged image states', () => {
+  assert.match(settingsSource, /\{hasSavedPhoto && <button type="button" className="admin-settings-remove-button"/);
+  assert.match(settingsSource, /hasSavedPhoto \? 'Current photo' : 'No file chosen'/);
+  assert.match(settingsSource, /formatProfilePhotoSize\(photo\.size\)/);
+  assert.match(settingsSource, /Unsaved photo/);
+  assert.match(settingsSource, /Remove your current profile image\?/);
+  assert.match(settingsSource, /validateProfilePhotoFile\(file\)/);
 });
 
 test('section navigation syncs profile and security hashes and remains responsive', () => {

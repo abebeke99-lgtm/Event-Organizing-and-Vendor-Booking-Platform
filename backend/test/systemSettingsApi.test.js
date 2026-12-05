@@ -153,6 +153,38 @@ test('public availability returns only non-sensitive system settings', async () 
   });
 });
 
+test('public availability returns safe defaults when the optional settings table is missing', async () => {
+  const missingTableError = Object.assign(
+    new Error('relation "system_settings" does not exist'),
+    { code: '42P01', table: 'system_settings' },
+  );
+  const fallbackApp = createApp({
+    databaseDialect: 'postgres',
+    database: {
+      dialect: 'postgres',
+      async query(statement) {
+        if (statement.includes('FROM system_settings')) throw missingTableError;
+        return { rows: [] };
+      },
+    },
+  });
+  const fallbackServer = fallbackApp.listen(0, '127.0.0.1');
+  await once(fallbackServer, 'listening');
+  try {
+    const response = await fetch(`http://127.0.0.1:${fallbackServer.address().port}/api/platform/availability`);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.platformName, 'EventHub');
+    assert.equal(body.data.publicRegistrationEnabled, true);
+    assert.equal(body.data.maintenanceMode, false);
+  } finally {
+    await new Promise((resolve, reject) => {
+      fallbackServer.close((error) => error ? reject(error) : resolve());
+      fallbackServer.closeAllConnections();
+    });
+  }
+});
+
 test('settings reads and updates require administrator authentication', async () => {
   const requests = [
     fetch(`${baseUrl}/api/admin/settings`),

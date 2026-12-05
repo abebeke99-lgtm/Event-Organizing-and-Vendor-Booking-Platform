@@ -5,8 +5,12 @@ import { normalizeDatabaseAdapter } from '../db.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import { hashToken } from '../lib/security.js';
-import { isStrongPassword } from '../lib/authFlow.js';
 import { phoneSchema } from '../lib/accountValidation.js';
+import {
+  loadSystemSettings,
+  SYSTEM_PASSWORD_POLICY_KEYS,
+  validateSystemPassword,
+} from '../lib/systemSettings.js';
 
 function httpError(message, status) {
   return Object.assign(new Error(message), { status, expose: true });
@@ -103,7 +107,7 @@ export function createPostgresCustomerAccountRouter({ database }) {
   router.post('/profile/password', asyncHandler(async (req, res) => {
     const parsed = z.object({
       currentPassword: z.string().min(1).max(256),
-      newPassword: z.string().min(8).max(128).refine(isStrongPassword),
+      newPassword: z.string().min(1).max(128),
     }).strict().safeParse(req.body || {});
     if (!parsed.success) {
       return res.status(400).json({
@@ -113,6 +117,9 @@ export function createPostgresCustomerAccountRouter({ database }) {
     if (parsed.data.currentPassword === parsed.data.newPassword) {
       return res.status(400).json({ error: 'Choose a new password different from your current password.' });
     }
+    const passwordSettings = await loadSystemSettings(normalizedDatabase, SYSTEM_PASSWORD_POLICY_KEYS);
+    const passwordPolicyError = validateSystemPassword(parsed.data.newPassword, passwordSettings);
+    if (passwordPolicyError) return res.status(400).json({ error: passwordPolicyError, field: 'newPassword' });
 
     try {
       await database.inTransaction(async (tx) => {

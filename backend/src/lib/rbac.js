@@ -197,8 +197,12 @@ export function getAdminRequestPermission(req) {
   if (/^\/(?:api\/)?users\/me\/avatar(?:\/|$)/.test(pathname)) {
     return method === 'GET' || method === 'HEAD' ? 'profile.view' : 'profile.edit';
   }
-  if (pathname === '/system-info') return 'system.settings.manage';
+  if (pathname === '/system-info' || pathname === '/system/status' || pathname === '/system/database') {
+    return 'system.settings.manage';
+  }
   if (/^\/integrations(?:\/|$)/.test(pathname)) return 'system.settings.manage';
+  if (/^\/backups(?:\/|$)/.test(pathname)) return 'system.backups.manage';
+  if (/^\/settings\/(?:defaults|general|logo|office-location|maintenance|notifications|reset)(?:\/|$)/.test(pathname)) return 'system.settings.manage';
   if (/^\/settings\/security(?:\/|$)/.test(pathname)) return 'system.security.manage';
   const actionFor = (module) => {
     if (/\/export(?:\/|$)/i.test(pathname)) return `${module}.export`;
@@ -299,6 +303,11 @@ export function getAdminRequestPermission(req) {
     if (/^\/complaints(?:\/|$)/.test(pathname)) return method === 'GET' ? 'contact.view' : 'contact.manage';
     return method === 'GET' ? 'reviews.view' : 'reviews.moderate';
   }
+  if (/^\/content-categories(?:\/|$)/.test(pathname)) {
+    if (/^\/content-categories\/\d+\/status$/.test(pathname)) return 'posts.edit';
+    return actionFor('posts');
+  }
+  if (/^\/content-management(?:\/|$)/.test(pathname)) return 'posts.view';
   return null;
 }
 

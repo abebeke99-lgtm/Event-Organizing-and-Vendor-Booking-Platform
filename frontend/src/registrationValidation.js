@@ -33,7 +33,7 @@ export function getRegistrationPasswordValidation(password) {
   };
 }
 
-export function validateRegistrationForm(form) {
+export function validateRegistrationForm(form, passwordRules = null) {
   const password = typeof form.password === 'string' ? form.password : '';
   const passwordValidation = getRegistrationPasswordValidation(password);
   const email = typeof form.email === 'string' ? form.email.trim() : '';
@@ -47,7 +47,20 @@ export function validateRegistrationForm(form) {
       ? 'registrationEmailRequired'
       : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? '' : 'validEmailRequired',
     phone: isValidRegistrationPhone(form.phone) ? '' : 'validPhoneRequired',
-    password: passwordValidation.errorKey,
+    password: passwordRules
+      ? (() => {
+          const length = Array.from(password).length;
+          const bytes = new TextEncoder().encode(password).length;
+          if (!password) return 'registrationPasswordRequired';
+          if (length < passwordRules.minLength) return 'registrationPasswordMinimum';
+          if (length > passwordRules.maxLength || bytes > 72) return 'registrationPasswordTooLong';
+          if (passwordRules.requireUppercase && !/[A-Z]/.test(password)) return 'registrationPasswordRequirements';
+          if (passwordRules.requireLowercase && !/[a-z]/.test(password)) return 'registrationPasswordRequirements';
+          if (passwordRules.requireNumber && !/\d/.test(password)) return 'registrationPasswordRequirements';
+          if (passwordRules.requireSpecial && !/[^A-Za-z0-9]/.test(password)) return 'registrationPasswordRequirements';
+          return '';
+        })()
+      : passwordValidation.errorKey,
     acceptedTerms: form.acceptedTerms === true ? '' : 'termsAcceptanceRequired',
   };
 }

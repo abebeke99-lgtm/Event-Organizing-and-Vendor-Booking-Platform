@@ -3,7 +3,20 @@ import axios from 'axios';
 import { io } from 'socket.io-client';
 import { LockKeyhole, Mail } from 'lucide-react';
 import apiClient from './api/axios.js';
-import { Activity, ArrowLeft, ArrowRight, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
+import NotificationChannelStatus from './components/NotificationChannelStatus.jsx';
+import {
+  fetchNotificationChannelStatuses,
+  getEmailDeliveryStatus,
+  getNotificationStatusLabel,
+} from './notificationChannelStatus.js';
+import { Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
+import {
+  GENERAL_SETTINGS_SECTIONS,
+  getGeneralSettingsSectionDirty,
+  getGeneralSettingsSectionForField,
+  getGeneralSettingsStatusLabel,
+  resolveGeneralSettingsSection,
+} from './generalSettingsSections.js';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   INQUIRY_TYPES,
@@ -14,6 +27,7 @@ import {
   validateContactForm,
 } from './contactUtils.js';
 import GoogleOfficeMap from './components/GoogleOfficeMap.jsx';
+import AdminOfficeLocationMap from './components/AdminOfficeLocationMap.jsx';
 import OfficeDirections from './components/OfficeDirections.jsx';
 import {
   formatOfficeAddress,
@@ -94,6 +108,8 @@ import { readDemoProfilePhoto, removeDemoProfilePhoto, saveDemoProfilePhoto } fr
 import { buildOAuthStartUrl, getConfiguredOAuthProviders } from './oauthProviders.js';
 import { isValidRegistrationPhone, validateRegistrationForm } from './registrationValidation.js';
 import { FormField, PasswordInput, RegistrationInput } from './components/RegistrationFormFields.jsx';
+import PasswordPolicyChecklist from './components/PasswordPolicyChecklist.jsx';
+import { usePasswordPolicy } from './usePasswordPolicy.js';
 const pageModules = () => import('./pages/index.jsx');
 const EventCountdown = React.lazy(() => pageModules().then(({ EventCountdown }) => ({ default: EventCountdown })));
 const EventDetailsPage = React.lazy(() => pageModules().then(({ EventDetailsPage }) => ({ default: EventDetailsPage })));
@@ -467,7 +483,7 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
 const DashboardSidebar = Sidebar;
 function AdminSectionNavigation({ activeSlug, onNavigate, user, language }) {
   const section = adminSectionTabs.find(({ items }) => items.some(([slug]) => slug === activeSlug));
-  if (!section || section.items.length < 2) return null;
+  if (!section || section.id === 'providers' || section.items.length < 2) return null;
   const items = filterAdminMenuItems(section.items, user);
   if (items.length < 2) return null;
   return <nav className="dashboard-view-tabs" aria-label={translate(section.label, language)}>
@@ -836,6 +852,8 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
   const [notificationError, setNotificationError] = useState('');
   const [notificationActionError, setNotificationActionError] = useState('');
   const [notificationRetry, setNotificationRetry] = useState(0);
+  const notificationErrorRef = useRef(false);
+  const notificationRefreshTimerRef = useRef(null);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [socketStatus, setSocketStatus] = useState('disconnected');
   const [siteContactInfo, setSiteContactInfo] = useState(buildContactInfo());
@@ -928,6 +946,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
     setNotificationUnreadTotal(null);
     setNotificationLoading(true);
     setNotificationError('');
+    notificationErrorRef.current = false;
     const unreadCountRequest = role === 'admin' || role === 'provider'
       ? Promise.resolve(null)
       : api(PUBLIC_NOTIFICATION_COUNT_ENDPOINTS[role], { signal: controller.signal });
@@ -946,6 +965,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
       })
       .catch((error) => {
         if (error.name === 'AbortError') return;
+        notificationErrorRef.current = true;
         setNotificationError(error.message || 'Notifications could not be loaded.');
       })
       .finally(() => {
@@ -977,13 +997,32 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
     socket.on('disconnect', () => setSocketStatus('connecting'));
     socket.on('connect_error', () => setSocketStatus('unavailable'));
     socket.on('notification:new', () => {
-      setNotificationRetry((retry) => retry + 1);
+      if (notificationErrorRef.current || notificationRefreshTimerRef.current !== null) return;
+      notificationRefreshTimerRef.current = window.setTimeout(() => {
+        notificationRefreshTimerRef.current = null;
+        if (!notificationErrorRef.current) {
+          setNotificationRetry((retry) => retry + 1);
+        }
+      }, 250);
     });
     return () => {
+      if (notificationRefreshTimerRef.current !== null) {
+        window.clearTimeout(notificationRefreshTimerRef.current);
+        notificationRefreshTimerRef.current = null;
+      }
       socket.disconnect();
       setSocketStatus('disconnected');
     };
   }, [authSessionState.status, notificationEndpoint, role, user?.id]);
+
+  function retryNotifications() {
+    notificationErrorRef.current = false;
+    if (notificationRefreshTimerRef.current !== null) {
+      window.clearTimeout(notificationRefreshTimerRef.current);
+      notificationRefreshTimerRef.current = null;
+    }
+    setNotificationRetry((retry) => retry + 1);
+  }
 
   useEffect(() => {
     function handlePointerDown(event) {
@@ -1086,7 +1125,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
                   {unreadCount > 0 && canManageAdminNotifications && <button type="button" onClick={markAllNotificationsRead} disabled={notificationBusy}>{translate('markAllAsRead', language)}</button>}
                 </div>
                 {notificationLoading ? <div className="public-notification-empty" role="status">{translate('notificationsLoading', language)}</div>
-                  : notificationError ? <div className="public-notification-error"><span>{notificationError}</span><button type="button" onClick={() => setNotificationRetry((retry) => retry + 1)}>{translate('retry', language)}</button></div>
+                  : notificationError ? <div className="public-notification-error"><span>{notificationError}</span><button type="button" onClick={retryNotifications}>{translate('retry', language)}</button></div>
                     : notificationItems.length ? <ul>{notificationItems.slice(0, 8).map((item) => <li key={item.id} className={isUnreadNotification(item) ? 'unread' : ''}>
                       <strong>{item.title}</strong><p>{item.message}</p>
                       {(item.createdAt || item.created_at) && <time dateTime={item.createdAt || item.created_at}>{new Date(item.createdAt || item.created_at).toLocaleString()}</time>}
@@ -1218,7 +1257,7 @@ function ProfilePhotoDisplay({ user, isAdmin = false }) {
   </div>;
 }
 
-function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sidebarExpanded, isAdmin = false, isProvider = false, providerWorkspace = 'events', isCustomer = false }) {
+function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sidebarExpanded, isAdmin = false, isProvider = false, providerWorkspace = 'events', isCustomer = false, showGlobalSearch = false }) {
   const language = useLanguage();
   const authSessionState = useAuthSessionSnapshot();
   const [activePanel, setActivePanel] = useState('');
@@ -1233,6 +1272,7 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
   const [photoSuccess, setPhotoSuccess] = useState('');
   const headerRef = useRef(null);
   const photoButtonRef = useRef(null);
+  const profileMenuRef = useRef(null);
   const closePhotoButtonRef = useRef(null);
   const photoInputRef = useRef(null);
   const avatarObjectUrlRef = useRef('');
@@ -1240,6 +1280,12 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
   const role = user.role || 'customer';
   const roleLabel = translate(`${mainRoleForRole(role)}Dashboard`, language);
   const name = user.full_name || user.name || user.email || 'EventHub User';
+  const accountRole = String(user.role || (Array.isArray(user.roles) ? user.roles[0] : user.roles) || '');
+  const accountRoleLabel = accountRole
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
   const roleNames = Array.isArray(user.roles) ? user.roles.join(' ').toLowerCase() : String(user.roles || '').toLowerCase();
   const photoEndpoint = isAdmin || user.role === 'admin' || /admin/i.test(roleNames)
     ? '/admin/profile/photo'
@@ -1395,10 +1441,16 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
 
   useEffect(() => {
     function handlePointerDown(event) {
-      if (!headerRef.current?.contains(event.target)) setActivePanel('');
+      if (!headerRef.current?.contains(event.target)
+        || activePanel === 'profile'
+          && !profileMenuRef.current?.contains(event.target)
+          && !photoButtonRef.current?.contains(event.target)) {
+        setActivePanel('');
+      }
     }
     function handleKeyDown(event) {
       if (event.key === 'Escape') {
+        if (activePanel === 'profile') photoButtonRef.current?.focus();
         setActivePanel('');
         setViewingPhoto(false);
       }
@@ -1409,7 +1461,33 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [activePanel]);
+
+  useEffect(() => {
+    if (activePanel !== 'profile') return undefined;
+    const menuItems = [...(profileMenuRef.current?.querySelectorAll('[role="menuitem"]') || [])];
+    menuItems[0]?.focus();
+
+    function handleMenuKeyDown(event) {
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !menuItems.length) return;
+      event.preventDefault();
+      const currentIndex = menuItems.indexOf(document.activeElement);
+      if (event.key === 'Home') {
+        menuItems[0].focus();
+        return;
+      }
+      if (event.key === 'End') {
+        menuItems[menuItems.length - 1].focus();
+        return;
+      }
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      const nextIndex = (currentIndex + direction + menuItems.length) % menuItems.length;
+      menuItems[nextIndex]?.focus();
+    }
+
+    document.addEventListener('keydown', handleMenuKeyDown);
+    return () => document.removeEventListener('keydown', handleMenuKeyDown);
+  }, [activePanel]);
 
   useEffect(() => {
     if (!viewingPhoto) return undefined;
@@ -1496,6 +1574,11 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
 
   function submitGlobalSearch(event) {
     event.preventDefault();
+    if (isAdmin) {
+      if (globalSearch.trim()) onNavigate?.('users');
+      setGlobalSearch('');
+      return;
+    }
     const params = new URLSearchParams();
     params.set('view', 'services');
     const query = globalSearch.trim();
@@ -1509,16 +1592,16 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
     <div className="dashboard-header-start">
       <button className="icon-button dashboard-sidebar-toggle" type="button" onClick={onToggleSidebar} aria-label={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)} aria-expanded={sidebarExpanded} title={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)}>{sidebarExpanded ? <PanelLeftClose size={19}/> : <PanelLeftOpen size={19}/>}</button>
     </div>
-    {isCustomer && <form className="dashboard-global-search" role="search" onSubmit={submitGlobalSearch}>
+    {(isCustomer || (isAdmin && showGlobalSearch)) && <form className="dashboard-global-search" role="search" onSubmit={submitGlobalSearch}>
       <Search size={16} aria-hidden="true"/>
-      <input type="search" maxLength="120" value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} aria-label="Search services" placeholder="Search services, vendors, or locations"/>
+      <input type="search" maxLength="120" value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} aria-label={isAdmin ? 'Search dashboard' : 'Search services'} placeholder={isAdmin ? 'Search users, providers, or events' : 'Search services, vendors, or locations'}/>
       <button type="submit" aria-label="Submit search"><ArrowRight size={16}/></button>
     </form>}
     <div className="dashboard-header-actions">
-      <LanguageSelector user={user} isAdmin={isAdmin}/>
+      {!isAdmin && <LanguageSelector user={user}/>}
       <ThemeToggle/>
       {(!isAdmin || hasAdminPermission(user, 'notifications.view')) && <div className="dashboard-popover-anchor">
-        <button className="icon-button notification-toggle" type="button" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} aria-expanded={activePanel === 'notifications'} onClick={() => { const opening = activePanel !== 'notifications'; setActivePanel(opening ? 'notifications' : ''); if (opening && hasServerNotifications) loadAdminNotifications(); }}><Bell size={19}/>{unreadCount > 0 && <span className="notification-count">{unreadCount}</span>}</button>
+        <button className="icon-button notification-toggle" type="button" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread notifications` : ''}`} aria-expanded={activePanel === 'notifications'} onClick={() => { const opening = activePanel !== 'notifications'; setActivePanel(opening ? 'notifications' : ''); if (opening && hasServerNotifications) loadAdminNotifications(); }}><Bell size={19}/>{unreadCount > 0 && <span className="notification-count" aria-label={`${unreadCount} unread notifications`}>{formatNotificationBadgeCount(unreadCount)}</span>}</button>
         {activePanel === 'notifications' && <section className="dashboard-popover notification-popover" aria-label="Notifications">
           <div className="popover-heading"><div><strong>Notifications</strong><span>{unreadCount ? `${unreadCount} unread` : 'All caught up'}</span></div>{canManageServerNotifications && <button className="text-action" type="button" onClick={markAllNotificationsRead} disabled={!unreadCount || notificationBusy}>Mark all read</button>}</div>
           {notificationError && <div className="alert error" role="alert">{notificationError}</div>}
@@ -1532,19 +1615,44 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
           className="dashboard-photo-toggle dashboard-profile-trigger"
           type="button"
           aria-label={`Open account menu for ${name}`}
-          aria-haspopup="true"
+          aria-haspopup="menu"
           aria-expanded={activePanel === 'profile'}
+          aria-controls="dashboard-account-menu"
           title={name}
           onClick={() => setActivePanel((current) => current === 'profile' ? '' : 'profile')}
         >
-          <span className="dashboard-avatar">{avatar ? <img src={avatar} alt="" /> : <UserRound size={19}/>}</span>
+          <span className="dashboard-avatar">{avatar ? <img src={avatar} alt="" /> : name.trim().charAt(0).toUpperCase()}</span>
           <span className="dashboard-profile-copy"><strong>{name}</strong><small>{roleLabel}</small></span>
-          <ChevronDown size={15} aria-hidden="true"/>
+          <ChevronDown className={`dashboard-profile-caret ${activePanel === 'profile' ? 'is-open' : ''}`} size={15} aria-hidden="true"/>
         </button>
-        {activePanel === 'profile' && <section className="dashboard-popover dashboard-profile-popover" aria-label="Profile menu">
-          <button className="dashboard-profile-menu-item" type="button" onClick={() => { setActivePanel(''); setPhotoError(''); setPhotoSuccess(''); setViewingPhoto(true); }}><Image size={16}/><span>Manage profile photo</span></button>
-          <button className="dashboard-profile-menu-item" type="button" onClick={() => { setActivePanel(''); onNavigate?.(isCustomer || isAdmin ? 'account-settings' : providerWorkspace === 'services' ? 'account' : 'profile'); }}><Settings size={16}/><span>Account settings</span></button>
-          <button className="dashboard-profile-menu-item dashboard-profile-menu-logout" type="button" onClick={() => { setActivePanel(''); onLogout(); }}><LogOut size={16}/><span>{translate('logout', language)}</span></button>
+        {activePanel === 'profile' && <section
+          ref={profileMenuRef}
+          id="dashboard-account-menu"
+          className="dashboard-popover dashboard-profile-popover"
+          role="menu"
+          aria-label={isAdmin ? 'Administrator account menu' : 'Profile menu'}
+        >
+          {isAdmin ? <>
+            <div className="dashboard-profile-menu-header" role="group" aria-label="Signed-in administrator">
+              <span className="dashboard-profile-menu-avatar">{avatar ? <img src={avatar} alt=""/> : name.trim().charAt(0).toUpperCase()}</span>
+              <div><strong>{name}</strong><span>{user.email}</span><small>{accountRoleLabel}</small></div>
+            </div>
+            <a className="dashboard-profile-menu-item" role="menuitem" href="/admin/account-settings#profile-photo" onClick={(event) => {
+              event.preventDefault();
+              setActivePanel('');
+              onNavigate?.('account-settings#profile-photo');
+            }}><Image size={16} aria-hidden="true"/><span>Manage profile photo</span></a>
+            <a className="dashboard-profile-menu-item" role="menuitem" href="/admin/account-settings" onClick={(event) => {
+              event.preventDefault();
+              setActivePanel('');
+              onNavigate?.('account-settings');
+            }}><Settings size={16} aria-hidden="true"/><span>Account settings</span></a>
+          </> : <>
+            <button className="dashboard-profile-menu-item" type="button" role="menuitem" onClick={() => { setActivePanel(''); setPhotoError(''); setPhotoSuccess(''); setViewingPhoto(true); }}><Image size={16} aria-hidden="true"/><span>Manage profile photo</span></button>
+            <button className="dashboard-profile-menu-item" type="button" role="menuitem" onClick={() => { setActivePanel(''); onNavigate?.(isCustomer ? 'account-settings' : providerWorkspace === 'services' ? 'account' : 'profile'); }}><Settings size={16} aria-hidden="true"/><span>Account settings</span></button>
+          </>}
+          <div className="dashboard-profile-menu-divider" role="separator"/>
+          <button className="dashboard-profile-menu-item dashboard-profile-menu-logout" type="button" role="menuitem" onClick={() => { setActivePanel(''); onLogout(); }}><LogOut size={16} aria-hidden="true"/><span>{isAdmin ? 'Logout' : translate('logout', language)}</span></button>
         </section>}
       </div>
     </div>
@@ -4276,7 +4384,9 @@ function LoginPage({
         }
       }
     } catch (issue) {
-      setError(issue.message);
+      setError([500, 503].includes(issue.status)
+        ? 'The service is starting up or being updated. Please try again shortly.'
+        : issue.message);
       setErrorCode(issue.code || '');
       setAccountNotFound(issue.status === 404);
     } finally {
@@ -4531,6 +4641,7 @@ function RegisterPage({
 }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
+  const passwordPolicy = usePasswordPolicy();
   const searchParams = new URLSearchParams(window.location.search);
   const [form, setForm] = useState({
     fullName: searchParams.get('name') || '',
@@ -4561,7 +4672,9 @@ function RegisterPage({
     );
     return undefined;
   }, [callbackError]);
-  const registrationValid = Object.values(validateRegistrationForm(form)).every((errorKey) => !errorKey);
+  const registrationValid = !passwordPolicy.loading
+    && Boolean(passwordPolicy.rules)
+    && Object.values(validateRegistrationForm(form, passwordPolicy.rules)).every((errorKey) => !errorKey);
   function updateFormField(field, value) {
     const updatedForm = { ...form, [field]: value };
     setForm(updatedForm);
@@ -4569,7 +4682,7 @@ function RegisterPage({
     setFieldErrors((current) => {
       const updatedErrors = { ...current };
       const fieldsToValidate = [field];
-      const validationErrors = validateRegistrationForm(updatedForm);
+      const validationErrors = validateRegistrationForm(updatedForm, passwordPolicy.rules);
       for (const candidate of fieldsToValidate) {
         if (touchedFields[candidate] || validationAttempted) {
           updatedErrors[candidate] = validationErrors[candidate] ? t(validationErrors[candidate]) : '';
@@ -4583,14 +4696,14 @@ function RegisterPage({
 
   function validateField(field) {
     setTouchedFields((current) => ({ ...current, [field]: true }));
-    const errorKey = validateRegistrationForm(form)[field];
+    const errorKey = validateRegistrationForm(form, passwordPolicy.rules)[field];
     setFieldErrors((current) => ({ ...current, [field]: errorKey ? t(errorKey) : '' }));
   }
 
   async function submitRegistration() {
     if (busy) return;
     setValidationAttempted(true);
-    const validationErrors = validateRegistrationForm(form);
+    const validationErrors = validateRegistrationForm(form, passwordPolicy.rules);
     const visibleErrors = Object.fromEntries(
       Object.entries(validationErrors)
         .filter(([, errorKey]) => Boolean(errorKey))
@@ -4752,7 +4865,12 @@ function RegisterPage({
           onChange={(event) => updateFormField('password', event.target.value)}
           onBlur={() => validateField('password')}
         />
-        <p className="mt-2 text-xs text-gray-600 dark:text-gray-300" data-testid="password-requirements">{t('registrationPasswordRequirements')}</p>
+        <PasswordPolicyChecklist
+          password={form.password}
+          rules={passwordPolicy.rules}
+          loading={passwordPolicy.loading}
+          error={passwordPolicy.error}
+        />
       </FormField>
       <div className="registration-terms sm:col-span-2">
         <label htmlFor="registration-terms" className="flex min-h-11 items-start gap-3 text-sm leading-6 text-slate-700 dark:text-slate-200">
@@ -7253,13 +7371,99 @@ const SYSTEM_MANAGEMENT_TABS = [
   { id: 'information', label: 'System Information', icon: Info },
 ];
 
+const INTEGRATION_SETUP_GUIDES = {
+  email: { url: 'https://nodemailer.com/smtp', label: 'SMTP setup documentation' },
+  google: { url: 'https://console.cloud.google.com/apis/credentials', label: 'Google Cloud Console credentials' },
+  microsoft: { url: 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade', label: 'Microsoft Entra app registrations' },
+  payment: { url: 'https://docs.chapa.co/', label: 'Chapa documentation' },
+  r2: { url: 'https://developers.cloudflare.com/r2/', label: 'Cloudflare R2 documentation' },
+};
+
+const SYSTEM_HEALTH_REFRESH_INTERVAL_MS = 60_000;
+const SYSTEM_HEALTH_TIMEOUT_MS = 10_000;
+const DEFAULT_MAINTENANCE_MESSAGE = 'We are performing scheduled maintenance. Please check back soon.';
+
+function formatMaintenanceDateTime(value, timeZone) {
+  if (!value) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timeZone || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(value));
+    const values = Object.fromEntries(parts.map(({ type, value: part }) => [type, part]));
+    return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`;
+  } catch {
+    return '';
+  }
+}
+
+function parseMaintenanceDateTime(value, timeZone) {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const [, year, month, day, hour, minute] = match;
+  const requested = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timeZone || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(requested));
+    const values = Object.fromEntries(parts.map(({ type, value: part }) => [type, Number(part)]));
+    const represented = Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute);
+    const instant = new Date(requested - (represented - requested));
+    return formatMaintenanceDateTime(instant.toISOString(), timeZone) === value
+      ? instant.toISOString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function maintenanceDraftFromResponse(data) {
+  return {
+    enabled: Boolean(data.enabled),
+    message: data.message || DEFAULT_MAINTENANCE_MESSAGE,
+    startAt: data.startAt || null,
+    endAt: data.endAt || null,
+    version: Number(data.version) || 1,
+    timeZone: data.timeZone || 'UTC',
+  };
+}
+
 function ApiSettingsPage({ user, currentPath }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const canManageSettings = hasAdminPermission(user, 'system.settings.manage');
+  const canManageBackups = hasAdminPermission(user, 'system.backups.manage');
   const canManageSecurity = hasAdminPermission(user, 'system.security.manage');
   const [settings, setSettings] = useState(null);
   const [savedSettings, setSavedSettings] = useState(null);
+  const [maintenanceData, setMaintenanceData] = useState(null);
+  const [maintenanceDraft, setMaintenanceDraft] = useState(null);
+  const [maintenanceSavedDraft, setMaintenanceSavedDraft] = useState(null);
+  const [maintenanceLoading, setMaintenanceLoading] = useState(false);
+  const [maintenanceSaving, setMaintenanceSaving] = useState(false);
+  const [maintenanceError, setMaintenanceError] = useState('');
+  const [maintenanceNotice, setMaintenanceNotice] = useState('');
+  const [maintenanceDialogOpen, setMaintenanceDialogOpen] = useState(false);
+  const [maintenancePassword, setMaintenancePassword] = useState('');
+  const [backupStatus, setBackupStatus] = useState(null);
+  const [backupJobs, setBackupJobs] = useState([]);
+  const [backupLoading, setBackupLoading] = useState(false);
+  const [backupError, setBackupError] = useState('');
+  const [backupPassword, setBackupPassword] = useState('');
+  const [backupAction, setBackupAction] = useState(null);
+  const [settingsVersion, setSettingsVersion] = useState(1);
   const [configuration, setConfiguration] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
     const requestedTab = new URLSearchParams(window.location.search).get('tab');
@@ -7278,10 +7482,19 @@ function ApiSettingsPage({ user, currentPath }) {
   const [systemVersion, setSystemVersion] = useState(null);
   const [systemHealthError, setSystemHealthError] = useState('');
   const [systemVersionError, setSystemVersionError] = useState('');
-  const [emailVerificationConfigured, setEmailVerificationConfigured] = useState(null);
+  const [backendReachable, setBackendReachable] = useState(null);
+  const [frontendInitialized, setFrontendInitialized] = useState(false);
+  const [frontendCheckedAt, setFrontendCheckedAt] = useState('');
+  const [emailVerificationStatus, setEmailVerificationStatus] = useState(null);
   const [emailVerificationError, setEmailVerificationError] = useState('');
+  const [notificationChannelStatuses, setNotificationChannelStatuses] = useState(null);
+  const [notificationChannelStatusLoading, setNotificationChannelStatusLoading] = useState(false);
+  const [notificationChannelStatusError, setNotificationChannelStatusError] = useState('');
+  const [notificationChannelStatusAnnouncement, setNotificationChannelStatusAnnouncement] = useState('');
   const [healthCheckedAt, setHealthCheckedAt] = useState('');
   const [healthRefreshing, setHealthRefreshing] = useState(false);
+  const healthRequestRef = useRef(null);
+  const healthMountedRef = useRef(false);
   const [securityData, setSecurityData] = useState(null);
   const [securityDraft, setSecurityDraft] = useState(null);
   const [securityLoading, setSecurityLoading] = useState(false);
@@ -7289,17 +7502,55 @@ function ApiSettingsPage({ user, currentPath }) {
   const [securityError, setSecurityError] = useState('');
   const [securityNotice, setSecurityNotice] = useState('');
   const [integrations, setIntegrations] = useState([]);
+  const [integrationSummary, setIntegrationSummary] = useState({
+    configured: 0, needsAttention: 0, notConfigured: 0, activeIntegrations: 0,
+  });
   const [integrationsLoading, setIntegrationsLoading] = useState(false);
   const [integrationsError, setIntegrationsError] = useState('');
   const [integrationResults, setIntegrationResults] = useState({});
+  const [integrationFilter, setIntegrationFilter] = useState('all');
+  const [integrationCopyNotice, setIntegrationCopyNotice] = useState('');
+  const [databaseConnection, setDatabaseConnection] = useState(null);
+  const [databaseConnectionError, setDatabaseConnectionError] = useState('');
+  const [databaseConnectionLoading, setDatabaseConnectionLoading] = useState(false);
   const [reauthAction, setReauthAction] = useState(null);
   const [reauthPassword, setReauthPassword] = useState('');
   const [reauthError, setReauthError] = useState('');
   const [logoPreviewError, setLogoPreviewError] = useState(false);
+  const [logoUploading, setLogoUploading] = useState(false);
   const [officeCoordinateErrors, setOfficeCoordinateErrors] = useState({});
+  const [selectedGeneralSection, setSelectedGeneralSection] = useState(() => {
+    try {
+      return resolveGeneralSettingsSection(
+        window.location.search,
+        window.localStorage.getItem('eventhub-general-settings-section'),
+        { office: 'not_configured', payments: 'attention' },
+      );
+    } catch {
+      return resolveGeneralSettingsSection(window.location.search, null, { office: 'not_configured', payments: 'attention' });
+    }
+  });
+  const [generalSectionErrors, setGeneralSectionErrors] = useState({});
+  const generalSectionChipRefs = useRef({});
+  const generalSectionHeadingRefs = useRef({});
+  const [setupStatuses, setSetupStatuses] = useState({
+    platform: 'not_configured',
+    office: 'not_configured',
+    contact: 'not_configured',
+    booking: 'not_configured',
+    vendors: 'not_configured',
+    payments: 'attention',
+    registration: 'configured',
+    storage: 'not_configured',
+  });
   const settingsFormRef = useRef(null);
   const isSettingsTab = ['general', 'notifications', 'maintenance'].includes(activeTab);
   const dirty = settings && JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  const emailNotificationsEnabled = notificationChannelStatuses?.email?.status === 'configured';
+  const maintenanceDirty = Boolean(maintenanceDraft && maintenanceSavedDraft
+    && ['enabled', 'message', 'startAt', 'endAt'].some((key) => (
+      maintenanceDraft[key] !== maintenanceSavedDraft[key]
+    )));
   const securityDirty = Boolean(securityDraft && securityData
     && JSON.stringify(securityDraft) !== JSON.stringify(securityData.settings));
   const visibleTabs = canManageSettings
@@ -7336,6 +7587,50 @@ function ApiSettingsPage({ user, currentPath }) {
     'vendor_require_description',
     'refund_request_window_days',
   ];
+  const displayedIntegrations = integrations.filter((integration) => {
+    if (integrationFilter === 'configured') return integration.configured;
+    if (integrationFilter === 'attention') return integration.status === 'failed';
+    if (integrationFilter === 'not_configured') return !integration.configured;
+    return true;
+  });
+  const notificationStatusLabels = {
+    configured: t('configured'),
+    notConfigured: t('notConfigured'),
+    needsAttention: t('needsAttention'),
+    notSupported: t('notSupported'),
+    checking: t('notificationStatusChecking'),
+  };
+  const emailVerificationStatusLabel = emailVerificationStatus
+    ? getNotificationStatusLabel(emailVerificationStatus, notificationStatusLabels)
+    : emailVerificationError ? t('statusCouldNotBeChecked') : t('notificationStatusChecking');
+  const emailNotificationDisabledReason = emailVerificationStatus === 'needs_attention'
+    ? t('emailNotificationsNeedsAttention')
+    : emailVerificationStatus === 'not_configured'
+      ? t('emailNotificationsNotConfigured')
+      : t('emailNotificationsChecking');
+
+  const refreshNotificationChannelStatuses = useCallback(async ({ signal, announce = false } = {}) => {
+    if (!canManageSettings) return;
+    setNotificationChannelStatusLoading(true);
+    setNotificationChannelStatusError('');
+    setNotificationChannelStatusAnnouncement('');
+    setNotificationChannelStatuses(null);
+    try {
+      const channels = await fetchNotificationChannelStatuses(apiClient, { signal });
+      setNotificationChannelStatuses(channels);
+      setEmailVerificationStatus(channels.email.status);
+      setEmailVerificationError('');
+      if (announce) setNotificationChannelStatusAnnouncement('updated');
+    } catch (issue) {
+      if (signal?.aborted || issue.name === 'AbortError' || issue.name === 'CanceledError') return;
+      const message = issue.response?.data?.error || issue.message || 'Notification channel status could not be checked.';
+      setNotificationChannelStatusError(message);
+      setEmailVerificationStatus(null);
+      setEmailVerificationError(message);
+    } finally {
+      if (!signal?.aborted) setNotificationChannelStatusLoading(false);
+    }
+  }, [canManageSettings]);
 
   useEffect(() => {
     const route = new URL(currentPath || window.location.href, window.location.origin);
@@ -7346,7 +7641,29 @@ function ApiSettingsPage({ user, currentPath }) {
     }
     setActiveTab(SYSTEM_MANAGEMENT_TABS.some(({ id }) => id === requestedTab)
       && (requestedTab !== 'security' || canManageSecurity) ? requestedTab : 'general');
-  }, [currentPath, canManageSecurity]);
+    let rememberedSection = null;
+    try {
+      rememberedSection = window.localStorage.getItem('eventhub-general-settings-section');
+    } catch {
+      rememberedSection = null;
+    }
+    const section = resolveGeneralSettingsSection(route.search, rememberedSection, setupStatuses);
+    setSelectedGeneralSection(section);
+    if (requestedTab === 'general' || !requestedTab) {
+      route.searchParams.set('tab', 'general');
+      route.searchParams.set('section', section);
+      window.history.replaceState({}, '', `${route.pathname}${route.search}${route.hash}`);
+    }
+  }, [currentPath, canManageSecurity, setupStatuses]);
+
+  useEffect(() => {
+    if (activeTab !== 'general') return;
+    generalSectionChipRefs.current[selectedGeneralSection]?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+      behavior: 'smooth',
+    });
+  }, [activeTab, selectedGeneralSection]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -7375,6 +7692,12 @@ function ApiSettingsPage({ user, currentPath }) {
         .map((value) => Date.parse(value));
       setLastUpdated(updatedTimes.length ? new Date(Math.max(...updatedTimes)).toLocaleString() : '');
       setError('');
+      return api('/admin/settings/general', { signal: controller.signal });
+    }).then((generalResponse) => {
+      if (Number.isInteger(generalResponse?.version)) setSettingsVersion(generalResponse.version);
+      return api('/admin/settings/general/status', { signal: controller.signal });
+    }).then((statusResponse) => {
+      if (statusResponse?.data?.sections) setSetupStatuses(statusResponse.data.sections);
     }).catch((issue) => {
       if (issue.name !== 'AbortError') setError(issue.message || 'The settings could not be loaded.');
     }).finally(() => {
@@ -7384,9 +7707,82 @@ function ApiSettingsPage({ user, currentPath }) {
   }, [canManageSettings, reloadToken]);
 
   useEffect(() => {
+    if (activeTab !== 'maintenance' || !canManageSettings) return undefined;
+    const controller = new AbortController();
+    setMaintenanceLoading(true);
+    setMaintenanceError('');
+    apiClient.get('/admin/settings/maintenance', { signal: controller.signal })
+      .then(({ data }) => {
+        const maintenance = data?.data;
+        if (!maintenance || !Number.isInteger(maintenance.version)) {
+          throw new Error('The maintenance settings response was invalid.');
+        }
+        if (controller.signal.aborted) return;
+        const draft = maintenanceDraftFromResponse(maintenance);
+        setMaintenanceData(maintenance);
+        setMaintenanceDraft(draft);
+        setMaintenanceSavedDraft(draft);
+      })
+      .catch((issue) => {
+        if (!controller.signal.aborted) {
+          setMaintenanceError(issue.response?.data?.error || issue.message || 'Maintenance settings could not be loaded.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMaintenanceLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeTab, canManageSettings, reloadToken]);
+
+  useEffect(() => {
+    if (activeTab !== 'maintenance' || !canManageSettings || !canManageBackups) return undefined;
+    let stopped = false;
+    let inFlight = false;
+    let timer;
+    const controller = new AbortController();
+    const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      setBackupLoading(true);
+      setBackupError('');
+      try {
+        const [statusResponse, jobsResponse] = await Promise.all([
+          apiClient.get('/admin/backups/status', { signal: controller.signal }),
+          apiClient.get('/admin/backups?page=1&pageSize=20', { signal: controller.signal }),
+        ]);
+        if (stopped) return;
+        setBackupStatus(statusResponse.data?.data || null);
+        setBackupJobs(jobsResponse.data?.data?.items || []);
+      } catch (issue) {
+        if (!stopped && issue.response?.status === 403) {
+          setBackupStatus({
+            available: false,
+            missing: [],
+            statusLine: 'Backup management permission is not assigned yet. Apply migration 076 on the TEST branch, then refresh this page.',
+          });
+          setBackupJobs([]);
+          window.clearInterval(timer);
+        } else if (!stopped) {
+          setBackupError(issue.response?.data?.error || issue.message || 'Backup status could not be loaded.');
+          window.clearInterval(timer);
+        }
+      } finally {
+        inFlight = false;
+        if (!stopped) setBackupLoading(false);
+      }
+    };
+    load();
+    timer = window.setInterval(load, 5000);
+    return () => {
+      stopped = true;
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [activeTab, canManageSettings, canManageBackups, reloadToken]);
+
+  useEffect(() => {
     const controller = new AbortController();
     Promise.allSettled([
-      apiClient.get('/health', { signal: controller.signal }),
       apiClient.get('/version', { signal: controller.signal }),
       canManageSettings
         ? apiClient.get('/admin/system-info', { signal: controller.signal })
@@ -7394,15 +7790,8 @@ function ApiSettingsPage({ user, currentPath }) {
       canManageSettings
         ? apiClient.get('/admin/settings/email-verification-status', { signal: controller.signal })
         : Promise.resolve({ data: null }),
-    ]).then(([healthResult, versionResult, systemInfoResult, verificationResult]) => {
+    ]).then(([versionResult, systemInfoResult, verificationResult]) => {
       if (controller.signal.aborted) return;
-      if (healthResult.status === 'fulfilled') {
-        setSystemHealth(healthResult.value.data);
-        setSystemHealthError('');
-      } else {
-        setSystemHealth(null);
-        setSystemHealthError(healthResult.reason?.message || 'System health could not be verified.');
-      }
       if (versionResult.status === 'fulfilled') {
         setSystemVersion(versionResult.value.data);
         setSystemVersionError('');
@@ -7413,9 +7802,6 @@ function ApiSettingsPage({ user, currentPath }) {
       if (systemInfoResult.status === 'fulfilled' && systemInfoResult.value.data) {
         setSystemInfo(systemInfoResult.value.data);
         setSystemInfoError('');
-        if (systemInfoResult.value.data.serverTime) {
-          setHealthCheckedAt(new Date(systemInfoResult.value.data.serverTime).toLocaleString());
-        }
       } else if (canManageSettings) {
         setSystemInfo(null);
         setSystemInfoError(systemInfoResult.status === 'rejected'
@@ -7423,20 +7809,48 @@ function ApiSettingsPage({ user, currentPath }) {
           : 'System information is not reported.');
       }
       if (verificationResult.status === 'fulfilled' && verificationResult.value.data) {
-        setEmailVerificationConfigured(Boolean(verificationResult.value.data?.emailVerificationConfigured));
+        const verificationStatus = verificationResult.value.data?.emailStatus
+          || (verificationResult.value.data?.emailVerificationConfigured ? 'configured' : 'not_configured');
+        setEmailVerificationStatus(verificationStatus);
         setEmailVerificationError('');
       } else if (canManageSettings) {
-        setEmailVerificationConfigured(null);
+        setEmailVerificationStatus(null);
         setEmailVerificationError(verificationResult.status === 'rejected'
           ? verificationResult.reason?.message || 'Email verification status could not be checked.'
           : 'Email verification status is not reported.');
       } else {
-        setEmailVerificationConfigured(null);
+        setEmailVerificationStatus(null);
         setEmailVerificationError('');
       }
     });
     return () => controller.abort();
   }, [canManageSettings, reloadToken]);
+
+  useEffect(() => {
+    if (activeTab !== 'notifications' || !canManageSettings) return undefined;
+    const controller = new AbortController();
+    void refreshNotificationChannelStatuses({ signal: controller.signal });
+    return () => controller.abort();
+  }, [activeTab, canManageSettings, refreshNotificationChannelStatuses, reloadToken]);
+
+  useEffect(() => {
+    healthMountedRef.current = true;
+    setFrontendInitialized(true);
+    setFrontendCheckedAt(new Date().toISOString());
+    void runSystemHealthCheck();
+    const intervalId = window.setInterval(() => {
+      setFrontendInitialized(true);
+      setFrontendCheckedAt(new Date().toISOString());
+      void runSystemHealthCheck();
+    }, SYSTEM_HEALTH_REFRESH_INTERVAL_MS);
+    return () => {
+      healthMountedRef.current = false;
+      window.clearInterval(intervalId);
+      const activeRequest = healthRequestRef.current;
+      healthRequestRef.current = null;
+      activeRequest?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (activeTab !== 'security' || !canManageSecurity) return undefined;
@@ -7468,10 +7882,18 @@ function ApiSettingsPage({ user, currentPath }) {
     const controller = new AbortController();
     setIntegrationsLoading(true);
     setIntegrationsError('');
+    setIntegrationResults({});
     apiClient.get('/admin/integrations', { signal: controller.signal })
       .then(({ data }) => {
         if (!Array.isArray(data?.data)) throw new Error('The integrations response was invalid.');
-        if (!controller.signal.aborted) setIntegrations(data.data);
+        if (!controller.signal.aborted) {
+          setIntegrations(data.data);
+          setIntegrationSummary(data.summary || {
+            configured: data.data.filter((item) => item.configured).length,
+            needsAttention: data.data.filter((item) => item.status === 'failed').length,
+            notConfigured: data.data.filter((item) => !item.configured).length,
+          });
+        }
       })
       .catch((issue) => {
         if (!controller.signal.aborted) {
@@ -7480,6 +7902,21 @@ function ApiSettingsPage({ user, currentPath }) {
       })
       .finally(() => {
         if (!controller.signal.aborted) setIntegrationsLoading(false);
+      });
+    setDatabaseConnectionLoading(true);
+    setDatabaseConnectionError('');
+    apiClient.get('/admin/system/database', { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setDatabaseConnection(data?.data || null);
+      })
+      .catch((issue) => {
+        if (!controller.signal.aborted) {
+          setDatabaseConnection(null);
+          setDatabaseConnectionError(issue.response?.data?.error || issue.message || 'Database status could not be checked.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDatabaseConnectionLoading(false);
       });
     return () => controller.abort();
   }, [activeTab, canManageSettings, reloadToken]);
@@ -7492,6 +7929,16 @@ function ApiSettingsPage({ user, currentPath }) {
   }, [loading]);
 
   useEffect(() => {
+    if (activeTab !== 'integrations'
+      || integrationsLoading
+      || window.location.hash !== '#integration-email') return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById('integration-email')?.scrollIntoView({ block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab, integrationsLoading, integrations.length]);
+
+  useEffect(() => {
     if (!dirty) return undefined;
     const warnBeforeLeaving = (event) => {
       event.preventDefault();
@@ -7501,6 +7948,15 @@ function ApiSettingsPage({ user, currentPath }) {
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
   }, [dirty]);
 
+  useEffect(() => {
+    if (!dirty) return undefined;
+    function reportUnsavedChanges(event) {
+      if (event.detail?.destination === 'logout') event.detail.hasUnsavedChanges = true;
+    }
+    window.addEventListener('eventhub-before-app-navigation', reportUnsavedChanges);
+    return () => window.removeEventListener('eventhub-before-app-navigation', reportUnsavedChanges);
+  }, [dirty]);
+
   function selectTab(tab) {
     setActiveTab(tab);
     setReauthAction(null);
@@ -7508,41 +7964,182 @@ function ApiSettingsPage({ user, currentPath }) {
     setReauthError('');
     const url = new URL(window.location.href);
     url.searchParams.set('tab', tab);
+    if (tab === 'general') url.searchParams.set('section', selectedGeneralSection);
+    else url.searchParams.delete('section');
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  function openEmailIntegration(event) {
+    event.preventDefault();
+    selectTab('integrations');
+    const url = new URL(window.location.href);
+    url.hash = 'integration-email';
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  function selectGeneralSection(sectionId, { focusHeading = false, historyMode = 'push' } = {}) {
+    if (!GENERAL_SETTINGS_SECTIONS.some(({ id }) => id === sectionId)) return;
+    setSelectedGeneralSection(sectionId);
+    setActiveTab('general');
+    try {
+      window.localStorage.setItem('eventhub-general-settings-section', sectionId);
+    } catch {
+      setError('The selected settings section could not be remembered on this device.');
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', 'general');
+    url.searchParams.set('section', sectionId);
+    if (historyMode === 'push') window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    else window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    if (focusHeading) {
+      window.requestAnimationFrame(() => generalSectionHeadingRefs.current[sectionId]?.focus());
+    }
+  }
+
+  function handleGeneralSectionKeyDown(event, sectionId) {
+    const currentIndex = GENERAL_SETTINGS_SECTIONS.findIndex(({ id }) => id === sectionId);
+    let nextIndex = currentIndex;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % GENERAL_SETTINGS_SECTIONS.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + GENERAL_SETTINGS_SECTIONS.length) % GENERAL_SETTINGS_SECTIONS.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = GENERAL_SETTINGS_SECTIONS.length - 1;
+    else return;
+    event.preventDefault();
+    const nextSectionId = GENERAL_SETTINGS_SECTIONS[nextIndex].id;
+    selectGeneralSection(nextSectionId, { focusHeading: true });
+  }
+
+  async function refreshGeneralSetupStatuses() {
+    try {
+      const response = await api('/admin/settings/general/status');
+      if (!response?.data?.sections || typeof response.data.sections !== 'object') {
+        throw new Error('The setup status response was invalid.');
+      }
+      setSetupStatuses(response.data.sections);
+      setGeneralSectionErrors({});
+      return true;
+    } catch (issue) {
+      setError(`Settings were saved, but setup statuses could not be refreshed: ${issue.message || 'Unknown error.'}`);
+      return false;
+    }
+  }
+
+  function focusGeneralSettingsField(field, sectionId) {
+    window.requestAnimationFrame(() => {
+      const controls = Array.from(settingsFormRef.current?.querySelectorAll('input, select, textarea') || []);
+      const target = controls.find((control) => control.name === field || control.dataset.settingKey === field);
+      (target || generalSectionHeadingRefs.current[sectionId])?.focus();
+    });
+  }
+
+  function reportGeneralSettingsValidation(issue) {
+    const details = Array.isArray(issue.details) && issue.details.length
+      ? issue.details
+      : issue.field ? [{ field: issue.field, message: issue.message }] : [];
+    const errorsBySection = {};
+    for (const detail of details) {
+      const sectionId = getGeneralSettingsSectionForField(detail.field);
+      if (sectionId) errorsBySection[sectionId] = true;
+    }
+    setGeneralSectionErrors(errorsBySection);
+    const firstDetail = details.find(({ field }) => getGeneralSettingsSectionForField(field));
+    const firstSection = firstDetail ? getGeneralSettingsSectionForField(firstDetail.field) : null;
+    if (firstSection) {
+      selectGeneralSection(firstSection, { historyMode: 'replace' });
+      focusGeneralSettingsField(firstDetail.field, firstSection);
+    }
+    const validationDetails = details.map(({ field, message }) => `${field}: ${message}`).join(' ');
+    setError(validationDetails || issue.message || 'The settings could not be saved.');
+  }
+
+  async function submitBackupCreate(event) {
+    event?.preventDefault();
+    if (!backupPassword) return;
+    setBackupAction('creating');
+    setBackupError('');
+    try {
+      await apiClient.post('/admin/backups', { currentPassword: backupPassword });
+      setBackupPassword('');
+      setBackupAction(null);
+      setReloadToken((value) => value + 1);
+    } catch (issue) {
+      setBackupError(issue.response?.data?.error || 'Backup could not be started.');
+      setBackupAction(null);
+    }
   }
 
   function refreshSystemManagement() {
     if (dirty && !window.confirm('Discard unsaved settings and refresh system data?')) return;
+    setFrontendInitialized(true);
+    setFrontendCheckedAt(new Date().toISOString());
+    void runSystemHealthCheck();
     setReloadToken((value) => value + 1);
   }
 
   async function runSystemHealthCheck() {
-    if (healthRefreshing) return;
+    if (healthRequestRef.current) return;
+    const controller = new AbortController();
+    healthRequestRef.current = controller;
     setHealthRefreshing(true);
-    const [healthResult, infoResult] = await Promise.allSettled([
-      apiClient.get('/health'),
-      canManageSettings ? apiClient.get('/admin/system-info') : Promise.resolve({ data: null }),
-    ]);
-    if (healthResult.status === 'fulfilled') {
-      setSystemHealth(healthResult.value.data);
-      setSystemHealthError('');
-    } else {
-      setSystemHealth(null);
-      setSystemHealthError(healthResult.reason?.message || 'System health could not be verified.');
+    const recordHealthResponse = (data) => {
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        setSystemHealth(null);
+        setBackendReachable(false);
+        setSystemHealthError('The health endpoint returned an invalid response.');
+        setHealthCheckedAt(new Date().toISOString());
+        return;
+      }
+      const hasHealthStatus = typeof data.backend?.connected === 'boolean'
+        || typeof data.databaseConnection?.connected === 'boolean'
+        || ['connected', 'unavailable'].includes(data.database);
+      if (!hasHealthStatus) {
+        setSystemHealth(null);
+        setBackendReachable(false);
+        setSystemHealthError('The health endpoint returned an invalid response.');
+        setHealthCheckedAt(new Date().toISOString());
+        return;
+      }
+      const databaseConnected = typeof data.databaseConnection?.connected === 'boolean'
+        ? data.databaseConnection.connected
+        : data.database === 'connected' ? true : data.database === 'unavailable' ? false : null;
+      setSystemHealth(data);
+      setBackendReachable(typeof data.backend?.connected === 'boolean'
+        ? data.backend.connected
+        : true);
+      setSystemHealthError(databaseConnected === null
+        ? 'The health endpoint did not report database status.'
+        : '');
+      setHealthCheckedAt(typeof data.timestamp === 'string' && Number.isFinite(Date.parse(data.timestamp))
+        ? new Date(data.timestamp).toISOString()
+        : new Date().toISOString());
+    };
+    try {
+      const { data } = await apiClient.get('/health', {
+        signal: controller.signal,
+        timeout: SYSTEM_HEALTH_TIMEOUT_MS,
+        validateStatus: () => true,
+      });
+      if (healthMountedRef.current) recordHealthResponse(data);
+    } catch (issue) {
+      if (!healthMountedRef.current) return;
+      const responseData = issue.response?.data;
+      if (responseData && typeof responseData === 'object') {
+        recordHealthResponse(responseData);
+      } else {
+        setSystemHealth(null);
+        setBackendReachable(false);
+        setSystemHealthError(issue.code === 'ECONNABORTED' || controller.signal.aborted
+          ? 'The backend health check timed out.'
+          : issue.message || 'The backend health check could not be reached.');
+        setHealthCheckedAt(new Date().toISOString());
+      }
+    } finally {
+      if (healthRequestRef.current === controller) {
+        healthRequestRef.current = null;
+        if (healthMountedRef.current) setHealthRefreshing(false);
+      }
     }
-    if (infoResult.status === 'fulfilled' && infoResult.value.data) {
-      setSystemInfo(infoResult.value.data);
-      setSystemInfoError('');
-      setHealthCheckedAt(infoResult.value.data.serverTime
-        ? new Date(infoResult.value.data.serverTime).toLocaleString()
-        : new Date().toLocaleString());
-    } else if (canManageSettings) {
-      setSystemInfo(null);
-      setSystemInfoError(infoResult.status === 'rejected'
-        ? infoResult.reason?.message || 'System information could not be loaded.'
-        : 'System information is not reported.');
-    }
-    setHealthRefreshing(false);
   }
 
   function beginReauthAction(action) {
@@ -7550,6 +8147,15 @@ function ApiSettingsPage({ user, currentPath }) {
     setReauthPassword('');
     setReauthError('');
     setSecurityNotice('');
+  }
+
+  async function copyIntegrationText(value, label) {
+    try {
+      await window.navigator.clipboard.writeText(value);
+      setIntegrationCopyNotice(`${label} copied.`);
+    } catch {
+      setIntegrationCopyNotice('Clipboard access was unavailable. Select and copy the text manually.');
+    }
   }
 
   function cancelReauthAction() {
@@ -7568,12 +8174,13 @@ function ApiSettingsPage({ user, currentPath }) {
       if (reauthAction.type === 'security-save') {
         const { data } = await apiClient.put('/admin/settings/security', {
           ...securityDraft,
+          version: securityData?.version,
           currentPassword: reauthPassword,
         });
         if (!data?.settings || typeof data.settings !== 'object') {
           throw new Error('The saved security settings response was invalid.');
         }
-        setSecurityData((current) => ({ ...current, settings: data.settings }));
+        setSecurityData((current) => ({ ...current, settings: data.settings, version: data.version }));
         setSecurityDraft(data.settings);
         setSecurityNotice('Security settings saved.');
       } else if (reauthAction.type === 'revoke-sessions') {
@@ -7587,30 +8194,38 @@ function ApiSettingsPage({ user, currentPath }) {
         setSecurityData(refreshed.data);
         setSecurityDraft(refreshed.data.settings);
         setSecurityNotice(`${Number(data?.revokedCount || 0)} other active session${data?.revokedCount === 1 ? '' : 's'} revoked.`);
-      } else if (reauthAction.type === 'integration-test') {
+      } else if (['integration-test', 'integration-email-test'].includes(reauthAction.type)) {
+        const integration = reauthAction.integration;
+        const sendEmail = reauthAction.type === 'integration-email-test';
+        const endpoint = sendEmail
+          ? '/admin/integrations/email/send-test'
+          : `/admin/integrations/${encodeURIComponent(integration)}/test`;
         try {
-          const { data } = await apiClient.post(`/admin/integrations/${encodeURIComponent(reauthAction.integration)}/test`, {
+          const { data } = await apiClient.post(endpoint, {
             currentPassword: reauthPassword,
           });
           setIntegrationResults((current) => ({
             ...current,
-            [reauthAction.integration]: {
-              success: true,
-              message: data?.message || 'The integration test succeeded.',
-              testedAt: new Date().toISOString(),
+            [integration]: {
+              status: data?.status || 'working',
+              message: data?.message || 'The integration test completed.',
+              testedAt: data?.testedAt || new Date().toISOString(),
+              durationMs: data?.durationMs,
             },
           }));
         } catch (issue) {
           if (issue.response?.status === 401) throw issue;
           setIntegrationResults((current) => ({
             ...current,
-            [reauthAction.integration]: {
-              success: false,
+            [integration]: {
+              status: issue.response?.data?.status || 'failed',
               message: issue.response?.data?.error || issue.message || 'The integration test failed.',
-              testedAt: new Date().toISOString(),
+              testedAt: issue.response?.data?.testedAt || new Date().toISOString(),
+              durationMs: issue.response?.data?.durationMs,
             },
           }));
         }
+        setReloadToken((value) => value + 1);
       }
       setReauthAction(null);
       setReauthPassword('');
@@ -7639,11 +8254,52 @@ function ApiSettingsPage({ user, currentPath }) {
   function changeSetting(key, value) {
     if (key === 'branding_logo_url') setLogoPreviewError(false);
     setSettings((current) => ({ ...current, [key]: value }));
+    const sectionId = getGeneralSettingsSectionForField(key);
+    if (sectionId) {
+      setGeneralSectionErrors((current) => ({ ...current, [sectionId]: false }));
+    }
     if (key === 'office_latitude' || key === 'office_longitude') {
       setOfficeCoordinateErrors({});
     }
     setNotice('');
     setError('');
+  }
+
+  async function uploadBrandLogo(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (setupStatuses.storage !== 'configured') {
+      setError('Logo uploads are unavailable while Cloudflare R2 is not configured. You can use an HTTPS logo URL instead.');
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('Choose a JPG, PNG, or WebP logo image.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Logo images must be 2 MB or smaller.');
+      return;
+    }
+    setLogoUploading(true);
+    setError('');
+    setNotice('');
+    try {
+      const form = new FormData();
+      form.append('logo', file);
+      const response = await apiClient.post('/admin/settings/logo', form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const uploadedUrl = response.data?.data?.branding_logo_url;
+      if (!uploadedUrl) throw new Error('The logo upload response was invalid.');
+      setLogoPreviewError(false);
+      setSettings((current) => ({ ...current, branding_logo_url: uploadedUrl }));
+      setNotice('Logo uploaded to secure storage.');
+    } catch (issue) {
+      setError(issue.response?.data?.error || issue.message || 'The logo could not be uploaded.');
+    } finally {
+      setLogoUploading(false);
+    }
   }
 
   function changePlatformStatus(status) {
@@ -7660,6 +8316,11 @@ function ApiSettingsPage({ user, currentPath }) {
     }));
     setNotice('');
     setError('');
+  }
+
+  function changePublicRegistration(enabled) {
+    if (!enabled && !window.confirm('New public sign-ups will be rejected by the server. Existing users are not affected.')) return;
+    changeSetting('public_registration_enabled', enabled);
   }
 
   function validateOfficeCoordinates(requireCoordinates = false) {
@@ -7687,6 +8348,7 @@ function ApiSettingsPage({ user, currentPath }) {
     return {
       latitudeText,
       longitudeText,
+      errors: coordinateErrors,
       valid: Object.keys(coordinateErrors).length === 0,
     };
   }
@@ -7695,44 +8357,71 @@ function ApiSettingsPage({ user, currentPath }) {
     event?.preventDefault();
     if (!dirty || saving) return;
     const coordinates = validateOfficeCoordinates();
-    if (!coordinates.valid) return;
+    if (!coordinates.valid) {
+      setGeneralSectionErrors((current) => ({ ...current, office: true }));
+      selectGeneralSection('office', { historyMode: 'replace' });
+      focusGeneralSettingsField(
+        Object.keys(coordinates.errors)[0] || 'office_latitude',
+        'office',
+      );
+      return;
+    }
     const officeHasDetails = Boolean(
       String(settings.office_name ?? '').trim()
       || String(settings.support_address ?? '').trim()
       || String(settings.office_directions_url ?? '').trim(),
     );
     if (officeLocationDirty && officeHasDetails && !coordinates.latitudeText && !coordinates.longitudeText) {
-      if (!validateOfficeCoordinates(true).valid) return;
+      const requiredCoordinates = validateOfficeCoordinates(true);
+      if (!requiredCoordinates.valid) {
+        setGeneralSectionErrors((current) => ({ ...current, office: true }));
+        selectGeneralSection('office', { historyMode: 'replace' });
+        focusGeneralSettingsField(Object.keys(requiredCoordinates.errors)[0] || 'office_latitude', 'office');
+        return;
+      }
     }
     const changedConsequential = consequentialKeys.filter((key) => JSON.stringify(settings[key]) !== JSON.stringify(savedSettings?.[key]));
     const confirmConsequential = changedConsequential.length > 0;
     if (confirmConsequential && !window.confirm(`Apply consequential settings changes (${changedConsequential.join(', ')})?`)) return;
+    const registrationChanged = ['public_registration_enabled', 'default_registration_role']
+      .some((key) => JSON.stringify(settings[key]) !== JSON.stringify(savedSettings?.[key]));
+    let registrationPassword = '';
+    if (registrationChanged) {
+      registrationPassword = window.prompt('Confirm registration settings with your current administrator password:');
+      if (!registrationPassword) return;
+    }
     setSaving(true);
     setError('');
     setNotice('');
     try {
-      const response = await api('/admin/settings', {
-        method: 'PATCH',
+      const changedSettings = Object.fromEntries(
+        Object.keys(settings)
+          .filter((key) => JSON.stringify(settings[key]) !== JSON.stringify(savedSettings?.[key]))
+          .filter((key) => !['notify_admin_user_registrations', 'notify_admin_vendor_applications', 'notify_admin_complaints'].includes(key))
+          .map((key) => [key, key.includes('office_latitude') || key.includes('office_longitude')
+            ? (String(settings[key] ?? '').trim() ? Number(settings[key]) : '')
+            : settings[key]])
+      );
+      const response = await api('/admin/settings/general', {
+        method: 'PUT',
         body: JSON.stringify({
-          ...settings,
-          office_latitude: coordinates.latitudeText ? Number(coordinates.latitudeText) : '',
-          office_longitude: coordinates.longitudeText ? Number(coordinates.longitudeText) : '',
-          confirmConsequential,
+          ...changedSettings,
+          ...(registrationPassword ? { currentPassword: registrationPassword } : {}),
+          expectedVersion: settingsVersion,
         }),
       });
       if (!response.data || typeof response.data !== 'object') {
         throw new Error('The settings response was invalid.');
       }
-      setSettings(response.data);
-      setSavedSettings(response.data);
+      if (Number.isInteger(response.version)) setSettingsVersion(response.version);
+      setSettings((current) => ({ ...current, ...response.data }));
+      setSavedSettings((current) => ({ ...(current || {}), ...response.data }));
       setLastUpdated(new Date().toLocaleString());
       setNotice(t('settingsSavedSuccessfully'));
+      await refreshGeneralSetupStatuses();
       window.dispatchEvent(new CustomEvent('eventflow-settings-updated', { detail: response.data }));
     } catch (issue) {
-      const validationDetails = Array.isArray(issue.details)
-        ? issue.details.map(({ field, message }) => `${field}: ${message}`).join(' ')
-        : '';
-      setError(validationDetails || issue.message || 'The settings could not be saved.');
+      reportGeneralSettingsValidation(issue);
     } finally {
       setSaving(false);
     }
@@ -7741,21 +8430,24 @@ function ApiSettingsPage({ user, currentPath }) {
   async function saveOfficeLocationSettings() {
     if (!officeLocationDirty || saving) return;
     const coordinates = validateOfficeCoordinates(true);
-    if (!coordinates.valid) return;
+    if (!coordinates.valid) {
+      setGeneralSectionErrors((current) => ({ ...current, office: true }));
+      focusGeneralSettingsField(Object.keys(coordinates.errors)[0] || 'office_latitude', 'office');
+      return;
+    }
 
     setSaving(true);
     setError('');
     setNotice('');
     try {
-      const response = await api('/admin/settings', {
-        method: 'PATCH',
+      const response = await api('/admin/settings/office-location', {
+        method: 'PUT',
         body: JSON.stringify({
           office_name: settings.office_name,
           support_address: settings.support_address,
-          office_latitude: coordinates.latitudeText ? Number(coordinates.latitudeText) : '',
-          office_longitude: coordinates.longitudeText ? Number(coordinates.longitudeText) : '',
           office_directions_url: settings.office_directions_url,
-          confirmConsequential: false,
+          latitude: Number(coordinates.latitudeText),
+          longitude: Number(coordinates.longitudeText),
         }),
       });
       if (!response.data || typeof response.data !== 'object') {
@@ -7768,6 +8460,7 @@ function ApiSettingsPage({ user, currentPath }) {
       setSavedSettings(response.data);
       setLastUpdated(new Date().toLocaleString());
       setNotice(t('officeLocationSettingsSaved'));
+      await refreshGeneralSetupStatuses();
       window.dispatchEvent(new CustomEvent('eventflow-settings-updated', { detail: response.data }));
     } catch (issue) {
       setError(issue.message || t('failedToSaveSettings'));
@@ -7776,48 +8469,73 @@ function ApiSettingsPage({ user, currentPath }) {
     }
   }
 
-  async function resetSettings() {
-    if (saving || !window.confirm(t('confirmResetSettings'))) return;
+  async function clearOfficeLocation() {
+    if (!window.confirm('Clear the saved office location?')) return;
     setSaving(true);
     setError('');
     setNotice('');
     try {
-      const response = await api('/admin/settings/reset', { method: 'POST', body: JSON.stringify({ confirm: true }) });
-      if (!response.data || typeof response.data !== 'object') {
-        throw new Error('The reset response was invalid.');
-      }
-      setSettings(response.data);
-      setSavedSettings(response.data);
-      setLastUpdated(new Date().toLocaleString());
-      setNotice(t('settingsSavedSuccessfully'));
-      window.dispatchEvent(new CustomEvent('eventflow-settings-updated', { detail: response.data }));
+      await api('/admin/settings/office-location', { method: 'DELETE' });
+      setSettings((current) => ({
+        ...current,
+        office_name: '',
+        support_address: '',
+        office_latitude: '',
+        office_longitude: '',
+        office_directions_url: '',
+      }));
+      setSavedSettings((current) => ({
+        ...(current || {}),
+        office_name: '',
+        support_address: '',
+        office_latitude: '',
+        office_longitude: '',
+        office_directions_url: '',
+      }));
+      setOfficeCoordinateErrors({});
+      setNotice('Office location cleared.');
+      await refreshGeneralSetupStatuses();
     } catch (issue) {
-      setError(issue.message || 'The settings could not be reset.');
+      setError(issue.message || 'The office location could not be cleared.');
     } finally {
       setSaving(false);
     }
   }
 
-  function clearOfficeLocation() {
-    setSettings((current) => ({
-      ...current,
-      office_name: '',
-      support_address: '',
-      office_latitude: '',
-      office_longitude: '',
-      office_directions_url: '',
-    }));
-    setOfficeCoordinateErrors({});
-    setError('');
-    setNotice('');
+  function normalizeEthiopianPhone(value) {
+    const digits = String(value || '').replace(/\D/g, '');
+    if (/^(251)?9\d{8}$/.test(digits)) {
+      return digits.startsWith('251') ? `+${digits}` : `+251${digits}`;
+    }
+    if (/^(251)?7\d{8}$/.test(digits)) {
+      return digits.startsWith('251') ? `+${digits}` : `+251${digits}`;
+    }
+    if (/^(251)?0[79]\d{8}$/.test(digits)) {
+      const national = digits.replace(/^251/, '');
+      return `+251${national.slice(1)}`;
+    }
+    return String(value || '').trim();
+  }
+
+  function parseSocialLinks(value) {
+    try {
+      const parsed = JSON.parse(value || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function updateSocialLinks(rows) {
+    changeSetting('social_links', JSON.stringify(rows));
   }
 
   const textField = (key, label, options = {}) => (
     <label className="field" key={key}>
       <span>{t(label)}</span>
       {options.multiline
-        ? <textarea rows={options.rows || 3} maxLength={options.maxLength} value={settings[key] ?? ''} disabled={saving} onChange={(event) => changeSetting(key, event.target.value)} />
-        : <input type={options.type || 'text'} maxLength={options.maxLength} value={settings[key] ?? ''} disabled={saving} onChange={(event) => changeSetting(key, event.target.value)} />}
+          ? <textarea name={key} data-setting-key={key} rows={options.rows || 3} maxLength={options.maxLength} value={settings[key] ?? ''} disabled={saving} onChange={(event) => changeSetting(key, event.target.value)} />
+          : <input name={key} data-setting-key={key} type={options.type || 'text'} maxLength={options.maxLength} value={settings[key] ?? ''} disabled={saving} onChange={(event) => changeSetting(key, event.target.value)} />}
     </label>
   );
 
@@ -7855,26 +8573,53 @@ function ApiSettingsPage({ user, currentPath }) {
         {[
           {
             title: 'System Status',
-            value: systemHealth?.status === 'ok'
-              ? isPlatformRestricted ? settings.platform_status === 'locked' ? 'Locked' : 'Maintenance' : 'Healthy'
-              : systemHealthError ? 'Unavailable' : 'Checking…',
-            detail: systemHealth?.status === 'ok' ? 'Application health check passed' : 'Status from the health endpoint',
-            icon: Activity,
-            state: systemHealth?.status === 'ok' ? isPlatformRestricted ? 'warning' : 'success' : systemHealthError ? 'error' : 'loading',
+            value: healthRefreshing ? 'Checking…' : backendReachable === true ? 'Connected' : backendReachable === false ? 'Disconnected' : 'Checking…',
+            detail: backendReachable === true
+              ? 'The backend responded to its health check.'
+              : backendReachable === false
+                ? systemHealthError || 'The backend API could not be reached.'
+                : 'Waiting for the first backend health check.',
+            checkedAt: healthCheckedAt,
+            icon: Server,
+            state: healthRefreshing ? 'loading' : backendReachable === true ? 'success' : backendReachable === false ? 'error' : 'loading',
           },
           {
             title: 'Database',
-            value: systemHealth?.database === 'connected' ? 'Connected' : systemHealthError ? 'Unavailable' : 'Checking…',
-            detail: systemHealth?.databaseMode ? `Mode: ${systemHealth.databaseMode}` : 'PostgreSQL connection status',
+            value: healthRefreshing
+              ? 'Checking…'
+              : backendReachable === false
+                ? 'Unavailable'
+                : systemHealth?.databaseConnection?.connected === true || systemHealth?.database === 'connected'
+                  ? 'Connected'
+                  : systemHealth?.databaseConnection?.connected === false || systemHealth?.database === 'unavailable'
+                    ? 'Disconnected'
+                    : 'Unknown',
+            detail: backendReachable === false
+              ? 'Unavailable until the backend can be reached.'
+              : systemHealth?.databaseConnection?.connected === true || systemHealth?.database === 'connected'
+                ? `${systemHealth?.databaseConnection?.provider || 'Database'} connection verified${systemHealth?.databaseConnection?.environmentMode ? ` (${systemHealth.databaseConnection.environmentMode})` : ''}.`
+                : systemHealth?.databaseConnection?.connected === false || systemHealth?.database === 'unavailable'
+                  ? `${systemHealth?.databaseConnection?.provider || 'Database'} health check failed.`
+                  : systemHealthError || 'Waiting for a database health result.',
+            checkedAt: healthCheckedAt,
             icon: Database,
-            state: systemHealth?.database === 'connected' ? 'success' : systemHealthError ? 'error' : 'loading',
+            state: healthRefreshing
+              ? 'loading'
+              : backendReachable === false
+                ? 'neutral'
+                : systemHealth?.databaseConnection?.connected === true || systemHealth?.database === 'connected'
+                  ? 'success'
+                  : systemHealth?.databaseConnection?.connected === false || systemHealth?.database === 'unavailable'
+                    ? 'error'
+                    : 'neutral',
           },
           {
             title: 'API Status',
-            value: systemHealth?.status === 'ok' ? 'Operational' : systemHealthError ? 'Unavailable' : 'Checking…',
-            detail: 'Health endpoint response',
-            icon: Server,
-            state: systemHealth?.status === 'ok' ? 'success' : systemHealthError ? 'error' : 'loading',
+            value: healthRefreshing ? 'Checking…' : systemInfo?.api?.status === 'operational' && backendReachable === true ? 'Operational' : backendReachable === false ? 'Unavailable' : 'Checking…',
+            detail: backendReachable === true ? 'Health endpoint response verified.' : backendReachable === false ? 'The backend health endpoint is unavailable.' : 'Waiting for API health response.',
+            checkedAt: healthCheckedAt,
+            icon: MonitorSmartphone,
+            state: healthRefreshing ? 'loading' : systemInfo?.api?.status === 'operational' && backendReachable === true ? 'success' : backendReachable === false ? 'error' : 'loading',
           },
           {
             title: 'Active Integrations',
@@ -7902,7 +8647,7 @@ function ApiSettingsPage({ user, currentPath }) {
               ? 'neutral'
               : systemVersion ? 'warning' : systemVersionError ? 'error' : 'loading',
           },
-        ].map(({ title, value, detail, icon: Icon, state }) => (
+        ].map(({ title, value, detail, icon: Icon, state, checkedAt }) => (
           <article className={`system-status-card is-${state}`} key={title}>
             <span className="system-status-icon" aria-hidden="true"><Icon size={22} /></span>
             <div className="system-status-card-content">
@@ -7912,6 +8657,9 @@ function ApiSettingsPage({ user, currentPath }) {
                 <span>{value}</span>
               </strong>
               <small className="system-status-card-detail">{detail}</small>
+              {checkedAt !== undefined && <time className="system-status-card-checked-at" dateTime={checkedAt || undefined}>
+                {checkedAt ? `Last checked ${new Date(checkedAt).toLocaleString()}` : 'Not checked yet'}
+              </time>}
             </div>
           </article>
         ))}
@@ -7932,25 +8680,55 @@ function ApiSettingsPage({ user, currentPath }) {
           </button>
         ))}
       </nav>
-      <div className={`system-management-workspace ${activeTab === 'general' ? 'has-system-overview' : ''}`}
+      <div className="system-management-workspace"
         id="system-management-panel"
         role="tabpanel"
         aria-labelledby={`system-management-tab-${activeTab}`}
       >
       {activeTab === 'general' && (
-        <aside className="system-management-overview">
-          <h3>System Overview</h3>
-          <dl>
-            <div><dt><Server size={15}/> Platform Name</dt><dd>{settings?.platform_name || 'EventHub'}</dd></div>
-            <div><dt><Info size={15}/> Version</dt><dd>{systemVersion?.commit && systemVersion.commit !== 'unknown' ? systemVersion.commit.slice(0, 7) : 'Current'}<span className="system-overview-latest">Latest</span></dd></div>
-            <div><dt><Puzzle size={15}/> Environment</dt><dd><span className="system-overview-online"/> {systemVersion?.environment || 'Production'}</dd></div>
-            <div><dt><Clock3 size={15}/> Health Check</dt><dd>{healthCheckedAt || (systemHealth?.status === 'ok' ? 'Healthy' : 'Checking…')}</dd></div>
-            <div><dt><Database size={15}/> Database</dt><dd><span className={`system-overview-online ${systemHealth?.database === 'connected' ? '' : 'is-offline'}`}/> {systemHealth?.database === 'connected' ? 'Connected' : systemHealthError ? 'Unavailable' : 'Checking…'}</dd></div>
-          </dl>
-          <h4>Quick Actions</h4>
-          <button type="button" className="system-overview-action primary" onClick={() => selectTab('information')}><Info size={13}/> View System Info</button>
-          <button type="button" className="system-overview-action" onClick={refreshSystemManagement} disabled={loading || saving}><Activity size={13}/> Run Health Check</button>
-        </aside>
+        <>
+        <div className="general-setup-checklist" role="tablist" aria-label="General settings sections">
+          {GENERAL_SETTINGS_SECTIONS.map((section) => {
+            const { id: sectionId, label } = section;
+            const Icon = {
+              platform: Building2,
+              office: MapPin,
+              contact: Phone,
+              booking: CalendarDays,
+              vendors: Store,
+              payments: Wallet,
+              registration: ShieldCheck,
+            }[sectionId];
+            const status = setupStatuses[sectionId] || 'not_configured';
+            const StatusIcon = status === 'configured' ? CircleCheck : status === 'attention' ? Info : Circle;
+            const dirtySection = getGeneralSettingsSectionDirty(sectionId, settings, savedSettings);
+            const sectionHasError = Boolean(generalSectionErrors[sectionId]);
+            return (
+              <button
+                type="button"
+                className={`general-setup-chip is-${status} ${selectedGeneralSection === sectionId ? 'is-active' : ''} ${sectionHasError ? 'has-error' : ''}`}
+                key={sectionId}
+                id={`general-section-tab-${sectionId}`}
+                role="tab"
+                aria-selected={selectedGeneralSection === sectionId}
+                aria-current={selectedGeneralSection === sectionId ? 'true' : undefined}
+                aria-controls={`general-section-${sectionId}`}
+                aria-label={`${label}, ${getGeneralSettingsStatusLabel(status)}${dirtySection ? ', unsaved changes' : ''}${sectionHasError ? ', validation error' : ''}`}
+                ref={(element) => { generalSectionChipRefs.current[sectionId] = element; }}
+                onClick={(event) => selectGeneralSection(sectionId, { focusHeading: event.detail === 0 })}
+                onKeyDown={(event) => handleGeneralSectionKeyDown(event, sectionId)}
+              >
+                <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+                <span className="general-setup-chip-label">{label}</span>
+                <strong><StatusIcon size={15} strokeWidth={2} aria-hidden="true" />{getGeneralSettingsStatusLabel(status)}</strong>
+                {dirtySection && <i className="general-unsaved-dot" aria-label="Unsaved" title="Unsaved changes" />}
+                {sectionHasError && <span className="general-section-error-indicator" aria-label="Validation error">!</span>}
+              </button>
+            );
+          })}
+        </div>
+        <span className="visually-hidden" aria-live="polite">{GENERAL_SETTINGS_SECTIONS.find(({ id }) => id === selectedGeneralSection)?.title} section</span>
+        </>
       )}
       <div className="system-management-panel">
       {activeTab === 'logs' ? (
@@ -7967,10 +8745,10 @@ function ApiSettingsPage({ user, currentPath }) {
                 <h3>Security policy</h3>
                 <p className="settings-readonly-note">These policies are validated and saved by the administrator security API. Changes require your current password.</p>
                 <div className="system-settings-fields">
-                  <label className="field"><span>Administrator session timeout (minutes)</span><input type="number" min="5" max="10080" value={securityDraft.admin_session_timeout_minutes ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, admin_session_timeout_minutes: Number(event.target.value) }))} /></label>
-                  <label className="field"><span>Minimum password length</span><input type="number" min="8" max="72" value={securityDraft.security_password_min_length ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_password_min_length: Number(event.target.value) }))} /></label>
+                  <label className="field"><span>Administrator session timeout (minutes)</span><input type="number" min="5" max="1440" value={securityDraft.admin_session_timeout_minutes ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, admin_session_timeout_minutes: Number(event.target.value) }))} /></label>
+                  <label className="field"><span>Minimum password length</span><input type="number" min="8" max="64" value={securityDraft.security_password_min_length ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_password_min_length: Number(event.target.value) }))} /></label>
                   <label className="field"><span>Maximum password length</span><input type="number" min="8" max="72" value={securityDraft.security_password_max_length ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_password_max_length: Number(event.target.value) }))} /></label>
-                  <label className="field"><span>Maximum failed login attempts</span><input type="number" min="1" max="20" value={securityDraft.security_max_failed_login_attempts ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_max_failed_login_attempts: Number(event.target.value) }))} /></label>
+                  <label className="field"><span>Maximum failed login attempts</span><input type="number" min="3" max="20" value={securityDraft.security_max_failed_login_attempts ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_max_failed_login_attempts: Number(event.target.value) }))} /></label>
                   <label className="field"><span>Lockout duration (minutes)</span><input type="number" min="1" max="1440" value={securityDraft.security_lockout_duration_minutes ?? ''} disabled={securitySaving} onChange={(event) => setSecurityDraft((current) => ({ ...current, security_lockout_duration_minutes: Number(event.target.value) }))} /></label>
                   {[
                     ['security_require_uppercase', 'Require uppercase letters'],
@@ -8010,6 +8788,14 @@ function ApiSettingsPage({ user, currentPath }) {
               <article className="panel system-settings-card">
                 <h3>Additional security controls</h3>
                 <div className="settings-status-row"><span>Two-factor authentication</span><strong>{securityData.twoFactorAvailable ? 'Available' : 'Not available'}</strong></div>
+                {securityData.securityFacts && (
+                  <>
+                    <div className="settings-status-row"><span>Account and IP lockout</span><strong>{securityData.securityFacts.accountAndIpLockout ? 'Enabled' : 'Disabled'}</strong></div>
+                    <div className="settings-status-row"><span>Password hashing</span><strong>{securityData.securityFacts.passwordHashing}</strong></div>
+                    <div className="settings-status-row"><span>Session cookies</span><strong>{securityData.securityFacts.httpOnlyCookies ? `HTTP-only · ${securityData.securityFacts.cookieSameSite}` : 'Unavailable'}</strong></div>
+                    <div className="settings-status-row"><span>Security audit logging</span><strong>{securityData.securityFacts.auditLogging ? 'Enabled' : 'Disabled'}</strong></div>
+                  </>
+                )}
                 <p className="settings-readonly-note">This deployment does not expose a two-factor enrollment or enforcement API.</p>
               </article>
             </>
@@ -8032,43 +8818,174 @@ function ApiSettingsPage({ user, currentPath }) {
           )}
         </div>
       ) : activeTab === 'integrations' ? (
-        <div className="system-integration-grid">
+        <div className="system-integrations-page">
+          <header className="system-integrations-heading">
+            <div>
+              <h3>Integrations</h3>
+              <p>External services used by the platform. Credentials are managed in the server environment and never shown here.</p>
+            </div>
+            <button type="button" className="button secondary" disabled={integrationsLoading} onClick={() => setReloadToken((value) => value + 1)}>
+              <RefreshCw size={16} />{integrationsLoading ? 'Refreshing…' : 'Refresh status'}
+            </button>
+          </header>
           {integrationsError && <div className="alert error" role="alert">{integrationsError}<button type="button" className="button secondary" onClick={() => setReloadToken((value) => value + 1)}>Retry</button></div>}
-          {integrationsLoading ? <div className="system-settings-load-state" role="status"><span className="spinner" /> Loading integrations…</div> : integrations.map((integration) => {
-            const result = integrationResults[integration.id];
-            return (
-              <article className="panel system-settings-card" key={integration.id}>
-                <h3>{integration.name}</h3>
-                <div className="system-status-row"><span>Configuration</span><strong>{integration.configured ? 'Configured' : 'Not configured'}</strong></div>
-                <div className="system-status-row"><span>Managed by</span><strong>{integration.managedBy === 'environment' ? 'Server environment' : integration.managedBy || 'Not reported'}</strong></div>
-                <div className="system-status-row"><span>Latest test in this session</span><strong>{result ? result.success ? 'Passed' : 'Failed' : 'Not tested'}</strong></div>
-                {result && <p className={result.success ? 'settings-readonly-note' : 'system-inline-error'} role={result.success ? 'status' : 'alert'}>{result.message} · {new Date(result.testedAt).toLocaleString()}</p>}
-                {!integration.configured && <p className="settings-readonly-note">Configure this integration in the server environment before testing. Secrets are never shown here.</p>}
-                {integration.id === 'email' && integration.configured && <p className="settings-readonly-note">A test sends one message to your administrator email address.</p>}
-                <button type="button" className="button secondary" disabled={!integration.configured || integrationsLoading || securitySaving} onClick={() => beginReauthAction({ type: 'integration-test', integration: integration.id })}>Test connection</button>
+          {integrationCopyNotice && <p className="system-integration-live-note" role="status">{integrationCopyNotice}</p>}
+          <div className="system-integration-summary" aria-label="Integration status summary">
+            {[
+              ['configured', 'Configured', integrationSummary.configured],
+              ['attention', 'Needs attention', integrationSummary.needsAttention],
+              ['not_configured', 'Not configured', integrationSummary.notConfigured],
+            ].map(([filter, title, count]) => (
+              <button
+                type="button"
+                key={filter}
+                className={`system-integration-summary-card is-${filter}${integrationFilter === filter ? ' is-selected' : ''}`}
+                aria-pressed={integrationFilter === filter}
+                onClick={() => setIntegrationFilter(integrationFilter === filter ? 'all' : filter)}
+              >
+                <span>{title}</span><strong>{count}</strong>
+              </button>
+            ))}
+          </div>
+          {integrationsLoading && !integrations.length
+            ? <div className="system-settings-load-state" role="status"><span className="spinner" /> Loading integrations…</div>
+            : <div className="system-integration-grid">
+              {displayedIntegrations.map((integration) => {
+                const result = integrationResults[integration.id] || integration.lastTest;
+                const status = integrationResults[integration.id]?.status || integration.status;
+                const displayStatus = integration.id === 'email'
+                  ? getEmailDeliveryStatus({ configured: integration.configured, status })
+                  : status;
+                const statusLabel = integration.id === 'email'
+                  ? getNotificationStatusLabel(displayStatus, notificationStatusLabels)
+                  : status === 'working' ? 'Working'
+                    : status === 'failed' ? 'Failed'
+                      : status === 'not_configured' ? 'Not configured' : 'Configured';
+                const statusIcon = integration.id === 'email'
+                  ? displayStatus === 'configured' ? <CircleCheck size={15} aria-hidden="true" />
+                    : displayStatus === 'needs_attention' ? <AlertTriangle size={15} aria-hidden="true" />
+                      : <Info size={15} aria-hidden="true" />
+                  : status === 'working' ? <CircleCheck size={15} aria-hidden="true" />
+                    : status === 'failed' ? <X size={15} aria-hidden="true" />
+                      : status === 'configured' ? <Circle size={15} aria-hidden="true" />
+                        : <Info size={15} aria-hidden="true" />;
+                const guide = INTEGRATION_SETUP_GUIDES[integration.id];
+                const envSnippet = (integration.requiredVariables || [])
+                  .map((name) => `${name}=`)
+                  .join('\n');
+                return (
+                  <article
+                    className="panel system-settings-card system-integration-card"
+                    id={integration.id === 'email' ? 'integration-email' : undefined}
+                    key={integration.id}
+                  >
+                    <div className="system-integration-card-heading">
+                      <div><h4>{integration.name}</h4><p>{integration.purpose}</p></div>
+                      <span className={`system-integration-status is-${displayStatus}`}>
+                        {statusIcon}{statusLabel}
+                      </span>
+                    </div>
+                    <div className="system-integration-managed">Managed by <strong>Server environment</strong></div>
+                    {Object.entries(integration.publicValues || {}).filter(([, value]) => value !== null && value !== '').map(([key, value]) => (
+                      <div className="system-integration-value" key={key}>
+                        <span>{key === 'redirectUri' ? 'Platform Redirect URI' : key === 'authRedirectUri' ? 'Authentication Redirect URI' : key === 'bucketName' ? 'Bucket' : key === 'from' ? 'Sender' : key === 'provider' ? 'Provider' : key}</span>
+                        <code>{String(value)}</code>
+                        {(key === 'redirectUri' || key === 'authRedirectUri') && <button type="button" className="button secondary system-copy-button" onClick={() => void copyIntegrationText(String(value), key === 'authRedirectUri' ? 'Authentication Redirect URI' : 'Platform Redirect URI')}><Copy size={14} />Copy</button>}
+                      </div>
+                    ))}
+                    <div className="system-integration-test-state">
+                      <strong>Last test</strong>
+                      {!result ? <span>Not tested</span> : (
+                        <span>
+                          {result.testedAt ? new Date(result.testedAt).toLocaleString() : 'Time unavailable'}
+                          {Number.isFinite(Number(result.durationMs)) ? ` · ${Number(result.durationMs)} ms` : ''}
+                        </span>
+                      )}
+                    </div>
+                    {result?.message && <p className={status === 'failed' ? 'system-inline-error' : 'settings-readonly-note'} role={status === 'failed' ? 'alert' : 'status'}>{result.message}</p>}
+                    {(integration.variables || []).length > 0 && (
+                      <div className="system-integration-checklist">
+                        <strong>Required environment variables</strong>
+                        <ul>
+                          {integration.variables.map(({ name, present, optional }) => (
+                            <li key={name} className={present ? 'is-present' : 'is-missing'}>
+                              <span aria-hidden="true">{present ? '✓' : '!'}</span>
+                              <code>{name}</code>
+                              <span>{present ? 'Present' : optional ? 'Optional' : 'Missing'}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {integration.invalidVariables?.length > 0 && <p className="system-inline-error">Invalid values for: {integration.invalidVariables.join(', ')}</p>}
+                      </div>
+                    )}
+                    {!integration.configured && <p className="system-integration-affects"><strong>Setup needed:</strong> Set the missing or invalid variable names above in the local backend `.env` file or the deployment environment settings, then restart the backend. Secret values are never shown here.</p>}
+                    <p className="system-integration-affects"><strong>Affects:</strong> {integration.affects}</p>
+                    {guide && (
+                      <details className="system-integration-guide">
+                        <summary>How to configure</summary>
+                        <p>Set the listed variable names in the backend `.env` file for local development or in your hosting provider’s environment settings, then restart the backend.</p>
+                        {(integration.id === 'google' || integration.id === 'microsoft') && integration.publicValues?.redirectUri && <p>Register the exact callback URI(s) shown above in the provider’s application settings.</p>}
+                        <a href={guide.url} target="_blank" rel="noreferrer">{guide.label}</a>
+                        <pre><code>{envSnippet}</code></pre>
+                        <button type="button" className="button secondary system-copy-button" onClick={() => void copyIntegrationText(envSnippet, '.env snippet')}><Copy size={14} />Copy .env snippet</button>
+                      </details>
+                    )}
+                    <div className="system-integration-actions">
+                      <button
+                        type="button"
+                        className="button secondary"
+                        title={!integration.configured ? 'Set the required variables first' : ''}
+                        disabled={!integration.configured || integrationsLoading || securitySaving}
+                        onClick={() => beginReauthAction({ type: 'integration-test', integration: integration.id })}
+                      >Test connection</button>
+                      {integration.id === 'email' && <button
+                        type="button"
+                        className="button secondary"
+                        title={!integration.configured ? 'Set the required variables first' : ''}
+                        disabled={!integration.configured || integrationsLoading || securitySaving}
+                        onClick={() => beginReauthAction({ type: 'integration-email-test', integration: 'email' })}
+                      >Send test email</button>}
+                    </div>
+                  </article>
+                );
+              })}
+              {!displayedIntegrations.length && <div className="system-settings-load-state">No integrations match this status.</div>}
+            </div>}
+          <section className="system-platform-services">
+            <div className="system-platform-services-heading"><div><h3>Platform services</h3><p>Read-only runtime services managed by the deployment.</p></div></div>
+            <div className="system-integration-grid">
+              <article className="panel system-settings-card system-integration-card">
+                <div className="system-integration-card-heading"><div><h4>Database connection</h4><p>PostgreSQL database availability and response time.</p></div>
+                  <span className={`system-integration-status is-${databaseConnection?.status === 'connected' ? 'working' : databaseConnectionError ? 'failed' : 'configured'}`}>
+                    {databaseConnection?.status === 'connected' ? <CircleCheck size={15} aria-hidden="true" /> : <Info size={15} aria-hidden="true" />}
+                    {databaseConnection?.status === 'connected' ? 'Connected' : databaseConnectionError ? 'Unavailable' : 'Checking'}
+                  </span>
+                </div>
+                <div className="system-status-row"><span>Mode</span><strong>{databaseConnection?.mode || 'Not reported'}</strong></div>
+                <div className="system-status-row"><span>Latency</span><strong>{Number.isFinite(databaseConnection?.latencyMs) ? `${databaseConnection.latencyMs} ms` : '—'}</strong></div>
+                <p className="settings-readonly-note">Database credentials are not displayed.</p>
+                {databaseConnectionError && <p className="system-inline-error" role="alert">{databaseConnectionError}</p>}
+                <button type="button" className="button secondary" disabled={databaseConnectionLoading} onClick={() => setReloadToken((value) => value + 1)}>{databaseConnectionLoading ? 'Checking…' : 'Check now'}</button>
               </article>
-            );
-          })}
-          <article className="panel system-settings-card">
-            <h3>Database connection</h3>
-            <div className="system-status-row"><span>PostgreSQL</span><strong>{systemInfo?.database?.status === 'connected' ? 'Connected' : systemInfoError ? 'Unavailable' : 'Not reported'}</strong></div>
-            <p className="settings-readonly-note">Database credentials are not displayed.</p>
-          </article>
-          <article className="panel system-settings-card">
-            <h3>Backup operations</h3>
-            <div className="system-status-row"><span>Backup API</span><strong>Not configured</strong></div>
-            <p className="settings-readonly-note">This deployment exposes no backup or restore endpoint. No unsupported actions are offered.</p>
-          </article>
-          {reauthAction?.type === 'integration-test' && (
+              <article className="panel system-settings-card system-integration-card">
+                <div className="system-integration-card-heading"><div><h4>Backup operations</h4><p>Backup and restore capabilities exposed by this deployment.</p></div>
+                  <span className={`system-integration-status ${backupStatus?.available ? 'is-configured' : 'is-not_configured'}`}><Info size={15} aria-hidden="true" />{backupStatus?.available ? 'Configured' : 'Not configured'}</span>
+                </div>
+                <div className="system-status-row"><span>Backup API</span><strong>{backupStatus?.available ? 'Available' : 'Not configured'}</strong></div>
+                <p className="settings-readonly-note">{backupStatus?.statusLine || 'This deployment exposes no configured real backup mechanism. No unsupported actions are offered.'}</p>
+              </article>
+            </div>
+          </section>
+          {['integration-test', 'integration-email-test'].includes(reauthAction?.type) && (
             <div className="system-reauth-backdrop" role="presentation">
               <form className="panel system-reauth-dialog" role="dialog" aria-modal="true" aria-labelledby="system-reauth-title" onSubmit={submitReauthenticatedAction}>
-                <h3 id="system-reauth-title">Confirm integration test</h3>
-                <p className="settings-readonly-note">Enter your current password to run this test. Provider credentials remain server-side.</p>
+                <h3 id="system-reauth-title">{reauthAction.type === 'integration-email-test' ? 'Confirm test email' : 'Confirm integration test'}</h3>
+                <p className="settings-readonly-note">{reauthAction.type === 'integration-email-test' ? 'One clearly marked test message will be sent only to your signed-in administrator email address.' : 'Enter your current password to run this test. Provider credentials remain server-side.'}</p>
                 <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" value={reauthPassword} onChange={(event) => setReauthPassword(event.target.value)} required maxLength={256} /></label>
                 {reauthError && <p className="system-inline-error" role="alert">{reauthError}</p>}
                 <div className="system-settings-actions">
                   <button type="button" className="button secondary" disabled={securitySaving} onClick={cancelReauthAction}>Cancel</button>
-                  <button type="submit" className="button" disabled={securitySaving || !reauthPassword}>{securitySaving ? 'Testing…' : 'Run test'}</button>
+                  <button type="submit" className="button" disabled={securitySaving || !reauthPassword}>{securitySaving ? 'Testing…' : reauthAction.type === 'integration-email-test' ? 'Send test email' : 'Run test'}</button>
                 </div>
               </form>
             </div>
@@ -8119,14 +9036,27 @@ function ApiSettingsPage({ user, currentPath }) {
       <form className="system-settings-form" id="system-management-settings-form" ref={settingsFormRef} onSubmit={saveSettings}>
         <section className="system-settings-grid" aria-label={SYSTEM_MANAGEMENT_TABS.find(({ id }) => id === activeTab)?.label}>
             {activeTab === 'general' && <>
-            <article className="panel system-settings-card">
-              <h3>{t('generalSettings')}</h3>
+            {selectedGeneralSection === 'platform' && <article className="panel system-settings-card general-settings-accordion" id="general-section-platform" role="tabpanel" aria-labelledby="general-section-tab-platform">
+              <div className="general-settings-section-header">
+                <Building2 size={16} aria-hidden="true" />
+                <span><h3 id="general-section-heading-platform" tabIndex={-1} ref={(element) => { generalSectionHeadingRefs.current.platform = element; }}>Platform Information</h3><small>Names, branding, locale, currency, and reporting timezone</small></span>
+                <span className={`general-status-badge is-${setupStatuses.platform}`}>{getGeneralSettingsStatusLabel(setupStatuses.platform)}</span>
+              </div>
+              <div id="general-section-platform-content" className="general-settings-section-content">
               <div className="system-settings-fields">
                 {textField('platform_name', 'platformName', { maxLength: 100 })}
                 {textField('platform_description', 'platformDescription', { multiline: true, maxLength: 500 })}
                 <label className="field">
                   <span>{t('brandingLogoUrl')}</span>
-                  <input type="url" pattern="https://.*" maxLength={500} placeholder="https://example.com/logo.png" value={settings.branding_logo_url || ''} disabled={saving} onChange={(event) => changeSetting('branding_logo_url', event.target.value)} />
+                  <input name="branding_logo_url" data-setting-key="branding_logo_url" type="url" pattern="https://.*" maxLength={500} placeholder="https://example.com/logo.png" value={settings.branding_logo_url || ''} disabled={saving} onChange={(event) => changeSetting('branding_logo_url', event.target.value)} />
+                  <div className="system-logo-upload">
+                    <label className="button secondary">
+                      <Upload size={15} aria-hidden="true" />
+                      {logoUploading ? 'Uploading…' : 'Upload logo'}
+                      <input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving || logoUploading || setupStatuses.storage !== 'configured'} onChange={uploadBrandLogo} />
+                    </label>
+                    <small>{setupStatuses.storage === 'configured' ? 'JPG, PNG, or WebP; 2 MB maximum.' : 'Logo uploads are unavailable while R2 is not configured. You can use an HTTPS URL above instead.'}</small>
+                  </div>
                   {settings.branding_logo_url && /^https:\/\/\S+$/i.test(settings.branding_logo_url) && (
                     <div className="system-branding-preview">
                       {logoPreviewError
@@ -8137,33 +9067,31 @@ function ApiSettingsPage({ user, currentPath }) {
                 </label>
                 <label className="field">
                   <span>{t('platformLocale')}</span>
-                  <select value={settings.platform_locale} disabled={saving} onChange={(event) => changeSetting('platform_locale', event.target.value)}>
+                  <select name="platform_locale" data-setting-key="platform_locale" value={settings.platform_locale} disabled={saving} onChange={(event) => changeSetting('platform_locale', event.target.value)}>
                     <option value="en">English</option><option value="am">አማርኛ</option>
                   </select>
                 </label>
                 <label className="field">
                   <span>{t('platformCurrency')}</span>
-                  <input required pattern="[A-Z]{3}" maxLength={3} value={settings.platform_currency || 'ETB'} disabled={saving} onChange={(event) => changeSetting('platform_currency', event.target.value.toUpperCase())} />
+                  <input name="platform_currency" data-setting-key="platform_currency" required pattern="[A-Z]{3}" maxLength={3} value={settings.platform_currency || 'ETB'} disabled={saving} onChange={(event) => changeSetting('platform_currency', event.target.value.toUpperCase())} />
                 </label>
                 <label className="field">
                   <span>{t('reportTimezone')}</span>
-                  <input required maxLength={64} value={settings.report_timezone || 'Africa/Addis_Ababa'} disabled={saving} onChange={(event) => changeSetting('report_timezone', event.target.value)} />
+                  <input name="report_timezone" data-setting-key="report_timezone" required maxLength={64} value={settings.report_timezone || 'Africa/Addis_Ababa'} disabled={saving} onChange={(event) => changeSetting('report_timezone', event.target.value)} />
                 </label>
               </div>
-            </article>
-            <article className="panel system-settings-card" id="office-location" aria-labelledby="office-location-settings-title">
-              <h3 id="office-location-settings-title">{t('officeLocationTitle')}</h3>
-              <p className="settings-readonly-note">{t('officeLocationHelp')}</p>
-              <div className={`office-location-saved-status ${savedOfficeLocationStatus}`} role={savedOfficeLocationConfigured ? 'status' : 'alert'}>
-                <strong>{savedOfficeLocationConfigured ? t('officeLocationConfiguredStatus') : savedOfficeLocationInvalid ? t('officeLocationInvalidStatus') : t('officeLocationUnconfiguredStatus')}</strong>
-                <p>{savedOfficeLocationConfigured ? t('officeLocationStatusConfiguredHelp') : savedOfficeLocationInvalid ? t('officeLocationStatusInvalidHelp') : t('officeLocationStatusMissingHelp')}</p>
-                <h4>{t('currentOfficeLocation')}</h4>
-                <dl className="office-location-current-values">
-                  <div><dt>{t('officeAddress')}</dt><dd>{savedSettings?.support_address || t('notConfigured')}</dd></div>
-                  <div><dt>{t('latitude')}</dt><dd>{String(savedSettings?.office_latitude ?? '').trim() || t('notConfigured')}</dd></div>
-                  <div><dt>{t('longitude')}</dt><dd>{String(savedSettings?.office_longitude ?? '').trim() || t('notConfigured')}</dd></div>
-                </dl>
               </div>
+            </article>}
+            {selectedGeneralSection === 'office' && <article className="panel system-settings-card general-settings-accordion" id="general-section-office" role="tabpanel" aria-labelledby="general-section-tab-office">
+              <div className="general-settings-section-header">
+                <MapPin size={16} aria-hidden="true" />
+                <span><h3 id="general-section-heading-office" tabIndex={-1} ref={(element) => { generalSectionHeadingRefs.current.office = element; }}>Office Location</h3><small>Verified address and map coordinates</small></span>
+                <span className={`general-status-badge is-${setupStatuses.office}`}>{getGeneralSettingsStatusLabel(setupStatuses.office)}</span>
+              </div>
+              <div id="general-section-office-content" className="general-settings-section-content">
+              {savedOfficeLocationConfigured
+                ? <div className="office-location-state is-configured" role="status"><strong>Saved:</strong> {savedSettings?.support_address || 'Address not recorded'} ({savedSettings?.office_latitude}, {savedSettings?.office_longitude}) <a href={getGoogleMapsLinks(savedSettings).view} target="_blank" rel="noreferrer">View on map</a></div>
+                : <div className="office-location-state is-unconfigured" role="alert">Office location not configured. Add the verified address and both coordinates to enable the map marker and directions.</div>}
               <div className="system-settings-fields office-location-fields">
                 {textField('office_name', 'officeName', { maxLength: 160 })}
                 {textField('support_address', 'officeAddress', { maxLength: 255 })}
@@ -8173,6 +9101,8 @@ function ApiSettingsPage({ user, currentPath }) {
                     type="url"
                     pattern="https://.*"
                     maxLength="500"
+                    name="office_directions_url"
+                    data-setting-key="office_directions_url"
                     value={settings.office_directions_url || ''}
                     disabled={saving}
                     onChange={(event) => changeSetting('office_directions_url', event.target.value)}
@@ -8185,6 +9115,8 @@ function ApiSettingsPage({ user, currentPath }) {
                     min="-90"
                     max="90"
                     step="any"
+                    name="office_latitude"
+                    data-setting-key="office_latitude"
                     value={settings.office_latitude ?? ''}
                     disabled={saving}
                     onChange={(event) => changeSetting('office_latitude', event.target.value)}
@@ -8200,6 +9132,8 @@ function ApiSettingsPage({ user, currentPath }) {
                     min="-180"
                     max="180"
                     step="any"
+                    name="office_longitude"
+                    data-setting-key="office_longitude"
                     value={settings.office_longitude ?? ''}
                     disabled={saving}
                     onChange={(event) => changeSetting('office_longitude', event.target.value)}
@@ -8209,128 +9143,302 @@ function ApiSettingsPage({ user, currentPath }) {
                   {officeCoordinateErrors.office_longitude && <small id="office-longitude-error" className="field-error">{officeCoordinateErrors.office_longitude}</small>}
                 </label>
               </div>
+              <div className="office-location-map-wrap">
+                <AdminOfficeLocationMap
+                  latitude={settings.office_latitude}
+                  longitude={settings.office_longitude}
+                  disabled={saving}
+                  onCoordinatesChange={(latitude, longitude) => {
+                    setSettings((current) => ({
+                      ...current,
+                      office_latitude: String(latitude),
+                      office_longitude: String(longitude),
+                    }));
+                    setOfficeCoordinateErrors({});
+                    setNotice('');
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  if (!navigator.geolocation) {
+                    setError('Geolocation is not available in this browser.');
+                    return;
+                  }
+                  navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                      setSettings((current) => ({
+                        ...current,
+                        office_latitude: String(position.coords.latitude.toFixed(6)),
+                        office_longitude: String(position.coords.longitude.toFixed(6)),
+                      }));
+                      setNotice('Current location added. Verify the address before saving.');
+                    },
+                    () => setError('Location permission was denied or unavailable. Enter the coordinates manually.'),
+                    { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 },
+                  );
+                }}
+              >
+                <MapPin size={15} aria-hidden="true" /> Use my current location
+              </button>
+              {String(settings.office_latitude ?? '').trim() && String(settings.office_longitude ?? '').trim() && (
+                <p className="settings-readonly-note">
+                  Directions preview: <a href={getGoogleMapsLinks(settings).directions} target="_blank" rel="noreferrer">Open directions</a>
+                </p>
+              )}
               <div className="system-settings-actions office-location-actions">
                 <button className="button" type="button" disabled={saving || !officeLocationDirty} onClick={saveOfficeLocationSettings}>{saving ? t('savingOfficeLocation') : t('saveOfficeLocation')}</button>
                 <button className="button secondary" type="button" disabled={saving} onClick={clearOfficeLocation}>{t('resetOfficeLocation')}</button>
               </div>
-            </article>
-            <article className="panel system-settings-card" aria-labelledby="contact-settings-title">
-              <h3 id="contact-settings-title">{t('contactInformation')}</h3>
+              </div>
+            </article>}
+            {selectedGeneralSection === 'contact' && <article className="panel system-settings-card general-settings-accordion" id="general-section-contact" role="tabpanel" aria-labelledby="general-section-tab-contact">
+              <div className="general-settings-section-header">
+                <Phone size={16} aria-hidden="true" /><span><h3 id="general-section-heading-contact" tabIndex={-1} ref={(element) => { generalSectionHeadingRefs.current.contact = element; }}>Contact Information</h3><small>Email, phone, support hours, and social links</small></span>
+                <span className={`general-status-badge is-${setupStatuses.contact}`}>{getGeneralSettingsStatusLabel(setupStatuses.contact)}</span>
+              </div>
+              <div id="general-section-contact-content" className="general-settings-section-content">
               <div className="system-settings-fields">
                 {textField('support_email', 'supportEmail', { type: 'email', maxLength: 254 })}
-                {textField('support_phone', 'supportPhone', { type: 'tel', maxLength: 40 })}
+                <label className="field">
+                  <span>{t('supportPhone')}</span>
+                  <input name="support_phone" data-setting-key="support_phone" type="tel" maxLength={40} value={settings.support_phone || ''} disabled={saving} onChange={(event) => changeSetting('support_phone', event.target.value)} onBlur={(event) => changeSetting('support_phone', normalizeEthiopianPhone(event.target.value))} />
+                  {settings.support_phone && <small className="settings-field-helper">Normalized: {normalizeEthiopianPhone(settings.support_phone)}</small>}
+                </label>
                 {textField('support_hours', 'supportHours', { maxLength: 255 })}
-                {textField('social_links', 'socialLinks', { multiline: true, maxLength: 5000 })}
+                <div className="social-links-editor field">
+                  <span>Social links</span>
+                  {(parseSocialLinks(settings.social_links)).map((link, index) => (
+                    <div className="social-link-row" key={`${link.platform || 'link'}-${index}`}>
+                      <select aria-label="Social platform" value={link.label || link.platform || 'website'} onChange={(event) => {
+                        const rows = parseSocialLinks(settings.social_links);
+                        rows[index] = { ...rows[index], label: event.target.value };
+                        updateSocialLinks(rows);
+                      }}>
+                        {['facebook','instagram','x','linkedin','youtube','telegram','tiktok','website'].map((platform) => <option key={platform} value={platform}>{platform}</option>)}
+                      </select>
+                      <input aria-label="Social link URL" type="url" placeholder="https://" value={link.url || ''} onChange={(event) => {
+                        const rows = parseSocialLinks(settings.social_links);
+                        rows[index] = { ...rows[index], url: event.target.value };
+                        updateSocialLinks(rows);
+                      }} />
+                      <button type="button" className="button secondary" aria-label="Remove social link" onClick={() => updateSocialLinks(parseSocialLinks(settings.social_links).filter((_, rowIndex) => rowIndex !== index))}><X size={14} /></button>
+                    </div>
+                  ))}
+                  <button type="button" className="button secondary" onClick={() => updateSocialLinks([...parseSocialLinks(settings.social_links), { label: 'website', url: '' }])}>Add link</button>
+                  <small className="settings-field-helper">Links are stored as the existing JSON structure and must use HTTPS.</small>
+                </div>
+                <details className="social-links-advanced">
+                  <summary>Advanced: edit as JSON</summary>
+                  {textField('social_links', 'socialLinks', { multiline: true, maxLength: 5000 })}
+                </details>
               </div>
-            </article>
-            <article className="panel system-settings-card">
-              <h3>{t('bookingSettings')}</h3>
+              </div>
+            </article>}
+            {selectedGeneralSection === 'booking' && <article className="panel system-settings-card general-settings-accordion" id="general-section-booking" role="tabpanel" aria-labelledby="general-section-tab-booking">
+              <div className="general-settings-section-header">
+                <CalendarDays size={16} aria-hidden="true" /><span><h3 id="general-section-heading-booking" tabIndex={-1} ref={(element) => { generalSectionHeadingRefs.current.booking = element; }}>Booking Settings</h3><small>Confirmation, cancellation, and rescheduling rules</small></span>
+                <span className={`general-status-badge is-${setupStatuses.booking}`}>{getGeneralSettingsStatusLabel(setupStatuses.booking)}</span>
+              </div>
+              <div id="general-section-booking-content" className="general-settings-section-content">
               <div className="system-settings-fields">
                 <label className="field">
                   <span>{t('bookingConfirmationWorkflow')}</span>
-                  <select value={settings.booking_confirmation_workflow} disabled={saving} onChange={(event) => changeSetting('booking_confirmation_workflow', event.target.value)}>
+                  <select name="booking_confirmation_workflow" data-setting-key="booking_confirmation_workflow" value={settings.booking_confirmation_workflow} disabled={saving} onChange={(event) => changeSetting('booking_confirmation_workflow', event.target.value)}>
                     <option value="vendor_acceptance">{t('vendorAcceptance')}</option>
                     <option value="administrator_approval">{t('administratorApproval')}</option>
                   </select>
                 </label>
                 <label className="field">
                   <span>{t('cancellationCutoffHours')}</span>
-                  <input type="number" min="0" max="8760" step="1" value={settings.booking_cancellation_cutoff_hours} disabled={saving} onChange={(event) => changeSetting('booking_cancellation_cutoff_hours', Number(event.target.value))} />
+                  <input name="booking_cancellation_cutoff_hours" data-setting-key="booking_cancellation_cutoff_hours" type="number" min="0" max="8760" step="1" value={settings.booking_cancellation_cutoff_hours} disabled={saving} onChange={(event) => changeSetting('booking_cancellation_cutoff_hours', Number(event.target.value))} />
+                  <small className="settings-field-helper">Customers can cancel up to {Number(settings.booking_cancellation_cutoff_hours || 0)} hours before the booking.</small>
                 </label>
                 <label className="settings-toggle">
                   <span><strong>{t('bookingReschedulingEnabled')}</strong><small>{t('bookingRulesHelp')}</small></span>
-                  <input type="checkbox" checked={settings.booking_rescheduling_enabled} disabled={saving} onChange={(event) => changeSetting('booking_rescheduling_enabled', event.target.checked)} />
+                  <input name="booking_rescheduling_enabled" data-setting-key="booking_rescheduling_enabled" type="checkbox" checked={settings.booking_rescheduling_enabled} disabled={saving} onChange={(event) => changeSetting('booking_rescheduling_enabled', event.target.checked)} />
                 </label>
                 <label className="field">
                   <span>{t('rescheduleCutoffHours')}</span>
-                  <input type="number" min="0" max="8760" step="1" value={settings.booking_reschedule_cutoff_hours} disabled={saving || !settings.booking_rescheduling_enabled} onChange={(event) => changeSetting('booking_reschedule_cutoff_hours', Number(event.target.value))} />
+                  <input name="booking_reschedule_cutoff_hours" data-setting-key="booking_reschedule_cutoff_hours" type="number" min="0" max="8760" step="1" value={settings.booking_reschedule_cutoff_hours} disabled={saving || !settings.booking_rescheduling_enabled} onChange={(event) => changeSetting('booking_reschedule_cutoff_hours', Number(event.target.value))} />
                 </label>
                 <p className="settings-readonly-note">{t('bookingTimeLimitNote')}</p>
               </div>
-            </article>
-            <article className="panel system-settings-card">
-              <h3>{t('vendorSettings')}</h3>
+              </div>
+            </article>}
+            {selectedGeneralSection === 'vendors' && <article className="panel system-settings-card general-settings-accordion" id="general-section-vendors" role="tabpanel" aria-labelledby="general-section-tab-vendors">
+              <div className="general-settings-section-header">
+                <Store size={16} aria-hidden="true" /><span><h3 id="general-section-heading-vendors" tabIndex={-1} ref={(element) => { generalSectionHeadingRefs.current.vendors = element; }}>Vendor Settings</h3><small>Application requirements and verification policy</small></span>
+                <span className={`general-status-badge is-${setupStatuses.vendors}`}>{getGeneralSettingsStatusLabel(setupStatuses.vendors)}</span>
+              </div>
+              <div id="general-section-vendors-content" className="general-settings-section-content">
               <div className="system-settings-fields">
                 <label className="settings-toggle">
                   <span><strong>{t('requireVendorCategory')}</strong><small>{t('vendorInformationHelp')}</small></span>
-                  <input type="checkbox" checked={settings.vendor_require_category} disabled={saving} onChange={(event) => changeSetting('vendor_require_category', event.target.checked)} />
+                  <input name="vendor_require_category" data-setting-key="vendor_require_category" type="checkbox" checked={settings.vendor_require_category} disabled={saving} onChange={(event) => changeSetting('vendor_require_category', event.target.checked)} />
                 </label>
                 <label className="settings-toggle">
                   <span><strong>{t('requireVendorCity')}</strong></span>
-                  <input type="checkbox" checked={settings.vendor_require_city} disabled={saving} onChange={(event) => changeSetting('vendor_require_city', event.target.checked)} />
+                  <input name="vendor_require_city" data-setting-key="vendor_require_city" type="checkbox" checked={settings.vendor_require_city} disabled={saving} onChange={(event) => changeSetting('vendor_require_city', event.target.checked)} />
                 </label>
                 <label className="settings-toggle">
                   <span><strong>{t('requireVendorDescription')}</strong></span>
-                  <input type="checkbox" checked={settings.vendor_require_description} disabled={saving} onChange={(event) => changeSetting('vendor_require_description', event.target.checked)} />
+                  <input name="vendor_require_description" data-setting-key="vendor_require_description" type="checkbox" checked={settings.vendor_require_description} disabled={saving} onChange={(event) => changeSetting('vendor_require_description', event.target.checked)} />
                 </label>
-                <div className="settings-status-row"><span>{t('vendorVerificationStatus')}</span><strong>{t('alwaysRequired')}</strong></div>
+                <label className="field">
+                  <span>{t('vendorVerificationStatus')}</span>
+                  <select name="vendor_verification_status" data-setting-key="vendor_verification_status" value={settings.vendor_verification_status || 'always'} disabled={saving} onChange={(event) => changeSetting('vendor_verification_status', event.target.value)}>
+                    <option value="always">Always Required</option>
+                    <option value="payouts_only">Required for Payouts Only</option>
+                    <option value="optional">Optional</option>
+                  </select>
+                  <small className="settings-field-helper">
+                    {settings.vendor_verification_status === 'payouts_only'
+                      ? 'Required for payouts only.'
+                      : settings.vendor_verification_status === 'optional'
+                        ? 'Verification is optional.'
+                        : 'Verification is always required.'}
+                  </small>
+                </label>
                 <p className="settings-readonly-note">{t('servicePublicationRuleNote')}</p>
               </div>
-            </article>
+              </div>
+            </article>}
             </>}
             {activeTab === 'notifications' && <>
             <article className="panel system-settings-card">
               <h3>{t('notificationSettings')}</h3>
               <div className="system-settings-fields">
-                <label className="settings-toggle">
-                  <span><strong>{t('notifyUserRegistrations')}</strong></span>
-                  <input type="checkbox" checked={settings.notify_admin_user_registrations} disabled={saving} onChange={(event) => changeSetting('notify_admin_user_registrations', event.target.checked)} />
-                </label>
-                <label className="settings-toggle">
-                  <span><strong>{t('notifyVendorApplications')}</strong></span>
-                  <input type="checkbox" checked={settings.notify_admin_vendor_applications} disabled={saving} onChange={(event) => changeSetting('notify_admin_vendor_applications', event.target.checked)} />
-                </label>
-                <label className="settings-toggle">
-                  <span><strong>{t('notifyComplaints')}</strong></span>
-                  <input type="checkbox" checked={settings.notify_admin_complaints} disabled={saving} onChange={(event) => changeSetting('notify_admin_complaints', event.target.checked)} />
-                </label>
-                {['inApp', 'email', 'sms'].map((channel) => (
-                  <div className="settings-status-row" key={channel}>
-                    <span>{t(`notificationChannel_${channel}`)}</span>
-                    <strong>{configuration?.notifications?.[channel]?.supported === false ? 'Not supported' : configuration?.notifications?.[channel]?.configured ? t('configured') : configuration ? t('notConfigured') : 'Checking…'}</strong>
-                  </div>
+                {[
+                  ['notify_admin_user_registrations', 'notifyUserRegistrations'],
+                  ['notify_admin_vendor_applications', 'notifyVendorApplications'],
+                  ['notify_admin_complaints', 'notifyComplaints'],
+                ].map(([settingKey, labelKey]) => (
+                  <label className="settings-toggle" key={settingKey}>
+                    <span>
+                      <strong>{t(labelKey)}</strong>
+                      {!emailNotificationsEnabled && (
+                        <small id={`email-notifications-disabled-${settingKey}`}>
+                          {emailNotificationDisabledReason}
+                        </small>
+                      )}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={settings[settingKey]}
+                      disabled={saving || !emailNotificationsEnabled}
+                      aria-describedby={!emailNotificationsEnabled ? `email-notifications-disabled-${settingKey}` : undefined}
+                      onChange={(event) => changeSetting(settingKey, event.target.checked)}
+                    />
+                  </label>
                 ))}
-                <p className="settings-readonly-note">{t('emailSecretsNote')}</p>
+                <NotificationChannelStatus
+                  channels={notificationChannelStatuses}
+                  loading={notificationChannelStatusLoading}
+                  error={notificationChannelStatusError}
+                  announcement={notificationChannelStatusAnnouncement ? t('notificationStatusUpdated') : ''}
+                  labels={{
+                    title: t('notificationChannelStatus'),
+                    refresh: t('notificationStatusRefresh'),
+                    refreshing: t('notificationStatusRefreshing'),
+                    checking: t('notificationStatusChecking'),
+                    ...notificationStatusLabels,
+                    channels: {
+                      inApp: t('notificationChannel_inApp'),
+                      email: t('notificationChannel_email'),
+                      sms: t('notificationChannel_sms'),
+                    },
+                  }}
+                  emailSecretsNote={t('emailSecretsNote')}
+                  goToIntegrationsLabel={t('goToIntegrations')}
+                  onRefresh={() => void refreshNotificationChannelStatuses({ announce: true })}
+                  onGoToIntegrations={openEmailIntegration}
+                />
               </div>
             </article>
             </>}
-            {activeTab === 'general' && (
-            <article className="panel system-settings-card">
-              <h3>{t('paymentSettings')}</h3>
+            {activeTab === 'general' && selectedGeneralSection === 'payments' && (
+            <article className="panel system-settings-card general-settings-accordion" id="general-section-payments" role="tabpanel" aria-labelledby="general-section-tab-payments">
+              <div className="general-settings-section-header">
+                <Wallet size={16} aria-hidden="true" /><span><h3 id="general-section-heading-payments" tabIndex={-1} ref={(element) => { generalSectionHeadingRefs.current.payments = element; }}>Payment Settings</h3><small>Refund window, provider status, and currencies</small></span>
+                <span className={`general-status-badge is-${setupStatuses.payments}`}>{getGeneralSettingsStatusLabel(setupStatuses.payments)}</span>
+              </div>
+              <div id="general-section-payments-content" className="general-settings-section-content">
               <div className="system-settings-fields">
                 <label className="field">
                   <span>{t('refundRequestWindowDays')}</span>
-                  <input type="number" min="0" max="365" step="1" value={settings.refund_request_window_days} disabled={saving} onChange={(event) => changeSetting('refund_request_window_days', Number(event.target.value))} />
+                  <input name="refund_request_window_days" data-setting-key="refund_request_window_days" type="number" min="0" max="365" step="1" value={settings.refund_request_window_days} disabled={saving} onChange={(event) => changeSetting('refund_request_window_days', Number(event.target.value))} />
+                  <small className="settings-field-helper">0 means no limit.</small>
                 </label>
                 <div className="settings-status-row">
                   <span>{t('paymentProviderStatus')}</span>
                   <strong>{configuration?.payments?.configured ? `${t('configured')} (${configuration.payments.provider})` : t('pendingIntegration')}</strong>
                 </div>
-                <div className="settings-status-row">
+                <button type="button" className="button secondary" onClick={() => selectTab('integrations')}>Go to Integrations</button>
+                <label className="field">
                   <span>{t('supportedCurrencies')}</span>
-                  <strong>{configuration?.payments?.supportedCurrencies?.join(', ') || settings.platform_currency}</strong>
-                </div>
+                  <input
+                    name="currencies_in_use"
+                    data-setting-key="currencies_in_use"
+                    value={(() => {
+                      try {
+                        const currencies = JSON.parse(settings.currencies_in_use || '["ETB"]');
+                        return Array.isArray(currencies) ? currencies.join(', ') : settings.platform_currency || 'ETB';
+                      } catch {
+                        return settings.platform_currency || 'ETB';
+                      }
+                    })()}
+                    disabled={saving}
+                    onChange={(event) => {
+                      const currencies = [...new Set(event.target.value.split(',').map((value) => value.trim().toUpperCase()).filter(Boolean))];
+                      if (!currencies.includes(settings.platform_currency)) {
+                        setError(`Currencies in use must include the platform currency ${settings.platform_currency}.`);
+                        return;
+                      }
+                      changeSetting('currencies_in_use', JSON.stringify(currencies));
+                    }}
+                    placeholder="ETB, USD"
+                  />
+                </label>
                 <p className="settings-readonly-note">{t('paymentSecretsNote')}</p>
+              </div>
               </div>
             </article>
             )}
-            {activeTab === 'general' && (
-            <article className="panel system-settings-card">
-              <h3>Registration settings</h3>
+            {activeTab === 'general' && selectedGeneralSection === 'registration' && (
+            <article className="panel system-settings-card general-settings-accordion" id="general-section-registration" role="tabpanel" aria-labelledby="general-section-tab-registration">
+              <div className="general-settings-section-header">
+                <ShieldCheck size={16} aria-hidden="true" /><span><h3 id="general-section-heading-registration" tabIndex={-1} ref={(element) => { generalSectionHeadingRefs.current.registration = element; }}>Registration Settings</h3><small>Public sign-up and email verification status</small></span>
+                <span className={`general-status-badge is-${setupStatuses.registration}`}>{getGeneralSettingsStatusLabel(setupStatuses.registration)}</span>
+              </div>
+              <div id="general-section-registration-content" className="general-settings-section-content">
               <div className="system-settings-fields">
                 <label className="settings-toggle">
                   <span><strong>{t('publicRegistration')}</strong><small>{t('publicRegistrationHelp')}</small></span>
-                  <input type="checkbox" checked={settings.public_registration_enabled} disabled={saving} onChange={(event) => changeSetting('public_registration_enabled', event.target.checked)} />
+                  <input name="public_registration_enabled" data-setting-key="public_registration_enabled" type="checkbox" checked={settings.public_registration_enabled} disabled={saving} onChange={(event) => changePublicRegistration(event.target.checked)} />
                 </label>
                 <label className="field">
                   <span>{t('defaultRegistrationRole')}</span>
-                  <select value={settings.default_registration_role} disabled={saving} onChange={(event) => changeSetting('default_registration_role', event.target.value)}>
+                  <select name="default_registration_role" data-setting-key="default_registration_role" value={settings.default_registration_role} disabled={saving} onChange={(event) => changeSetting('default_registration_role', event.target.value)}>
                     <option value="customer">{t('customer')}</option>
-                    <option value="provider">{t('provider')}</option>
                   </select>
+                  <small className="settings-field-helper">Public registration creates Customer accounts only and opens the Customer dashboard.</small>
                 </label>
-                <div className="settings-status-row"><span>Email verification</span><strong>{emailVerificationConfigured === null ? emailVerificationError ? 'Could not verify' : 'Checking…' : emailVerificationConfigured ? 'Configured' : 'Not configured'}</strong></div>
+                <div className="settings-status-row"><span>Email verification</span><strong>{emailVerificationStatusLabel}</strong></div>
                 {emailVerificationError && <p className="settings-readonly-note" role="status">{emailVerificationError}</p>}
+                <p className="settings-readonly-note">
+                  {emailVerificationStatus === 'configured'
+                    ? 'Email verification is configured in the server environment.'
+                    : emailVerificationStatus === 'needs_attention'
+                      ? t('emailVerificationNeedsAttention')
+                      : emailVerificationStatus === 'not_configured'
+                        ? 'Email verification is not configured. New accounts are active without email verification until an email provider is configured.'
+                        : 'Email verification status has not yet been checked.'}
+                </p>
+                <button type="button" className="button secondary" onClick={() => selectTab('integrations')}>Go to Integrations</button>
+              </div>
               </div>
             </article>
             )}
@@ -8355,16 +9463,48 @@ function ApiSettingsPage({ user, currentPath }) {
             </article>
             <article className="panel system-settings-card">
               <h3>Backup operations</h3>
-              <p className="settings-readonly-note">Backup and restore are not exposed by the existing backend API. No unsupported actions are offered.</p>
+              {!canManageBackups ? (
+                <p className="settings-readonly-note" role="status">Backups are unavailable to this account until the Backup and Restore Management permission is granted. Apply migration 076 on the TEST branch, then reload the page.</p>
+              ) : backupLoading && !backupStatus ? (
+                <p className="settings-readonly-note" role="status">Checking backup availability…</p>
+              ) : backupStatus?.available ? (
+                <>
+                  <p className="settings-readonly-note" role="status">{backupStatus.statusLine}</p>
+                  <div className="system-status-row"><span>Last successful backup</span><strong>{backupStatus.lastSuccessfulBackup?.started_at ? new Date(backupStatus.lastSuccessfulBackup.started_at).toLocaleString() : 'None yet'}</strong></div>
+                  <div className="system-status-row"><span>Retention</span><strong>Keep the last {backupStatus.retentionCount} backups</strong></div>
+                  <div aria-live="polite" className="settings-readonly-note">
+                    Job status: {backupStatus.runningJob?.status ? backupStatus.runningJob.status.replace(/^\w/, (letter) => letter.toUpperCase()) : 'No backup running'}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="settings-readonly-note" role="status">{backupStatus?.statusLine || 'Backups are not available: configuration has not been verified.'}</p>
+                  {backupStatus?.missing?.length > 0 && <p className="settings-readonly-note">Missing requirement: {backupStatus.missing.join(', ')}</p>}
+                  <a className="as-button as-button-quiet" href="/admin/system-settings?tab=integrations">Go to Integrations</a>
+                </>
+              )}
+              {canManageBackups && backupError && <p className="system-inline-error" role="alert">{backupError}</p>}
+              {canManageBackups && backupStatus?.available && (
+                <form onSubmit={submitBackupCreate} className="system-settings-actions">
+                  <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" maxLength={256} value={backupPassword} onChange={(event) => setBackupPassword(event.target.value)} required /></label>
+                  <button className="button" type="submit" disabled={backupAction === 'creating' || Boolean(backupStatus.runningJob)}>
+                    {backupStatus.runningJob ? `Backup ${backupStatus.runningJob.status}` : backupAction === 'creating' ? 'Starting backup…' : 'Create backup now'}
+                  </button>
+                </form>
+              )}
+              {backupJobs.length > 0 && (
+                <table className="backup-jobs-table">
+                  <thead><tr><th>Created</th><th>Method</th><th>Size</th><th>Status</th><th>Checksum</th></tr></thead>
+                  <tbody>{backupJobs.map((job) => <tr key={job.id}><td data-label="Created">{new Date(job.started_at).toLocaleString()}</td><td data-label="Method">{job.method}</td><td data-label="Size">{Number.isFinite(job.size_bytes) && job.size_bytes > 0 ? `${Math.round(job.size_bytes / 1024)} KB` : '—'}</td><td data-label="Status">{job.status}</td><td data-label="Checksum">{job.checksum_sha256 ? job.checksum_sha256.slice(0, 12) : '—'}</td></tr>)}</tbody>
+                </table>
+              )}
+              <div className="settings-readonly-note">
+                <strong>How to restore</strong>
+                <p>Restore is always manual. Enable maintenance mode, take a fresh backup, restore into a NEW empty target or a newly created Neon branch, verify row counts, then manually switch the application connection string. Data created after the backup may be lost. There is no restore-to-production control.</p>
+              </div>
             </article>
             </>}
         </section>
-          <div className="system-settings-actions">
-            {dirty && <span className="muted" role="status">{t('unsavedSettings')}</span>}
-            <button type="button" className="button secondary" disabled={saving || !dirty} onClick={discardSettingsChanges}>{t('cancel')}</button>
-            <button type="button" className="button secondary" disabled={saving} onClick={resetSettings}>{t('resetToDefaults')}</button>
-            <button type="submit" className="button" disabled={saving || !dirty}>{saving ? t('saving') : t('saveChanges')}</button>
-          </div>
       </form>
       ) : (
         <div className="system-settings-load-state" role={error && canManageSettings ? 'alert' : 'status'}>
@@ -8766,18 +9906,19 @@ export default function App(){
       void logout();
       return;
     }
+    const [nextSlug, hash = ''] = String(next).split('#', 2);
     const navigationEvent = new CustomEvent('eventhub-before-app-navigation', {
-      detail: { destination: next },
+      detail: { destination: nextSlug },
       cancelable: true,
     });
     if (!window.dispatchEvent(navigationEvent)) return;
-    const destination = DEMO_AUTH_ENABLED && next === 'account-settings' ? 'settings' : next;
+    const destination = DEMO_AUTH_ENABLED && nextSlug === 'account-settings' ? 'settings' : nextSlug;
     const path = adminPathForSlug(destination);
     if (!path) {
       setGlobalError(translate('nav.admin.unavailable', language));
       return;
     }
-    history.pushState({}, '', path);
+    history.pushState({}, '', `${path}${hash ? `#${hash}` : ''}`);
     setSlug(adminSlugFromPath(path) || 'overview');
     setSidebarOpen(false);
     setGlobalError('');
@@ -8786,12 +9927,13 @@ export default function App(){
   function toggleAdminSidebar(){if(window.matchMedia('(max-width: 760px)').matches)setSidebarOpen((current)=>!current);else setSidebarCollapsed((current)=>!current);}
   async function logout(){
     const navigationEvent = new CustomEvent('eventhub-before-app-navigation', {
-      detail: { destination: 'logout' },
+      detail: { destination: 'logout', hasUnsavedChanges: false },
       cancelable: true,
     });
     if (!window.dispatchEvent(navigationEvent)) return;
-    if (!window.confirm(translate('confirmLogout', language))) return;
     const isAdministrator = String(user?.role || '').toLowerCase() === 'admin';
+    if ((navigationEvent.detail.hasUnsavedChanges || !isAdministrator)
+      && !window.confirm(translate('confirmLogout', language))) return;
     let logoutIssue = null;
     try {
       if (DEMO_AUTH_ENABLED) clearDemoSession();

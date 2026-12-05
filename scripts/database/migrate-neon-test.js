@@ -111,6 +111,14 @@ try {
       '065_admin_loyalty_programs.sql',
       '066_admin_notification_campaigns.sql',
       '067_admin_loyalty_points.sql',
+      '068_system_settings_runtime_controls.sql',
+      '069_system_management_general.sql',
+      '070_audit_logs_readonly_indexes.sql',
+      '071_general_settings_safe_defaults.sql',
+      '072_security_policy_enforcement.sql',
+      '073_integrations_status_tests.sql',
+      '074_maintenance_controls.sql',
+      '076_backup_operations.sql',
     ],
   });
   if (applied.length) {

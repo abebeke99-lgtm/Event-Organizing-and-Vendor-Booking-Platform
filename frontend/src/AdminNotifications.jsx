@@ -462,7 +462,12 @@ export default function AdminNotifications({ canManage = false }) {
     });
   }
 
-  const errorMessage = error && <div className="alert error notification-alert" role="alert">{error}</div>;
+  const errorMessage = error && <div className="alert error notification-alert" role="alert">
+    <span>{error}</span>
+    <button className="button secondary" type="button" disabled={loading} onClick={() => void loadNotifications(pagination.page)}>
+      Retry
+    </button>
+  </div>;
 
   return (
     <section className="page admin-notifications" aria-labelledby="admin-notifications-title">

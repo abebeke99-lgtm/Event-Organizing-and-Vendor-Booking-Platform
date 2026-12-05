@@ -15,6 +15,22 @@ function dayOffset(offset) {
 }
 
 function responseFor(sql) {
+  if (sql.includes('AS events') && sql.includes('AS bookings') && sql.includes('AS users')
+    && sql.includes('LEFT JOIN event_totals')) {
+    return [
+      { period: dayOffset(-2), events: '1', bookings: '0', users: '1', revenue: '25' },
+      { period: dayOffset(-1), events: '0', bookings: '3', users: '0', revenue: '0' },
+      { period: dayOffset(0), events: '1', bookings: '0', users: '0', revenue: '0' },
+    ];
+  }
+  if (sql.includes('AS events') && sql.includes('AS bookings') && sql.includes('AS users')
+    && !sql.includes('AS period')) {
+    return [{ events: '1', bookings: '1', users: '1', revenue: '10' }];
+  }
+  if (sql.includes('AS total') && sql.includes('FROM visible_payments p')
+    && sql.includes('UPPER(BTRIM(p.currency)) = $1')) {
+    return [{ total: '250.50' }];
+  }
   if (sql.includes('SELECT id, type, title, status, created_at') && sql.includes('activity')) {
     return [{ id: '18', type: 'booking', title: 'New booking: Gala', status: 'accepted', created_at: new Date().toISOString() }];
   }
@@ -56,7 +72,7 @@ function responseFor(sql) {
 
 test('dashboard date ranges validate presets and custom dates', () => {
   assert.equal(dashboardDateRangeSchema.safeParse({}).success, true);
-  for (const range of ['today', '7days', '30days', '90days', 'monthly', 'yearly']) {
+  for (const range of ['today', '7days', '30days', '90days', 'monthly', 'year', 'yearly']) {
     assert.equal(dashboardDateRangeSchema.safeParse({ range }).success, true);
   }
   assert.equal(dashboardDateRangeSchema.safeParse({
@@ -106,6 +122,9 @@ test('dashboard presets calculate inclusive dates and chart granularity server-s
   assert.deepEqual(resolveDashboardDateRange({ range: 'yearly' }, now), {
     range: 'yearly', from: '2026-01-01', to: '2026-10-30', granularity: 'monthly',
   });
+  assert.deepEqual(resolveDashboardDateRange({ range: 'year' }, now), {
+    range: 'year', from: '2026-01-01', to: '2026-10-30', granularity: 'monthly',
+  });
 });
 
 test('dashboard date filters use PostgreSQL positional parameters and inclusive end dates', () => {
@@ -130,33 +149,35 @@ test('overview runs PostgreSQL queries in parallel and returns zero-filled numer
       maximumConcurrentQueries = Math.max(maximumConcurrentQueries, activeQueries);
       await Promise.resolve();
       activeQueries -= 1;
+      if (sql.includes('FROM system_settings')) return { rows: [] };
+      if (sql === 'SELECT 1') return { rows: [{ '?column?': 1 }] };
       return { rows: responseFor(sql) };
     },
   };
 
   const result = await loadAdminDashboardOverview(database, period);
 
-  assert.equal(queries.length, 14);
-  assert.equal(maximumConcurrentQueries, 14);
-  for (const { sql, values } of queries) {
+  const dashboardQueries = queries.filter(({ sql }) => sql.includes('WITH test_users AS'));
+  assert.equal(dashboardQueries.length, 17);
+  assert.equal(maximumConcurrentQueries, 17);
+  for (const { sql } of dashboardQueries) {
     assert.match(sql, /WITH test_users AS/);
-    if (values.length > 0) {
-      for (let index = 0; index < values.length; index += 2) {
-        assert.deepEqual(values.slice(index, index + 2), [from, to]);
-      }
-    }
     assert.doesNotMatch(sql, /\?|DATE_FORMAT|DATE_ADD|execute\(/i);
   }
-  const recentActivityQuery = queries.find(({ sql }) => sql.includes("'provider_registration'"));
-  assert.equal(recentActivityQuery.values.length, 16);
-  assert.deepEqual(recentActivityQuery.values, Array(8).fill([from, to]).flat());
+  const analyticsQuery = dashboardQueries.find(({ sql }) => sql.includes('LEFT JOIN event_totals'));
+  assert.deepEqual(analyticsQuery.values, [from, to, 'Africa/Addis_Ababa', 'ETB']);
+  assert.match(analyticsQuery.sql, /generate_series/);
+  assert.match(analyticsQuery.sql, /AT TIME ZONE \$3/);
+  const recentActivityQuery = dashboardQueries.find(({ sql }) => sql.includes("'provider_registration'"));
+  assert.deepEqual(recentActivityQuery.values, []);
+  assert.match(recentActivityQuery.sql, /Admin action by ' \|\| COALESCE\(actor\.full_name/);
   assert.equal((recentActivityQuery.sql.match(/'event'::text/g) || []).length, 1);
   assert.equal((recentActivityQuery.sql.match(/'service'::text/g) || []).length, 1);
   assert.match(recentActivityQuery.sql, /visible_vendor_profiles/);
   assert.match(queries.find(({ sql }) => sql.includes('AS administrators')).sql, /u\.deleted_at IS NULL/);
-  const allUsersQuery = queries.find(({ sql }) => sql.includes('AS administrators'));
+  const allUsersQuery = dashboardQueries.find(({ sql }) => sql.includes('AS administrators'));
   assert.deepEqual(allUsersQuery.values, []);
-  const revenueQuery = queries.find(({ sql }) => sql.includes('GROUP BY UPPER(BTRIM(p.currency))'));
+  const revenueQuery = dashboardQueries.find(({ sql }) => sql.includes('GROUP BY UPPER(BTRIM(p.currency))'));
   assert.match(revenueQuery.sql, /status IN \('paid', 'partially_refunded'\)/);
   assert.match(revenueQuery.sql, /'ETB', 'EUR', 'USD'/);
   assert.match(revenueQuery.sql, /rr\.status = 'succeeded'/);
@@ -173,6 +194,33 @@ test('overview runs PostgreSQL queries in parallel and returns zero-filled numer
     total: 4, successful: 2, pendingAuthorized: 1, refundRequests: 1,
   });
   assert.deepEqual(result.revenue, [{ currency: 'ETB', total: 250.5 }]);
+  assert.deepEqual(result.kpis.events, {
+    value: 3,
+    previousValue: 1,
+    periodValue: 2,
+    previousPeriodValue: 1,
+    changePercent: 100,
+    sparkline: [1, 0, 1],
+  });
+  assert.deepEqual(result.kpis.bookings, {
+    value: 6,
+    previousValue: 1,
+    periodValue: 3,
+    previousPeriodValue: 1,
+    changePercent: 200,
+    sparkline: [0, 3, 0],
+  });
+  assert.equal(result.kpis.users.value, 4);
+  assert.equal(result.kpis.revenue.value, 250.5);
+  assert.equal(result.kpis.revenue.changePercent, 150);
+  assert.deepEqual(result.analytics.series, [
+    { period: from, events: 1, bookings: 0, users: 1, revenue: 25 },
+    { period: dayOffset(-1), events: 0, bookings: 3, users: 0, revenue: 0 },
+    { period: to, events: 1, bookings: 0, users: 0, revenue: 0 },
+  ]);
+  assert.equal(result.meta.currency, 'ETB');
+  assert.equal(result.meta.timezone, 'Africa/Addis_Ababa');
+  assert.equal(result.promo.platformName, 'EventHub');
   assert.equal(result.charts.revenue.some((row) => row.currency === 'NAN'), false);
   assert.deepEqual(result.charts.registrations, [
     { period: from, total: 2 }, { period: dayOffset(-1), total: 0 }, { period: to, total: 0 },
@@ -192,8 +240,10 @@ test('overview runs PostgreSQL queries in parallel and returns zero-filled numer
     status: 'accepted',
     created_at: result.recentActivity[0].created_at,
   }]);
-  assert.equal(result.systemStatus.backend, 'operational');
-  assert.equal(result.systemStatus.database, 'connected');
+  assert.equal(result.systemStatus.overall, 'degraded');
+  assert.equal(result.systemStatus.backend.status, 'connected');
+  assert.equal(result.systemStatus.database.status, 'connected');
+  assert.equal(result.systemStatus.frontend.status, 'unknown');
 });
 
 test('overview never reports more verified providers than provider accounts', async () => {
@@ -216,6 +266,8 @@ test('overview omits payment aggregates and transaction activity without financi
   const result = await loadAdminDashboardOverview({
     async query(sql, values) {
       queries.push(sql);
+      if (sql.includes('FROM system_settings')) return { rows: [] };
+      if (sql === 'SELECT 1') return { rows: [{ '?column?': 1 }] };
       return { rows: responseFor(sql) };
     },
   }, resolveDashboardDateRange({ range: 'today' }), { includeFinancials: false });

@@ -67,8 +67,25 @@ function createDatabase() {
         && sql.includes('setting_key = ANY')) {
         return { rows: [], rowCount: 0 };
       }
+      if (sql.includes("setting_key = 'admin_session_timeout_minutes'")) {
+        return { rows: [], rowCount: 0 };
+      }
       if (sql.includes("setting_key = 'notify_admin_user_registrations'")) {
         return { rows: [], rowCount: 0 };
+      }
+      if (/FROM system_login_attempts\s+WHERE identifier_hash = \$1/.test(sql)) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('FROM system_login_attempts')
+        && sql.includes('identifier_hash = ANY($1::char(64)[])')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.startsWith('INSERT INTO system_login_attempt_events')) {
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.startsWith('INSERT INTO system_login_attempts')
+        || sql.startsWith('DELETE FROM system_login_attempts')) {
+        return { rows: [], rowCount: 1 };
       }
       if (sql.includes('FROM dashboard_tasks WHERE user_id = $1')) {
         if (dashboardTaskQueryFailure) throw dashboardTaskQueryFailure;
@@ -236,6 +253,9 @@ function createDatabase() {
         const session = adminSessions.get(values[0]);
         return { rows: session ? [{ user_id: session.userId }] : [], rowCount: session ? 1 : 0 };
       }
+      if (/^UPDATE admin_sessions\s+SET last_active_at/.test(sql.trimStart())) {
+        return { rows: [], rowCount: 0 };
+      }
       if (sql.startsWith('DELETE FROM admin_sessions WHERE token_hash = $1')) {
         adminSessions.delete(values[0]);
         return { rows: [], rowCount: 1 };
@@ -359,7 +379,7 @@ function createDatabase() {
         return { rows: [], rowCount: 1 };
       }
       database.unexpectedQuery = sql;
-      throw new Error('Unexpected PostgreSQL test query.');
+      throw new Error(`Unexpected PostgreSQL test query: ${sql}`);
     },
     async inTransaction(work) {
       return work(database);
@@ -1645,7 +1665,7 @@ test('PostgreSQL login returns a generic error for an unknown email', async () =
   assert.equal((await unknown.json()).message, 'Invalid username/email or password');
 });
 
-test('PostgreSQL login hides database exceptions from clients and logs only safe diagnostics', async () => {
+test('PostgreSQL login hides database details from clients and forwards failures to the global error handler', async () => {
   const failure = Object.assign(new Error('Sensitive database detail'), { code: 'XX000' });
   const loggedErrors = [];
   const originalConsoleError = console.error;
@@ -1666,16 +1686,15 @@ test('PostgreSQL login hides database exceptions from clients and logs only safe
 
   assert.equal(response.status, 500);
   assert.deepEqual(await response.json(), {
-    message: 'Sign-in is temporarily unavailable. Please try again.',
+    message: 'The request could not be completed.',
+    code: 'XX000',
   });
-  assert.equal(loggedErrors[0][0], 'PostgreSQL platform login failed.');
-  assert.equal(loggedErrors[0][1].errorCode, 'XX000');
-  assert.equal(loggedErrors[0][1].errorName, 'Error');
-  assert.ok(loggedErrors[0][1].requestId);
-  assert.doesNotMatch(JSON.stringify(loggedErrors), /Sensitive database detail/);
+  const loggedOutput = loggedErrors.map((args) => args.join(' ')).join('\n');
+  assert.match(loggedOutput, /Request failed: POST \/api\/platform\/login \[XX000\]: Sensitive database detail/);
+  assert.match(loggedOutput, /Error: Sensitive database detail/);
 });
 
-test('PostgreSQL login logs safe schema identifiers for missing administrator role columns', async () => {
+test('PostgreSQL login reports outdated security schema for missing administrator role columns', async () => {
   for (const column of ['is_super_admin', 'main_role']) {
     const failure = Object.assign(
       new Error(`column roles.${column} does not exist`),
@@ -1695,20 +1714,18 @@ test('PostgreSQL login logs safe schema identifiers for missing administrator ro
         },
         body: JSON.stringify({ email: 'account@example.test', password: 'synthetic-password' }),
       });
-      assert.equal(response.status, 500);
+      assert.equal(response.status, 503);
       assert.deepEqual(await response.json(), {
-        message: 'Sign-in is temporarily unavailable. Please try again.',
+        message: 'Security schema is not up to date. Run migrations.',
+        code: 'DB_SCHEMA_INCOMPLETE',
       });
     } finally {
       console.error = originalConsoleError;
       database.setLoginQueryFailure(null);
     }
 
-    assert.equal(loggedErrors[0][1].errorCode, '42703');
-    assert.equal(loggedErrors[0][1].schema, 'public');
-    assert.equal(loggedErrors[0][1].table, 'roles');
-    assert.equal(loggedErrors[0][1].column, column);
-    assert.doesNotMatch(JSON.stringify(loggedErrors), /does not exist/);
+    const loggedOutput = loggedErrors.map((args) => args.join(' ')).join('\n');
+    assert.match(loggedOutput, new RegExp(`column roles\\.${column} does not exist`));
   }
 });
 
@@ -1729,7 +1746,10 @@ test('PostgreSQL login rejects missing and hashless-account credentials without 
     database.roleAssignments.push({ userId, roleId: 2 });
     const response = await fetch(`${baseUrl}/api/platform/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': `198.51.100.${246 + database.users.size % 8}`,
+      },
       body: JSON.stringify({ email: username, password: 'AnyPassword123' }),
     });
     assert.equal(response.status, 401);

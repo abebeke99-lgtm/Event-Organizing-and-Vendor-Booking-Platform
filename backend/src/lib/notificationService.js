@@ -107,6 +107,7 @@ export async function sendNotificationEmail(
   { email, title, message },
   environment = process.env,
   transportFactory = nodemailer.createTransport,
+  sendOptions,
 ) {
   const config = getPasswordResetEmailConfig(environment);
   if (!config) throw new Error('Notification email is not configured.');
@@ -116,5 +117,5 @@ export async function sendNotificationEmail(
     to: email,
     subject: title,
     text: message,
-  }, email, environment, transportFactory);
+  }, email, environment, transportFactory, sendOptions);
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import express from 'express';
 import { once } from 'node:events';
 import { test } from 'node:test';
@@ -6,7 +7,12 @@ import { createPostgresAdminSettingsRouter } from '../src/routes/postgresAdminSe
 import { DEFAULT_SYSTEM_SETTINGS } from '../src/lib/systemSettings.js';
 import { ADMIN_TEST_PERMISSION_KEYS } from './adminPermissionFixture.js';
 
-function createDatabase({ failAudit = false } = {}) {
+function createDatabase({
+  failAudit = false,
+  passwordHash = null,
+  adminEmail = 'admin@example.test',
+  notificationTableAvailable = true,
+} = {}) {
   const settings = new Map([
     ['platform_name', { setting_value: 'Test EventHub', updated_at: null }],
     ['platform_description', { setting_value: 'Initial description', updated_at: null }],
@@ -14,10 +20,32 @@ function createDatabase({ failAudit = false } = {}) {
     ['public_registration_enabled', { setting_value: 'true', updated_at: null }],
   ]);
   const auditRows = [];
+  const integrationTestResults = new Map();
 
-  function makeExecutor(settingRows, audits) {
+  function makeExecutor(settingRows, audits, testResults) {
     return {
       async query(sql, values = []) {
+        if (sql === 'SELECT 1') return { rows: [{ '?column?': 1 }] };
+        if (sql === 'SELECT 1 FROM notifications LIMIT 1') {
+          if (!notificationTableAvailable) {
+            throw Object.assign(new Error('Notifications table is unavailable.'), { code: '42P01' });
+          }
+          return { rows: [] };
+        }
+        if (sql.includes('FROM integration_test_results')) return { rows: [...testResults.values()] };
+        if (sql.startsWith('INSERT INTO integration_test_results')) {
+          const [integration_key, status, tested_at, duration_ms, safe_message, tested_by] = values;
+          testResults.set(integration_key, {
+            integration_key, status, tested_at, duration_ms, safe_message, tested_by,
+          });
+          return { rows: [] };
+        }
+        if (sql.includes('FROM users') && sql.includes('password_hash')) {
+          return { rows: passwordHash ? [{ password_hash: passwordHash }] : [] };
+        }
+        if (sql.includes('FROM users') && sql.includes('SELECT email')) {
+          return { rows: [{ email: adminEmail }] };
+        }
         if (sql.includes('FROM system_settings')) {
           return {
             rows: values
@@ -45,24 +73,33 @@ function createDatabase({ failAudit = false } = {}) {
 
   const database = {
     dialect: 'postgres',
-    ...makeExecutor(settings, auditRows),
+    ...makeExecutor(settings, auditRows, integrationTestResults),
     async inTransaction(work) {
       const transactionalSettings = new Map(settings);
       const transactionalAudits = [...auditRows];
-      const result = await work(makeExecutor(transactionalSettings, transactionalAudits));
+      const transactionalIntegrationTests = new Map(integrationTestResults);
+      const result = await work(makeExecutor(
+        transactionalSettings,
+        transactionalAudits,
+        transactionalIntegrationTests,
+      ));
       settings.clear();
       for (const [key, value] of transactionalSettings) settings.set(key, value);
       auditRows.splice(0, auditRows.length, ...transactionalAudits);
+      integrationTestResults.clear();
+      for (const [key, value] of transactionalIntegrationTests) integrationTestResults.set(key, value);
       return result;
     },
   };
-  return { database, settings, auditRows };
+  return { database, settings, auditRows, integrationTestResults };
 }
 
 async function createServer(database, {
   permissions = ADMIN_TEST_PERMISSION_KEYS,
   authenticated = true,
   emailVerificationConfiguration,
+  integrationCheck,
+  environment = {},
 } = {}) {
   const app = express();
   app.use(express.json());
@@ -73,14 +110,19 @@ async function createServer(database, {
     }
     next();
   });
-  app.use('/api/admin', createPostgresAdminSettingsRouter({ database, emailVerificationConfiguration }));
+  app.use('/api/admin', createPostgresAdminSettingsRouter({
+    database,
+    emailVerificationConfiguration,
+    integrationCheck,
+    environment,
+  }));
   app.use((error, _req, res, _next) => res.status(500).json({ error: error.message }));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return { app, server, baseUrl: `http://127.0.0.1:${server.address().port}/api/admin` };
 }
 
-test('email verification status is permission-protected and exposes only a boolean', async (context) => {
+test('email verification status is permission-protected and exposes only a safe status', async (context) => {
   const { database } = createDatabase();
   const allowed = await createServer(database, {
     emailVerificationConfiguration: () => ({
@@ -99,10 +141,182 @@ test('email verification status is permission-protected and exposes only a boole
 
   const response = await fetch(`${allowed.baseUrl}/settings/email-verification-status`);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { emailVerificationConfigured: false });
+  assert.deepEqual(await response.json(), {
+    emailVerificationConfigured: false,
+    emailStatus: 'not_configured',
+  });
   assert.equal((await fetch(`${denied.baseUrl}/settings/email-verification-status`)).status, 403);
   assert.equal((await fetch(`${unauthenticated.baseUrl}/settings/email-verification-status`)).status, 403);
   assert.equal((await fetch(`${allowed.baseUrl}/email-verification-status`)).status, 404);
+});
+
+test('notification channel status checks storage and email, and reports unsupported SMS without exposing values', async (context) => {
+  const { database, integrationTestResults } = createDatabase();
+  integrationTestResults.set('email', {
+    integration_key: 'email',
+    status: 'failed',
+    tested_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+    duration_ms: 120,
+    safe_message: 'SMTP connection failed.',
+    tested_by: 41,
+  });
+  const smtpPassword = 'do-not-return-this-smtp-password';
+  const server = await createServer(database, {
+    environment: {
+      SMTP_HOST: 'private-smtp.example.test',
+      SMTP_PORT: '587',
+      SMTP_USER: 'private-smtp-user',
+      SMTP_PASSWORD: smtpPassword,
+      SMTP_FROM: 'private-sender@example.test',
+      OTP_EMAIL_SECRET: 'private-otp-secret',
+      OTP_EXPIRY_MINUTES: '15',
+    },
+    emailVerificationConfiguration: () => ({
+      configured: true,
+      missingOrInvalidVariables: [],
+      smtpConfiguration: { password: smtpPassword },
+    }),
+  });
+  const denied = await createServer(database, { permissions: [] });
+  context.after(async () => {
+    await Promise.all([server.server, denied.server].map((instance) => new Promise((resolve, reject) => {
+      instance.close((error) => error ? reject(error) : resolve());
+    })));
+  });
+
+  const response = await fetch(`${server.baseUrl}/settings/notification-channel-status`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.channels.inApp.status, 'configured');
+  assert.equal(body.channels.email.status, 'needs_attention');
+  assert.equal(body.channels.email.configured, true);
+  assert.equal(body.channels.sms.status, 'not_supported');
+  assert.equal(body.channels.sms.reason, 'This deployment has no SMS provider.');
+  const serialized = JSON.stringify(body);
+  for (const secret of [smtpPassword, 'private-smtp.example.test', 'private-smtp-user', 'private-sender@example.test', 'private-otp-secret']) {
+    assert.equal(serialized.includes(secret), false);
+  }
+  assert.equal(serialized.includes('SMTP_PASSWORD'), false);
+  assert.equal((await fetch(`${denied.baseUrl}/settings/notification-channel-status`)).status, 403);
+
+  const verificationResponse = await fetch(`${server.baseUrl}/settings/email-verification-status`);
+  assert.deepEqual(await verificationResponse.json(), {
+    emailVerificationConfigured: true,
+    emailStatus: 'needs_attention',
+  });
+});
+
+test('notification channel status explains unavailable storage and an unconfigured email provider', async (context) => {
+  const { database } = createDatabase({ notificationTableAvailable: false });
+  const server = await createServer(database);
+  context.after(() => new Promise((resolve, reject) => {
+    server.server.close((error) => error ? reject(error) : resolve());
+  }));
+
+  const response = await fetch(`${server.baseUrl}/settings/notification-channel-status`);
+  assert.equal(response.status, 200);
+  const { channels } = await response.json();
+  assert.equal(channels.inApp.status, 'not_configured');
+  assert.equal(channels.inApp.reason, 'The notifications table is unavailable.');
+  assert.equal(channels.email.status, 'not_configured');
+  assert.equal(channels.email.effect, 'Notifications are delivered in-app only until email is configured.');
+  assert.equal(channels.sms.status, 'not_supported');
+});
+
+test('notification channel status reports configured email only when the registry validates it', async (context) => {
+  const { database } = createDatabase();
+  const server = await createServer(database, {
+    environment: {
+      SMTP_HOST: 'smtp.example.test',
+      SMTP_PORT: '587',
+      SMTP_USER: 'eventhub',
+      SMTP_PASSWORD: 'smtp-password',
+      SMTP_FROM: 'EventHub <mail@example.test>',
+      OTP_EMAIL_SECRET: 'otp-secret',
+      OTP_EXPIRY_MINUTES: '15',
+    },
+    emailVerificationConfiguration: () => ({
+      configured: true,
+      missingOrInvalidVariables: [],
+    }),
+  });
+  context.after(() => new Promise((resolve, reject) => {
+    server.server.close((error) => error ? reject(error) : resolve());
+  }));
+
+  const response = await fetch(`${server.baseUrl}/settings/notification-channel-status`);
+  assert.equal(response.status, 200);
+  const { channels } = await response.json();
+  assert.equal(channels.email.status, 'configured');
+  assert.equal(channels.email.configured, true);
+});
+
+test('integration status and database checks use the protected server endpoints', async (context) => {
+  const { database } = createDatabase();
+  const allowed = await createServer(database);
+  const denied = await createServer(database, { permissions: [] });
+  context.after(async () => {
+    await Promise.all([allowed.server, denied.server].map(
+      (server) => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
+    ));
+  });
+
+  const response = await fetch(`${allowed.baseUrl}/integrations`);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.data.map(({ id }) => id), ['email', 'google', 'microsoft', 'payment', 'r2']);
+  assert.deepEqual(result.data.find(({ id }) => id === 'r2').missingVariables, [
+    'R2_ACCOUNT_ID',
+    'R2_ACCESS_KEY_ID',
+    'R2_SECRET_ACCESS_KEY',
+    'R2_BUCKET_NAME',
+  ]);
+  assert.equal(JSON.stringify(result).includes('R2_SECRET_ACCESS_KEY='), false);
+  assert.equal((await fetch(`${allowed.baseUrl}/system/database`)).status, 200);
+  assert.equal((await fetch(`${denied.baseUrl}/system/database`)).status, 403);
+  assert.equal((await fetch(`${allowed.baseUrl}/integrations/not-allowed/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPassword: 'anything' }),
+  })).status, 400);
+});
+
+test('test email can only be sent to the signed-in administrator and audit data stays safe', async (context) => {
+  const passwordHash = await bcrypt.hash('current-admin-password', 4);
+  const { database, auditRows, integrationTestResults } = createDatabase({ passwordHash });
+  const server = await createServer(database, {
+    emailVerificationConfiguration: () => ({
+      configured: true,
+      missingOrInvalidVariables: [],
+      smtpConfiguration: { password: 'must-not-be-returned' },
+    }),
+  });
+  const sentMessages = [];
+  server.app.locals.notificationServices = {
+    emailSender: async (message) => { sentMessages.push(message); },
+  };
+  context.after(() => new Promise((resolve, reject) => server.server.close((error) => error ? reject(error) : resolve())));
+
+  const injectedRecipient = await fetch(`${server.baseUrl}/integrations/email/send-test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPassword: 'current-admin-password', email: 'other@example.test' }),
+  });
+  assert.equal(injectedRecipient.status, 400);
+  assert.equal(sentMessages.length, 0);
+
+  const response = await fetch(`${server.baseUrl}/integrations/email/send-test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPassword: 'current-admin-password' }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].email, 'admin@example.test');
+  assert.equal(integrationTestResults.get('email').status, 'working');
+  assert.equal(auditRows.at(-1).values[1], 'system.integration_tested');
+  assert.equal(auditRows.at(-1).values[4].includes('admin@example.test'), false);
+  assert.equal(auditRows.at(-1).values[4].includes('must-not-be-returned'), false);
 });
 
 test('PostgreSQL admin settings read defaults and configuration with filtered currencies', async (context) => {

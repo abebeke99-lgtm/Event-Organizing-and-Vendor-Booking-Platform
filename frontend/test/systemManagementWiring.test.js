@@ -15,12 +15,17 @@ test('security controls use permission-scoped settings and reauthenticate mutati
   assert.match(appSource, /Revoke other sessions/);
 });
 
-test('integration cards use server-reported status and current-password test endpoint', () => {
+test('integrations show persistent server status, safe setup details, and distinct connection/email tests', () => {
   assert.match(appSource, /apiClient\.get\('\/admin\/integrations'/);
   assert.match(appSource, /\/admin\/integrations\/\$\{encodeURIComponent\(reauthAction\.integration\)\}\/test/);
-  assert.match(appSource, /Latest test in this session/);
-  assert.match(appSource, /Configure this integration in the server environment/);
-  assert.match(appSource, /A test sends one message to your administrator email address/);
+  assert.match(appSource, /\/admin\/integrations\/email\/send-test/);
+  assert.match(appSource, /apiClient\.get\('\/admin\/system\/database'/);
+  assert.match(appSource, /Last test/);
+  assert.match(appSource, /Required environment variables/);
+  assert.match(appSource, /Set the missing or invalid variable names above/);
+  assert.match(appSource, /Send test email/);
+  assert.match(appSource, /system-integration-summary/);
+  assert.match(appSource, /Copy \.env snippet/);
 });
 
 test('system information and health refresh read the existing runtime endpoints', () => {
@@ -28,11 +33,24 @@ test('system information and health refresh read the existing runtime endpoints'
   assert.match(appSource, /apiClient\.get\('\/health'/);
   assert.match(appSource, /onClick=\{runSystemHealthCheck\}/);
   assert.match(appSource, /systemInfo\?\.applicationVersion/);
-  assert.match(appSource, /Backup API<\/span><strong>Not configured<\/strong>/);
+  assert.match(appSource, /backupStatus\?\.statusLine/);
+  assert.match(appSource, /Apply migration 076 on the TEST branch/);
+});
+
+test('backup endpoints are requested only when the separate backup permission is granted', () => {
+  assert.match(appSource, /hasAdminPermission\(user, 'system\.backups\.manage'\)/);
+  assert.match(appSource, /activeTab !== 'maintenance' \|\| !canManageSettings \|\| !canManageBackups/);
+  assert.match(appSource, /!canManageBackups \? \(/);
 });
 
 test('general settings preview only uses the configured HTTPS branding URL', () => {
   assert.match(appSource, /branding_logo_url && \/\^https:\\\/\\\/\\S\+\$\/i\.test\(settings\.branding_logo_url\)/);
   assert.match(appSource, /alt="Platform logo preview"/);
   assert.match(appSource, /if \(key === 'branding_logo_url'\) setLogoPreviewError\(false\)/);
+});
+
+test('general settings use the header actions without a sticky footer action bar', () => {
+  assert.doesNotMatch(appSource, /general-settings-sticky-actions|function resetSettings\(/);
+  assert.match(appSource, /system-management-header-actions/);
+  assert.match(appSource, /onClick=\{submitSettingsForm\}/);
 });

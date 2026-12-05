@@ -1,5 +1,6 @@
 import './lib/environment.js';
 import express from 'express';
+import { readdir } from 'node:fs/promises';
 import { resolveOtpEmailSecret } from './lib/passwordResetEmail.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +19,7 @@ import { normalizeDatabaseAdapter, pool, databaseDialect as defaultDatabaseDiale
 import { formatDatabaseError, getDatabaseFailureCode } from './db.js';
 import { asyncHandler } from './middleware/asyncHandler.js';
 import { requireAdmin } from './middleware/requireAdmin.js';
+import { createMaintenanceMiddleware } from './middleware/maintenance.js';
 import {
   requirePlatformRole,
   requirePlatformRoleOrProviderCapability,
@@ -36,7 +38,7 @@ import { createAiChatRouter } from './routes/aiChat.js';
 import { loadPostgresAiChatContext } from './lib/aiChatContext.js';
 import { getPostgresErrorCause, isTransientPostgresError } from './lib/postgresRetry.js';
 import { getFailedPostgresQuery } from './lib/postgresAdapter.js';
-import { formatPostgresError } from './postgresDb.js';
+import { formatPostgresError, getPostgresErrorDiagnostics } from './postgresDb.js';
 import { createPostgresAuthRouter } from './routes/postgresAuth.js';
 import { createPostgresOAuthRouter } from './routes/postgresOAuth.js';
 import { createAuthOAuthRouter } from './routes/authOAuth.js';
@@ -57,6 +59,8 @@ import { createPostgresAdminReportsRouter } from './routes/postgresAdminReports.
 import { createPostgresAdminReviewsComplaintsRouter } from './routes/postgresAdminReviewsComplaints.js';
 import { createPostgresAdminAuditLogRouter } from './routes/postgresAdminAuditLogs.js';
 import { createPostgresAdminSettingsRouter } from './routes/postgresAdminSettings.js';
+import { createPostgresAdminBackupsRouter } from './routes/postgresAdminBackups.js';
+import { createPostgresPublicMaintenanceRouter } from './routes/postgresMaintenance.js';
 import { createPostgresAdminLoyaltyRouter } from './routes/postgresAdminLoyalty.js';
 import {
   createPostgresAdminOfficeLocationRouter,
@@ -78,6 +82,19 @@ import {
   adminRouter as adminContactRoutes,
   createPostgresContactAdminRouter,
 } from './routes/contact.js';
+
+export const REQUIRED_HEALTH_SCHEMA = Object.freeze({
+  users: ['id', 'email', 'username', 'phone', 'password_hash', 'status', 'last_login_at'],
+  roles: ['id', 'name', 'is_admin', 'is_super_admin', 'main_role', 'is_active'],
+  user_roles: ['user_id', 'role_id'],
+  permissions: ['id', 'permission_key'],
+  role_permissions: ['role_id', 'permission_id'],
+  system_settings: ['setting_key', 'setting_value'],
+  system_login_attempts: ['identifier_hash', 'failed_attempts', 'locked_until', 'updated_at'],
+  user_sessions: ['token_hash', 'user_id', 'expires_at'],
+  admin_sessions: ['token_hash', 'user_id', 'expires_at'],
+  audit_logs: ['actor_id', 'action', 'entity_type', 'entity_id', 'details', 'ip_address'],
+});
 import adminPaymentRoutes from './routes/adminPayments.js';
 import adminReviewsComplaintsRoutes from './routes/adminReviewsComplaints.js';
 import adminNotificationsRoutes from './routes/adminNotifications.js';
@@ -219,6 +236,7 @@ export function createApp({
   app.use('/api/payments/webhook', paymentWebhookRoutes);
   app.use('/uploads', express.static(path.resolve(fileURLToPath(new URL('../uploads/', import.meta.url)))));
   app.use(express.json({ limit: '100kb' }));
+  app.use('/api', createMaintenanceMiddleware({ database: normalizedDatabase }));
   app.get('/', (req, res) => res.json({
     status: 'ok',
     service: 'event-organizing-and-vendor-booking-api',
@@ -228,27 +246,87 @@ export function createApp({
     environment: process.env.NODE_ENV || 'development',
   }));
   const checkDatabaseReadiness = async (_req, res) => {
+    const databaseMode = process.env.NODE_ENV === 'production'
+      ? 'production'
+      : process.env.EVENTHUB_DEV_DATABASE_MODE === 'neon-test'
+        ? 'neon-test'
+        : null;
+    const environmentMode = databaseMode
+      || (process.env.NODE_ENV === 'test' ? 'test' : 'development');
+    const provider = databaseDialect === 'postgres'
+      ? 'postgresql'
+      : databaseDialect === 'mysql' ? 'mysql' : 'unknown';
+    const healthResponse = (databaseConnected, latencyMs, schema = 'outdated', missingMigrations = []) => ({
+      status: databaseConnected && schema === 'ok' ? 'ok' : 'error',
+      database: databaseConnected ? 'connected' : 'unavailable',
+      schema,
+      missingMigrations,
+      ...(databaseMode ? { databaseMode } : {}),
+      backend: { connected: true },
+      databaseConnection: {
+        connected: databaseConnected,
+        provider,
+        environmentMode,
+        latencyMs,
+      },
+      timestamp: new Date().toISOString(),
+    });
+
+    const checkedAt = Date.now();
     try {
       await database.query('SELECT 1');
-      const databaseMode = process.env.NODE_ENV === 'production'
-        ? 'production'
-        : process.env.EVENTHUB_DEV_DATABASE_MODE === 'neon-test'
-          ? 'neon-test'
-          : null;
-      return res.json({
-        status: 'ok',
-        database: 'connected',
-        ...(databaseMode ? { databaseMode } : {}),
-      });
+      const requiredTables = Object.keys(REQUIRED_HEALTH_SCHEMA);
+      const migrationDirectory = fileURLToPath(new URL('./database/migrations/', import.meta.url));
+      const availableMigrations = (await readdir(migrationDirectory))
+        .filter((name) => /^\d+_.+\.sql$/i.test(name))
+        .sort();
+      const columns = await database.query(
+        `SELECT table_name, column_name
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+        [requiredTables],
+      );
+      const existingColumns = new Set((columns.rows || [])
+        .map((row) => `${row.table_name}.${row.column_name}`));
+      const missingColumns = Object.entries(REQUIRED_HEALTH_SCHEMA)
+        .flatMap(([table, names]) => names
+          .filter((column) => !existingColumns.has(`${table}.${column}`))
+          .map((column) => `${table}.${column}`));
+      const migrationTable = await database.query(
+        "SELECT to_regclass('public.schema_migrations') AS table_name",
+      );
+      let appliedMigrations = [];
+      if (migrationTable.rows?.[0]?.table_name) {
+        const applied = await database.query(
+          'SELECT migration_name FROM public.schema_migrations',
+        );
+        appliedMigrations = (applied.rows || []).map((row) => row.migration_name);
+      }
+      const appliedSet = new Set(appliedMigrations);
+      const missingMigrations = availableMigrations.filter((name) => !appliedSet.has(name));
+      const schema = missingColumns.length || missingMigrations.length ? 'outdated' : 'ok';
+      const response = healthResponse(true, Date.now() - checkedAt, schema, missingMigrations);
+      response.missingColumns = missingColumns;
+      return res.status(schema === 'ok' ? 200 : 503).json(response);
     } catch (error) {
-      console.error('Database health check failed:', databaseDialect === 'postgres'
-        ? formatPostgresError(error)
-        : formatDatabaseError(error));
-      return res.status(503).json({ status: 'error', database: 'unavailable' });
+      if (databaseDialect === 'postgres') {
+        const diagnostics = getPostgresErrorDiagnostics(error);
+        console.error('Database health check failed:', diagnostics);
+      } else {
+        console.error('Database health check failed:', formatDatabaseError(error));
+      }
+      const databaseConnected = !isTransientPostgresError(error);
+      return res.status(503).json(healthResponse(
+        databaseConnected,
+        Date.now() - checkedAt,
+        'outdated',
+        [],
+      ));
     }
   };
   app.get('/api/health', asyncHandler(checkDatabaseReadiness));
   app.get('/api/ready', asyncHandler(checkDatabaseReadiness));
+  app.use('/api/public', createPostgresPublicMaintenanceRouter({ database: normalizedDatabase }));
   app.use('/api/users/me/avatar', userAvatarRoutes);
   app.use('/api/contact/location/search', requirePlatformAvailable,
     createPublicLocationSearchRouter());
@@ -338,7 +416,8 @@ export function createApp({
   useAdminRouter('/api/admin', createPostgresAdminReviewsComplaintsRouter({ database: normalizedDatabase }));
   useAdminRouter('/api/admin', createPostgresAdminPaymentsRouter({ database: normalizedDatabase }));
   useAdminRouter('/api/admin', createPostgresAdminLoyaltyRouter({ database: normalizedDatabase }));
-  useAdminRouter('/api/admin', createPostgresAdminSettingsRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createPostgresAdminSettingsRouter({ database: normalizedDatabase, storage }));
+  useAdminRouter('/api/admin', createPostgresAdminBackupsRouter({ database: normalizedDatabase, storage }));
   app.use('/api/platform', requirePlatformAvailable, createPostgresMarketplaceRouter({ database: normalizedDatabase }));
   app.use('/api/platform/event-planning', requirePlatformAvailable,
     requirePlatformRoleOrProviderCapability('customer', 'events'),
@@ -411,17 +490,22 @@ export function createApp({
     const databaseErrorCode = errorCode ? ` [${errorCode}]` : '';
     const safePath = String(req.path || req.originalUrl || '').split('?')[0];
     const development = process.env.NODE_ENV !== 'production';
-    const diagnosticMessage = development && rootError?.message
-      ? rootError.message
+    const postgresDiagnostics = databaseDialect === 'postgres'
+      ? getPostgresErrorDiagnostics(error)
+      : null;
+    const diagnosticMessage = development && postgresDiagnostics?.message
+      ? postgresDiagnostics.message
+      : development && rootError?.message
+        ? rootError.message
       : formattedError;
     console.error(`Request failed: ${req.method} ${safePath}${databaseErrorCode}: ${diagnosticMessage}`);
     if (status >= 500) {
       if (!development) {
         console.error(`Unhandled request error [${error.code || error.name || 'ERROR'}]`);
       } else {
-        const failingQuery = getFailedPostgresQuery(rootError);
+        const failingQuery = postgresDiagnostics?.query || getFailedPostgresQuery(rootError);
         if (failingQuery) console.error(`Failing SQL: ${failingQuery}`);
-        console.error(error.stack || error);
+        console.error(postgresDiagnostics?.stack || error.stack || error);
       }
     }
     if (databaseUnavailable) {

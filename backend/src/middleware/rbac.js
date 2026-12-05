@@ -69,7 +69,14 @@ export async function requirePlatformAvailable(req, res, next) {
       let pendingLoad = pendingPlatformSettingsLoads.get(app);
       if (!pendingLoad) {
         const database = app.locals?.database || pool;
-        pendingLoad = loadSystemSettings(database, ['platform_status', 'maintenance_mode', 'maintenance_message'])
+        pendingLoad = loadSystemSettings(database, [
+          'platform_status',
+          'maintenance_mode',
+          'maintenance_enabled',
+          'maintenance_start_at',
+          'maintenance_end_at',
+          'maintenance_message',
+        ])
           .then((values) => {
             updateSystemSettingsCache(app, values);
             return app.locals.platformSettingsCache;
@@ -85,13 +92,21 @@ export async function requirePlatformAvailable(req, res, next) {
       }
     }
 
-    const state = getSystemLockState(settings.values);
+    const maintenance = req.maintenanceSnapshot;
+    const values = { ...settings.values };
+    if (maintenance?.available && maintenance.enabled && !maintenance.active) {
+      values.maintenance_mode = false;
+      if (values.platform_status === 'maintenance') values.platform_status = 'open';
+    }
+    const state = getSystemLockState(values);
     if (state.locked) {
-      const message = settings.values.maintenance_message || 'The platform is temporarily unavailable.';
+      const message = maintenance?.message || values.maintenance_message || 'The platform is temporarily unavailable.';
       return res.status(503).json({ error: state.reason || 'Platform unavailable', message });
     }
     next();
   } catch (error) {
-    next(error);
+    const code = error?.code || error?.name || 'ERROR';
+    console.error(`Platform availability settings unavailable; allowing API traffic [${code}].`);
+    next();
   }
 }

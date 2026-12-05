@@ -25,7 +25,7 @@ const socialLinksSchema = z.string().transform((value, context) => {
   }) : links;
   const parsed = z.array(z.object({
     label: z.string().trim().min(1).max(40),
-    url: z.string().url().max(500).refine((url) => /^https?:\/\//i.test(url)),
+    url: z.string().url().max(500).refine((url) => /^https:\/\//i.test(url)),
   }).strict()).max(10).safeParse(sanitizedLinks);
   if (!parsed.success) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Social links must be an array of up to 10 label and HTTPS/HTTP URL pairs.' });
@@ -54,9 +54,13 @@ export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
   default_registration_role: 'customer',
   platform_status: 'open',
   maintenance_mode: false,
+  maintenance_enabled: false,
   maintenance_message: 'We are performing scheduled maintenance. Please check back soon.',
+  maintenance_start_at: '',
+  maintenance_end_at: '',
+  maintenance_updated_by: '',
   admin_session_timeout_minutes: 480,
-  security_password_min_length: 8,
+  security_password_min_length: 12,
   security_password_max_length: 72,
   security_require_uppercase: true,
   security_require_lowercase: true,
@@ -66,6 +70,13 @@ export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
   security_lockout_duration_minutes: 15,
   platform_currency: 'ETB',
   report_timezone: 'Africa/Addis_Ababa',
+  dashboard_promo_image_url: '',
+  dashboard_promo_title: '',
+  dashboard_promo_description: '',
+  dashboard_promo_button_label: '',
+  dashboard_promo_button_url: '',
+  currencies_in_use: '["ETB"]',
+  vendor_verification_status: 'always',
   booking_cancellation_cutoff_hours: 24,
   booking_rescheduling_enabled: true,
   booking_reschedule_cutoff_hours: 24,
@@ -78,6 +89,15 @@ export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
   notify_admin_complaints: true,
   refund_request_window_days: 30,
 });
+
+export const SYSTEM_PASSWORD_POLICY_KEYS = Object.freeze([
+  'security_password_min_length',
+  'security_password_max_length',
+  'security_require_uppercase',
+  'security_require_lowercase',
+  'security_require_number',
+  'security_require_special',
+]);
 
 const optionalAssetUrlSchema = z.union([
   z.literal(''),
@@ -94,6 +114,23 @@ const officeDirectionsUrlSchema = z.union([
     }
   }, 'Use a valid HTTPS directions URL.'),
 ]);
+const dashboardPromoUrlSchema = z.union([
+  z.literal(''),
+  z.string().trim().max(500).refine((value) => {
+    if (/^https:\/\//i.test(value)) {
+      try {
+        const url = new URL(value);
+        return Boolean(url.hostname) && !url.username && !url.password;
+      } catch {
+        return false;
+      }
+    }
+    return value.startsWith('/')
+      && !value.startsWith('//')
+      && !value.includes('\\')
+      && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
+  }, 'Use an HTTPS URL or an internal application path.'),
+]);
 const integerSetting = (maximum) => z.coerce.number().int().min(0).max(maximum);
 
 export const SYSTEM_SETTING_SCHEMAS = Object.freeze({
@@ -104,7 +141,14 @@ export const SYSTEM_SETTING_SCHEMAS = Object.freeze({
   platform_locale: sanitizedString(z.enum(['en', 'am'])),
   platform_date_format: sanitizedString(z.enum(['yyyy-MM-dd', 'dd/MM/yyyy', 'MM/dd/yyyy'])),
   support_email: sanitizedString(z.union([z.literal(''), z.string().email().max(254)])),
-  support_phone: sanitizedString(z.string().max(40).regex(/^[+\d().\-\s]*$/, 'Enter a valid phone number.')),
+  support_phone: sanitizedString(z.string().max(40).transform((value) => {
+    const digits = String(value).replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('251') && digits.length === 12) return `+${digits}`;
+    if (/^(09|07)\d{8}$/.test(digits)) return `+251${digits.slice(1)}`;
+    if (/^9\d{8}$/.test(digits)) return `+251${digits}`;
+    return `+${digits}`;
+  }).refine((value) => value === '' || /^\+[1-9]\d{7,14}$/.test(value), 'Enter a valid Ethiopian phone number (+251..., 09..., or 07...).')),
   support_address: sanitizedString(z.string().max(255)),
   support_hours: sanitizedString(z.string().max(255)),
   social_links: socialLinksSchema,
@@ -113,20 +157,51 @@ export const SYSTEM_SETTING_SCHEMAS = Object.freeze({
   office_longitude: z.union([z.literal(''), z.number().finite().min(-180).max(180)]),
   office_directions_url: sanitizedString(officeDirectionsUrlSchema),
   public_registration_enabled: z.boolean(),
-  default_registration_role: sanitizedString(z.enum(['customer', 'provider'])),
+  default_registration_role: sanitizedString(z.enum(['customer'])),
   platform_status: sanitizedString(z.enum(['open', 'locked', 'maintenance'])),
   maintenance_mode: z.boolean(),
-  maintenance_message: sanitizedString(z.string().min(1).max(1000)),
-  admin_session_timeout_minutes: z.coerce.number().int().min(5).max(10080),
-  security_password_min_length: z.coerce.number().int().min(8).max(72),
+  maintenance_enabled: z.boolean(),
+  maintenance_message: sanitizedString(z.string().min(1).max(300)),
+  maintenance_start_at: sanitizedString(z.string().max(64).refine((value) => (
+    value === '' || Number.isFinite(Date.parse(value))
+  ), 'Enter a valid maintenance start time.')),
+  maintenance_end_at: sanitizedString(z.string().max(64).refine((value) => (
+    value === '' || Number.isFinite(Date.parse(value))
+  ), 'Enter a valid maintenance end time.')),
+  maintenance_updated_by: sanitizedString(z.string().max(20).regex(/^\d*$/, 'Maintenance actor ID must be numeric.')),
+  admin_session_timeout_minutes: z.coerce.number().int().min(5).max(1440),
+  security_password_min_length: z.coerce.number().int().min(8).max(64),
   security_password_max_length: z.coerce.number().int().min(8).max(72),
   security_require_uppercase: z.boolean(),
   security_require_lowercase: z.boolean(),
   security_require_number: z.boolean(),
   security_require_special: z.boolean(),
-  security_max_failed_login_attempts: z.coerce.number().int().min(1).max(20),
+  security_max_failed_login_attempts: z.coerce.number().int().min(3).max(20),
   security_lockout_duration_minutes: z.coerce.number().int().min(1).max(1440),
   platform_currency: sanitizedString(z.string().regex(/^[A-Z]{3}$/, 'Use a three-letter ISO currency code.')),
+  dashboard_promo_image_url: sanitizedString(optionalAssetUrlSchema),
+  dashboard_promo_title: sanitizedString(z.string().max(120)),
+  dashboard_promo_description: sanitizedString(z.string().max(500)),
+  dashboard_promo_button_label: sanitizedString(z.string().max(40)),
+  dashboard_promo_button_url: sanitizedString(dashboardPromoUrlSchema),
+  currencies_in_use: z.string().transform((value, context) => {
+    let parsed;
+    try { parsed = JSON.parse(value); } catch {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Currencies must be valid JSON.' });
+      return z.NEVER;
+    }
+    const currencies = z.array(z.string().regex(/^[A-Z]{3}$/)).min(1).max(20).safeParse(parsed);
+    if (!currencies.success) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Currencies must be three-letter ISO 4217 codes.' });
+      return z.NEVER;
+    }
+    if (new Set(currencies.data).size !== currencies.data.length) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Currency codes must be unique.' });
+      return z.NEVER;
+    }
+    return JSON.stringify([...new Set(currencies.data)]);
+  }),
+  vendor_verification_status: sanitizedString(z.enum(['always', 'payouts_only', 'optional'])),
   report_timezone: sanitizedString(z.string().min(1).max(64).refine((value) => {
     try {
       new Intl.DateTimeFormat('en-US', { timeZone: value }).format();
@@ -176,6 +251,21 @@ export const systemSettingsPatchSchema = z.object(
       message: 'Office latitude and longitude must both be configured or both be empty.',
     });
   }
+  if (settings.platform_currency !== undefined && settings.currencies_in_use !== undefined) {
+    let currencies = [];
+    try {
+      currencies = JSON.parse(settings.currencies_in_use);
+    } catch {
+      currencies = [];
+    }
+    if (!Array.isArray(currencies) || !currencies.includes(settings.platform_currency)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['currencies_in_use'],
+        message: `Currencies in use must include the platform currency ${settings.platform_currency}.`,
+      });
+    }
+  }
 });
 
 export function serializeSystemSettingValue(value) {
@@ -191,6 +281,7 @@ export function parseStoredSystemSetting(key, value) {
   }
   if ([
     'maintenance_mode',
+    'maintenance_enabled',
     'public_registration_enabled',
     'booking_rescheduling_enabled',
     'vendor_require_category',
@@ -248,6 +339,17 @@ export function validateSystemPassword(password, settings = DEFAULT_SYSTEM_SETTI
   return missing.length
     ? `Password must include ${missing.map(([, , label]) => label).join(', ')}.`
     : '';
+}
+
+export function getSystemPasswordPolicyRules(settings = DEFAULT_SYSTEM_SETTINGS) {
+  return {
+    minLength: settings.security_password_min_length,
+    maxLength: settings.security_password_max_length,
+    requireUppercase: settings.security_require_uppercase,
+    requireLowercase: settings.security_require_lowercase,
+    requireNumber: settings.security_require_number,
+    requireSpecial: settings.security_require_special,
+  };
 }
 
 export async function loadSystemSettings(database, keys = Object.keys(SYSTEM_SETTING_SCHEMAS)) {
