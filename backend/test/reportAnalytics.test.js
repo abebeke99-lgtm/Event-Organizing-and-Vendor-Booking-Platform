@@ -241,6 +241,7 @@ test('report listing and CSV export share the same validated filters', async () 
 });
 
 test('revenue reports separate gross payments and succeeded refunds by currency', async () => {
+  database.statements.length = 0;
   const response = await adminRequest('/api/admin/reports?report=revenue&period=custom&startDate=2030-01-01&endDate=2030-01-05');
   assert.equal(response.status, 200);
   const result = await response.json();

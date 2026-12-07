@@ -335,7 +335,7 @@ export function createPostRouters({ database }) {
       return next();
     }
     return removeUpload(req.file?.path)
-      .then(() => res.status(403).json({ error: 'Access denied.' }), next);
+      .then(() => res.status(403).json({ message: 'Access denied.', requiredPermission: 'posts.publish' }), next);
   }
 
   function canPublishPosts(req) {
@@ -345,7 +345,7 @@ export function createPostRouters({ database }) {
 
   function requirePublishActionPermission(req, res, next) {
     if (canPublishPosts(req)) return next();
-    return res.status(403).json({ error: 'Access denied.' });
+    return res.status(403).json({ message: 'Access denied.', requiredPermission: 'posts.publish' });
   }
 
   adminRouter.post('/posts', parseUpload, requirePublishPermission, asyncHandler(async (req, res) => {

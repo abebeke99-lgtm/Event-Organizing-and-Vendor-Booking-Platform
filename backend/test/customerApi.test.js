@@ -100,6 +100,28 @@ function createDatabase() {
 
   async function query(sql, values = []) {
     statements.push({ sql, values });
+    if (sql.includes('WITH saved AS')) {
+      const rows = favorites
+        .filter((favorite) => favorite.user_id === Number(values[0]))
+        .map((favorite) => {
+          const vendor = vendorRows.find((row) => row.id === favorite.vendor_id);
+          return {
+            id: vendor.id,
+            item_type: 'provider',
+            provider_name: vendor.business_name,
+            provider_id: vendor.id,
+            service_id: null,
+            provider_verified: true,
+            rating: vendor.rating,
+            review_count: vendor.review_count,
+            price: vendor.min_price,
+            image_url: null,
+            event_date: null,
+            saved_at: '2026-01-01T00:00:00.000Z',
+          };
+        });
+      return { rows, rowCount: rows.length };
+    }
     if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
       return { rows: [{ history_table_exists: false }], rowCount: 1 };
     }
@@ -123,7 +145,7 @@ function createDatabase() {
       const rows = [{ id: favorite.id }];
       return { rows, rowCount: rows.length };
     }
-    if (sql.includes('FROM favorites f JOIN vendor_profiles vp')) {
+    if (/FROM favorites f\s+JOIN vendor_profiles vp/.test(sql)) {
       const rows = favorites
         .filter((favorite) => favorite.user_id === Number(values[0]))
         .map((favorite) => {

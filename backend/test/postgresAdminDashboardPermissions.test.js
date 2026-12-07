@@ -80,7 +80,10 @@ test('dashboard endpoint returns 403 when an authenticated Admin lacks dashboard
     `http://127.0.0.1:${server.address().port}/api/admin/dashboard/overview`,
   );
   assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: 'Access denied.' });
+  assert.deepEqual(await response.json(), {
+    message: 'Access denied.',
+    requiredPermission: 'dashboard.view',
+  });
 });
 
 test('unauthenticated dashboard requests return 401', async (context) => {
@@ -103,7 +106,7 @@ test('unauthenticated dashboard requests return 401', async (context) => {
   assert.deepEqual(await response.json(), { error: 'Authentication required.' });
 });
 
-test('Super Administrator can assign dashboard.view to Admin and save the role relationship', async (context) => {
+test('Super Administrator cannot modify protected Administrator role permissions', async (context) => {
   const role = {
     id: 7,
     name: 'Admin',
@@ -129,7 +132,7 @@ test('Super Administrator can assign dashboard.view to Admin and save the role r
       if (statement.startsWith('SELECT id, name, is_admin, is_super_admin, is_active FROM roles')) {
         return { rows: [{ ...role }] };
       }
-      if (statement.startsWith('SELECT id, name, description, is_admin, is_super_admin, is_active, created_at FROM roles')) {
+      if (statement.startsWith('SELECT id, name, description, is_admin, is_super_admin, main_role, is_active, created_at FROM roles')) {
         return { rows: [{ ...role }] };
       }
       if (statement.startsWith('UPDATE roles SET name = $1, description = $2, is_active = $3')) {
@@ -193,13 +196,13 @@ test('Super Administrator can assign dashboard.view to Admin and save the role r
       permission_keys: ['dashboard.view'],
     }),
   });
-  assert.equal(assignment.status, 200, await assignment.text());
-  assert.deepEqual(assignedPermissionKeys, ['dashboard.view']);
+  assert.equal(assignment.status, 409, await assignment.text());
+  assert.deepEqual(assignedPermissionKeys, ['admin:*']);
 
   const afterAssignment = await fetch(permissionsUrl);
   assert.equal(afterAssignment.status, 200);
   const result = (await afterAssignment.json()).data;
-  assert.deepEqual(result.permission_keys, ['dashboard.view']);
+  assert.deepEqual(result.permission_keys, []);
   assert.ok(result.allowed_permission_keys.includes('dashboard.view'));
   assert.equal(result.allowed_permission_keys.includes('admin:*'), false);
 
@@ -213,6 +216,6 @@ test('Super Administrator can assign dashboard.view to Admin and save the role r
       permission_keys: ['admin:*'],
     }),
   });
-  assert.equal(wildcardAssignment.status, 403);
-  assert.deepEqual(assignedPermissionKeys, ['dashboard.view']);
+  assert.equal(wildcardAssignment.status, 409);
+  assert.deepEqual(assignedPermissionKeys, ['admin:*']);
 });

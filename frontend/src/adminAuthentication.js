@@ -6,15 +6,20 @@ export function mainRoleForRole(role) {
   return null;
 }
 
+function mainRoleForUser(user) {
+  if (user?.isAdministrator === true) return 'admin';
+  const role = mainRoleForRole(user?.role);
+  return role === 'admin' ? null : role;
+}
+
 export async function authenticateAdministrator(request, email, password, rememberMe = false) {
   const loginResponse = await request('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe }),
   });
   const loginUser = loginResponse?.user ?? loginResponse?.data?.user;
-  const loginRole = mainRoleForRole(loginUser?.role);
   if (!loginUser || loginUser.id == null || typeof loginUser.email !== 'string'
-    || loginRole !== 'admin') {
+    || loginUser.isAdministrator !== true) {
     if (loginUser) await request('/auth/logout', { method: 'POST' });
     throw new Error('The server did not confirm an active administrator account.');
   }
@@ -37,15 +42,13 @@ export async function authenticateAdministrator(request, email, password, rememb
   const roles = typeof sessionUser?.roles === 'string'
     ? sessionUser.roles.split(',').map((role) => role.trim())
     : sessionUser?.roles;
-  const sessionRole = mainRoleForRole(sessionUser?.role);
   if (!sessionUser
     || String(sessionUser.id) !== String(loginUser.id)
     || typeof sessionUser.email !== 'string'
     || sessionUser.email.toLowerCase() !== loginUser.email.toLowerCase()
-    || sessionRole !== 'admin'
+    || sessionUser.isAdministrator !== true
     || sessionUser.status !== 'active'
-    || !Array.isArray(roles)
-    || !roles.some((role) => mainRoleForRole(role) === 'admin')) {
+    || !Array.isArray(roles)) {
     await request('/auth/logout', { method: 'POST' });
     throw new Error('The administrator session could not be verified.');
   }
@@ -58,7 +61,7 @@ export async function authenticatePlatformUser(request, email, password, remembe
     body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe }),
   });
   const user = response?.user ?? response?.data?.user;
-  const loginRole = mainRoleForRole(user?.role);
+  const loginRole = mainRoleForUser(user);
   if (!user || user.id == null || !loginRole) {
     if (user) await request('/platform/logout', { method: 'POST' });
     throw new Error('The server did not confirm a valid account and role.');
@@ -80,10 +83,11 @@ export async function authenticatePlatformUser(request, email, password, remembe
   }
 
   const sessionUser = sessionResponse?.data?.user ?? sessionResponse?.user;
-  const sessionRole = mainRoleForRole(sessionUser?.role);
+  const sessionRole = mainRoleForUser(sessionUser);
   if (!sessionUser
     || String(sessionUser.id) !== String(user.id)
     || sessionRole !== loginRole
+    || sessionUser.isAdministrator !== (user.isAdministrator === true)
     || (typeof user.email === 'string'
       && typeof sessionUser.email === 'string'
       && sessionUser.email.toLowerCase() !== user.email.toLowerCase())) {
@@ -111,9 +115,8 @@ export function postLoginRedirectForRole(role, continuation) {
 
 export function getAdministratorRouteRedirect(path, user) {
   const route = String(path || '').split('?')[0];
-  const role = String(user?.role || '').toLowerCase();
-  if (route === '/admin/login') return mainRoleForRole(role) === 'admin' ? '/admin/dashboard' : null;
-  if (!route.startsWith('/admin') || mainRoleForRole(role) === 'admin') return null;
+  if (route === '/admin/login') return user?.isAdministrator === true ? '/admin/dashboard' : null;
+  if (!route.startsWith('/admin') || user?.isAdministrator === true) return null;
   return user ? null : '/admin/login';
 }
 

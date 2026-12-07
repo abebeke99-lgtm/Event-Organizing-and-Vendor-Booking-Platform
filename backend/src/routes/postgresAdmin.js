@@ -36,6 +36,7 @@ import { dashboardDateRangeSchema, loadAdminDashboardOverview, resolveDashboardD
 import { createPostgresAdminProfileRouter } from './postgresAdminProfile.js';
 import { createPostgresDashboardTasksRouter } from './postgresDashboardTasks.js';
 import { createPasswordResetOtp, hashPasswordResetOtp } from '../lib/passwordResetOtp.js';
+import { assertActiveAdministratorRemains, isAdministratorRole } from '../lib/adminSafety.js';
 import {
   ASSIGNABLE_PLATFORM_ROLES,
   ROLE_PERMISSION_MATRIX,
@@ -263,27 +264,18 @@ async function saveRolePermissions(executor, { roleId, role, permissionKeys, act
 }
 
 async function assertRoleCanBeDisabled(executor, roleId, role) {
-  if (['admin', 'provider', 'customer'].includes(String(role.name || '').trim().toLowerCase())) {
-    throw statusError('The three main roles must remain active.', 409);
-  }
   if (role.is_super_admin) {
     throw statusError('The Super Administrator role cannot be disabled.', 409);
   }
-  if (role.is_admin) {
-    const activeAdministrators = await executor.query(
-      `SELECT COUNT(DISTINCT u.id) AS total
-       FROM users u
-       JOIN user_roles ur ON ur.user_id = u.id
-       JOIN roles active_admin_role ON active_admin_role.id = ur.role_id
-       WHERE u.status = 'active' AND u.deleted_at IS NULL
-         AND active_admin_role.is_admin = TRUE AND active_admin_role.is_active = TRUE
-         AND active_admin_role.id <> $1`,
-      [roleId],
-    );
-    if (Number(activeAdministrators.rows[0].total) === 0) {
-      throw statusError('The last active Administrator role cannot be disabled.', 409);
+  if (isAdministratorRole(role)) {
+    await assertActiveAdministratorRemains(executor, { excludeRoleId: roleId });
+    if (['admin', 'administrator'].includes(String(role.name || '').trim().toLowerCase())) {
+      throw statusError('The three main roles must remain active.', 409);
     }
     return;
+  }
+  if (['provider', 'customer'].includes(String(role.name || '').trim().toLowerCase())) {
+    throw statusError('The three main roles must remain active.', 409);
   }
   const assigned = await executor.query(
     'SELECT COUNT(DISTINCT user_id) AS total FROM user_roles WHERE role_id = $1',
@@ -663,6 +655,13 @@ export function createPostgresAdminRouter({
                JOIN roles protected_r ON protected_r.id = protected_ur.role_id
                WHERE protected_ur.user_id = u.id AND protected_r.is_super_admin = TRUE
              ) AS is_super_admin,
+             EXISTS (
+               SELECT 1 FROM user_roles admin_ur
+               JOIN roles admin_role ON admin_role.id = admin_ur.role_id AND admin_role.is_active = TRUE
+               WHERE admin_ur.user_id = u.id
+                 AND (admin_role.is_admin = TRUE OR admin_role.is_super_admin = TRUE
+                   OR LOWER(TRIM(admin_role.main_role)) = 'admin')
+             ) AS has_admin_role,
              (SELECT STRING_AGG(assigned_role.name, ', ' ORDER BY assigned_role.name)
               FROM user_roles assigned_ur JOIN roles assigned_role ON assigned_role.id = assigned_ur.role_id
               WHERE assigned_ur.user_id = u.id) AS current_roles
@@ -673,6 +672,9 @@ export function createPostgresAdminRouter({
         if (!target) throw statusError('User not found.', 404);
         if (target.is_super_admin) {
           throw statusError('The Super Administrator account cannot be reassigned.', 409);
+        }
+        if (target.status === 'active' && target.has_admin_role && !isAdministratorRole(role)) {
+          await assertActiveAdministratorRemains(client, { excludeUserId: userId.data });
         }
         await client.query('DELETE FROM user_roles WHERE user_id = $1', [userId.data]);
         await client.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [userId.data, role.id]);
@@ -707,7 +709,7 @@ export function createPostgresAdminRouter({
       await database.inTransaction(async (client) => {
         await client.query('SELECT pg_advisory_xact_lock($1)', [7342720]);
         const roleResult = await client.query(
-          'SELECT id, name, is_super_admin FROM roles WHERE id = $1 FOR SHARE',
+          'SELECT id, name, is_admin, is_super_admin, main_role, is_active FROM roles WHERE id = $1 FOR SHARE',
           [roleId.data],
         );
         const role = roleResult.rows[0];
@@ -729,6 +731,11 @@ export function createPostgresAdminRouter({
         if (!target) throw statusError('User not found.', 404);
         if (target.is_super_admin) {
           throw statusError('The Super Administrator account cannot be reassigned.', 409);
+        }
+        if (isAdministratorRole(role) && role.is_active) {
+          await assertActiveAdministratorRemains(client, {
+            excludeAssignment: { userId: userId.data, roleId: roleId.data },
+          });
         }
         const removed = await client.query(
           'DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2 RETURNING role_id',
@@ -812,9 +819,9 @@ export function createPostgresAdminRouter({
     }
     try {
       await database.inTransaction(async (client) => {
-        await client.query('SELECT pg_advisory_xact_lock($1)', [7342719]);
+        await client.query('SELECT pg_advisory_xact_lock($1)', [7342720]);
         const roleResult = await client.query(
-          'SELECT id, name, is_admin, is_super_admin, is_active FROM roles WHERE id = $1 FOR UPDATE',
+          'SELECT id, name, is_admin, is_super_admin, main_role, is_active FROM roles WHERE id = $1 FOR UPDATE',
           [roleId.data],
         );
         const role = roleResult.rows[0];
@@ -822,7 +829,7 @@ export function createPostgresAdminRouter({
         if (role.is_active === parsed.data.is_active) return;
         if (!parsed.data.is_active) await assertRoleCanBeDisabled(client, roleId.data, role);
         await client.query('UPDATE roles SET is_active = $1 WHERE id = $2', [parsed.data.is_active, roleId.data]);
-        if (!parsed.data.is_active && role.is_admin) {
+        if (!parsed.data.is_active && isAdministratorRole(role)) {
           await client.query(
             `DELETE FROM admin_sessions s USING user_roles ur
              WHERE ur.user_id = s.user_id AND ur.role_id = $1`,
@@ -866,9 +873,9 @@ export function createPostgresAdminRouter({
     ];
     try {
       const updated = await database.inTransaction(async (client) => {
-        await client.query('SELECT pg_advisory_xact_lock($1)', [7342719]);
+        await client.query('SELECT pg_advisory_xact_lock($1)', [7342720]);
         const roleResult = await client.query(
-          `SELECT id, name, description, is_admin, is_super_admin, is_active, created_at
+          `SELECT id, name, description, is_admin, is_super_admin, main_role, is_active, created_at
            FROM roles WHERE id = $1 FOR UPDATE`,
           [roleId.data],
         );
@@ -949,15 +956,18 @@ export function createPostgresAdminRouter({
     if (!roleId.success) return res.status(400).json({ error: 'Role ID is invalid.' });
     try {
       await database.inTransaction(async (client) => {
-        await client.query('SELECT pg_advisory_xact_lock($1)', [7342719]);
+        await client.query('SELECT pg_advisory_xact_lock($1)', [7342720]);
         const roleResult = await client.query(
-          'SELECT id, name, is_super_admin FROM roles WHERE id = $1 FOR UPDATE',
+          'SELECT id, name, is_admin, is_super_admin, main_role, is_active FROM roles WHERE id = $1 FOR UPDATE',
           [roleId.data],
         );
         const role = roleResult.rows[0];
         if (!role) throw statusError('Role not found.', 404);
         if (role.is_super_admin) {
           throw statusError('The Super Administrator role is protected and cannot be deleted.', 409);
+        }
+        if (role.is_active && isAdministratorRole(role)) {
+          await assertActiveAdministratorRemains(client, { excludeRoleId: roleId.data });
         }
         const assigned = await client.query(
           'SELECT COUNT(DISTINCT user_id) AS total FROM user_roles WHERE role_id = $1',
@@ -2077,10 +2087,19 @@ export function createPostgresAdminRouter({
     }
     try {
       await database.inTransaction(async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock($1)', [7342720]);
         const targetResult = await client.query(
           `SELECT u.id,
+            u.status, u.email_verified, u.registration_review_status,
             EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                     WHERE ur.user_id = u.id AND r.is_super_admin = TRUE) AS is_super_admin,
+            EXISTS (
+              SELECT 1 FROM user_roles admin_ur
+              JOIN roles admin_role ON admin_role.id = admin_ur.role_id AND admin_role.is_active = TRUE
+              WHERE admin_ur.user_id = u.id
+                AND (admin_role.is_admin = TRUE OR admin_role.is_super_admin = TRUE
+                  OR LOWER(TRIM(admin_role.main_role)) = 'admin')
+            ) AS has_admin_role,
             (SELECT r.id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
              WHERE ur.user_id = u.id AND r.is_super_admin = FALSE ORDER BY r.id LIMIT 1) AS current_role_id,
             (SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id
@@ -2094,6 +2113,11 @@ export function createPostgresAdminRouter({
           throw statusError('The Super Administrator account cannot be reassigned.', 409);
         }
         const role = await loadAssignableRole(client, roleId.data, req.admin);
+        if (target.status === 'active' && target.email_verified && target.has_admin_role
+          && (target.registration_review_status == null || target.registration_review_status === 'approved')
+          && !isAdministratorRole(role)) {
+          await assertActiveAdministratorRemains(client, { excludeUserId: userId.data });
+        }
         await client.query('DELETE FROM user_roles WHERE user_id = $1', [userId.data]);
         await client.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [userId.data, roleId.data]);
         await client.query('DELETE FROM user_sessions WHERE user_id = $1', [userId.data]);
@@ -2129,7 +2153,16 @@ export function createPostgresAdminRouter({
       await database.inTransaction(async (client) => {
         await client.query('SELECT pg_advisory_xact_lock($1)', [7342720]);
         const targetResult = await client.query(
-          'SELECT id, status, registration_review_status FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          `SELECT u.id, u.status, u.registration_review_status,
+             u.email_verified,
+             EXISTS (
+               SELECT 1 FROM user_roles ur
+               JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
+               WHERE ur.user_id = u.id
+                 AND (r.is_admin = TRUE OR r.is_super_admin = TRUE
+                   OR LOWER(TRIM(r.main_role)) = 'admin')
+             ) AS has_admin_role
+           FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL FOR UPDATE`,
           [id.data],
         );
         const target = targetResult.rows[0];
@@ -2141,6 +2174,10 @@ export function createPostgresAdminRouter({
           throw statusError('Rejected registrations cannot be reactivated.', 409);
         }
         if (parsed.data.status !== 'active') {
+          if (target.status === 'active' && target.email_verified && target.has_admin_role
+            && (target.registration_review_status == null || target.registration_review_status === 'approved')) {
+            await assertActiveAdministratorRemains(client, { excludeUserId: id.data });
+          }
           const adminResult = await client.query(
             `SELECT EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                             WHERE ur.user_id = $1 AND r.is_super_admin = TRUE) AS is_super_admin`,

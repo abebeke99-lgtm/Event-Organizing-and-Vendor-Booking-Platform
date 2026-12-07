@@ -31,14 +31,14 @@ test('system status cards use a compact responsive row with a 40px icon', () => 
 });
 
 test('connection cards report real backend, database, and frontend health independently', () => {
-  assert.match(statusCards, /title: 'Backend Connection'/);
-  assert.match(statusCards, /title: 'Database Connection'/);
-  assert.match(statusCards, /title: 'Frontend Connection'/);
+  assert.match(statusCards, /title: 'System Status'/);
+  assert.match(statusCards, /title: 'Database'/);
+  assert.match(statusCards, /title: 'API Status'/);
   assert.match(statusCards, /backendReachable === true \? 'Connected' : backendReachable === false \? 'Disconnected'/);
   assert.match(statusCards, /backendReachable === false\s+\? 'Unavailable'/);
   assert.match(statusCards, /systemHealth\?\.databaseConnection\?\.connected === true/);
   assert.match(statusCards, /systemHealth\?\.databaseConnection\?\.connected === false/);
-  assert.match(statusCards, /frontendInitialized/);
+  assert.match(statusCards, /systemInfo\?\.api\?\.status === 'operational'/);
   assert.match(statusCards, /checkedAt !== undefined/);
   assert.match(appSource, /apiClient\.get\('\/health'/);
   assert.match(appSource, /timeout: SYSTEM_HEALTH_TIMEOUT_MS/);

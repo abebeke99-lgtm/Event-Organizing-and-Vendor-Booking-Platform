@@ -7,9 +7,11 @@ const dashboardSource = await readFile(new URL('../src/AdminDashboardOverview.js
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 
 test('admin dashboard health separates backend and database connectivity', () => {
-  assert.match(dashboardSource, /Backend \{data\.systemStatus\?\.backend === 'operational' \? 'available' : 'unavailable'\}/);
-  assert.match(dashboardSource, /Database \{data\.systemStatus\?\.database === 'connected' \? 'connected' : 'unavailable'\}/);
-  assert.match(dashboardSource, /Last successful health check/);
+  assert.match(dashboardSource, /backend: 'Backend Connection'/);
+  assert.match(dashboardSource, /database: 'Database Connection'/);
+  assert.match(dashboardSource, /payload\?\.backend\?\.connected/);
+  assert.match(dashboardSource, /payload\?\.databaseConnection\?\.connected/);
+  assert.match(dashboardSource, /Last check: \{formatTimestamp\(lastCheck, timezone\)\}/);
   assert.doesNotMatch(dashboardSource, /email-verification-status/);
 });
 

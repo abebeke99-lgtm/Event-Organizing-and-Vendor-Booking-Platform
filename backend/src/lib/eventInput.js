@@ -34,7 +34,7 @@ const optionalAmount = (maximum) => z.preprocess(
   z.union([z.null(), z.coerce.number().finite().min(0).max(maximum)]),
 );
 
-const eventDetailsSchema = z.object({
+export const eventDetailsSchema = z.object({
   title: z.string().trim().min(2).max(180),
   type: z.string().trim().min(2).max(80),
   city: z.string().trim().max(120).optional().default(''),

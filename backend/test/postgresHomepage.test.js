@@ -85,7 +85,7 @@ test('PostgreSQL homepage serves the public About page payload', async () => {
     assert.deepEqual(payload.partners.map(({ name }) => name), ['Aster Catering']);
     assert.equal(payload.partners[0].logoUrl, '/api/platform/vendors/7/media/23');
     assert.deepEqual(payload.testimonials.map(({ quote }) => quote), ['Excellent service.']);
-    assert.equal(statements.length, 5);
+    assert.equal(statements.length, 6);
     assert.equal(statements.some((sql) => /service_packages|vendor_availability/.test(sql)), false);
     assert.equal(aiProviderCalls, 0);
   } finally {

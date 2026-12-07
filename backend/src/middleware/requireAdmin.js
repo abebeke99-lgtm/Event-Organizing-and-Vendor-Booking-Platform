@@ -30,13 +30,17 @@ async function findAdministrator(req) {
   const database = req.app?.locals?.database || pool;
 if (isPostgres) {
     if (req.cookies?.admin_session) {
-      await database.query(
-        `UPDATE admin_sessions
-         SET last_active_at = CURRENT_TIMESTAMP
-         WHERE token_hash = $1 AND expires_at > NOW()
-           AND last_active_at < CURRENT_TIMESTAMP - INTERVAL '1 minute'`,
-        [hashToken(req.cookies.admin_session)],
-      );
+      try {
+        await database.query(
+          `UPDATE admin_sessions
+           SET last_active_at = CURRENT_TIMESTAMP
+           WHERE token_hash = $1 AND expires_at > NOW()
+             AND last_active_at < CURRENT_TIMESTAMP - INTERVAL '1 minute'`,
+          [hashToken(req.cookies.admin_session)],
+        );
+      } catch (error) {
+        void error;
+      }
     }
     const result = await database.query(
       `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status,
@@ -51,8 +55,7 @@ if (isPostgres) {
         WHERE u.status = 'active'
           AND u.email_verified = TRUE
           AND (u.registration_review_status IS NULL OR u.registration_review_status = 'approved')
-          AND (r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-            OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin'))
+          AND (r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin')
           AND r.is_active = TRUE
           AND (${clauses.join(' OR ')})
         GROUP BY u.id
@@ -158,8 +161,7 @@ export async function requireAdmin(req, res, next) {
              JOIN user_roles ur ON ur.user_id = u.id
              JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
              WHERE s.token_hash = $1 AND s.expires_at > NOW()
-               AND NOT (r.is_admin = TRUE OR r.is_super_admin = TRUE OR COALESCE(r.main_role, '') = 'admin'
-                 OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin'))
+               AND NOT (r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin')
              LIMIT 1`,
             [hashToken(req.cookies.platform_session)],
           );

@@ -15,7 +15,7 @@ const providerMenuItems = [
   { id: 'provider-confirmed-bookings', label: 'Confirmed Bookings' },
   { id: 'provider-booking-history', label: 'Booking History' },
   { id: 'provider-manage-quotations', label: 'Manage Quotations' },
-  { id: 'provider-payments-earnings', label: 'Payments & Earnings' },
+  { id: 'provider-payments-earnings', label: 'Financial Management' },
   { id: 'provider-budget-expenses', label: 'Budget & Expenses' },
   { id: 'provider-messages', label: 'Messages' },
   { id: 'provider-notifications', label: 'Notifications' },

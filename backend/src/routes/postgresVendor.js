@@ -45,6 +45,11 @@ const profilePatchSchema = z.object({
   notificationPreferences: z.record(z.string(), z.boolean()).optional(),
   bookingPreferences: z.record(z.string(), z.boolean()).optional(),
 }).strict();
+const profileCreateSchema = profilePatchSchema.extend({
+  businessName: z.string().trim().min(2).max(160),
+  categoryId: z.coerce.number().int().positive(),
+  description: z.string().trim().min(1).max(10000),
+}).strict();
 const validPrice = z.number().finite().min(0).max(9999999999.99)
   .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-8, 'Prices may have at most two decimal places.');
 const serviceSchema = z.object({
@@ -55,6 +60,55 @@ const serviceSchema = z.object({
   currency: z.string().trim().regex(/^[A-Za-z]{3}$/).transform((value) => value.toUpperCase()).optional(),
   status: z.enum(['draft', 'active']).optional().default('draft'),
 }).strict();
+const customerQuerySchema = z.object({
+  q: z.string().trim().max(120).optional().default(''),
+  segment: z.enum(['all', 'repeat', 'new']).optional().default('all'),
+  lastBooking: z.enum(['all', '30', '90']).optional().default('all'),
+  sort: z.enum(['name', 'spend', 'last_booking']).optional().default('name'),
+  page: z.coerce.number().int().min(1).max(100000).optional().default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).optional().default(5),
+}).strict();
+const customerRollupCte = `
+  WITH customer_bookings AS (
+    SELECT e.organizer_id AS customer_id,
+           COUNT(DISTINCT b.id)::integer AS total_bookings,
+           COALESCE(SUM(b.quoted_amount), 0)::numeric AS total_spend,
+           MIN(b.created_at) AS first_booking,
+           MAX(b.created_at) AS last_booking,
+           COUNT(DISTINCT b.currency)::integer AS currency_count,
+           (ARRAY_AGG(b.currency ORDER BY b.created_at DESC))[1] AS currency
+    FROM bookings b
+    JOIN events e ON e.id = b.event_id
+    WHERE b.vendor_id = $1 AND b.status NOT IN ('cancelled', 'rejected')
+    GROUP BY e.organizer_id
+  ),
+  customer_ratings AS (
+    SELECT e.organizer_id AS customer_id,
+           ROUND(AVG(r.rating)::numeric, 1) AS average_rating,
+           COUNT(r.id)::integer AS rating_count
+    FROM bookings b
+    JOIN events e ON e.id = b.event_id
+    JOIN reviews r ON r.booking_id = b.id AND r.status = 'published'
+    WHERE b.vendor_id = $1 AND b.status NOT IN ('cancelled', 'rejected')
+    GROUP BY e.organizer_id
+  )
+`;
+const customerFilterSql = `
+  WHERE ($2 = '' OR COALESCE(u.full_name, '') ILIKE '%' || $2 || '%'
+                  OR COALESCE(u.email, '') ILIKE '%' || $2 || '%'
+                  OR COALESCE(u.phone, '') ILIKE '%' || $2 || '%')
+    AND ($3 = 'all'
+         OR ($3 = 'repeat' AND cb.total_bookings > 1)
+         OR ($3 = 'new' AND cb.first_booking >= date_trunc('month', CURRENT_TIMESTAMP)))
+    AND ($4 = 'all'
+         OR cb.last_booking >= CURRENT_TIMESTAMP
+            - (NULLIF($4, 'all')::integer * INTERVAL '1 day'))
+`;
+const customerSortSql = Object.freeze({
+  name: 'LOWER(COALESCE(u.full_name, \'\')), u.id',
+  spend: 'cb.total_spend DESC, LOWER(COALESCE(u.full_name, \'\')), u.id',
+  last_booking: 'cb.last_booking DESC, LOWER(COALESCE(u.full_name, \'\')), u.id',
+});
 const packageSchema = z.object({
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(1000).optional().default(''),
@@ -87,7 +141,7 @@ const parseId = (value) => z.coerce.number().int().positive().safeParse(value);
 const respond = (res, data) => res.json({ success: true, data });
 
 function wrapAsyncRoutes(router) {
-  for (const method of ['get', 'post', 'patch', 'delete']) {
+  for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
     const register = router[method].bind(router);
     router[method] = (path, ...handlers) => register(
       path,
@@ -172,6 +226,220 @@ async function notify(database, { userId, title, message, type, relatedType, rel
   }
 }
 
+function registerProviderCustomerRoutes(router, database) {
+  router.get('/customers', requirePermission('bookings.view_own'), async (req, res) => {
+    const parsed = customerQuerySchema.safeParse(req.query || {});
+    if (!parsed.success) return validationError(res, parsed.error);
+    const { q, segment, lastBooking, sort, pageSize } = parsed.data;
+    const summaryResult = await database.query(
+      `${customerRollupCte}
+       SELECT COUNT(*)::integer AS total_customers,
+              COUNT(*) FILTER (
+                WHERE first_booking >= date_trunc('month', CURRENT_TIMESTAMP)
+              )::integer AS new_this_month,
+              COUNT(*) FILTER (WHERE total_bookings > 1)::integer AS repeat_customers,
+              CASE
+                WHEN COUNT(*) FILTER (WHERE currency_count <> 1) > 0
+                  OR COUNT(DISTINCT currency) > 1 THEN NULL
+                ELSE ROUND(AVG(total_spend)::numeric, 2)
+              END AS average_spend,
+              CASE WHEN COUNT(DISTINCT currency) = 1
+                         AND COUNT(*) FILTER (WHERE currency_count <> 1) = 0
+                   THEN MIN(currency)
+                   ELSE NULL
+              END AS currency
+       FROM customer_bookings`,
+      [req.vendor.id],
+    );
+    const filterValues = [req.vendor.id, q, segment, lastBooking];
+    const countResult = await database.query(
+      `${customerRollupCte}
+       SELECT COUNT(*)::integer AS total
+       FROM customer_bookings cb
+       JOIN users u ON u.id = cb.customer_id
+       ${customerFilterSql}`,
+      filterValues,
+    );
+    const total = Number(countResult.rows[0]?.total || 0);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(parsed.data.page, totalPages);
+    const rowsResult = await database.query(
+      `${customerRollupCte}
+       SELECT u.id, u.full_name, u.email, u.phone,
+              cb.total_bookings, cb.total_spend, cb.currency_count, cb.currency,
+              cb.last_booking,
+              COALESCE(cr.average_rating, 0) AS average_rating,
+              COALESCE(cr.rating_count, 0) AS rating_count
+       FROM customer_bookings cb
+       JOIN users u ON u.id = cb.customer_id
+       LEFT JOIN customer_ratings cr ON cr.customer_id = cb.customer_id
+       ${customerFilterSql}
+       ORDER BY ${customerSortSql[sort]}
+       LIMIT $5 OFFSET $6`,
+      [...filterValues, pageSize, (page - 1) * pageSize],
+    );
+    const summary = summaryResult.rows[0] || {};
+    return respond(res, {
+      customers: rowsResult.rows.map((row) => ({
+        id: Number(row.id),
+        name: row.full_name || '',
+        email: row.email || '',
+        phone: row.phone || '',
+        totalBookings: Number(row.total_bookings || 0),
+        totalSpend: Number(row.currency_count) === 1 ? Number(row.total_spend || 0) : null,
+        currency: Number(row.currency_count) === 1 ? String(row.currency || '').trim() : null,
+        lastBooking: row.last_booking,
+        averageRating: Number(row.average_rating || 0),
+        ratingCount: Number(row.rating_count || 0),
+      })),
+      summary: {
+        totalCustomers: Number(summary.total_customers || 0),
+        newThisMonth: Number(summary.new_this_month || 0),
+        repeatCustomers: Number(summary.repeat_customers || 0),
+        averageSpend: summary.average_spend === null || summary.average_spend === undefined
+          ? null
+          : Number(summary.average_spend),
+        currency: summary.currency ? String(summary.currency).trim() : null,
+      },
+      pagination: { page, pageSize, total, totalPages },
+    });
+  });
+
+  router.get('/customers/:customerId', requirePermission('bookings.view_own'), async (req, res) => {
+    const customerId = parseId(req.params.customerId);
+    if (!customerId.success) return res.status(400).json({ error: 'Customer ID is invalid.' });
+    const customerResult = await database.query(
+      `${customerRollupCte}
+       SELECT u.id, u.full_name, u.email, u.phone,
+              cb.total_bookings, cb.total_spend, cb.currency_count, cb.currency,
+              cb.last_booking,
+              COALESCE(cr.average_rating, 0) AS average_rating,
+              COALESCE(cr.rating_count, 0) AS rating_count
+       FROM customer_bookings cb
+       JOIN users u ON u.id = cb.customer_id
+       LEFT JOIN customer_ratings cr ON cr.customer_id = cb.customer_id
+       WHERE cb.customer_id = $2`,
+      [req.vendor.id, customerId.data],
+    );
+    const row = customerResult.rows[0];
+    if (!row) return res.status(404).json({ error: 'Customer not found.' });
+    const [bookingsResult, notesResult] = await Promise.all([
+      database.query(
+        `SELECT b.id, b.service_description, b.quoted_amount, b.currency, b.status,
+                b.created_at, e.title AS event_title, e.start_date
+         FROM bookings b
+         JOIN events e ON e.id = b.event_id
+         WHERE b.vendor_id = $1 AND e.organizer_id = $2
+         ORDER BY b.created_at DESC, b.id DESC
+         LIMIT 10`,
+        [req.vendor.id, customerId.data],
+      ),
+      database.query(
+        `SELECT n.id, n.note, n.created_at, u.full_name AS author_name
+         FROM vendor_customer_notes n
+         LEFT JOIN users u ON u.id = n.author_id
+         WHERE n.vendor_id = $1 AND n.customer_id = $2
+         ORDER BY n.created_at DESC, n.id DESC`,
+        [req.vendor.id, customerId.data],
+      ),
+    ]);
+    return respond(res, {
+      customer: {
+        id: Number(row.id),
+        name: row.full_name || '',
+        email: row.email || '',
+        phone: row.phone || '',
+        totalBookings: Number(row.total_bookings || 0),
+        totalSpend: Number(row.currency_count) === 1 ? Number(row.total_spend || 0) : null,
+        currency: Number(row.currency_count) === 1 ? String(row.currency || '').trim() : null,
+        lastBooking: row.last_booking,
+        averageRating: Number(row.average_rating || 0),
+        ratingCount: Number(row.rating_count || 0),
+      },
+      bookings: bookingsResult.rows.map((booking) => ({
+        id: Number(booking.id),
+        event: booking.event_title || '',
+        service: booking.service_description || '',
+        status: labelStatus(booking.status),
+        amount: Number(booking.quoted_amount || 0),
+        currency: String(booking.currency || '').trim(),
+        date: booking.start_date || booking.created_at,
+      })),
+      notes: notesResult.rows.map((note) => ({
+        id: Number(note.id),
+        note: note.note,
+        author: note.author_name || 'Provider',
+        createdAt: note.created_at,
+      })),
+    });
+  });
+
+  router.post('/customers/:customerId/notes', requirePermission('bookings.view_own'), async (req, res) => {
+    const customerId = parseId(req.params.customerId);
+    const parsed = z.object({ note: z.string().trim().min(1).max(2000) }).strict().safeParse(req.body || {});
+    if (!customerId.success) return res.status(400).json({ error: 'Customer ID is invalid.' });
+    if (!parsed.success) return validationError(res, parsed.error);
+    const customer = await database.query(
+      `SELECT 1 FROM bookings b
+       JOIN events e ON e.id = b.event_id
+       WHERE b.vendor_id = $1 AND e.organizer_id = $2
+         AND b.status NOT IN ('cancelled', 'rejected')
+       LIMIT 1`,
+      [req.vendor.id, customerId.data],
+    );
+    if (!customer.rows.length) return res.status(404).json({ error: 'Customer not found.' });
+    const note = await database.inTransaction(async (tx) => {
+      const saved = await tx.query(
+        `INSERT INTO vendor_customer_notes (vendor_id, customer_id, author_id, note)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, note, created_at`,
+        [req.vendor.id, customerId.data, req.platformUser.id, parsed.data.note],
+      );
+      await writeAudit(tx, req, {
+        actorId: req.platformUser.id,
+        action: 'vendor.customer_note_created',
+        entityType: 'vendor_customer_note',
+        entityId: saved.rows[0].id,
+        details: { customerId: customerId.data },
+      });
+      return saved.rows[0];
+    });
+    return res.status(201).json({ data: {
+      id: Number(note.id),
+      note: note.note,
+      author: req.platformUser.full_name || 'Provider',
+      createdAt: note.created_at,
+    } });
+  });
+
+  router.delete('/customers/:customerId/notes/:noteId', requirePermission('bookings.view_own'), async (req, res) => {
+    const customerId = parseId(req.params.customerId);
+    const noteId = parseId(req.params.noteId);
+    if (!customerId.success || !noteId.success) {
+      return res.status(400).json({ error: 'Customer and note IDs must be valid.' });
+    }
+    const deleted = await database.inTransaction(async (tx) => {
+      const note = await tx.query(
+        `DELETE FROM vendor_customer_notes
+         WHERE id = $1 AND vendor_id = $2 AND customer_id = $3
+         RETURNING id`,
+        [noteId.data, req.vendor.id, customerId.data],
+      );
+      if (!note.rows.length) return false;
+      await writeAudit(tx, req, {
+        actorId: req.platformUser.id,
+        action: 'vendor.customer_note_deleted',
+        entityType: 'vendor_customer_note',
+        entityId: noteId.data,
+        details: { customerId: customerId.data },
+      });
+      return true;
+    });
+    if (!deleted) return res.status(404).json({ error: 'Customer note not found.' });
+    return res.status(204).end();
+  });
+}
+
 export function createPostgresVendorRouter({ database, storage = null }) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
@@ -246,7 +514,17 @@ export function createPostgresVendorRouter({ database, storage = null }) {
     if (req.platformUser.role !== 'provider' || !req.platformUser.is_vendor) return res.status(403).json({ error: 'Provider vendor access is required.' });
     try {
       const vendor = await loadVendor(database, req.platformUser.id);
-      if (!vendor) return res.status(404).json({ error: 'Vendor profile not found.' });
+      if (!vendor) {
+        req.vendor = null;
+        const canLoadSetupData = req.method === 'GET'
+          && ['/profile', '/categories', '/account'].includes(req.path);
+        const canCreateProfile = req.method === 'POST' && req.path === '/profile';
+        if (canLoadSetupData || canCreateProfile) return next();
+        return res.status(409).json({
+          error: 'Complete your business profile before using this provider feature.',
+          code: 'VENDOR_PROFILE_REQUIRED',
+        });
+      }
       req.vendor = vendor;
       if (vendor.verification_status !== 'verified' && req.method !== 'GET') {
         const canUpdateProfile = req.path === '/profile' && req.method === 'PATCH'
@@ -272,6 +550,8 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       return next(error);
     }
   });
+
+  registerProviderCustomerRoutes(router, database);
 
   router.get('/overview', async (req, res) => {
     const vendorId = req.vendor.id;
@@ -362,7 +642,71 @@ export function createPostgresVendorRouter({ database, storage = null }) {
     });
   });
 
-  router.get('/profile', (req, res) => respond(res, profileResponse(req.vendor)));
+  router.get('/profile', (req, res) => req.vendor
+    ? respond(res, profileResponse(req.vendor))
+    : res.json({ data: null, profileRequired: true }));
+  router.post('/profile', async (req, res) => {
+    const parsed = profileCreateSchema.safeParse(req.body || {});
+    if (!parsed.success) return validationError(res, parsed.error);
+    const category = await database.query(
+      'SELECT id FROM service_categories WHERE id = $1 AND is_active = TRUE',
+      [parsed.data.categoryId],
+    );
+    if (!category.rows.length) return res.status(400).json({ error: 'Select an active service category.' });
+
+    const city = parsed.data.city || null;
+    const serviceAreas = parsed.data.serviceAreas || (city ? [city] : []);
+    let created;
+    try {
+      created = await database.inTransaction(async (tx) => {
+        const phone = parsed.data.phone || null;
+        if (phone) {
+          const duplicate = await tx.query(
+            'SELECT id FROM users WHERE phone = $1 AND id <> $2 LIMIT 1',
+            [phone, req.platformUser.id],
+          );
+          if (duplicate.rows.length) throw httpError('That phone number is already in use.', 409);
+        }
+        const result = await tx.query(
+          `INSERT INTO vendor_profiles
+             (user_id, business_name, category_id, city, address, description, service_areas,
+              operating_hours, website, notification_preferences, booking_preferences, verification_status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10::jsonb, $11::jsonb, 'pending')
+           ON CONFLICT (user_id) DO NOTHING
+           RETURNING id`,
+          [
+            req.platformUser.id,
+            parsed.data.businessName,
+            parsed.data.categoryId,
+            city,
+            parsed.data.address || null,
+            parsed.data.description,
+            JSON.stringify(serviceAreas),
+            JSON.stringify(parsed.data.operatingHours || {}),
+            parsed.data.website || null,
+            JSON.stringify(parsed.data.notificationPreferences || {}),
+            JSON.stringify(parsed.data.bookingPreferences || {}),
+          ],
+        );
+        if (!result.rows[0]) return null;
+        if (parsed.data.phone !== undefined) {
+          await tx.query('UPDATE users SET phone = $1 WHERE id = $2', [phone, req.platformUser.id]);
+        }
+        return result.rows[0];
+      });
+    } catch (error) {
+      if (error.code === '23505' && error.constraint === 'uq_users_phone') {
+        throw httpError('That phone number is already in use.', 409);
+      }
+      throw error;
+    }
+    if (!created) {
+      return res.status(409).json({ error: 'A business profile already exists. Refresh and try again.' });
+    }
+    const vendor = await loadVendor(database, req.platformUser.id);
+    if (!vendor) throw new Error('Created provider business profile could not be loaded.');
+    return res.status(201).json({ data: profileResponse(vendor) });
+  });
   router.patch('/profile', async (req, res) => {
     const parsed = profilePatchSchema.safeParse(req.body || {});
     if (!parsed.success) return validationError(res, parsed.error);
@@ -559,17 +903,83 @@ export function createPostgresVendorRouter({ database, storage = null }) {
 
   router.get('/services', requirePermission('services.manage_own'), async (req, res) => {
     const result = await database.query(
-      `SELECT s.id, s.title, s.description, s.price, s.currency, s.status, s.created_at,
+      `SELECT s.id, s.title, s.description, s.price, s.currency, s.status,
+              s.approval_status, s.category_id, s.created_at,
               COALESCE(sc.name, 'General') AS category,
-              (SELECT COUNT(*)::integer FROM bookings b WHERE b.service_id = s.id) AS booking_count
+              (SELECT COUNT(*)::integer FROM bookings b WHERE b.service_id = s.id) AS booking_count,
+              COALESCE(rating_summary.average_rating, 0) AS average_rating,
+              COALESCE(rating_summary.rating_count, 0) AS rating_count
        FROM services s LEFT JOIN service_categories sc ON sc.id = s.category_id
+       LEFT JOIN LATERAL (
+         SELECT ROUND(AVG(r.rating)::numeric, 1) AS average_rating, COUNT(*)::integer AS rating_count
+         FROM reviews r JOIN bookings b ON b.id = r.booking_id
+         WHERE b.service_id = s.id AND r.status = 'published'
+       ) rating_summary ON TRUE
        WHERE s.vendor_id = $1 ORDER BY s.created_at DESC`,
       [req.vendor.id],
     );
     return respond(res, result.rows.map((row) => ({
       id: Number(row.id), name: row.title, title: row.title, description: row.description || '',
       category: row.category, status: labelStatus(row.status), price: Number(row.price || 0),
+      categoryId: row.category_id === null ? null : Number(row.category_id),
       currency: row.currency, bookings: Number(row.booking_count || 0),
+      averageRating: Number(row.average_rating || 0), ratingCount: Number(row.rating_count || 0),
+      approvalStatus: row.approval_status || 'pending',
+    })));
+  });
+
+  router.get('/services/:id', requirePermission('services.manage_own'), async (req, res) => {
+    const id = parseId(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Service ID is invalid.' });
+    const result = await database.query(
+      `SELECT s.id, s.title, s.description, s.price, s.currency, s.status,
+              s.approval_status, s.category_id, s.created_at,
+              COALESCE(sc.name, 'General') AS category,
+              (SELECT COUNT(*)::integer FROM bookings b WHERE b.service_id = s.id) AS booking_count,
+              COALESCE(rating_summary.average_rating, 0) AS average_rating,
+              COALESCE(rating_summary.rating_count, 0) AS rating_count
+       FROM services s LEFT JOIN service_categories sc ON sc.id = s.category_id
+       LEFT JOIN LATERAL (
+         SELECT ROUND(AVG(r.rating)::numeric, 1) AS average_rating, COUNT(*)::integer AS rating_count
+         FROM reviews r JOIN bookings b ON b.id = r.booking_id
+         WHERE b.service_id = s.id AND r.status = 'published'
+       ) rating_summary ON TRUE
+       WHERE s.id = $1 AND s.vendor_id = $2`,
+      [id.data, req.vendor.id],
+    );
+    const row = result.rows[0];
+    if (!row) return res.status(404).json({ error: 'Service not found.' });
+    return respond(res, {
+      id: Number(row.id), name: row.title, title: row.title, description: row.description || '',
+      category: row.category, categoryId: row.category_id === null ? null : Number(row.category_id),
+      status: labelStatus(row.status), approvalStatus: row.approval_status,
+      price: Number(row.price || 0), currency: row.currency,
+      bookings: Number(row.booking_count || 0), averageRating: Number(row.average_rating || 0),
+      ratingCount: Number(row.rating_count || 0),
+    });
+  });
+
+  router.get('/services/:id/history', requirePermission('services.manage_own'), async (req, res) => {
+    const id = parseId(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Service ID is invalid.' });
+    const service = await database.query(
+      'SELECT id FROM services WHERE id = $1 AND vendor_id = $2 LIMIT 1',
+      [id.data, req.vendor.id],
+    );
+    if (!service.rows.length) return res.status(404).json({ error: 'Service not found.' });
+    const result = await database.query(
+      `SELECT id, action, details, created_at
+       FROM audit_logs
+       WHERE entity_type = 'service' AND entity_id = $1
+       ORDER BY created_at DESC, id DESC
+       LIMIT 50`,
+      [String(id.data)],
+    );
+    return respond(res, result.rows.map((row) => ({
+      id: Number(row.id),
+      action: row.action,
+      details: typeof row.details === 'string' ? JSON.parse(row.details) : row.details || {},
+      createdAt: row.created_at,
     })));
   });
 
@@ -611,7 +1021,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
     } });
   });
 
-  router.patch('/services/:id', requirePermission('services.manage_own'), async (req, res) => {
+  const updateService = async (req, res) => {
     const id = parseId(req.params.id);
     const parsed = serviceSchema.partial().safeParse(req.body || {});
     if (!id.success || !parsed.success) return id.success ? validationError(res, parsed.error) : res.status(400).json({ error: 'Service ID is invalid.' });
@@ -638,12 +1048,55 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       });
     });
     return respond(res, { id: id.data, status: labelStatus(parsed.data.status || service.rows[0].status) });
+  };
+  router.patch('/services/:id', requirePermission('services.manage_own'), updateService);
+  router.put('/services/:id', requirePermission('services.manage_own'), updateService);
+
+  router.patch('/services/:id/status', requirePermission('services.manage_own'), async (req, res) => {
+    const id = parseId(req.params.id);
+    const parsed = z.object({ status: z.enum(['draft', 'active']) }).strict().safeParse(req.body || {});
+    if (!id.success) return res.status(400).json({ error: 'Service ID is invalid.' });
+    if (!parsed.success) return validationError(res, parsed.error);
+    const service = await database.query(
+      'SELECT id FROM services WHERE id = $1 AND vendor_id = $2',
+      [id.data, req.vendor.id],
+    );
+    if (!service.rows.length) return res.status(404).json({ error: 'Service not found.' });
+    if (parsed.data.status === 'active' && req.vendor.verification_status !== 'verified') {
+      return res.status(409).json({ error: 'Vendor verification is required before activating a service.' });
+    }
+    await database.inTransaction(async (tx) => {
+      await tx.query(
+        'UPDATE services SET status = $1 WHERE id = $2 AND vendor_id = $3',
+        [parsed.data.status, id.data, req.vendor.id],
+      );
+      await writeAudit(tx, req, {
+        actorId: req.platformUser.id, action: 'service.status_updated', entityType: 'service',
+        entityId: id.data, details: { status: parsed.data.status },
+      });
+    });
+    return respond(res, { id: id.data, status: labelStatus(parsed.data.status) });
   });
 
   router.delete('/services/:id', requirePermission('services.manage_own'), async (req, res) => {
     const id = parseId(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Service ID is invalid.' });
-    const found = await database.inTransaction(async (tx) => {
+    const result = await database.inTransaction(async (tx) => {
+      const owned = await tx.query(
+        'SELECT id FROM services WHERE id = $1 AND vendor_id = $2 FOR UPDATE',
+        [id.data, req.vendor.id],
+      );
+      if (!owned.rows.length) return 'missing';
+      const upcoming = await tx.query(
+        `SELECT b.id FROM bookings b
+         LEFT JOIN events e ON e.id = b.event_id
+         WHERE b.service_id = $1 AND b.vendor_id = $2
+           AND b.status IN ('accepted', 'confirmed', 'in_progress')
+           AND COALESCE(b.scheduled_date::timestamptz, e.start_date) > CURRENT_TIMESTAMP
+         LIMIT 1`,
+        [id.data, req.vendor.id],
+      );
+      if (upcoming.rows.length) return 'upcoming';
       const changed = await tx.query(
         `UPDATE services SET status = 'archived'
          WHERE id = $1 AND vendor_id = $2 AND status <> 'archived' RETURNING id`,
@@ -653,12 +1106,17 @@ export function createPostgresVendorRouter({ database, storage = null }) {
         await writeAudit(tx, req, {
           actorId: req.platformUser.id, action: 'service.archived', entityType: 'service', entityId: id.data, details: {},
         });
-        return true;
+        return 'archived';
       }
-      const owned = await tx.query('SELECT id FROM services WHERE id = $1 AND vendor_id = $2', [id.data, req.vendor.id]);
-      return owned.rows.length > 0;
+      return 'archived';
     });
-    if (!found) return res.status(404).json({ error: 'Service not found.' });
+    if (result === 'missing') return res.status(404).json({ error: 'Service not found.' });
+    if (result === 'upcoming') {
+      return res.status(409).json({
+        error: 'This service has upcoming bookings and cannot be deleted. Deactivate it instead.',
+        code: 'SERVICE_HAS_UPCOMING_BOOKINGS',
+      });
+    }
     return res.status(204).end();
   });
 
@@ -1136,7 +1594,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
   router.get('/reports', async (req, res) => {
     const parsed = z.object({
       serviceId: z.coerce.number().int().positive().optional(),
-      status: z.enum(['requested', 'under_review', 'quoted', 'accepted', 'completed', 'rejected', 'cancelled']).optional(),
+      status: z.enum(['requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'in_progress', 'completed', 'rejected', 'cancelled']).optional(),
       dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     }).strict().safeParse(req.query);
@@ -1175,7 +1633,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       bookingFilters.push(`e.start_date < ($${bookingValues.length}::date + INTERVAL '1 day')`);
       paymentFilters.push(`p.created_at < ($${paymentValues.length}::date + INTERVAL '1 day')`);
     }
-    const [services, bookings, earnings] = await Promise.all([
+    const [services, bookings, earnings, servicePerformance] = await Promise.all([
       database.query('SELECT id, title FROM services WHERE vendor_id = $1', [req.vendor.id]),
       database.query(
         `SELECT b.status, b.service_description
@@ -1188,6 +1646,18 @@ export function createPostgresVendorRouter({ database, storage = null }) {
          WHERE ${paymentFilters.join(' AND ')}
          GROUP BY TO_CHAR(p.created_at, 'YYYY-MM') ORDER BY month`,
         paymentValues,
+      ),
+      database.query(
+        `SELECT b.service_description AS service, b.currency,
+                COUNT(*)::int AS bookings,
+                COUNT(*) FILTER (WHERE b.status IN ('accepted', 'confirmed', 'in_progress', 'completed'))::int AS confirmed_bookings,
+                COALESCE(SUM(b.quoted_amount), 0) AS quoted_value
+         FROM bookings b JOIN events e ON e.id = b.event_id
+         WHERE ${bookingFilters.join(' AND ')}
+         GROUP BY b.service_description, b.currency
+         ORDER BY bookings DESC, service
+         LIMIT 10`,
+        bookingValues,
       ),
     ]);
     const counts = new Map();
@@ -1202,6 +1672,13 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       }, {}),
       earningsByDate: Object.fromEntries(earnings.rows.map((row) => [row.month, Number(row.total || 0)])),
       popularServices: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name]) => name),
+      servicePerformance: servicePerformance.rows.map((row) => ({
+        service: row.service,
+        currency: String(row.currency || 'ETB').trim(),
+        bookings: Number(row.bookings || 0),
+        confirmedBookings: Number(row.confirmed_bookings || 0),
+        quotedValue: Number(row.quoted_value || 0),
+      })),
     });
   });
 

@@ -17,7 +17,6 @@ import {
   getGeneralSettingsStatusLabel,
   resolveGeneralSettingsSection,
 } from './generalSettingsSections.js';
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   INQUIRY_TYPES,
   buildContactInfo,
@@ -26,9 +25,9 @@ import {
   getContactSubmissionEmailStatus,
   validateContactForm,
 } from './contactUtils.js';
-import GoogleOfficeMap from './components/GoogleOfficeMap.jsx';
-import AdminOfficeLocationMap from './components/AdminOfficeLocationMap.jsx';
-import OfficeDirections from './components/OfficeDirections.jsx';
+const GoogleOfficeMap = React.lazy(() => import('./components/GoogleOfficeMap.jsx'));
+const AdminOfficeLocationMap = React.lazy(() => import('./components/AdminOfficeLocationMap.jsx'));
+const OfficeDirections = React.lazy(() => import('./components/OfficeDirections.jsx'));
 import {
   formatOfficeAddress,
   getGoogleMapsLinks,
@@ -66,6 +65,7 @@ import {
 import {
   CUSTOMER_DASHBOARD_NAVIGATION,
   customerDashboardViewPath,
+  customerDiscoverSearchPath,
   getCustomerDashboardWorkspaceView,
   getCustomerDashboardView,
   getCustomerDashboardMainMenuItem,
@@ -94,8 +94,9 @@ import GuestRsvpPage from './GuestRsvpPage.jsx';
 import PublicNavigation from './PublicNavigation.jsx';
 import aboutHeroImage from './assets/auth-bg.jpg';
 import { getEventCategoryTranslationKey, getListingFiltersFromPath, validateCategoryName } from './publicNavigationUtils.js';
-import PostsFeed, { PostDetailPage } from './PostsFeed.jsx';
-import MapSection from './components/MapSection.jsx';
+const PostsFeed = React.lazy(() => import('./PostsFeed.jsx'));
+const PostDetailPage = React.lazy(() => import('./PostsFeed.jsx').then(({ PostDetailPage: Component }) => ({ default: Component })));
+const MapSection = React.lazy(() => import('./components/MapSection.jsx'));
 const CompareVendorsPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ CompareVendorsPage }) => ({ default: CompareVendorsPage })));
 const EventCalendarPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ EventCalendarPage }) => ({ default: EventCalendarPage })));
 const MyFavoritesPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ MyFavoritesPage }) => ({ default: MyFavoritesPage })));
@@ -117,6 +118,11 @@ const MyEventBookingsPage = React.lazy(() => pageModules().then(({ MyEventBookin
 const ProviderEventsManager = React.lazy(() => pageModules().then(({ ProviderEventsManager }) => ({ default: ProviderEventsManager })));
 const ProviderEventWorkspace = React.lazy(() => import('./ProviderEventWorkspace.jsx'));
 const ProviderServiceWorkspace = React.lazy(() => import('./ProviderServiceWorkspace.jsx'));
+const ProviderDashboardOverview = React.lazy(() => import('./components/dashboard/provider/ProviderDashboardOverview.jsx'));
+const ProviderBookingManagement = React.lazy(() => import('./components/dashboard/provider/ProviderBookingManagement.jsx'));
+const ProviderBusinessManagement = React.lazy(() => import('./components/dashboard/provider/ProviderBusinessManagement.jsx'));
+const ProviderCustomerManagement = React.lazy(() => import('./ProviderCustomerManagement.jsx'));
+const ProviderSupportWorkspace = React.lazy(() => import('./CustomerSupportWorkspace.jsx'));
 const CustomerWorkspace = React.lazy(() => import('./pages/customer/index.jsx').then(({ CustomerWorkspace }) => ({ default: CustomerWorkspace })));
 const CustomerBookingDetailsPage = React.lazy(() => import('./pages/customer/index.jsx').then(({ CustomerBookingDetailsPage }) => ({ default: CustomerBookingDetailsPage })));
 const ServiceCategoriesPage = React.lazy(() => pageModules().then(({ ServiceCategoriesPage }) => ({ default: ServiceCategoriesPage })));
@@ -131,6 +137,9 @@ import {
 import { createProviderEventDashboardOverviewRequests } from './providerEventDashboardData.js';
 import { getProviderServiceDashboardEndpoints } from './providerServiceDashboardData.js';
 import { requestDashboardData } from './dashboardRequests.js';
+const CustomerDashboardOverview = React.lazy(() => import('./components/dashboard/customer/CustomerDashboardOverview.jsx'));
+const CustomerDiscover = React.lazy(() => import('./CustomerDiscover.jsx'));
+const CustomerEngagement = React.lazy(() => import('./CustomerEngagement.jsx'));
 const AdminUserManagement = React.lazy(() => import('./AdminUserManagement.jsx'));
 const AdminRoleManagement = React.lazy(() => import('./AdminRoleManagement.jsx'));
 const AdminServiceManagement = React.lazy(() => import('./AdminServiceManagement.jsx'));
@@ -143,6 +152,7 @@ const AdminFinancialManagement = React.lazy(() => import('./AdminFinancialManage
 const AdminNotifications = React.lazy(() => import('./AdminNotifications.jsx'));
 const AdminCommunication = React.lazy(() => import('./AdminCommunication.jsx'));
 const AdminDashboardOverview = React.lazy(() => import('./AdminDashboardOverview.jsx'));
+const AdminReportsCharts = React.lazy(() => import('./AdminReportsCharts.jsx'));
 const AdminAuditLogs = React.lazy(() => import('./AdminAuditLogs.jsx'));
 const AdminProfile = React.lazy(() => import('./AdminProfile.jsx'));
 const AdminAccountSettings = React.lazy(() => import('./AdminAccountSettings.jsx'));
@@ -348,7 +358,7 @@ const customerSidebarGroupIcons = {
   payments: Wallet,
   engagement: Heart,
   support: LifeBuoy,
-  account: UserRound,
+  account: Settings,
 };
 
 function AuthBrand({ showEventHubLogo = true }) {
@@ -431,11 +441,11 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
         if (unavailable) return;
         onNavigate(id);
         if (window.matchMedia(`(max-width: ${mobileBreakpoint}px)`).matches) onCloseMobile();
-      }}><ItemIcon size={18}/><span>{accessibleLabel}</span>{unavailable && <LockKeyhole size={13} aria-hidden="true" />}{unreadCount > 0 && <span className="nav-item-badge" aria-label={`${unreadCount} unread`}>{formatNotificationBadgeCount(unreadCount)}</span>}{verificationBadge && <span className="nav-dot" aria-label={`${pendingVendorCount} pending applications`} title={`${pendingVendorCount} pending applications`}/>}</button>;
+      }}><ItemIcon size={18} aria-hidden={customerUser ? 'true' : undefined} focusable={customerUser ? 'false' : undefined}/><span>{accessibleLabel}</span>{unavailable && <LockKeyhole size={13} aria-hidden="true" />}{unreadCount > 0 && <span className="nav-item-badge" aria-label={`${unreadCount} unread`}>{formatNotificationBadgeCount(unreadCount)}</span>}{verificationBadge && <span className="nav-dot" aria-label={`${pendingVendorCount} pending applications`} title={`${pendingVendorCount} pending applications`}/>}</button>;
     });
   }
 
-  return <aside className={`sidebar role-dashboard-sidebar ${className} ${mobileOpen ? 'open' : ''}`} aria-label={`${roleTitle} ${translate('nav.dashboard.navigation', language)}`}>
+  return <aside className={`sidebar role-dashboard-sidebar ${customerUser ? 'customer-sidebar' : ''} ${className} ${mobileOpen ? 'open' : ''}`} aria-label={`${roleTitle} ${translate('nav.dashboard.navigation', language)}`}>
     <div className="sidebar-brand">
       <Logo className="sidebar-brand-logo" size="sm" variant="mono-white" />
       <Logo className="sidebar-brand-symbol" size="xs" variant="icon" />
@@ -774,12 +784,6 @@ const PUBLIC_NOTIFICATION_ENDPOINTS = {
   organizer: '/platform/organizer/notifications',
   vendor: '/vendor/notifications',
 };
-const PUBLIC_NOTIFICATION_COUNT_ENDPOINTS = {
-  customer: '/customer/overview',
-  organizer: '/platform/organizer/overview',
-  vendor: '/vendor/overview',
-};
-
 function isUnreadNotification(item) {
   return !(item.read || item.status === 'read');
 }
@@ -947,21 +951,14 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
     setNotificationLoading(true);
     setNotificationError('');
     notificationErrorRef.current = false;
-    const unreadCountRequest = role === 'admin' || role === 'provider'
-      ? Promise.resolve(null)
-      : api(PUBLIC_NOTIFICATION_COUNT_ENDPOINTS[role], { signal: controller.signal });
-    Promise.all([
-      api(notificationEndpoint, { signal: controller.signal }),
-      unreadCountRequest,
-    ])
-      .then(([response, countResponse]) => {
+    api(notificationEndpoint, { signal: controller.signal })
+      .then((response) => {
         if (!Array.isArray(response?.data)) throw new Error('Notifications could not be loaded because the response was invalid.');
         setNotificationItems(response.data);
-        const unreadTotal = role === 'admin' || role === 'provider'
+        const unreadTotal = Number.isFinite(response.unreadCount)
           ? response.unreadCount
-          : countResponse?.data?.unreadNotifications;
-        if (!Number.isFinite(unreadTotal)) throw new Error('The unread notification count could not be loaded.');
-        setNotificationUnreadTotal(Math.max(0, unreadTotal));
+          : response.data.filter(isUnreadNotification).length;
+        setNotificationUnreadTotal(Math.max(0, Number(unreadTotal)));
       })
       .catch((error) => {
         if (error.name === 'AbortError') return;
@@ -1257,7 +1254,20 @@ function ProfilePhotoDisplay({ user, isAdmin = false }) {
   </div>;
 }
 
-function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sidebarExpanded, isAdmin = false, isProvider = false, providerWorkspace = 'events', isCustomer = false, showGlobalSearch = false }) {
+function Navbar({
+  user,
+  onLogout,
+  onToggleSidebar,
+  onUserChange,
+  onNavigate,
+  onCustomerSearch,
+  sidebarExpanded,
+  isAdmin = false,
+  isProvider = false,
+  providerWorkspace = 'events',
+  isCustomer = false,
+  showGlobalSearch = false,
+}) {
   const language = useLanguage();
   const authSessionState = useAuthSessionSnapshot();
   const [activePanel, setActivePanel] = useState('');
@@ -1579,6 +1589,11 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
       setGlobalSearch('');
       return;
     }
+    if (isCustomer && onCustomerSearch) {
+      onCustomerSearch(globalSearch.trim());
+      setGlobalSearch('');
+      return;
+    }
     const params = new URLSearchParams();
     params.set('view', 'services');
     const query = globalSearch.trim();
@@ -1589,17 +1604,17 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
   }
 
   return <header className={`dashboard-header ${sidebarExpanded ? 'sidebar-expanded' : ''}`} ref={headerRef}>
-    <div className="dashboard-header-start">
+    <div className={`dashboard-header-start${isCustomer ? ' customer-header-start' : ''}`}>
       <button className="icon-button dashboard-sidebar-toggle" type="button" onClick={onToggleSidebar} aria-label={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)} aria-expanded={sidebarExpanded} title={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)}>{sidebarExpanded ? <PanelLeftClose size={19}/> : <PanelLeftOpen size={19}/>}</button>
     </div>
     {(isCustomer || (isAdmin && showGlobalSearch)) && <form className="dashboard-global-search" role="search" onSubmit={submitGlobalSearch}>
       <Search size={16} aria-hidden="true"/>
-      <input type="search" maxLength="120" value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} aria-label={isAdmin ? 'Search dashboard' : 'Search services'} placeholder={isAdmin ? 'Search users, providers, or events' : 'Search services, vendors, or locations'}/>
+      <input type="search" maxLength="120" value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} aria-label={isAdmin ? 'Search dashboard' : 'Search events, vendors, or services'} placeholder={isAdmin ? 'Search users, providers, or events' : 'Search events, vendors, or services'}/>
       <button type="submit" aria-label="Submit search"><ArrowRight size={16}/></button>
     </form>}
     <div className="dashboard-header-actions">
-      {!isAdmin && <LanguageSelector user={user}/>}
-      <ThemeToggle/>
+      {!isAdmin && !isCustomer && <LanguageSelector user={user}/>}
+      {!isCustomer && <ThemeToggle/>}
       {(!isAdmin || hasAdminPermission(user, 'notifications.view')) && <div className="dashboard-popover-anchor">
         <button className="icon-button notification-toggle" type="button" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread notifications` : ''}`} aria-expanded={activePanel === 'notifications'} onClick={() => { const opening = activePanel !== 'notifications'; setActivePanel(opening ? 'notifications' : ''); if (opening && hasServerNotifications) loadAdminNotifications(); }}><Bell size={19}/>{unreadCount > 0 && <span className="notification-count" aria-label={`${unreadCount} unread notifications`}>{formatNotificationBadgeCount(unreadCount)}</span>}</button>
         {activePanel === 'notifications' && <section className="dashboard-popover notification-popover" aria-label="Notifications">
@@ -1632,7 +1647,10 @@ function Navbar({ user, onLogout, onToggleSidebar, onUserChange, onNavigate, sid
           role="menu"
           aria-label={isAdmin ? 'Administrator account menu' : 'Profile menu'}
         >
-          {isAdmin ? <>
+          {isCustomer ? <>
+            <button className="dashboard-profile-menu-item" type="button" role="menuitem" onClick={() => { setActivePanel(''); onNavigate?.('profile'); }}><UserRound size={16} aria-hidden="true"/><span>{translate('nav.customer.myProfile', language)}</span></button>
+            <button className="dashboard-profile-menu-item" type="button" role="menuitem" onClick={() => { setActivePanel(''); onNavigate?.('account-settings'); }}><Settings size={16} aria-hidden="true"/><span>{translate('nav.customer.settings', language)}</span></button>
+          </> : isAdmin ? <>
             <div className="dashboard-profile-menu-header" role="group" aria-label="Signed-in administrator">
               <span className="dashboard-profile-menu-avatar">{avatar ? <img src={avatar} alt=""/> : name.trim().charAt(0).toUpperCase()}</span>
               <div><strong>{name}</strong><span>{user.email}</span><small>{accountRoleLabel}</small></div>
@@ -4278,6 +4296,7 @@ function LoginPage({
   const [oauthAvailabilityAttempt, setOAuthAvailabilityAttempt] = useState(0);
   const isPendingApproval = errorCode === 'REGISTRATION_PENDING_APPROVAL';
   const isEmailVerificationRequired = errorCode === 'EMAIL_VERIFICATION_REQUIRED';
+  const isAdminAccessDenied = administrator && errorCode === 'ADMIN_ACCESS_DENIED';
   useEffect(() => {
     if (!showSocialLogin) return undefined;
     const controller = new AbortController();
@@ -4387,7 +4406,7 @@ function LoginPage({
       setError([500, 503].includes(issue.status)
         ? 'The service is starting up or being updated. Please try again shortly.'
         : issue.message);
-      setErrorCode(issue.code || '');
+      setErrorCode(issue.response?.data?.code || issue.code || '');
       setAccountNotFound(issue.status === 404);
     } finally {
       setBusy(false);
@@ -4423,11 +4442,17 @@ function LoginPage({
         ? t('pendingApprovalLoginMessage')
         : isEmailVerificationRequired
           ? t('emailVerificationLoginRequired')
-          : translateText(error, language)}{accountNotFound
+          : isAdminAccessDenied
+            ? 'This account does not have administrator access. If you believe this is a mistake, contact another administrator.'
+            : translateText(error, language)}{accountNotFound
       && <> <a className="text-link" href="/register" onClick={(event) => {
         event.preventDefault();
         navigateBrowserPath('/register');
       }}>{t('createAccountAction')}</a></>}</div>}
+    {isAdminAccessDenied && <a className="text-link" href="/login" onClick={(event) => {
+      event.preventDefault();
+      onNavigate('/login');
+    }}>Go to regular sign-in</a>}
     {isEmailVerificationRequired && <button
       type="button"
       className="text-link"
@@ -5264,7 +5289,11 @@ function ProtectedRoute({ user, allowedRoles, onNavigate, children }) {
     }
     return <Navigate to={loginPath} replace />;
   }
-  if (!allowedRoles.includes(mainRoleForRole(user.role))) {
+  const mappedRole = mainRoleForRole(user.role);
+  const userRole = mappedRole === 'admin'
+    ? (user.isAdministrator === true ? 'admin' : null)
+    : mappedRole;
+  if (!allowedRoles.includes(userRole)) {
     return <AccessDeniedPage onNavigate={onNavigate} />;
   }
   return children ?? null;
@@ -5340,6 +5369,14 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
         setSecondaryError('');
         const endpoints = getProviderServiceDashboardEndpoints(slug);
         const owner = user.id == null ? null : `provider:${user.id}`;
+        if (!['account', 'categories'].includes(slug)) {
+          const profileResponse = await requestDashboardData(api, owner, '/vendor/profile', controller.signal);
+          if (controller.signal.aborted) return;
+          if (!profileResponse.data) {
+            changeView('profile');
+            return;
+          }
+        }
         if (slug === 'overview') {
           const overviewResponse = await requestDashboardData(api, owner, '/vendor/overview', controller.signal);
           if (controller.signal.aborted) return;
@@ -5431,25 +5468,14 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
   return renderSection();
 }
 
-function CustomerSectionNavigation({ activeView, onNavigate, language }) {
-  const section = CUSTOMER_DASHBOARD_NAVIGATION.find(({ items }) => items.some(({ id }) => id === activeView));
-  if (!section || section.items.length < 2) return null;
-  return <nav className="dashboard-view-tabs" aria-label={translate(section.labelKey, language)}>
-    {section.items.map(({ id, labelKey }) => <button
-      key={id}
-      type="button"
-      aria-current={activeView === id ? 'page' : undefined}
-      onClick={() => onNavigate(id)}
-    >{translate(labelKey, language)}</button>)}
-  </nav>;
-}
-
 function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const [slug, setSlug] = useState(() => getCustomerDashboardView(window.location.search));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [discoverSearchRevision, setDiscoverSearchRevision] = useState(0);
+  const [engagementCounts, setEngagementCounts] = useState({ messages: 0, notifications: 0 });
   const [data, setData] = useState({});
   const [error, setError] = useState('');
   const [secondaryError, setSecondaryError] = useState('');
@@ -5471,9 +5497,9 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const customerMenu = CUSTOMER_DASHBOARD_NAVIGATION.map(({ id, mainItemId, labelKey }) => ({
     id,
     label: labelKey,
-    items: [[mainItemId, labelKey, customerSidebarGroupIcons[id]]],
+    items: [[mainItemId, labelKey, customerSidebarGroupIcons[id],
+      id === 'engagement' ? engagementCounts.messages + engagementCounts.notifications : 0]],
   }));
-
   useEffect(() => {
     const syncDashboardView = () => {
       setSlug(getCustomerDashboardView(window.location.search));
@@ -5500,6 +5526,17 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
       window.history.pushState({}, '', path);
     }
     setSlug(view);
+    setSidebarOpen(false);
+  }
+
+  function searchCustomerDiscover(query) {
+    const path = customerDiscoverSearchPath(query, window.location.search);
+    if (`${window.location.pathname}${window.location.search}` !== path) {
+      window.history.pushState({}, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+    setSlug('discover');
+    setDiscoverSearchRevision((revision) => revision + 1);
     setSidebarOpen(false);
   }
 
@@ -5591,8 +5628,27 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   }, [refreshKey, slug, user.id]);
 
   const renderSection = () => {
-    if (loading) return <div className="loading"><span className="spinner"/>{t('loading')}</div>;
-    if (error) return <div className="alert error" role="alert">{error}<button className="text-action" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></div>;
+    if (slug === 'discover') return <CustomerDiscover key={discoverSearchRevision} api={api} user={user} onNavigate={navigateCustomerView}/>;
+    if (['favorites', 'reviews', 'messages', 'notifications'].includes(slug)) {
+      return <CustomerEngagement
+        activeTab={slug}
+        api={api}
+        user={user}
+        onNavigate={navigateCustomerView}
+        onCountsChange={setEngagementCounts}
+      />;
+    }
+    if (loading && slug !== 'overview') return <div className="loading"><span className="spinner"/>{t('loading')}</div>;
+    if (error && slug !== 'overview') return <div className="alert error" role="alert">{error}<button className="text-action" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></div>;
+    if (slug === 'overview') return <CustomerDashboardOverview
+      data={data.overview}
+      user={user}
+      loading={loading}
+      error={error}
+      onRetry={() => setRefreshKey((current) => current + 1)}
+      onNavigate={navigateCustomerView}
+      onNavigatePublic={onNavigatePublic}
+    />;
     if (slug === 'browse-events') {
       return <ErrorBoundary key={slug}>
         <EventsPage
@@ -5657,7 +5713,7 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     else setSidebarCollapsed((current) => !current);
   }
 
-  return <div className={`app-shell dashboard-role-shell customer-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('customerDashboard').toUpperCase()} groups={customerMenu} activePage={getCustomerDashboardMainMenuItem(slug)} onNavigate={navigateCustomerView} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} user={user} onLogout={onLogout} flat/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isCustomer onNavigate={navigateCustomerView} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 800px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content"><CustomerSectionNavigation activeView={slug} onNavigate={navigateCustomerView} language={language}/>{renderSection()}</div><footer className="footer">{t('customerPortal')} <span>•</span> {t('personalRecordsOnly')}</footer></main></div>;
+  return <div className={`app-shell dashboard-role-shell customer-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('customerDashboard').toUpperCase()} groups={customerMenu} activePage={getCustomerDashboardMainMenuItem(slug)} onNavigate={navigateCustomerView} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} user={user} onLogout={onLogout} flat/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isCustomer onCustomerSearch={searchCustomerDiscover} onNavigate={navigateCustomerView} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 800px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{renderSection()}</div><footer className="footer">{t('customerPortal')} <span>•</span> {t('personalRecordsOnly')}</footer></main></div>;
 }
 
 function ProviderEventsWorkspace({ user, activeView, onViewChange, onUserChange }) {
@@ -5815,13 +5871,13 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const eventViews = useMemo(() => new Set([
     'overview', 'events', 'calendar', 'vendors', 'services', 'favorites', 'bookings',
     'saved-services', 'quotations', 'budget', 'coordination', 'guests', 'messages', 'notifications',
-    'reports', 'profile', 'settings', 'posts',
+    'reports', 'profile', 'settings', 'posts', 'support',
   ]), []);
   const serviceViews = useMemo(() => new Set([
     'overview', 'profile', 'verification', 'services', 'add-edit-services', 'categories',
     'pricing', 'availability', 'requests', 'confirmed', 'history', 'coordination',
     'quotations', 'payments', 'messages', 'reviews', 'notifications', 'reports', 'settings',
-    'account', 'posts',
+    'account', 'posts', 'customers', 'support',
   ]), []);
   const hasEventCapability = Boolean(user.providerCapabilities?.events);
   const hasServiceCapability = Boolean(user.providerCapabilities?.services);
@@ -5900,6 +5956,15 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
       navigateProviderView(targetWorkspace, 'overview');
       return;
     }
+    if (section.id === 'provider-section-support') {
+      const targetWorkspace = hasServiceCapability ? 'services' : hasEventCapability ? 'events' : null;
+      if (!targetWorkspace) {
+        setUnavailableSection(section.id);
+        return;
+      }
+      navigateProviderView(targetWorkspace, 'support');
+      return;
+    }
     const item = section.items.find((entry) => entry.key === section.defaultItemKey) || section.items[0];
     if (!item) {
       setUnavailableSection(section.id);
@@ -5925,6 +5990,29 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     ? <div className="alert warning" role="status">{translate('providerSectionNoAccess', language)}</div>
     : view === 'posts'
     ? <AdminPosts apiBasePath="/provider/posts" canFeature={false} canPublish={false}/>
+    : workspace === 'services' && ['profile', 'verification'].includes(view)
+    ? <ProviderBusinessManagement
+      initialTab={view === 'verification' ? 'verification' : 'profile'}
+      onNavigate={(nextView) => navigateProviderView('services', nextView)}
+    />
+    : view === 'overview'
+    ? <ProviderDashboardOverview
+      user={user}
+      hasServiceCapability={hasServiceCapability}
+      hasEventCapability={hasEventCapability}
+      onNavigate={navigateProviderView}
+    />
+    : workspace === 'services' && view === 'customers'
+    ? <ProviderCustomerManagement
+      api={api}
+      onNavigate={(nextView) => navigateProviderView('services', nextView)}
+    />
+    : view === 'support'
+    ? <ProviderSupportWorkspace mode="provider"/>
+    : workspace === 'services' && view === 'requests'
+    ? <ProviderBookingManagement
+      onNavigate={(nextView) => navigateProviderView('services', nextView)}
+    />
     : !hasEventCapability && !hasServiceCapability
     ? <div className="alert warning">{translate('providerNoCapabilities', language)}</div>
     : workspace === 'services'
@@ -5974,7 +6062,7 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
         sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}
       />
       <div className="content">
-        {!unavailableSection && <ProviderSectionNavigation
+        {!unavailableSection && !(workspace === 'services' && ['requests', 'profile', 'verification', 'account'].includes(view)) && <ProviderSectionNavigation
           section={activeProviderSection}
           activeItem={activeItem}
           onNavigate={navigateProviderView}
@@ -7111,12 +7199,6 @@ function Reports({ initialReport = 'overview', user } = {}) {
   const statusOptions = REPORT_STATUS_OPTIONS[report];
   const activityRows = activity?.data || [];
   const activityPageCount = Math.max(1, Math.ceil((activity?.pagination?.total || 0) / pageSize));
-  const revenueByPeriod = new Map();
-  for (const item of overview?.charts?.revenue || []) {
-    if (!revenueByPeriod.has(item.period)) revenueByPeriod.set(item.period, { period: item.period });
-    revenueByPeriod.get(item.period)[item.currency] = Number(item.total || 0);
-  }
-  const revenueCurrencies = [...new Set((overview?.charts?.revenue || []).map((item) => item.currency))];
   const stats = [
     { title: 'Total Users', value: overview?.users?.total, detail: `${formatReportNumber(overview?.users?.customers)} customers`, icon: Users, tone: 'blue' },
     { title: 'Customers', value: overview?.users?.customers, detail: 'Registered customer accounts', icon: User, tone: 'violet' },
@@ -7195,60 +7277,9 @@ function Reports({ initialReport = 'overview', user } = {}) {
               <small>{detail}</small>
             </article>)}
           </section>
-          {overview && <div className="reports-chart-grid">
-            <section className="panel reports-chart-card">
-              <div className="reports-section-heading"><div><h2>Registrations over time</h2><p>New user accounts during the selected range</p></div><TrendingUp size={18}/></div>
-              {(overview.charts?.registrations || []).some((item) => Number(item.total) > 0)
-                ? <div className="reports-chart"><ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={overview.charts.registrations} margin={{ top: 12, right: 12, left: -16, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
-                    <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
-                    <YAxis allowDecimals={false} tick={{ fill: '#7d8798', fontSize: 10 }}/>
-                    <Tooltip/>
-                    <Line type="monotone" dataKey="total" name="Registrations" stroke="#4776e6" strokeWidth={2.5} dot={false}/>
-                  </LineChart>
-                </ResponsiveContainer></div>
-                : <div className="reports-chart-empty">No registrations in this date range.</div>}
-            </section>
-            <section className="panel reports-chart-card">
-              <div className="reports-section-heading"><div><h2>Bookings over time</h2><p>Bookings created during the selected range</p></div><ClipboardList size={18}/></div>
-              {(overview.charts?.bookings || []).some((item) => Number(item.total) > 0)
-                ? <div className="reports-chart"><ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={overview.charts.bookings} margin={{ top: 12, right: 12, left: -16, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
-                    <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
-                    <YAxis allowDecimals={false} tick={{ fill: '#7d8798', fontSize: 10 }}/>
-                    <Tooltip/>
-                    <Bar dataKey="total" name="Bookings" fill="#35a68a" radius={[4, 4, 0, 0]}/>
-                  </BarChart>
-                </ResponsiveContainer></div>
-                : <div className="reports-chart-empty">No bookings in this date range.</div>}
-            </section>
-            {overview.revenue && <section className="panel reports-chart-card reports-revenue-chart">
-              <div className="reports-section-heading"><div><h2>Revenue over time</h2><p>Successful payments, adjusted for successful refunds</p></div><CreditCard size={18}/></div>
-              {revenueCurrencies.length
-                ? <div className="reports-chart"><ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={[...revenueByPeriod.values()]} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
-                    <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
-                    <YAxis tick={{ fill: '#7d8798', fontSize: 10 }}/>
-                    <Tooltip/>
-                    <Legend/>
-                    {revenueCurrencies.map((code, index) => <Line
-                      key={code}
-                      type="monotone"
-                      dataKey={code}
-                      name={code}
-                      stroke={['#4776e6', '#32a887', '#9864d8'][index % 3]}
-                      strokeWidth={2.5}
-                      dot={false}
-                      connectNulls
-                    />)}
-                  </LineChart>
-                </ResponsiveContainer></div>
-                : <div className="reports-chart-empty">No recognized-currency revenue in this date range.</div>}
-            </section>}
-          </div>}
+          {overview && <React.Suspense fallback={<div className="reports-chart-empty" role="status">Loading charts…</div>}>
+            <AdminReportsCharts overview={overview}/>
+          </React.Suspense>}
           {overview && <section className="panel reports-activity-preview">
             <div className="reports-section-heading"><div><h2>Recent platform activity</h2><p>Latest activity recorded for the selected date range</p></div><Activity size={18}/></div>
             {(overview.recentActivity || []).length
@@ -8546,7 +8577,7 @@ function ApiSettingsPage({ user, currentPath }) {
           <span className="system-management-title-icon" aria-hidden="true"><Settings size={19} /></span>
           <div>
             <p className="eyebrow">Administrator Dashboard</p>
-            <h2 id="system-management-title">System Management</h2>
+            <h1 id="system-management-title">System Management</h1>
             <p className="muted">Manage platform settings, access controls, integrations, and system activity.</p>
           </div>
         </div>
@@ -9090,8 +9121,8 @@ function ApiSettingsPage({ user, currentPath }) {
               </div>
               <div id="general-section-office-content" className="general-settings-section-content">
               {savedOfficeLocationConfigured
-                ? <div className="office-location-state is-configured" role="status"><strong>Saved:</strong> {savedSettings?.support_address || 'Address not recorded'} ({savedSettings?.office_latitude}, {savedSettings?.office_longitude}) <a href={getGoogleMapsLinks(savedSettings).view} target="_blank" rel="noreferrer">View on map</a></div>
-                : <div className="office-location-state is-unconfigured" role="alert">Office location not configured. Add the verified address and both coordinates to enable the map marker and directions.</div>}
+                ? <div className="office-location-state is-configured" role="status"><strong>Saved:</strong> {savedSettings?.support_address || 'Address not recorded'} ({savedSettings?.office_latitude}, {savedSettings?.office_longitude}) <a href={getGoogleMapsLinks(savedSettings).view} target="_blank" rel="noreferrer">View on map</a><p>{t('officeLocationStatusConfiguredHelp')}</p></div>
+                : <div className={`office-location-state ${savedOfficeLocationInvalid ? 'is-invalid' : 'is-unconfigured'}`} role={savedOfficeLocationInvalid ? 'alert' : 'status'}><strong>{savedOfficeLocationInvalid ? 'Office coordinates need correction.' : 'Office location not configured.'}</strong><p>{t(savedOfficeLocationInvalid ? 'officeLocationStatusInvalidHelp' : 'officeLocationStatusMissingHelp')}</p></div>}
               <div className="system-settings-fields office-location-fields">
                 {textField('office_name', 'officeName', { maxLength: 160 })}
                 {textField('support_address', 'officeAddress', { maxLength: 255 })}
@@ -9827,12 +9858,7 @@ export default function App(){
     });
     const response = await api('/auth/me');
     const administrator = response?.user;
-    const roles = typeof administrator?.roles === 'string'
-      ? administrator.roles.split(',').map((role) => role.trim())
-      : administrator?.roles;
-    if (!administrator || String(administrator.role).toLowerCase() !== 'admin'
-      || !Array.isArray(roles)
-      || !roles.some((role) => String(role).toLowerCase() === 'admin')) {
+    if (!administrator || administrator.isAdministrator !== true) {
       throw new Error('The administrator session could not be verified.');
     }
     authSessionLoader.setAuthenticated(administrator, 'admin');
@@ -9931,7 +9957,7 @@ export default function App(){
       cancelable: true,
     });
     if (!window.dispatchEvent(navigationEvent)) return;
-    const isAdministrator = String(user?.role || '').toLowerCase() === 'admin';
+    const isAdministrator = user?.isAdministrator === true;
     if ((navigationEvent.detail.hasUnsavedChanges || !isAdministrator)
       && !window.confirm(translate('confirmLogout', language))) return;
     let logoutIssue = null;
@@ -10015,7 +10041,7 @@ export default function App(){
   }
   if (routePath === '/admin/login') {
     if (user) {
-      return mainRoleForRole(user.role) === 'admin'
+      return user.isAdministrator === true
         ? <Navigate to="/admin/dashboard" replace />
         : <AccessDeniedPage onNavigate={navigatePublic} />;
     }
@@ -10023,14 +10049,14 @@ export default function App(){
   }
   if (routePath === '/verify-email') return <EmailVerificationPage onNavigate={navigatePublic} />;
   if (routePath === '/account/connections') {
-    if (!user || user.role === 'admin') {
+    if (!user || user.isAdministrator === true) {
 return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNavigate={navigatePublic} />;
     }
     return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}>
       <AccountConnections user={user} />
     </PublicPageLayout>;
   }
-  if (routePath.startsWith('/admin') && (!user || mainRoleForRole(user.role) !== 'admin')) {
+  if (routePath.startsWith('/admin') && (!user || user.isAdministrator !== true)) {
     return <ProtectedRoute user={user} allowedRoles={['admin']} onNavigate={navigatePublic} />;
   }
   if (routePath.startsWith('/admin') && user) {
@@ -10068,7 +10094,7 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
     return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CustomerBookingDetailsPage bookingId={customerBookingRoute[1]} api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   }
   if (isAiChatRoute) {
-    if (!user || mainRoleForRole(user.role) === 'admin') {
+    if (!user || user.isAdministrator === true) {
       return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNavigate={navigatePublic} />;
     }
     if (DEMO_AUTH_ENABLED) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><main className="page-shell"><div className="info-card wide" role="alert">{translate('aiChatDemoUnavailable', language)}</div></main></PublicPageLayout>;

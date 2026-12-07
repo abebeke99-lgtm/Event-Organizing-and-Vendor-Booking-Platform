@@ -2159,7 +2159,7 @@ html[data-theme="dark"] .about-step-number{border-color:#315477;background:#1a35
 .system-management-header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:4px 0}
 .system-management-title{display:flex;align-items:flex-start;gap:12px;min-width:0}
 .system-management-title-icon{display:grid;place-items:center;width:40px;height:40px;flex:0 0 auto;border:1px solid rgba(74,108,247,.16);border-radius:11px;background:rgba(74,108,247,.08);color:var(--accent)}
-.system-management-title h2{margin:0;color:var(--ink);font:700 23px Manrope,sans-serif}
+.system-management-title h1{margin:0;color:var(--ink);font:700 23px Manrope,sans-serif}
 .system-management-title .eyebrow{margin:0 0 3px}
 .system-management-title .muted{margin:5px 0 0;font-size:12px}
 .system-management-header-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
@@ -2285,7 +2285,7 @@ html[data-theme="dark"] .system-integration-status.is-needs_attention{color:#ffd
 .system-management-title{align-items:center;gap:10px}
 .system-management-title-icon{width:48px;height:48px;border:0;border-radius:10px;background:#e8f0ff;color:#1769d2}
 .system-management-title-icon svg{width:30px;height:30px;fill:#1769d2;color:#1769d2}
-.system-management-title h2{font-size:22px;letter-spacing:-.4px}
+.system-management-title h1{font-size:22px;letter-spacing:-.4px}
 .system-management-title .eyebrow{display:none}
 .system-management-title .muted{margin-top:3px;font-size:10px}
 .system-management-header-actions{gap:7px}
@@ -2366,7 +2366,7 @@ html[data-theme="dark"] .system-status-card-checked-at{color:#aab6c9}
 .system-management-page .office-location-notice{margin-top:7px;padding:7px}
 @media(max-width:1100px){.system-management-workspace.has-system-overview{grid-template-columns:165px minmax(0,1fr)}.system-management-tabs{grid-template-columns:repeat(7,minmax(142px,1fr))}}
 @media(max-width:760px){.system-management-workspace.has-system-overview{grid-template-columns:minmax(0,1fr)}.system-management-overview dl{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:9px}.system-management-overview dl>div:nth-child(odd){border-right:1px solid #f0f2f6}.system-management-overview h3{grid-column:1/-1}.system-management-overview{display:grid;grid-template-columns:1fr}.system-management-overview h4{margin-top:8px}.system-management-header{align-items:flex-start}.system-management-header-actions{justify-content:flex-start}.system-management-save-state{width:100%;text-align:left}.system-management-tabs{grid-template-columns:repeat(7,minmax(142px,1fr));overflow-x:auto}}
-@media(max-width:480px){.system-management-title h2{font-size:20px}.system-management-header-actions .button{flex:1}.system-status-card{min-height:0;padding:16px}.system-management-tab{justify-content:flex-start;font-size:10px;padding:8px}.system-information-list>div{grid-template-columns:1fr;gap:4px}}
+@media(max-width:480px){.system-management-title h1{font-size:20px}.system-management-header-actions .button{flex:1}.system-status-card{min-height:0;padding:16px}.system-management-tab{justify-content:flex-start;font-size:10px;padding:8px}.system-information-list>div{grid-template-columns:1fr;gap:4px}}
 .system-security-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px;min-width:0}
 .system-security-layout>.alert{grid-column:1/-1}
 .system-security-sessions{display:grid;gap:8px;margin:12px 0}

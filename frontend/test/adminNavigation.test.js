@@ -33,7 +33,6 @@ test('administrator sidebar exposes Settings and retains operational navigation'
     ['events', 'nav.admin.groupEventManagement', 'CalendarDays'],
     ['categories', 'nav.admin.groupServiceManagement', 'BriefcaseBusiness'],
     ['bookings', 'nav.admin.groupBookingManagement', 'ClipboardList'],
-    ['loyalty', 'nav.admin.loyaltyPrograms', 'Award'],
     ['payments', 'nav.admin.groupFinancialManagement', 'WalletCards'],
     ['posts', 'nav.admin.groupContentManagement', 'FileText'],
     ['messages', 'nav.admin.groupCommunication', 'MessagesSquare'],
@@ -46,7 +45,7 @@ test('administrator sidebar exposes Settings and retains operational navigation'
   const adminSidebarStart = appSource.lastIndexOf('<DashboardSidebar', appSource.indexOf('className="admin-dashboard-sidebar"'));
   const adminSidebarInvocation = appSource.slice(adminSidebarStart, appSource.indexOf('/>', adminSidebarStart));
   const slugs = entries.map(([slug]) => slug);
-  assert.equal(entries.length, 16);
+  assert.equal(entries.length, 15);
   assert.deepEqual(entries, expectedItems);
   assert.equal(new Set(slugs).size, 15);
   assert.ok(slugs.filter((slug) => slug !== 'logout').every((slug) => ADMIN_DASHBOARD_SLUGS.includes(slug)));
@@ -62,8 +61,9 @@ test('administrator sidebar exposes Settings and retains operational navigation'
   assert.equal(translate('nav.admin.groupAccount', 'en'), 'Settings');
   assert.equal(translate('nav.admin.groupProviderManagement', 'en'), 'Provider Management');
   assert.equal(translate('nav.dashboard.notifications', 'en'), 'Notifications');
-  assert.match(appSource, /id: 'communication',\s+label: 'nav\.admin\.groupCommunication',\s+items:\s+\[\s+\['messages', 'nav\.dashboard\.contactMessages'\],\s+\]/);
-  assert.match(appSource, /items\.length < 2 && section\.id !== 'communication'/);
+  assert.match(menuSource, /\['messages', 'nav\.admin\.groupCommunication', MessagesSquare\]/);
+  assert.doesNotMatch(appSource, /id: 'communication',\s+label: 'nav\.admin\.groupCommunication'/);
+  assert.match(appSource, /if \(items\.length < 2\) return null;/);
   assert.notEqual(translate('nav.admin.groupDashboard', 'am'), 'Dashboard');
   assert.doesNotMatch(appSource, /className="dashboard-brand" href="\/"/);
   assert.doesNotMatch(overviewSource, /className="live-dot"/);
@@ -78,7 +78,7 @@ test('administrator sidebar exposes Settings and retains operational navigation'
   assert.match(sidebarSource, /aria-current=\{isActive \? 'page' : undefined\}/);
   assert.match(adminSidebarInvocation, /onNavigate=\{navigate\}/);
   for (const slug of slugs.filter((item) => item !== 'logout')) {
-    assert.equal(adminSlugFromPath(adminPathForSlug(slug)), slug);
+    assert.equal(adminSlugFromPath(adminPathForSlug(slug)), slug === 'categories' ? 'services' : slug);
   }
 });
 
@@ -105,7 +105,7 @@ test('administrator flat-menu destinations remain filtered by RBAC permissions',
   const adminItems = filterAdminMenuItems(entries, fullAdmin);
   const limitedItems = filterAdminMenuItems(entries, limitedAdmin);
 
-  assert.equal(adminItems.length, 16);
+  assert.equal(adminItems.length, 15);
   assert.deepEqual(limitedItems.map(([slug]) => slug), [
     'overview', 'posts', 'logout',
   ]);
@@ -166,7 +166,7 @@ test('provider management retains its operational routes without account-managem
   assert.equal(adminPathForSlug('booking-disputes'), '/admin/booking-disputes');
   assert.equal(adminPathForSlug('system-analytics'), '/admin/overview');
   assert.equal(adminPathForSlug('provider-performance'), '/admin/provider-performance');
-  assert.equal(adminPathForSlug('services'), null);
+  assert.equal(adminPathForSlug('services'), '/admin/services');
   assert.equal(adminPathForSlug('about-us-content'), null);
 });
 
@@ -290,7 +290,9 @@ test('administrator menu and direct routes require the matching database permiss
   assert.equal(hasAdminPermission({ role: 'admin', permissions: ['*'] }, 'dashboard.view'), true);
   const menuEntries = [...menuSource.matchAll(/\['([^']+)',\s*'([^']+)'/g)]
     .map(([, slug, label]) => [slug, label]);
-  assert.deepEqual(filterAdminMenuItems(menuEntries, { permissions: [] }), []);
+  assert.deepEqual(filterAdminMenuItems(menuEntries, { permissions: [] }), [
+    ['logout', 'nav.dashboard.logout'],
+  ]);
   assert.deepEqual(
     filterAdminMenuItems(menuEntries, { permissions: ['*'] }).map(([slug]) => slug),
     menuEntries.map(([slug]) => slug),

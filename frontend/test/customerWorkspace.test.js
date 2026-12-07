@@ -10,6 +10,10 @@ const passwordFieldsSource = await readFile(
   new URL('../src/components/account/AccountPasswordFields.jsx', import.meta.url),
   'utf8',
 );
+const customerSettingsSource = await readFile(
+  new URL('../src/CustomerSettings.jsx', import.meta.url),
+  'utf8',
+);
 
 test('customer service saving uses the saved-services API instead of quotation submission', () => {
   assert.match(workspaceSource, /item\.kind === 'save-service'/);
@@ -19,16 +23,18 @@ test('customer service saving uses the saved-services API instead of quotation s
 });
 
 test('customer profile shows account status and registration date', () => {
-  assert.match(workspaceSource, /Account status:/);
-  assert.match(workspaceSource, /Registered:/);
-  assert.match(workspaceSource, /profile\.createdAt/);
+  assert.match(workspaceSource, /<CustomerSettings api=\{api\} user=\{user\} onUserChange=\{onUserChange\} initialTab="profile"\/>/);
+  assert.match(customerSettingsSource, /Account status: <strong>\{profile\.status\}<\/strong>/);
+  assert.match(customerSettingsSource, /Registered: <time dateTime=\{profile\.createdAt\}>\{dateLabel\(profile\.createdAt\)\}<\/time>/);
 });
 
-test('customer password form uses the 12-16 character policy', () => {
-  assert.match(workspaceSource, /<AccountPasswordFields[^>]+minLength=\{12\} maxLength=\{16\}/);
+test('customer password form uses the 12-72 UTF-8 byte policy', () => {
+  assert.match(customerSettingsSource, /minLength="12" maxLength="72"/);
+  assert.match(customerSettingsSource, /Use at least 12 characters with uppercase, lowercase, a number and a symbol/);
+  assert.match(customerSettingsSource, /maximum 72 UTF-8 bytes/i);
   assert.match(passwordFieldsSource, /minLength=\{field\.key === 'currentPassword' \? undefined : minLength\}/);
   assert.match(passwordFieldsSource, /maxLength=\{field\.key === 'currentPassword' \? 256 : maxLength\}/);
-  assert.match(workspaceSource, /12–16 characters/);
+  assert.match(customerSettingsSource, /maxLength="72"/);
 });
 
 test('customer vendor browsing includes the branded directory hero and search action', () => {

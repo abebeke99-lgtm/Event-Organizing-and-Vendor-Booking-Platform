@@ -481,6 +481,7 @@ test('admin refund rejection requires a reason and generic CRUD cannot create or
   const database = createPaymentDatabase();
   const writes = [];
   database.execute = async (sql) => {
+    if (sql.includes('UPDATE admin_sessions') && sql.includes('SET last_active_at')) return [{ affectedRows: 1 }, []];
     if (sql.includes('FROM admin_sessions')) {
       return [[{
         id: 1,

@@ -53,7 +53,8 @@ const users = new Map([
   }],
   ['administrator-role@example.test', {
     id: 27, full_name: 'Synthetic Named Administrator', username: 'named_administrator', email: 'administrator-role@example.test',
-    password_hash: passwordHash, status: 'active', email_verified: true, role: 'administrator', is_admin: 0, role_is_active: 1,
+    password_hash: passwordHash, status: 'active', email_verified: true, role: 'administrator',
+    main_role: ' ADMIN ', is_admin: 0, role_is_active: 1,
   }],
   ['super-admin@example.test', {
     id: 30, full_name: 'Synthetic Super Administrator', username: 'super_admin', email: 'super-admin@example.test',
@@ -87,7 +88,8 @@ function findSession(tokenHash) {
 }
 
 function isAdministrator(user) {
-  return Boolean(user && (user.is_admin || ['admin', 'administrator'].includes(user.role.toLowerCase())));
+  return Boolean(user && (user.is_admin || user.is_super_admin
+    || user.main_role?.trim().toLowerCase() === 'admin'));
 }
 
 function isSessionActive(session) {

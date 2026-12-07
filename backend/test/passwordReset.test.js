@@ -32,6 +32,7 @@ function createHarness({ emailConfigured = true } = {}) {
   const database = {
     dialect: 'postgres',
     async query(statement, values = []) {
+      if (statement.includes('FROM system_settings')) return { rows: [], rowCount: 0 };
       if (statement.includes('FROM users WHERE LOWER(email) = $1 LIMIT 1 FOR UPDATE')) {
         state.userLookupCount += 1;
         const user = values[0] === state.user.email ? state.user : null;
@@ -244,11 +245,11 @@ test('PostgreSQL password reset verifies OTP, enforces policy, updates the hash,
     const reset = await post(baseUrl, 'reset', {
       email: state.user.email,
       resetSessionToken,
-      newPassword: 'NewStrongPass456',
-      confirmPassword: 'NewStrongPass456',
+      newPassword: 'NewStrongPass456!',
+      confirmPassword: 'NewStrongPass456!',
     });
     assert.equal(reset.status, 200);
-    assert.equal(await bcrypt.compare('NewStrongPass456', state.user.password_hash), true);
+    assert.equal(await bcrypt.compare('NewStrongPass456!', state.user.password_hash), true);
     assert.equal(state.userSessionsDeleted, 1);
     assert.equal(state.adminSessionsDeleted, 1);
     assert.equal(state.auditEntries, 1);

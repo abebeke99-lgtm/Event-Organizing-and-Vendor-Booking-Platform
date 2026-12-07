@@ -68,7 +68,7 @@ test('create-account modal uses the compact responsive layout and translated rol
   assert.match(componentCss, /\.um-create-form\{grid-template-columns:minmax\(0,1fr\)/);
   assert.match(componentCss, /--um-modal-field-height:44px/);
   assert.match(createForm, /adminUserCreateSubtitle/);
-  assert.match(createForm, /aria-modal: 'true'/);
+  assert.match(createForm, /'aria-modal': 'true'/);
   assert.equal(translate('adminUserChooseRole', 'en'), 'Choose a role');
   assert.equal(translate('adminUserChooseRole', 'am'), 'ሚና ይምረጡ');
   assert.ok(translate('adminUserCreating', 'en'));

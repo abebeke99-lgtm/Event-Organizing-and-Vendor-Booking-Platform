@@ -247,7 +247,7 @@ test('administrator role permissions are immutable and permission updates are au
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ permission_keys: [] }),
   });
-  assert.equal(protectedGenericUpdate.status, 409);
+  assert.equal(protectedGenericUpdate.status, 405);
 
   const update = await adminRequest('/api/admin/roles/3/permissions', {
     method: 'PATCH',

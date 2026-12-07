@@ -382,6 +382,7 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
   const timezone = safeTimezone(data?.meta?.timezone || 'UTC');
   const canViewRevenue = hasAdminPermission(adminUser, 'payments.view');
   const canViewAudit = hasAdminPermission(adminUser, 'audit.view');
+  const canReviewProviderVerifications = hasAdminPermission(adminUser, 'vendors.approve');
   const metrics = useMemo(
     () => KPI_CONFIG.filter(({ key }) => key !== 'revenue' || canViewRevenue),
     [canViewRevenue],
@@ -516,6 +517,7 @@ export default function AdminDashboardOverview({ onNavigate, authSessionState })
         <p>Welcome back, {displayName}. Here’s what’s happening with your platform.</p>
       </div>
       <div className="overview-refresh-area">
+        {canReviewProviderVerifications && <button type="button" className="overview-text-link" onClick={() => onNavigate('verification-requests')}>Pending provider verifications</button>}
         <span>Last updated: <time dateTime={latestUpdated || undefined}>{lastUpdated}</time></span>
         <button type="button" className="overview-refresh-button" onClick={refresh} disabled={loading} aria-label="Refresh dashboard data">
           <RefreshCw size={16} className={loading ? 'is-spinning' : ''} aria-hidden="true"/>

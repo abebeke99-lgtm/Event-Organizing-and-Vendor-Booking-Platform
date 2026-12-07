@@ -414,7 +414,7 @@ test('password change requires the current password and rotates administrator se
   const changed = await adminRequest('/api/admin/profile/password', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ currentPassword: 'CurrentAdminPassword123', newPassword: '!@#$%^&*()_+' }),
+    body: JSON.stringify({ currentPassword: 'CurrentAdminPassword123', newPassword: 'NewAdminPassword123!' }),
   });
   assert.equal(changed.status, 200);
   const renewedCookie = changed.headers.get('set-cookie');
@@ -423,7 +423,7 @@ test('password change requires the current password and rotates administrator se
   assert.equal(adminSessions.has(hashToken(initialToken)), false);
   const rotatedToken = decodeURIComponent(renewedCookie.match(/admin_session=([^;]+)/)[1]);
   assert.equal(adminSessions.has(hashToken(rotatedToken)), true);
-  assert.equal(await bcrypt.compare('!@#$%^&*()_+', passwordHash), true);
+  assert.equal(await bcrypt.compare('NewAdminPassword123!', passwordHash), true);
 
   const oldSession = await adminRequest('/api/admin/profile', {}, initialToken);
   assert.equal(oldSession.status, 401);

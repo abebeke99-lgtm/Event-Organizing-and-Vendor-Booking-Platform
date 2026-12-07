@@ -15,6 +15,8 @@ Set these **required** Render environment variables:
 - `DB_DIALECT=postgres`
 - `DB_SSL=true`
 - `DATABASE_URL`: Neon PostgreSQL pooled connection URL with TLS enabled
+- `JWT_SECRET`: a private random secret of at least 32 characters. The Render Blueprint generates it automatically.
+- `CLIENT_URL=https://infobekele.netlify.app` (the public frontend origin)
 
 Render supplies `PORT`; Express listens on that port and `0.0.0.0`. Put all database credentials in Render's environment settings, not in Git or chat. `DIRECT_URL` is only needed when running reviewed PostgreSQL migrations manually; it must target the same Neon project using the direct endpoint.
 
@@ -53,7 +55,7 @@ Set these **required** Netlify build environment variables:
 
 - `VITE_API_URL`: the actual Render service HTTPS URL ending in `/api`, for example `https://<your-render-service>.onrender.com/api`. Replace the example with the URL shown in the Render dashboard. The frontend accepts either the API origin or an origin ending in `/api` and appends exactly one `/api`.
 
-Set `VITE_API_URL` in the Netlify Dashboard to the HTTPS URL confirmed in the Render Dashboard, ending in `/api`. No unverified Render hostname is baked into the repository. Redeploy after setting or changing it; a Vite build embeds this public URL.
+Set `VITE_API_URL` in the Netlify Dashboard to the HTTPS URL confirmed in the Render Dashboard, ending in `/api`. No Render hostname is hardcoded in the build configuration. Redeploy after setting or changing it; a Vite build embeds this public URL. A production build intentionally fails if this value is missing or invalid.
 
 These **optional** public build-time variables only affect contact/profile links:
 

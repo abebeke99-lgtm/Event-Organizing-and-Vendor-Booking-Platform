@@ -7,19 +7,20 @@ import {
 } from '../src/customerDashboardData.js';
 
 test('customer dashboard loads only the active section data', () => {
-  assert.deepEqual(getCustomerDashboardEndpoints('payments'), ['payments', 'refunds']);
-  assert.deepEqual(getCustomerDashboardEndpoints('invoices'), ['payments']);
-  assert.deepEqual(getCustomerDashboardEndpoints('refunds'), ['payments', 'refunds']);
-  assert.deepEqual(getCustomerDashboardEndpoints('complaints'), ['complaints', 'bookings']);
+  assert.deepEqual(getCustomerDashboardEndpoints('overview'), ['dashboard/overview']);
+  assert.deepEqual(getCustomerDashboardEndpoints('payments'), []);
+  assert.deepEqual(getCustomerDashboardEndpoints('invoices'), []);
+  assert.deepEqual(getCustomerDashboardEndpoints('refunds'), []);
+  assert.deepEqual(getCustomerDashboardEndpoints('complaints'), []);
   assert.deepEqual(getCustomerDashboardEndpoints('tickets'), []);
   assert.deepEqual(getCustomerDashboardEndpoints('browse-events'), []);
   assert.deepEqual(getCustomerDashboardEndpoints('account-settings'), ['profile']);
   assert.deepEqual(getCustomerDashboardEndpoints('bookings'), []);
-  assert.deepEqual(getCustomerDashboardEndpoints('support'), ['complaints', 'bookings']);
+  assert.deepEqual(getCustomerDashboardEndpoints('support'), []);
   assert.deepEqual(getCustomerDashboardEndpoints('unknown'), []);
 });
 
-test('customer overview starts the summary and all section reads concurrently', async () => {
+test('customer overview uses one aggregated dashboard request', async () => {
   const paths = [];
   const pending = new Map();
   const requestDashboardData = (api, owner, path, signal) => {
@@ -32,40 +33,21 @@ test('customer overview starts the summary and all section reads concurrently', 
   const requests = createCustomerDashboardOverviewRequests('api', 'customer:42', signal, requestDashboardData);
 
   assert.deepEqual(paths, [
-    '/customer/overview',
-    '/customer/vendors',
-    '/customer/services',
-    '/customer/bookings',
-    '/customer/events',
-    '/customer/messages',
-    '/customer/notifications',
-    '/customer/tasks',
+    '/customer/dashboard/overview',
   ]);
-  assert.equal(pending.size, 8);
-  assert.equal(pending.get('/customer/overview').owner, 'customer:42');
-  assert.equal(pending.get('/customer/overview').signal, signal);
+  assert.equal(pending.size, 1);
+  assert.equal(pending.get('/customer/dashboard/overview').owner, 'customer:42');
+  assert.equal(pending.get('/customer/dashboard/overview').signal, signal);
 
-  pending.get('/customer/overview').resolve({ data: { totalBookings: 1 } });
-  for (const endpoint of requests.secondaryEndpoints) {
-    pending.get(`/customer/${endpoint}`).resolve({ data: [] });
-  }
-  assert.deepEqual(await requests.overview, { data: { totalBookings: 1 } });
-  assert.ok((await requests.secondary).every((result) => result.status === 'fulfilled'));
+  pending.get('/customer/dashboard/overview').resolve({ data: { stats: { activeBookings: 1 } } });
+  assert.deepEqual(await requests.overview, { data: { stats: { activeBookings: 1 } } });
+  assert.deepEqual(await requests.secondary, []);
 });
 
-test('customer overview failure remains critical while secondary failures stay settled', async () => {
-  const requestDashboardData = (api, owner, path) => (
-    path === '/customer/overview'
-      ? Promise.reject(new Error('overview unavailable'))
-      : path === '/customer/services'
-        ? Promise.reject(new Error('services unavailable'))
-        : Promise.resolve({ data: [] })
-  );
+test('customer overview request errors remain critical', async () => {
+  const requestDashboardData = () => Promise.reject(new Error('overview unavailable'));
   const requests = createCustomerDashboardOverviewRequests('api', 'customer:42', undefined, requestDashboardData);
 
   await assert.rejects(requests.overview, /overview unavailable/);
-  const secondaryResults = await requests.secondary;
-  assert.equal(secondaryResults.length, 7);
-  assert.equal(secondaryResults[1].status, 'rejected');
-  assert.match(secondaryResults[1].reason.message, /services unavailable/);
+  assert.deepEqual(await requests.secondary, []);
 });

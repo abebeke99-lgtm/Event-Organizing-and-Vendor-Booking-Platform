@@ -119,6 +119,7 @@ function notificationText(eventKey, count) {
 async function createInAppNotification(executor, {
   eventKey,
   entityId,
+  relatedEntityId,
   recipientAdminId,
   actorId,
   groupingEnabled,
@@ -154,7 +155,7 @@ async function createInAppNotification(executor, {
       initialText.message,
       event.notificationType,
       event.relatedType,
-      entityId,
+      relatedEntityId,
       idempotencyKey,
     ],
   );
@@ -253,6 +254,7 @@ async function queueEmail(executor, {
 
 export async function notifyAdminEvent(executor, eventKey, {
   entityId,
+  relatedEntityId = entityId,
   actorId = null,
 } = {}, { environment = process.env } = {}) {
   const event = ADMIN_NOTIFICATION_EVENTS[eventKey];
@@ -261,6 +263,7 @@ export async function notifyAdminEvent(executor, eventKey, {
     throw new TypeError('A notification event entity ID is required.');
   }
   const normalizedEntityId = String(entityId).trim().slice(0, 120);
+  const normalizedRelatedEntityId = String(relatedEntityId).trim().slice(0, 120);
   const dedupe = await executor.query(
     `INSERT INTO notification_event_dedupe (event_key, entity_id)
      VALUES ($1, $2)
@@ -299,6 +302,7 @@ export async function notifyAdminEvent(executor, eventKey, {
       await createInAppNotification(executor, {
         eventKey,
         entityId: normalizedEntityId,
+        relatedEntityId: normalizedRelatedEntityId,
         recipientAdminId: admin.id,
         actorId,
         groupingEnabled,

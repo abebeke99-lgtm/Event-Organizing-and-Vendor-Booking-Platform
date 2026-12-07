@@ -92,6 +92,7 @@ test('role-management views are query-synced tabs and only the active view fetch
 test('provider approvals use the monitoring link without a duplicate application list', () => {
   assert.match(overviewSource, /Pending provider verifications/);
   assert.match(overviewSource, /onNavigate\('verification-requests'\)/);
+  assert.match(overviewSource, /hasAdminPermission\(adminUser, 'vendors\.approve'\)/);
   assert.doesNotMatch(overviewSource, /AdminVendorVerification/);
   assert.doesNotMatch(overviewSource, /admin-dashboard-approvals/);
   assert.match(verificationSource, /application\.verification_status === 'pending' \? 'under_review' : 'verified'/);

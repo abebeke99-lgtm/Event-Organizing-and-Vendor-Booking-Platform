@@ -118,7 +118,19 @@ try {
       '072_security_policy_enforcement.sql',
       '073_integrations_status_tests.sql',
       '074_maintenance_controls.sql',
+      '075_admin_notification_settings.sql',
       '076_backup_operations.sql',
+      '077_restore_provider_quote_permission.sql',
+      '078_customer_discover.sql',
+      '079_customer_events_management.sql',
+      '080_customer_engagement_review_photos.sql',
+      '081_customer_support_tickets.sql',
+      '082_customer_settings.sql',
+      '083_provider_dashboard_indexes.sql',
+      '084_provider_booking_management_indexes.sql',
+      '084_provider_event_management.sql',
+      '085_provider_customer_management.sql',
+      '086_provider_support_tickets.sql',
     ],
   });
   if (applied.length) {
@@ -247,7 +259,8 @@ try {
             'services.view', 'services.create', 'services.edit', 'services.publish',
             'services.manage_own', 'quotes.manage_own', 'payments.view_own',
             'reviews.view_own', 'notifications.view_own', 'messages.view', 'messages.send',
-            'posts.manage_own'
+            'posts.manage_own', 'support.tickets.view_own',
+            'support.tickets.create_own', 'support.tickets.reply_own'
           )) AS provider_permissions,
        (SELECT COUNT(*)::integer
         FROM role_permissions rp
@@ -383,12 +396,26 @@ try {
     || !recordedNames.includes('054_dashboard_tasks.sql')
     || !recordedNames.includes('055_account_verification_link_tokens.sql')
     || !recordedNames.includes('056_account_email_change_otp_challenges.sql')
+    || !recordedNames.includes('078_customer_discover.sql')
+    || !recordedNames.includes('079_customer_events_management.sql')
+    || !recordedNames.includes('080_customer_engagement_review_photos.sql')
+    || !recordedNames.includes('081_customer_support_tickets.sql')
+    || !recordedNames.includes('082_customer_settings.sql')
+    || !recordedNames.includes('083_provider_dashboard_indexes.sql')
+    || !recordedNames.includes('084_provider_booking_management_indexes.sql')
+    || !recordedNames.includes('084_provider_event_management.sql')
+    || !recordedNames.includes('085_provider_customer_management.sql')
+    || !recordedNames.includes('086_provider_support_tickets.sql')
     || postgresApplicationTables.some((tableName) => !publicTableNames.includes(tableName))
     || !publicTableNames.includes('homepage_content')
     || !publicTableNames.includes('posts')
     || !publicTableNames.includes('account_verification_otps')
     || !publicTableNames.includes('dashboard_tasks')
     || !publicTableNames.includes('account_email_change_otp_challenges')
+    || !publicTableNames.includes('customer_discover_favorites')
+    || !publicTableNames.includes('complaint_messages')
+    || !publicTableNames.includes('customer_settings')
+    || !publicTableNames.includes('vendor_customer_notes')
     || !publicTableNames.includes('event_media')
     || !publicTableNames.includes('provider_role_migration_history')
     || !publicTableNames.includes('oauth_registration_role_migration_history')
@@ -417,7 +444,7 @@ try {
     || providerRoleIntegrity.rows[0]?.active_provider_roles !== 1
     || providerRoleIntegrity.rows[0]?.remaining_legacy_assignments !== 0
     || providerRoleIntegrity.rows[0]?.missing_provider_assignments !== 0
-    || providerRoleIntegrity.rows[0]?.provider_permissions !== 31
+    || providerRoleIntegrity.rows[0]?.provider_permissions !== 34
     || providerRoleIntegrity.rows[0]?.provider_admin_permissions !== 0
     || providerRoleIntegrity.rows[0]?.active_main_roles !== 3
     || !publicTableNames.includes('schema_migrations')) {

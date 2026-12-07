@@ -1,6 +1,6 @@
 .admin-audit-logs{display:grid;gap:16px;min-width:0;color:var(--ink,#17233a)}
 .admin-audit-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
-.admin-audit-header h1{margin:3px 0 5px;font-size:26px;letter-spacing:-.5px}
+.admin-audit-header h2{margin:3px 0 5px;font-size:26px;letter-spacing:-.5px}
 .admin-audit-header-actions{display:flex;gap:8px}
 .admin-audit-header-actions .button,.admin-audit-result-toolbar select,.admin-audit-search-row .button{min-height:44px}
 .admin-audit-notice{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--primary,#6246ea) 20%,var(--line,#e3e7ef));border-radius:12px;background:color-mix(in srgb,var(--primary,#6246ea) 5%,var(--surface,#fff));color:var(--muted,#667085);font-size:13px;line-height:1.5}

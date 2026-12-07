@@ -143,7 +143,10 @@ test('selected-account dashboard requests require the users.view permission', as
   const { fetchDashboard, statements } = await createDashboardServer(context, 'provider', []);
   const response = await fetchDashboard();
   assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: 'Access denied.' });
+  assert.deepEqual(await response.json(), {
+    message: 'Access denied.',
+    requiredPermission: 'users.view',
+  });
   assert.deepEqual(statements, []);
 });
 

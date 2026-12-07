@@ -95,7 +95,10 @@ test('shared avatar exposes database read failures as server errors', async () =
   try {
     const response = await avatarRequest(accounts[0]);
     assert.equal(response.status, 500);
-    assert.deepEqual(await response.json(), { message: 'The request could not be completed.' });
+    assert.deepEqual(await response.json(), {
+      message: 'The request could not be completed.',
+      code: 'INTERNAL_SERVER_ERROR',
+    });
   } finally {
     profileQueryError = undefined;
   }

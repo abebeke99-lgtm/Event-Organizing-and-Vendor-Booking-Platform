@@ -15,7 +15,7 @@ const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'ut
 test('provider route catalog retains its existing groups and all internal destinations', () => {
   assert.equal(providerNavigation.length, 9);
   const items = providerNavigation.flatMap((group) => group.items);
-  assert.equal(items.length, 29);
+  assert.equal(items.length, 31);
   assert.deepEqual(items.map((item) => item.key), [...PROVIDER_NAVIGATION_KEYS]);
   assert.equal(new Set(items.map((item) => item.key)).size, items.length);
   for (const key of [
@@ -25,7 +25,7 @@ test('provider route catalog retains its existing groups and all internal destin
     'provider-pricing-packages', 'provider-availability-calendar', 'provider-booking-requests',
     'provider-confirmed-bookings', 'provider-booking-history', 'provider-manage-quotations',
     'provider-payments-earnings', 'provider-budget-expenses', 'provider-messages',
-    'provider-notifications', 'provider-reviews-ratings', 'provider-business-reports',
+    'provider-notifications', 'provider-customer-management', 'provider-reviews-ratings', 'provider-support', 'provider-business-reports',
     'provider-profile-settings', 'provider-account-settings',
   ]) assert.ok(items.some((item) => item.key === key), `${key} should remain available`);
   assert.deepEqual(items.find((item) => item.key === 'provider-posts'), {
@@ -82,6 +82,7 @@ test('provider internal destinations remain separated by capabilities and permis
       'dashboard.view', 'events.view_own', 'events.manage_own', 'services.view',
       'favorites.manage_own', 'bookings.view_own', 'quotes.manage_own', 'messages.view',
       'notifications.view_own', 'dashboard.reports', 'profile.view', 'profile.edit',
+      'support.tickets.view_own',
     ],
   };
   const vendor = {
@@ -91,6 +92,7 @@ test('provider internal destinations remain separated by capabilities and permis
       'posts.manage_own', 'bookings.view_own', 'quotes.manage_own', 'payments.view_own',
       'messages.view', 'notifications.view_own', 'reviews.view_own', 'dashboard.reports',
       'profile.view', 'profile.edit',
+      'support.tickets.view_own',
     ],
   };
   const organizerItems = getAuthorizedProviderNavigationItems(organizer);
@@ -125,7 +127,15 @@ test('provider views retain their approved main-section active state', () => {
   assert.equal(getProviderDashboardSectionId('events', 'budget'), 'provider-section-finances');
   assert.equal(getProviderDashboardSectionId('services', 'verification'), 'provider-section-business');
   assert.equal(getProviderDashboardSectionId('events', 'reports'), 'provider-section-reports');
+  assert.equal(getProviderDashboardSectionId('services', 'support'), 'provider-section-support');
+  assert.equal(getProviderDashboardSectionId('events', 'support'), 'provider-section-support');
   assert.equal(getProviderDashboardSectionId('services', 'account'), 'provider-section-account');
+});
+
+test('provider account settings are the default settings destination', () => {
+  const settingsSection = PROVIDER_DASHBOARD_SECTIONS.find(({ id }) => id === 'provider-section-account');
+  assert.equal(settingsSection.defaultItemKey, 'provider-account-settings');
+  assert.deepEqual(settingsSection.itemKeys, ['provider-profile-settings', 'provider-account-settings']);
 });
 
 test('provider navigation labels exist in English and Amharic', () => {

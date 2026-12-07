@@ -106,17 +106,14 @@ function DashboardHeader({ user, onNavigate, onLogout, onToggleSidebar, roleTitl
     setNotificationUnreadTotal(null);
     setNotificationLoading(true);
     setNotificationError('');
-    const unreadCountRequest = role === 'admin' || role === 'provider' ? Promise.resolve(null) : api(`/customer/notifications/count`, { signal: controller.signal });
-    Promise.all([
-      api(notificationEndpoint, { signal: controller.signal }),
-      unreadCountRequest,
-    ])
-      .then(([response, countResponse]) => {
+    api(notificationEndpoint, { signal: controller.signal })
+      .then((response) => {
         if (!Array.isArray(response?.data)) throw new Error('Notifications could not be loaded because the response was invalid.');
         setNotificationItems(response.data);
-        const unreadTotal = role === 'admin' || role === 'provider' ? response.unreadCount : countResponse?.data?.unreadNotifications;
-        if (!Number.isFinite(unreadTotal)) throw new Error('The unread notification count could not be loaded.');
-        setNotificationUnreadTotal(Math.max(0, unreadTotal));
+        const unreadTotal = Number.isFinite(response.unreadCount)
+          ? response.unreadCount
+          : response.data.filter(isUnreadNotification).length;
+        setNotificationUnreadTotal(Math.max(0, Number(unreadTotal)));
       })
       .catch((error) => {
         if (error.name === 'AbortError') return;

@@ -48,6 +48,11 @@ import { createPostgresBookingRouters } from './routes/postgresBookings.js';
 import { createPostgresVendorRouter } from './routes/postgresVendor.js';
 import { createPostgresProfilePhotoRouter } from './routes/postgresProfilePhoto.js';
 import { createPostgresCustomerAccountRouter } from './routes/postgresCustomerAccount.js';
+import { createPostgresCustomerSettingsRouter } from './routes/postgresCustomerSettings.js';
+import { createPostgresCustomerEventsRouter } from './routes/postgresCustomerEvents.js';
+import { createPostgresProviderEventsRouter } from './routes/postgresProviderEvents.js';
+import { createPostgresProviderFinancialManagementRouter } from './routes/postgresProviderFinancialManagement.js';
+import { createPostgresCustomerSupportRouter } from './routes/postgresCustomerSupport.js';
 import { createPostgresPlatformAccountRouter } from './routes/postgresPlatformAccount.js';
 import { createPostgresOrganizerPlanningRouter } from './routes/postgresOrganizerPlanning.js';
 import { createPostgresEventGuestsRouter, createPublicGuestRsvpRouter } from './routes/postgresEventGuests.js';
@@ -75,6 +80,11 @@ import { createPostgresHomepageContentRouters } from './routes/postgresHomepageC
 import { createPostgresAdminContentManagementRouter } from './routes/postgresAdminContentManagement.js';
 import { createPostRouters } from './routes/postPosts.js';
 import { createPostgresCustomerPaymentsRouter } from './routes/postgresCustomerPayments.js';
+import { createPostgresCustomerDashboardRouter } from './routes/postgresCustomerDashboard.js';
+import { createPostgresProviderDashboardRouter } from './routes/postgresProviderDashboard.js';
+import { createPostgresProviderBookingsRouter } from './routes/postgresProviderBookings.js';
+import { createPostgresCustomerDiscoverRouter } from './routes/postgresCustomerDiscover.js';
+import { createPostgresCustomerEngagementRouter } from './routes/postgresCustomerEngagement.js';
 import paymentWebhookRoutes from './routes/paymentWebhook.js';
 import userAvatarRoutes from './routes/userAvatar.js';
 import contactRoutes from './routes/contact.js';
@@ -84,7 +94,7 @@ import {
 } from './routes/contact.js';
 
 export const REQUIRED_HEALTH_SCHEMA = Object.freeze({
-  users: ['id', 'email', 'username', 'phone', 'password_hash', 'status', 'last_login_at'],
+  users: ['id', 'email', 'username', 'phone', 'password_hash', 'status', 'last_login_at', 'city', 'bio'],
   roles: ['id', 'name', 'is_admin', 'is_super_admin', 'main_role', 'is_active'],
   user_roles: ['user_id', 'role_id'],
   permissions: ['id', 'permission_key'],
@@ -92,8 +102,12 @@ export const REQUIRED_HEALTH_SCHEMA = Object.freeze({
   system_settings: ['setting_key', 'setting_value'],
   system_login_attempts: ['identifier_hash', 'failed_attempts', 'locked_until', 'updated_at'],
   user_sessions: ['token_hash', 'user_id', 'expires_at'],
+  customer_settings: [
+    'user_id', 'notification_preferences', 'default_currency', 'date_format', 'timezone', 'updated_at',
+  ],
   admin_sessions: ['token_hash', 'user_id', 'expires_at'],
   audit_logs: ['actor_id', 'action', 'entity_type', 'entity_id', 'details', 'ip_address'],
+  events: ['ticket_price', 'currency'],
 });
 import adminPaymentRoutes from './routes/adminPayments.js';
 import adminReviewsComplaintsRoutes from './routes/adminReviewsComplaints.js';
@@ -324,6 +338,39 @@ export function createApp({
       ));
     }
   };
+  app.get('/api/health/live', asyncHandler(async (_req, res) => {
+    const startedAt = Date.now();
+    let databaseConnected = false;
+    let timeoutHandle;
+    try {
+      await Promise.race([
+        database.query('SELECT 1'),
+        new Promise((_, reject) => {
+          timeoutHandle = setTimeout(
+            () => reject(new Error('Database liveness check timed out.')),
+            2500,
+          );
+          timeoutHandle.unref?.();
+        }),
+      ]);
+      databaseConnected = true;
+    } catch (error) {
+      if (databaseDialect === 'postgres') {
+        console.error('Database liveness check failed:', getPostgresErrorDiagnostics(error));
+      } else {
+        console.error('Database liveness check failed:', formatDatabaseError(error));
+      }
+    } finally {
+      clearTimeout(timeoutHandle);
+    }
+    return res.status(200).json({
+      status: 'ok',
+      backend: { connected: true },
+      database: databaseConnected ? 'connected' : 'unavailable',
+      latencyMs: Date.now() - startedAt,
+      timestamp: new Date().toISOString(),
+    });
+  }));
   app.get('/api/health', asyncHandler(checkDatabaseReadiness));
   app.get('/api/ready', asyncHandler(checkDatabaseReadiness));
   app.use('/api/public', createPostgresPublicMaintenanceRouter({ database: normalizedDatabase }));
@@ -375,6 +422,13 @@ export function createApp({
     database: normalizedDatabase,
     paymentProviders: app.locals.paymentProviders,
   });
+  app.use('/api/customer/dashboard', requirePlatformAvailable,
+    createPostgresCustomerDashboardRouter({ database: normalizedDatabase }));
+  app.use('/api/provider/dashboard', requirePlatformAvailable, requirePlatformRole('provider'),
+    createPostgresProviderDashboardRouter({ database: normalizedDatabase }));
+  app.use('/api/provider/bookings', requirePlatformAvailable, requirePlatformRole('provider'),
+    requireProviderCapability('services'),
+    createPostgresProviderBookingsRouter({ database: normalizedDatabase }));
   app.use('/api/ai', requirePlatformAvailable, createAiChatRouter({
     ...aiChatServices,
     database: normalizedDatabase,
@@ -390,6 +444,8 @@ export function createApp({
   const contentManagementRouters = createPostgresAdminContentManagementRouter({ database: normalizedDatabase });
   app.use('/api', contentManagementRouters.publicRouter);
   app.use('/api/customer/posts', requirePlatformRole('customer'), postRouters.customerRouter);
+  app.use('/api/provider/support', requirePlatformAvailable,
+    createPostgresCustomerSupportRouter({ database: normalizedDatabase, role: 'provider' }));
   app.use('/api/provider', requirePlatformRole('provider'), postRouters.providerRouter);
   const homepageContentRouters = createPostgresHomepageContentRouters({ database: normalizedDatabase });
   app.use('/api', homepageContentRouters.publicRouter);
@@ -432,12 +488,29 @@ export function createApp({
     createPostgresVendorRouter({ database: normalizedDatabase, storage }));
   app.use('/api/customer', requirePlatformAvailable,
     requirePlatformRoleOrProviderCapability('customer', 'events'),
+    createPostgresCustomerDiscoverRouter({ database: normalizedDatabase }));
+  app.use('/api/customer/support', requirePlatformAvailable,
+    createPostgresCustomerSupportRouter({ database: normalizedDatabase }));
+  app.use('/api/customer/events', requirePlatformAvailable,
+    createPostgresCustomerEventsRouter({ database: normalizedDatabase }));
+  app.use('/api/provider/events', requirePlatformAvailable, requireProviderCapability('events'),
+    createPostgresProviderEventsRouter({ database: normalizedDatabase, storage }));
+  app.use('/api/provider/financial-management', requirePlatformAvailable,
+    requirePlatformRole('provider'), requireProviderCapability('services'),
+    createPostgresProviderFinancialManagementRouter({ database: normalizedDatabase }));
+  app.use('/api/customer', requirePlatformAvailable,
+    requirePlatformRoleOrProviderCapability('customer', 'events'),
     createPostgresMarketplaceRouter({ database: normalizedDatabase }));
   app.use('/api/customer', requirePlatformAvailable,
-    requirePlatformRoleOrProviderCapability('customer', 'events'), postgresBookingRouters.customer);
+    requirePlatformRoleOrProviderCapability('customer', 'events'),
+    createPostgresCustomerEngagementRouter({ database: normalizedDatabase }));
   app.use('/api/customer', requirePlatformAvailable,
     requirePlatformRoleOrProviderCapability('customer', 'events'),
     postgresCustomerPaymentsRouter);
+  app.use('/api/customer', requirePlatformAvailable,
+    requirePlatformRoleOrProviderCapability('customer', 'events'), postgresBookingRouters.customer);
+  app.use('/api/customer', requirePlatformAvailable,
+    createPostgresCustomerSettingsRouter({ database: normalizedDatabase, storage }));
   app.use('/api/customer', requirePlatformAvailable,
     requirePlatformRoleOrProviderCapability('customer', 'events'),
     createPostgresCustomerAccountRouter({ database: normalizedDatabase }));

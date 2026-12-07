@@ -190,6 +190,12 @@ test('admin notification listing is recipient-scoped and returns filters, read s
     status: 'queued', read_at: null, delivery_channel: 'in_app', delivery_status: 'delivered',
     delivery_attempts: 0, last_delivery_error: null, created_at: '2026-11-01 10:00:00',
   });
+  records.set(12, {
+    id: 12, user_id: 3, title: 'Read-only admin notice', message: 'Own notice',
+    notification_type: 'system', related_entity_type: null, related_entity_id: null,
+    status: 'queued', read_at: null, delivery_channel: 'in_app', delivery_status: 'delivered',
+    delivery_attempts: 0, last_delivery_error: null, created_at: '2026-11-01 10:00:00',
+  });
   const response = await adminRequest('/api/admin/notifications?type=complaint&read=false&sortBy=title&sortDirection=asc');
   assert.equal(response.status, 200);
   const result = await response.json();
@@ -197,9 +203,9 @@ test('admin notification listing is recipient-scoped and returns filters, read s
   assert.equal(result.data[0].id, 10);
   assert.equal(result.data[0].relatedUrl, '/admin/complaints?focus=44');
   assert.ok(statements.some(({ sql, values }) => sql.includes('n.user_id = $1') && values.includes(1)));
-  const history = await adminRequest('/api/admin/notifications/10/history');
+  const history = await adminRequest('/api/admin/notifications/12/history', {}, viewOnlyAdminToken);
   assert.equal(history.status, 200);
-  assert.ok(statements.some(({ sql, values }) => sql.includes('WHERE id = $1 AND user_id = $2') && values[1] === 1));
+  assert.ok(statements.some(({ sql, values }) => sql.includes('WHERE id = $1 AND user_id = $2') && values[1] === 3));
 });
 
 test('mark-read rejects another administrator’s notification and marks owned rows read', async () => {

@@ -18,7 +18,7 @@ const ENDPOINTS_BY_VIEW = {
   notifications: ['notifications'],
   reports: ['reports', 'services'],
   settings: ['profile'],
-  account: ['account'],
+  account: ['account', 'profile'],
 };
 
 export function getProviderServiceDashboardEndpoints(view) {

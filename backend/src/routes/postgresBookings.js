@@ -1781,16 +1781,54 @@ function createPostgresCustomerRouter({ database }) {
     }
     return { values, where: conditions.join(' AND ') };
   };
-  const bookingRowsForCustomer = async (userId, id = null, historyFilters = null) => {
-    const criteria = historyFilters
-      ? customerHistoryCriteria(userId, historyFilters)
+  const customerBookingCriteria = (userId, filters) => {
+    const values = [userId];
+    const conditions = ['e.organizer_id = $1'];
+    const statusGroups = {
+      pending_group: ['requested', 'under_review', 'quoted'],
+      confirmed_group: ['accepted', 'confirmed', 'in_progress'],
+      completed_group: ['completed'],
+      cancelled_group: ['cancelled'],
+    };
+    const bind = (value) => {
+      values.push(value);
+      return `$${values.length}`;
+    };
+    if (filters.status) {
+      const group = statusGroups[filters.status];
+      conditions.push(group
+        ? `b.status = ANY(${bind(group)}::varchar[])`
+        : `b.status = ${bind(filters.status)}`);
+    }
+    if (filters.dateFrom) conditions.push(`COALESCE(b.scheduled_date, e.start_date) >= ${bind(filters.dateFrom)}::date`);
+    if (filters.dateTo) conditions.push(`COALESCE(b.scheduled_date, e.start_date) < (${bind(filters.dateTo)}::date + INTERVAL '1 day')`);
+    if (filters.eventId) conditions.push(`e.id = ${bind(filters.eventId)}`);
+    if (filters.providerId) conditions.push(`vp.id = ${bind(filters.providerId)}`);
+    if (filters.search) {
+      conditions.push(`CONCAT('BK-', LPAD(b.id::text, 6, '0')) ILIKE ${bind(`%${filters.search}%`)}`);
+    }
+    return { values, where: conditions.join(' AND ') };
+  };
+  const customerBookingSorts = {
+    date_desc: 'COALESCE(b.scheduled_date, e.start_date) DESC, b.id DESC',
+    date_asc: 'COALESCE(b.scheduled_date, e.start_date) ASC, b.id ASC',
+    amount_desc: 'b.quoted_amount DESC, b.id DESC',
+    amount_asc: 'b.quoted_amount ASC, b.id ASC',
+    status_asc: 'b.status ASC, COALESCE(b.scheduled_date, e.start_date) DESC, b.id DESC',
+  };
+  const bookingRowsForCustomer = async (userId, id = null, historyFilters = null, bookingFilters = null) => {
+    const criteria = bookingFilters
+      ? customerBookingCriteria(userId, bookingFilters)
+      : historyFilters
+        ? customerHistoryCriteria(userId, historyFilters)
       : { values: [userId], where: 'e.organizer_id = $1' };
     if (id !== null) {
       criteria.values.push(id);
       criteria.where += ` AND b.id = $${criteria.values.length}`;
     }
-    const pagination = historyFilters ? (() => {
-      criteria.values.push(historyFilters.limit, (historyFilters.page - 1) * historyFilters.limit);
+    const pagedFilters = bookingFilters || historyFilters;
+    const pagination = pagedFilters ? (() => {
+      criteria.values.push(pagedFilters.limit, (pagedFilters.page - 1) * pagedFilters.limit);
       return `LIMIT $${criteria.values.length - 1} OFFSET $${criteria.values.length}`;
     })() : '';
     const result = await database.query(
@@ -1799,8 +1837,15 @@ function createPostgresCustomerRouter({ database }) {
               b.scheduled_date, b.status, b.moderation_reason, b.created_at,
               e.title AS event_title, e.event_type, e.description AS event_description,
               e.start_date AS event_start_date, e.city AS event_city, e.venue AS event_venue,
+              e.cover_image_url AS event_cover_image_url,
               e.budget AS event_budget, e.guest_count AS event_guest_count, e.notes AS event_notes,
-              u.full_name AS customer_name, vp.business_name AS vendor_name, s.title AS service_title,
+              u.full_name AS customer_name, vp.business_name AS vendor_name,
+              provider.email AS provider_email, provider.phone AS provider_phone,
+              s.title AS service_title,
+              (SELECT '/api/platform/services/' || b.service_id::text || '/media/' || vm.id::text
+               FROM vendor_media vm
+               WHERE vm.service_id = b.service_id AND vm.vendor_id = b.vendor_id AND vm.media_type = 'service'
+               ORDER BY vm.created_at DESC, vm.id DESC LIMIT 1) AS service_image_url,
               (SELECT p.status FROM payments p WHERE p.booking_id = b.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS payment_status,
               COALESCE((
                 SELECT SUM(p.amount - COALESCE((
@@ -1819,9 +1864,12 @@ function createPostgresCustomerRouter({ database }) {
        FROM bookings b JOIN events e ON e.id = b.event_id
        JOIN users u ON u.id = e.organizer_id
        JOIN vendor_profiles vp ON vp.id = b.vendor_id
+       JOIN users provider ON provider.id = vp.user_id
        LEFT JOIN services s ON s.id = b.service_id
        WHERE ${criteria.where}
-       ORDER BY ${historyFilters ? 'COALESCE(b.scheduled_date, e.start_date) DESC' : 'b.created_at DESC'}
+       ORDER BY ${bookingFilters
+    ? customerBookingSorts[bookingFilters.sort]
+    : historyFilters ? 'COALESCE(b.scheduled_date, e.start_date) DESC, b.id DESC' : 'b.created_at DESC, b.id DESC'}
        ${pagination}`,
       criteria.values,
     );
@@ -1844,8 +1892,10 @@ function createPostgresCustomerRouter({ database }) {
       ...booking,
       serviceTitle: String(row.service_title || row.service_description || '').trim(),
       serviceDescription: row.service_description || '',
+      serviceImageUrl: row.service_image_url || null,
       serviceId: row.service_id === null ? null : Number(row.service_id),
       scheduledDate,
+      eventCoverImageUrl: row.event_cover_image_url || null,
       eventCity: row.event_city || null,
       eventVenue: row.event_venue || null,
       eventType: row.event_type || null,
@@ -1866,18 +1916,82 @@ function createPostgresCustomerRouter({ database }) {
         && remainingHours > cutoff,
       canReschedule: ['requested', 'quoted', 'accepted'].includes(row.status)
         && settingEnabled && remainingHours > rescheduleCutoff,
+      providerEmail: row.provider_email || null,
+      providerPhone: row.provider_phone || null,
+      notes: row.moderation_reason || row.event_notes || null,
     };
   };
 
-  router.get('/bookings', requirePlatformUser, asyncHandler(async (req, res) => {
-    const [rows, settings] = await Promise.all([
-      bookingRowsForCustomer(req.platformUser.id),
+  const bookingDateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(validDateOnly);
+  const customerBookingsQuery = z.object({
+    page: z.coerce.number().int().min(1).max(100000).default(1),
+    limit: z.coerce.number().int().min(1).max(50).default(10),
+    status: z.enum(['pending_group', 'confirmed_group', 'completed_group', 'cancelled_group', 'requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'in_progress', 'completed', 'cancelled', 'rejected']).optional(),
+    dateFrom: bookingDateOnly.optional(),
+    dateTo: bookingDateOnly.optional(),
+    eventId: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+    providerId: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+    search: z.string().trim().max(120).optional(),
+    sort: z.enum(['date_desc', 'date_asc', 'amount_desc', 'amount_asc', 'status_asc']).default('date_desc'),
+  }).strict();
+
+  router.get('/bookings', requirePlatformUser, requireCustomerRole, requirePermission('bookings.view_own'), asyncHandler(async (req, res) => {
+    const parsed = customerBookingsQuery.safeParse(req.query);
+    if (!parsed.success || (parsed.data.dateFrom && parsed.data.dateTo && parsed.data.dateFrom > parsed.data.dateTo)) {
+      return res.status(400).json({ error: 'Booking filters are invalid.' });
+    }
+    const filters = parsed.data;
+    const criteria = customerBookingCriteria(req.platformUser.id, filters);
+    const [rows, count, summary, settings, events, providers] = await Promise.all([
+      bookingRowsForCustomer(req.platformUser.id, null, null, filters),
+      database.query(
+        `SELECT COUNT(*)::int AS total
+         FROM bookings b JOIN events e ON e.id = b.event_id
+         JOIN vendor_profiles vp ON vp.id = b.vendor_id
+         WHERE ${criteria.where}`,
+        criteria.values,
+      ),
+      database.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE b.status IN ('requested', 'under_review', 'quoted'))::int AS pending,
+                COUNT(*) FILTER (WHERE b.status IN ('accepted', 'confirmed', 'in_progress'))::int AS confirmed,
+                COUNT(*) FILTER (WHERE b.status = 'completed')::int AS completed,
+                COUNT(*) FILTER (WHERE b.status = 'cancelled')::int AS cancelled,
+                COUNT(*) FILTER (WHERE b.status IN ('completed', 'cancelled'))::int AS completed_cancelled
+         FROM bookings b JOIN events e ON e.id = b.event_id
+         WHERE e.organizer_id = $1`,
+        [req.platformUser.id],
+      ),
       loadSystemSettings(database, ['booking_cancellation_cutoff_hours', 'booking_reschedule_cutoff_hours', 'booking_rescheduling_enabled']),
+      database.query(
+        `SELECT DISTINCT e.id, e.title
+         FROM events e JOIN bookings b ON b.event_id = e.id
+         WHERE e.organizer_id = $1 ORDER BY e.title ASC, e.id ASC`,
+        [req.platformUser.id],
+      ),
+      database.query(
+        `SELECT DISTINCT vp.id, vp.business_name
+         FROM vendor_profiles vp JOIN bookings b ON b.vendor_id = vp.id
+         JOIN events e ON e.id = b.event_id
+         WHERE e.organizer_id = $1 ORDER BY vp.business_name ASC, vp.id ASC`,
+        [req.platformUser.id],
+      ),
     ]);
-    return res.json({ success: true, data: rows.map((row) => mapCustomerBooking(row, settings)) });
+    const total = Number(count.rows[0]?.total || 0);
+    const totalPages = Math.ceil(total / filters.limit);
+    return res.json({
+      success: true,
+      data: rows.map((row) => mapCustomerBooking(row, settings)),
+      pagination: { page: filters.page, limit: filters.limit, total, totalPages },
+      summary: Object.fromEntries(Object.entries(summary.rows[0] || {}).map(([key, value]) => [key, Number(value || 0)])),
+      filterOptions: {
+        events: events.rows.map((row) => ({ id: Number(row.id), title: row.title })),
+        providers: providers.rows.map((row) => ({ id: Number(row.id), name: row.business_name })),
+      },
+    });
   }));
 
-  router.get('/history', requirePlatformUser, asyncHandler(async (req, res) => {
+  router.get('/history', requirePlatformUser, requireCustomerRole, requirePermission('bookings.view_own'), asyncHandler(async (req, res) => {
     const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(validDateOnly);
     const parsed = z.object({
       page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -1913,7 +2027,7 @@ function createPostgresCustomerRouter({ database }) {
     });
   }));
 
-  router.get('/bookings/:id', requirePlatformUser, asyncHandler(async (req, res) => {
+  router.get('/bookings/:id', requirePlatformUser, requireCustomerRole, requirePermission('bookings.view_own'), asyncHandler(async (req, res) => {
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Booking ID is invalid.' });
     const [rows, settings] = await Promise.all([
@@ -1921,10 +2035,198 @@ function createPostgresCustomerRouter({ database }) {
       loadSystemSettings(database, ['booking_cancellation_cutoff_hours', 'booking_reschedule_cutoff_hours', 'booking_rescheduling_enabled']),
     ]);
     if (!rows[0]) return res.status(404).json({ error: 'Booking not found.' });
-    return res.json({ success: true, data: mapCustomerBooking(rows[0], settings) });
+    const [history, payment] = await Promise.all([
+      database.query(
+        `SELECT action, from_status, to_status, reason, details, created_at
+         FROM booking_history WHERE booking_id = $1 ORDER BY created_at ASC, id ASC`,
+        [id.data],
+      ),
+      database.query(
+        `SELECT MAX(COALESCE(verified_at, created_at)) AS paid_at
+         FROM payments
+         WHERE booking_id = $1 AND status IN ('paid', 'partially_refunded', 'refunded')`,
+        [id.data],
+      ),
+    ]);
+    const booking = mapCustomerBooking(rows[0], settings);
+    const statusHistory = history.rows;
+    const acceptedEntry = statusHistory.find((entry) => (
+      ['accepted', 'confirmed', 'in_progress', 'completed'].includes(entry.to_status)
+    ));
+    const completedEntry = statusHistory.find((entry) => entry.to_status === 'completed');
+    const accepted = Boolean(acceptedEntry)
+      || ['accepted', 'confirmed', 'in_progress', 'completed'].includes(booking.status);
+    const paid = Number(booking.paidAmount) > 0
+      || ['paid', 'partially_refunded', 'refunded'].includes(booking.paymentStatus);
+    const completed = Boolean(completedEntry) || booking.status === 'completed';
+    const timeline = [
+      { key: 'requested', label: 'Requested', completed: true, at: booking.createdAt },
+      { key: 'accepted', label: 'Accepted', completed: accepted, at: acceptedEntry?.created_at || null },
+      { key: 'paid', label: 'Paid', completed: paid, at: payment.rows[0]?.paid_at || null },
+      { key: 'completed', label: 'Completed', completed, at: completedEntry?.created_at || null },
+    ];
+    return res.json({
+      success: true,
+      data: {
+        ...booking,
+        providerContact: {
+          email: booking.providerEmail,
+          phone: booking.providerPhone,
+        },
+        timeline,
+        statusHistory: statusHistory.map((entry) => ({
+          action: entry.action,
+          fromStatus: entry.from_status,
+          toStatus: entry.to_status,
+          reason: entry.reason || null,
+          details: entry.details || null,
+          createdAt: entry.created_at,
+        })),
+      },
+    });
   }));
 
-  router.patch('/bookings/:id/reschedule', requirePlatformUser, asyncHandler(async (req, res) => {
+  router.post('/bookings/:id/cancel', requirePlatformUser, requireCustomerRole, requirePermission('bookings.cancel_own'), asyncHandler(async (req, res) => {
+    const id = z.coerce.number().int().positive().safeParse(req.params.id);
+    const parsed = z.object({
+      reason: z.string().trim().min(5).max(500),
+    }).strict().safeParse(req.body || {});
+    if (!id.success || !parsed.success) {
+      return res.status(400).json({ error: 'Provide a valid booking ID and cancellation reason.' });
+    }
+
+    const result = await database.inTransaction(async (tx) => {
+      const booking = rowsOf(await tx.query(
+        `SELECT b.id, b.status, b.vendor_id, b.scheduled_date, e.start_date, e.title AS event_title,
+                e.organizer_id, vp.user_id AS vendor_user_id
+         FROM bookings b JOIN events e ON e.id = b.event_id
+         JOIN vendor_profiles vp ON vp.id = b.vendor_id
+         WHERE b.id = $1 AND e.organizer_id = $2 FOR UPDATE OF b`,
+        [id.data, req.platformUser.id],
+      ))[0];
+      if (!booking) throw httpError('Booking not found.', 404);
+      await lockBookingVendor(tx, booking.vendor_id);
+      if (!['requested', 'under_review', 'quoted', 'accepted'].includes(booking.status)) {
+        throw httpError('This booking cannot be cancelled in its current status.', 409);
+      }
+      const scheduledDate = booking.scheduled_date || booking.start_date;
+      const settings = await loadSystemSettings(tx, ['booking_cancellation_cutoff_hours']);
+      const cutoffHours = Number(settings.booking_cancellation_cutoff_hours ?? 24);
+      if (!scheduledDate || new Date(scheduledDate).getTime() - Date.now() <= cutoffHours * 3600000) {
+        throw httpError('This booking is inside the configured cancellation cutoff.', 409);
+      }
+      await tx.query(
+        `UPDATE bookings SET status = 'cancelled', moderation_reason = $1 WHERE id = $2`,
+        [parsed.data.reason, booking.id],
+      );
+      if (booking.status === 'accepted') {
+        await releaseBookingDate(tx, { vendorId: booking.vendor_id, bookingId: booking.id, scheduledDate });
+      }
+      await tx.query(
+        `INSERT INTO booking_history (booking_id, actor_id, action, from_status, to_status, reason)
+         VALUES ($1, $2, 'status_changed', $3, 'cancelled', $4)`,
+        [booking.id, req.platformUser.id, booking.status, parsed.data.reason],
+      );
+      await notify(tx, {
+        userId: booking.vendor_user_id,
+        title: 'Booking cancelled',
+        message: `The customer cancelled the booking for ${booking.event_title}. Reason: ${parsed.data.reason}`,
+        type: 'booking',
+        relatedType: 'booking',
+        relatedId: booking.id,
+        actorId: req.platformUser.id,
+        idempotencyKey: `booking:${booking.id}:cancelled:${booking.vendor_user_id}`,
+      });
+      await audit(tx, req, {
+        actorId: req.platformUser.id,
+        action: 'customer.booking_cancelled',
+        entityType: 'booking',
+        entityId: booking.id,
+        details: { previousStatus: booking.status, reason: parsed.data.reason },
+      });
+      return { id: Number(booking.id), status: 'cancelled' };
+    });
+    return res.json({ success: true, data: result });
+  }));
+
+  router.post('/bookings/:id/reschedule-request', requirePlatformUser, requireCustomerRole, requirePermission('bookings.cancel_own'), asyncHandler(async (req, res) => {
+    const id = z.coerce.number().int().positive().safeParse(req.params.id);
+    const parsed = z.object({
+      scheduledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+      reason: z.string().trim().min(5).max(500),
+    }).strict().safeParse(req.body || {});
+    if (!id.success || !parsed.success) {
+      return res.status(400).json({ error: 'Provide a valid requested date and rescheduling reason.' });
+    }
+    const [year, month, day, hour, minute] = parsed.data.scheduledDate.split(/[-T:]/).map(Number);
+    const requestedDate = new Date(year, month - 1, day, hour, minute);
+    if (requestedDate.getFullYear() !== year || requestedDate.getMonth() !== month - 1
+      || requestedDate.getDate() !== day || requestedDate.getHours() !== hour
+      || requestedDate.getMinutes() !== minute || requestedDate <= new Date()) {
+      return res.status(400).json({ error: 'Enter a valid future booking date and time.' });
+    }
+    const requestedDateValue = `${parsed.data.scheduledDate.replace('T', ' ')}:00`;
+    const result = await database.inTransaction(async (tx) => {
+      const booking = rowsOf(await tx.query(
+        `SELECT b.id, b.status, b.vendor_id, b.scheduled_date, e.start_date, e.title AS event_title,
+                e.organizer_id, vp.user_id AS vendor_user_id
+         FROM bookings b JOIN events e ON e.id = b.event_id
+         JOIN vendor_profiles vp ON vp.id = b.vendor_id
+         WHERE b.id = $1 AND e.organizer_id = $2 FOR UPDATE OF b`,
+        [id.data, req.platformUser.id],
+      ))[0];
+      if (!booking) throw httpError('Booking not found.', 404);
+      await lockBookingVendor(tx, booking.vendor_id);
+      const settings = await loadSystemSettings(tx, ['booking_rescheduling_enabled', 'booking_reschedule_cutoff_hours']);
+      if (settings.booking_rescheduling_enabled === false || settings.booking_rescheduling_enabled === 'false'
+        || settings.booking_rescheduling_enabled === '0') {
+        throw httpError('Booking rescheduling is disabled by the current system policy.', 409);
+      }
+      if (!['requested', 'quoted', 'accepted'].includes(booking.status)) {
+        throw httpError('This booking cannot be rescheduled in its current status.', 409);
+      }
+      const previousDate = booking.scheduled_date || booking.start_date;
+      const cutoffHours = Number(settings.booking_reschedule_cutoff_hours ?? 24);
+      if (!previousDate || new Date(previousDate).getTime() - Date.now() <= cutoffHours * 3600000) {
+        throw httpError('This booking is inside the configured rescheduling cutoff.', 409);
+      }
+      if (new Date(previousDate).getTime() === requestedDate.getTime()) {
+        throw httpError('Choose a different date and time for your request.', 409);
+      }
+      await checkBookingDateAvailability(tx, {
+        vendorId: booking.vendor_id,
+        bookingId: booking.id,
+        scheduledDate: requestedDateValue,
+      });
+      await tx.query(
+        `INSERT INTO booking_history (booking_id, actor_id, action, from_status, to_status, reason, details)
+         VALUES ($1, $2, 'reschedule_requested', $3, $3, $4, $5::jsonb)`,
+        [booking.id, req.platformUser.id, booking.status, parsed.data.reason,
+          JSON.stringify({ requestedDate: requestedDateValue })],
+      );
+      await notify(tx, {
+        userId: booking.vendor_user_id,
+        title: 'Reschedule requested',
+        message: `The customer requested a new date for ${booking.event_title}: ${requestedDateValue}. ${parsed.data.reason}`,
+        type: 'booking',
+        relatedType: 'booking',
+        relatedId: booking.id,
+        actorId: req.platformUser.id,
+        idempotencyKey: `booking:${booking.id}:reschedule-request:${requestedDateValue}:${booking.vendor_user_id}`,
+      });
+      await audit(tx, req, {
+        actorId: req.platformUser.id,
+        action: 'customer.booking_reschedule_requested',
+        entityType: 'booking',
+        entityId: booking.id,
+        details: { requestedDate: requestedDateValue, reason: parsed.data.reason },
+      });
+      return { id: Number(booking.id), status: booking.status, requestedDate: requestedDateValue };
+    });
+    return res.status(201).json({ success: true, data: result });
+  }));
+
+  router.patch('/bookings/:id/reschedule', requirePlatformUser, requireCustomerRole, requirePermission('bookings.cancel_own'), asyncHandler(async (req, res) => {
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     const parsed = z.object({
       scheduledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),

@@ -364,10 +364,10 @@ test('PostgreSQL admin settings validate permissions and consequential confirmat
   const unconfirmed = await fetch(`${serverWithPermission.baseUrl}/settings`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ maintenance_mode: true }),
+    body: JSON.stringify({ booking_cancellation_cutoff_hours: 36 }),
   });
   assert.equal(unconfirmed.status, 409);
-  assert.deepEqual((await unconfirmed.json()).keys, ['maintenance_mode']);
+  assert.deepEqual((await unconfirmed.json()).keys, ['booking_cancellation_cutoff_hours']);
 });
 
 test('PostgreSQL admin settings persist transactionally and reset only with explicit confirmation', async (context) => {

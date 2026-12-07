@@ -13,6 +13,7 @@ const customer = {
   preferred_language: 'en',
   status: 'active',
   role: 'customer',
+  permission_keys: ['bookings.view_own', 'bookings.cancel_own'],
 };
 const bookingRow = {
   id: 21,
@@ -31,9 +32,22 @@ const bookingRow = {
   event_title: 'Wedding',
   event_city: 'Addis Ababa',
   event_venue: 'City Hall',
+  event_type: 'Wedding',
+  event_description: 'A family celebration',
+  event_cover_image_url: '/uploads/event-cover.jpg',
+  service_image_url: '/api/platform/services/14/media/6',
+  event_budget: '1000.00',
+  event_guest_count: 80,
+  event_notes: 'Please use the west entrance.',
   customer_name: customer.full_name,
   vendor_name: 'Bright Photos',
+  provider_email: 'provider@example.test',
+  provider_phone: '+251900000000',
   payment_status: 'pending',
+  payment_total_paid: '0',
+  payment_total_pending: '0',
+  can_review: false,
+  has_review: false,
   can_cancel: 1,
   can_reschedule: 1,
 };
@@ -56,22 +70,45 @@ const historicalRows = Array.from({ length: 12 }, (_, index) => {
   };
 });
 
+test('customer bookings status-group filters include the expected booking states', async () => {
+  const response = await request('/api/customer/bookings?status=pending_group');
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.data.map((booking) => booking.status), ['quoted', 'requested', 'under_review', 'quoted']);
+  const query = database.statements.find(({ sql }) => sql.includes('b.status = ANY(?::varchar[])'));
+  assert.deepEqual(query.values[1], ['requested', 'under_review', 'quoted']);
+});
+
 function filterHistoricalRows(sql, values) {
   let valueIndex = 1;
   let rows = historicalRows;
   if (sql.includes('b.status = ?')) {
     const status = values[valueIndex++];
     rows = rows.filter((row) => row.status === status);
+  } else if (sql.includes('b.status = ANY(?::varchar[])')) {
+    const statuses = values[valueIndex++];
+    rows = rows.filter((row) => statuses.includes(row.status));
   }
-  if (sql.includes('e.start_date >= ?')) {
+  if (sql.includes('e.start_date >= ?') || sql.includes('COALESCE(b.scheduled_date, e.start_date) >= ?')) {
     const dateFrom = String(values[valueIndex++]);
     rows = rows.filter((row) => row.event_start_date.slice(0, 10) >= dateFrom);
   }
-  if (sql.includes('e.start_date < (?::date + INTERVAL')) {
+  if (sql.includes('e.start_date < (?::date + INTERVAL') || sql.includes('COALESCE(b.scheduled_date, e.start_date) < (?::date + INTERVAL')) {
     const dateTo = String(values[valueIndex++]);
     rows = rows.filter((row) => row.event_start_date.slice(0, 10) <= dateTo);
   }
-  if (sql.includes("CONCAT('BK-', LPAD(b.id, 6, '0'))")) {
+  if (sql.includes('e.id = ?')) {
+    const eventId = Number(values[valueIndex++]);
+    rows = rows.filter((row) => Number(row.event_id) === eventId);
+  }
+  if (sql.includes('vp.id = ?')) {
+    const providerId = Number(values[valueIndex++]);
+    rows = rows.filter((row) => Number(row.vendor_id) === providerId);
+  }
+  if (sql.includes("CONCAT('BK-', LPAD(b.id::text, 6, '0'))")) {
+    const search = String(values[valueIndex]).replaceAll('%', '').toLowerCase();
+    rows = rows.filter((row) => `BK-${String(row.id).padStart(6, '0')}`.toLowerCase().includes(search));
+  } else if (sql.includes("CONCAT('BK-', LPAD(b.id::text, 6, '0'), ' ', b.id")) {
     const search = String(values[valueIndex]).replaceAll('%', '').toLowerCase();
     rows = rows.filter((row) => [
       `BK-${String(row.id).padStart(6, '0')}`,
@@ -96,12 +133,33 @@ function createDatabase() {
   async function execute(sql, values = []) {
     statements.push({ sql, values });
     if (sql.includes('FROM user_sessions s')) {
-      return [values[0] === hashToken(sessionToken) ? [{ ...customer, permission_keys: '' }] : [], []];
+      return [values[0] === hashToken(sessionToken) ? [{ ...customer }] : [], []];
     }
-    if (sql.startsWith('SELECT COUNT(*) AS total') && sql.includes('FROM bookings b')) {
+    if (/^SELECT COUNT\(\*\)(?:::int)? AS total\b/.test(sql)
+      && sql.includes('FROM bookings b') && !sql.includes('FILTER (WHERE')) {
       return [[{ total: filterHistoricalRows(sql, values).length }], []];
     }
+    if (sql.startsWith('SELECT COUNT(*)::int AS total,') && sql.includes('FILTER (WHERE')) {
+      return [[{ total: 12, pending: 4, confirmed: 2, completed: 2, cancelled: 2, completed_cancelled: 4 }], []];
+    }
+    if (sql.startsWith('SELECT DISTINCT e.id, e.title')) {
+      return [[{ id: 11, title: 'Wedding' }], []];
+    }
+    if (sql.startsWith('SELECT DISTINCT vp.id, vp.business_name')) {
+      return [[{ id: 8, business_name: 'Bright Photos' }], []];
+    }
+    if (sql.includes('FROM system_settings WHERE setting_key IN')) {
+      return [[
+        { setting_key: 'booking_cancellation_cutoff_hours', setting_value: '24' },
+        { setting_key: 'booking_reschedule_cutoff_hours', setting_value: '24' },
+        { setting_key: 'booking_rescheduling_enabled', setting_value: reschedulingEnabled ? 'true' : 'false' },
+      ], []];
+    }
     if (sql.includes('ORDER BY COALESCE(b.scheduled_date, e.start_date) DESC')) {
+      const hasActiveFilters = /b\.status = \?|b\.status = ANY\(\?::varchar\[\]\)|COALESCE\(b\.scheduled_date, e\.start_date\) >= \?|e\.id = \?|vp\.id = \?|CONCAT\('BK-'/i.test(sql);
+      if (!sql.includes('b.status IN (') && !hasActiveFilters) {
+        return [[{ ...bookingRow }], []];
+      }
       const filtered = filterHistoricalRows(sql, values);
       const limit = Number(values.at(-2));
       const offset = Number(values.at(-1));
@@ -109,9 +167,18 @@ function createDatabase() {
     }
     if (sql.trimStart().startsWith('SELECT b.id, b.event_id, b.vendor_id, b.service_description')) {
       const requestedOwner = Number(values[0]);
-      const requestedId = values[1] == null ? null : Number(values[1]);
-      return [[requestedOwner === ownerId && (requestedId == null || requestedId === bookingRow.id) ? { ...bookingRow } : {}]
-        .filter((row) => row.id), []];
+      if (sql.includes('AND b.id = ?')) {
+        const requestedId = Number(values[1]);
+        return [[requestedOwner === ownerId && requestedId === bookingRow.id ? { ...bookingRow } : {}]
+          .filter((row) => row.id), []];
+      }
+      const filtered = filterHistoricalRows(sql, values).map((row) => ({
+        ...bookingRow,
+        ...row,
+      }));
+      const limit = Number(values.at(-2));
+      const offset = Number(values.at(-1));
+      return [filtered.slice().reverse().slice(offset, offset + limit), []];
     }
     if (sql.startsWith('SELECT b.id, b.status, b.vendor_id, b.scheduled_date')
       && !/e\.organizer_id = (?:\?|\$\d+)/.test(sql)) {
@@ -139,12 +206,6 @@ function createDatabase() {
         : {}].filter((row) => row.id), []];
     }
     if (sql.startsWith('SELECT id FROM vendor_profiles WHERE id = ? FOR UPDATE')) return [[{ id: 8 }], []];
-    if (sql.startsWith('SELECT setting_key, setting_value FROM system_settings')) {
-      return [[
-        { setting_key: 'booking_rescheduling_enabled', setting_value: reschedulingEnabled ? 'true' : 'false' },
-        { setting_key: 'booking_reschedule_cutoff_hours', setting_value: '24' },
-      ], []];
-    }
     if (sql.startsWith('SELECT ? <= NOW() AS booking_in_past')) {
       const previousDate = String(values[0]).replace('T', ' ').slice(0, 19);
       const requestedDate = String(values[2]).replace('T', ' ').slice(0, 19);
@@ -157,7 +218,9 @@ function createDatabase() {
     if (sql.startsWith('SELECT ? <= DATE_ADD(NOW(), INTERVAL ? HOUR)')) return [[{ inside_cutoff: insideCutoff }], []];
     if (sql.startsWith('SELECT status, note FROM vendor_availability')) return [[], []];
     if (sql.startsWith('SELECT b.id FROM bookings b')) return [[], []];
-    if (sql.startsWith('INSERT INTO notifications')) return [{ insertId: 7, affectedRows: 1 }, []];
+    if (sql.startsWith('INSERT INTO notifications')) return [[{ id: 7 }], []];
+    if (sql.startsWith('INSERT INTO booking_history')) return [{ affectedRows: 1 }, []];
+    if (sql.startsWith('INSERT INTO audit_logs')) return [{ affectedRows: 1 }, []];
     return [{ affectedRows: 1 }, []];
   }
 
@@ -234,19 +297,146 @@ test('customer bookings list returns booking fields scoped to the logged-in cust
   assert.equal(result.data[0].paymentStatus, 'pending');
   assert.equal(result.data[0].canCancel, true);
   assert.equal(result.data[0].canReschedule, true);
+  assert.equal(result.summary.pending, 4);
+  assert.equal(result.summary.completed, 2);
+  assert.equal(result.summary.cancelled, 2);
+  assert.equal(result.data[0].serviceImageUrl, '/api/platform/services/14/media/6');
+  assert.deepEqual(result.filterOptions.events, [{ id: 11, title: 'Wedding' }]);
   assert.match(database.statements.find(({ sql }) => sql.includes('LEFT JOIN services s')).sql, /e\.organizer_id = \?/);
+});
+
+test('customer bookings filters, sorts, and paginates only matching owned records', async () => {
+  const response = await request('/api/customer/bookings?page=1&limit=5&status=accepted&dateFrom=2020-01-04&dateTo=2020-01-04&eventId=11&providerId=8&search=BK-000024&sort=amount_asc');
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.data.map((booking) => booking.id), [24]);
+  assert.deepEqual(result.pagination, { page: 1, limit: 5, total: 1, totalPages: 1 });
+  const filteredQuery = database.statements.find(({ sql }) => (
+    sql.includes('CONCAT(\'BK-\', LPAD(b.id::text, 6, \'0\'))')
+    && sql.includes('ORDER BY b.quoted_amount ASC')
+  ));
+  assert.ok(filteredQuery);
+  assert.equal(filteredQuery.values[0], customer.id);
+  assert.ok(filteredQuery.sql.includes('e.organizer_id = ?'));
+});
+
+test('customer booking filters reject invalid status and date ranges', async () => {
+  assert.equal((await request('/api/customer/bookings?status=pending')).status, 400);
+  assert.equal((await request('/api/customer/bookings?dateFrom=2020-02-31')).status, 400);
+  assert.equal((await request('/api/customer/bookings?dateFrom=2020-02-10&dateTo=2020-02-01')).status, 400);
 });
 
 test('booking detail is available only to its owning customer', async () => {
   const ownResponse = await request('/api/customer/bookings/21');
   assert.equal(ownResponse.status, 200);
-  assert.equal((await ownResponse.json()).data.id, 21);
+  const ownBooking = (await ownResponse.json()).data;
+  assert.equal(ownBooking.id, 21);
+  assert.equal(ownBooking.eventCoverImageUrl, '/uploads/event-cover.jpg');
+  assert.deepEqual(ownBooking.providerContact, {
+    email: 'provider@example.test',
+    phone: '+251900000000',
+  });
+  assert.deepEqual(ownBooking.timeline.map(({ key, completed }) => ({ key, completed })), [
+    { key: 'requested', completed: true },
+    { key: 'accepted', completed: false },
+    { key: 'paid', completed: false },
+    { key: 'completed', completed: false },
+  ]);
 
   database.setOwnerId(99);
   const otherResponse = await request('/api/customer/bookings/21');
   assert.equal(otherResponse.status, 404);
   assert.deepEqual((await otherResponse.json()).error, 'Booking not found.');
   database.setOwnerId(21);
+});
+
+test('customer cancellation validates ownership, status, cutoff, and cancellation reason', async () => {
+  database.setBookingStatus('requested');
+  database.setInsideCutoff(false);
+  database.setOwnerId(99);
+  assert.equal((await request('/api/customer/bookings/21/cancel', {
+    method: 'POST',
+    body: { reason: 'Changed plans' },
+  })).status, 404);
+
+  database.setOwnerId(21);
+  assert.equal((await request('/api/customer/bookings/21/cancel', {
+    method: 'POST',
+    body: { reason: 'No' },
+  })).status, 400);
+
+  database.setBookingStatus('completed');
+  assert.equal((await request('/api/customer/bookings/21/cancel', {
+    method: 'POST',
+    body: { reason: 'Changed plans' },
+  })).status, 409);
+
+  database.setBookingStatus('requested');
+  database.setInsideCutoff(true);
+  database.resetTransactionState();
+  assert.equal((await request('/api/customer/bookings/21/cancel', {
+    method: 'POST',
+    body: { reason: 'Changed plans' },
+  })).status, 409);
+  assert.equal(database.committed, false);
+  assert.equal(database.statements.some(({ sql }) => sql.startsWith("UPDATE bookings SET status = 'cancelled'")), false);
+  database.setInsideCutoff(false);
+});
+
+test('customer cancellation records reason, audit, and provider notification transactionally', async () => {
+  database.setBookingStatus('accepted');
+  database.setInsideCutoff(false);
+  database.setOwnerId(21);
+  database.resetTransactionState();
+  database.statements.length = 0;
+  const response = await request('/api/customer/bookings/21/cancel', {
+    method: 'POST',
+    body: { reason: 'Event plans changed' },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).data, { id: 21, status: 'cancelled' });
+  assert.equal(database.committed, true);
+  assert.equal(database.rolledBack, false);
+  assert.ok(database.statements.some(({ sql, values }) => (
+    sql.startsWith("UPDATE bookings SET status = 'cancelled'") && values[0] === 'Event plans changed'
+  )));
+  assert.ok(database.statements.some(({ sql, values }) => (
+    sql.startsWith('INSERT INTO booking_history') && values.includes('Event plans changed')
+  )));
+  assert.ok(database.statements.some(({ sql, values }) => (
+    sql.startsWith('INSERT INTO notifications') && values.includes('Booking cancelled')
+  )));
+  assert.ok(database.statements.some(({ sql, values }) => (
+    sql.startsWith('INSERT INTO audit_logs') && values.includes('customer.booking_cancelled')
+  )));
+  database.setBookingStatus('requested');
+});
+
+test('reschedule request is recorded and sent to the provider without changing the booking date', async () => {
+  database.setBookingStatus('requested');
+  database.setInsideCutoff(false);
+  database.setReschedulingEnabled(true);
+  database.setOwnerId(21);
+  database.resetTransactionState();
+  database.statements.length = 0;
+  const response = await request('/api/customer/bookings/21/reschedule-request', {
+    method: 'POST',
+    body: { scheduledDate: '2099-08-14T16:00', reason: 'The event date changed' },
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual((await response.json()).data, {
+    id: 21,
+    status: 'requested',
+    requestedDate: '2099-08-14 16:00:00',
+  });
+  assert.equal(database.committed, true);
+  assert.ok(database.statements.some(({ sql, values }) => (
+    sql.startsWith('INSERT INTO booking_history') && values.includes('The event date changed')
+  )));
+  assert.ok(database.statements.some(({ sql, values }) => (
+    sql.startsWith('INSERT INTO notifications') && values.includes('Reschedule requested')
+  )));
+  assert.equal(database.statements.some(({ sql }) => sql.startsWith('UPDATE bookings SET scheduled_date')), false);
 });
 
 test('booking detail and rescheduling require a customer session and valid input', async () => {

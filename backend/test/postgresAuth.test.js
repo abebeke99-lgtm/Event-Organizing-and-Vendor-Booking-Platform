@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/lib/authFlow.js';
+import { invalidateMaintenanceCache } from '../src/lib/maintenance.js';
 
 function createDatabase() {
   const users = new Map();
@@ -14,6 +15,7 @@ function createDatabase() {
   const roleAssignments = [];
   const vendorProfiles = [];
   const audits = [];
+  const loginAttemptEvents = [];
   const roleNames = new Map([
     [2, 'customer'],
     [3, 'provider'],
@@ -21,7 +23,9 @@ function createDatabase() {
     [5, 'admin'],
     [6, 'organizer'],
     [7, 'Operations Team'],
+    [8, 'Administrator'],
   ]);
+  const roleMainRoles = new Map([[7, 'admin']]);
   const permissionsByRole = {
     admin: ['dashboard.view', 'users.manage', 'settings.view', 'system.settings.manage'],
     customer: ['dashboard.view', 'bookings.view_own', 'users.manage'],
@@ -63,9 +67,16 @@ function createDatabase() {
           rowCount: 3,
         };
       }
-      if (sql.includes('SELECT setting_key, setting_value FROM system_settings')
-        && sql.includes('setting_key = ANY')) {
-        return { rows: [], rowCount: 0 };
+      if (sql.includes('FROM system_settings')
+        && sql.includes('setting_key = ANY($1::varchar[])')) {
+        const keys = Array.isArray(values[0]) ? values[0] : [];
+        const rows = [
+          { setting_key: 'platform_status', setting_value: platformMaintenance ? 'maintenance' : 'open', version: 1, updated_at: new Date().toISOString() },
+          { setting_key: 'maintenance_mode', setting_value: platformMaintenance, version: 1, updated_at: new Date().toISOString() },
+          { setting_key: 'maintenance_enabled', setting_value: platformMaintenance, version: 1, updated_at: new Date().toISOString() },
+          { setting_key: 'maintenance_message', setting_value: 'Back shortly.', version: 1, updated_at: new Date().toISOString() },
+        ].filter((row) => keys.includes(row.setting_key));
+        return { rows, rowCount: rows.length };
       }
       if (sql.includes("setting_key = 'admin_session_timeout_minutes'")) {
         return { rows: [], rowCount: 0 };
@@ -81,6 +92,7 @@ function createDatabase() {
         return { rows: [], rowCount: 0 };
       }
       if (sql.startsWith('INSERT INTO system_login_attempt_events')) {
+        loginAttemptEvents.push(values);
         return { rows: [], rowCount: 1 };
       }
       if (sql.startsWith('INSERT INTO system_login_attempts')
@@ -296,24 +308,38 @@ function createDatabase() {
       if (sql.startsWith('SELECT DISTINCT u.id')) {
         return { rows: [], rowCount: 0 };
       }
+      if (sql.includes('FROM integration_test_results')) {
+        return { rows: [], rowCount: 0 };
+      }
       if (sql.includes('FROM users u')
         && sql.includes('WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1')) {
         const user = [...users.values()].find((candidate) => (
           candidate.email === values[0] || candidate.username === values[0] || candidate.phone === values[1]
         ));
         const assignment = user && roleAssignments.find((item) => item.userId === user.id);
-        const role = roleNames.get(assignment?.roleId) || 'customer';
-        const mainRole = assignment?.roleId === 7 ? 'admin' : null;
+        const roleName = roleNames.get(assignment?.roleId) || 'customer';
+        const mainRole = roleMainRoles.get(assignment?.roleId) || null;
+        const normalizedMainRole = String(mainRole || '').trim().toLowerCase();
+        const normalizedRoleName = roleName.trim().toLowerCase();
+        const role = normalizedMainRole === 'admin'
+          ? 'admin'
+          : normalizedMainRole === 'provider'
+            || ['provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor'].includes(normalizedRoleName)
+            ? 'provider'
+            : normalizedMainRole === 'customer'
+              || ['customer', 'visitor', 'guest'].includes(normalizedRoleName)
+              ? 'customer'
+              : normalizedRoleName;
         return {
           rows: user
             ? [{
                 ...user,
                 role,
                 main_role: mainRole,
-                is_admin: role === 'admin',
+                is_admin: [5, 7].includes(assignment?.roleId),
                 is_super_admin: false,
-                role_is_active: true,
-                permission_keys: permissionsByRole[mainRole || role] || [],
+                role_is_active: user.role_is_active ?? true,
+                permission_keys: permissionsByRole[normalizedMainRole || role] || [],
               }]
             : [],
           rowCount: user ? 1 : 0,
@@ -328,8 +354,23 @@ function createDatabase() {
         const user = [...users.values()].find((candidate) => candidate.id === session?.userId);
         const assignment = user && roleAssignments.find((item) => item.userId === user.id);
         const assignedRole = roleNames.get(assignment?.roleId) || 'customer';
-        const mainRole = assignment?.roleId === 7 ? 'admin' : null;
-        const role = mainRole || (['organizer', 'vendor'].includes(assignedRole) ? 'provider' : assignedRole);
+        const mainRole = roleMainRoles.get(assignment?.roleId) || null;
+        const normalizedMainRole = String(mainRole || '').trim().toLowerCase();
+        const normalizedRoleName = assignedRole.trim().toLowerCase();
+        const roleKeyMatches = (roleKey) => sql.includes(
+          `LOWER(TRIM(r.main_role)) = '${roleKey}'`,
+        )
+          ? normalizedMainRole === roleKey
+          : mainRole === roleKey;
+        const role = roleKeyMatches('admin') || assignment?.roleId === 7
+          ? 'admin'
+          : roleKeyMatches('provider')
+            || ['provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor'].includes(normalizedRoleName)
+            ? 'provider'
+            : roleKeyMatches('customer')
+              || ['customer', 'visitor', 'guest'].includes(normalizedRoleName)
+              ? 'customer'
+              : normalizedRoleName;
         const adminLookup = sql.includes('BOOL_OR(r.is_super_admin)');
         const sessionEligible = user
           && user.status === 'active'
@@ -342,10 +383,10 @@ function createDatabase() {
                 ...user,
                 role,
                 main_role: mainRole,
-                is_admin: assignedRole === 'admin',
+                is_admin: [5, 7].includes(assignment?.roleId),
                 is_super_admin: false,
                 roles: role === 'admin' ? 'Admin' : role,
-                permission_keys: permissionsByRole[mainRole || assignedRole] || [],
+                permission_keys: permissionsByRole[normalizedMainRole || normalizedRoleName] || [],
                 vendor_profile_id: null,
                 business_name: null,
                 category_name: null,
@@ -388,9 +429,12 @@ function createDatabase() {
     sessions,
     adminSessions,
     roleAssignments,
+    roleNames,
+    roleMainRoles,
     users,
     vendorProfiles,
     audits,
+    loginAttemptEvents,
     passwordTokens,
     verificationChallenges,
     setPlatformMaintenance(value) {
@@ -1014,8 +1058,8 @@ test('administrator login trusts the canonical role when legacy role metadata co
         ...result,
         rows: result.rows.map((row) => ({
           ...row,
-          role: 'admin',
-          main_role: 'provider',
+          role: 'customer',
+          main_role: ' ADMIN ',
           is_admin: false,
           is_super_admin: false,
         })),
@@ -1166,8 +1210,16 @@ test('administrator auth rejects ordinary accounts without creating a session', 
 
     assert.equal(response.status, 403);
     assert.deepEqual(await response.json(), {
+      code: 'ADMIN_ACCESS_DENIED',
       message: 'This account is not authorized for administrator access.',
     });
+    const deniedAudit = isolatedDatabase.audits.find((values) => values[1] === 'auth.admin_login_denied');
+    assert.ok(deniedAudit);
+    assert.equal(deniedAudit[0], userId);
+    assert.equal(deniedAudit[6], 'failure');
+    assert.ok(deniedAudit[4]);
+    assert.equal(JSON.parse(deniedAudit[3]).reason, 'not_administrator');
+    assert.ok(isolatedDatabase.loginAttemptEvents.some((values) => values[2] === false));
     assert.equal(isolatedDatabase.sessions.size, 0);
     assert.equal(isolatedDatabase.adminSessions.size, 0);
 
@@ -1186,6 +1238,80 @@ test('administrator auth rejects ordinary accounts without creating a session', 
 
     const anonymousDashboardTasks = await fetch(`${isolatedBaseUrl}/api/admin/dashboard/tasks`);
     assert.equal(anonymousDashboardTasks.status, 401);
+  });
+});
+
+test('administrator display names cannot grant administrator access without a stable role key', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = 'display-name-only-admin@example.test';
+  const userId = 9012;
+  isolatedDatabase.users.set(email, {
+    id: userId,
+    full_name: 'Display Name Admin',
+    email,
+    username: 'display_name_admin',
+    password_hash: await bcrypt.hash('AssignedPass123!', 4),
+    preferred_language: 'en',
+    status: 'active',
+    email_verified: true,
+    registration_review_status: 'approved',
+  });
+  isolatedDatabase.roleAssignments.push({ userId, roleId: 8 });
+
+  const isolatedApp = createApp({ database: isolatedDatabase, databaseDialect: 'postgres' });
+  await withTemporaryAuthServer(isolatedApp, async (isolatedBaseUrl) => {
+    const response = await fetch(`${isolatedBaseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'AssignedPass123!' }),
+    });
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), {
+      code: 'ADMIN_ACCESS_DENIED',
+      message: 'This account is not authorized for administrator access.',
+    });
+    assert.equal(isolatedDatabase.adminSessions.size, 0);
+  });
+});
+
+test('administrator login returns a generic 403 for inactive accounts and roles', async () => {
+  const isolatedDatabase = createDatabase();
+  const accounts = [
+    { email: 'inactive-admin-account@example.test', id: 9010, status: 'suspended' },
+    { email: 'inactive-admin-role@example.test', id: 9011, status: 'active', role_is_active: false },
+  ];
+  for (const account of accounts) {
+    isolatedDatabase.users.set(account.email, {
+      id: account.id,
+      full_name: 'Synthetic Administrator',
+      email: account.email,
+      username: account.email.split('@')[0],
+      password_hash: await bcrypt.hash('AssignedPass123!', 4),
+      preferred_language: 'en',
+      status: account.status,
+      email_verified: true,
+      registration_review_status: 'approved',
+      role_is_active: account.role_is_active,
+    });
+    isolatedDatabase.roleAssignments.push({ userId: account.id, roleId: 7 });
+  }
+
+  const isolatedApp = createApp({ database: isolatedDatabase, databaseDialect: 'postgres' });
+  await withTemporaryAuthServer(isolatedApp, async (isolatedBaseUrl) => {
+    for (const account of accounts) {
+      const response = await fetch(`${isolatedBaseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: account.email, password: 'AssignedPass123!' }),
+      });
+      assert.equal(response.status, 403);
+      assert.deepEqual(await response.json(), {
+        code: 'ADMIN_ACCESS_DENIED',
+        message: 'This account is not authorized for administrator access.',
+      });
+    }
+    assert.equal(isolatedDatabase.sessions.size, 0);
+    assert.equal(isolatedDatabase.adminSessions.size, 0);
   });
 });
 
@@ -1217,7 +1343,7 @@ test('unverified administrators cannot log in or reuse an existing administrator
       body: JSON.stringify({ email, password }),
     });
     assert.equal(login.status, 403);
-    assert.equal((await login.json()).code, 'EMAIL_VERIFICATION_REQUIRED');
+    assert.equal((await login.json()).code, 'ADMIN_ACCESS_DENIED');
     assert.equal(login.headers.get('set-cookie'), null);
     assert.equal(isolatedDatabase.adminSessions.size, 0);
 
@@ -1346,7 +1472,53 @@ test('normal platform login accepts customer, provider, and organizer roles with
   });
   assert.equal(customerLogin.status, 403);
   assert.deepEqual(await customerLogin.json(), {
+    code: 'ADMIN_ACCESS_DENIED',
     message: 'This account is not authorized for administrator access.',
+  });
+});
+
+test('provider login retains its canonical role across session rehydration with normalized role metadata', async () => {
+  const isolatedDatabase = createDatabase();
+  const email = 'normalized-provider@example.test';
+  const password = 'AssignedPass123!';
+  const userId = 9110;
+  isolatedDatabase.users.set(email, {
+    id: userId,
+    full_name: 'Normalized Provider',
+    email,
+    username: 'normalized_provider',
+    password_hash: await bcrypt.hash(password, 4),
+    status: 'active',
+    email_verified: true,
+    registration_review_status: 'approved',
+  });
+  isolatedDatabase.roleNames.set(9, 'Event Partner');
+  isolatedDatabase.roleMainRoles.set(9, ' PROVIDER ');
+  isolatedDatabase.roleAssignments.push({ userId, roleId: 9 });
+
+  const app = createApp({ database: isolatedDatabase, databaseDialect: 'postgres' });
+  await withTemporaryAuthServer(app, async (isolatedBaseUrl) => {
+    const login = await fetch(`${isolatedBaseUrl}/api/platform/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(login.status, 200);
+    assert.equal((await login.json()).user.role, 'provider');
+
+    const cookie = login.headers.get('set-cookie').split(';', 1)[0];
+    const session = await fetch(`${isolatedBaseUrl}/api/platform/me`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(session.status, 200);
+    assert.equal((await session.json()).data.user.role, 'provider');
+
+    const logout = await fetch(`${isolatedBaseUrl}/api/platform/logout`, {
+      method: 'POST',
+      headers: { Cookie: cookie },
+    });
+    assert.equal(logout.status, 204);
+    assert.equal(isolatedDatabase.sessions.size, 0);
   });
 });
 
@@ -1689,7 +1861,11 @@ test('PostgreSQL login hides database details from clients and forwards failures
     message: 'The request could not be completed.',
     code: 'XX000',
   });
-  const loggedOutput = loggedErrors.map((args) => args.join(' ')).join('\n');
+  const loggedOutput = loggedErrors
+    .flatMap((args) => args.map((value) => (
+      typeof value === 'string' ? value : JSON.stringify(value)
+    )))
+    .join('\n');
   assert.match(loggedOutput, /Request failed: POST \/api\/platform\/login \[XX000\]: Sensitive database detail/);
   assert.match(loggedOutput, /Error: Sensitive database detail/);
 });
@@ -1724,7 +1900,11 @@ test('PostgreSQL login reports outdated security schema for missing administrato
       database.setLoginQueryFailure(null);
     }
 
-    const loggedOutput = loggedErrors.map((args) => args.join(' ')).join('\n');
+    const loggedOutput = loggedErrors
+      .flatMap((args) => args.map((value) => (
+        typeof value === 'string' ? value : JSON.stringify(value)
+      )))
+      .join('\n');
     assert.match(loggedOutput, new RegExp(`column roles\\.${column} does not exist`));
   }
 });
@@ -1862,7 +2042,7 @@ test('invitation password tokens are hashed, expire, and can be used only once',
 test('PostgreSQL platform maintenance blocks auth operations but keeps availability and logout reachable', async () => {
   database.setPlatformMaintenance(true);
   try {
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    invalidateMaintenanceCache(app);
     const registration = await fetch(`${baseUrl}/api/platform/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

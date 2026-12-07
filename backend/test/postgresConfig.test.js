@@ -515,3 +515,32 @@ test('PostgreSQL check errors distinguish missing configuration without exposing
   assert.equal(getPostgresFailureCode(error), 'DB_CONFIG_INVALID');
   assert.equal(formatPostgresError(error), error.message);
 });
+
+test('Render PostgreSQL endpoints are accepted with Render TLS certificate handling', () => {
+  const environment = {
+    NODE_ENV: 'production',
+    DB_SSL: 'true',
+    DATABASE_URL: 'postgresql://user:password@dpg-abc123-a.oregon-postgres.render.com/eventhub?sslmode=require',
+  };
+  assert.deepEqual(getPostgresConfigurationErrors(environment, { purpose: 'runtime' }), []);
+  assert.deepEqual(getPostgresConfigurationErrors(environment, { purpose: 'migration' }), []);
+
+  const runtime = createPostgresPoolConfig(environment);
+  assert.equal(runtime.max, 8);
+  assert.deepEqual(runtime.ssl, { rejectUnauthorized: false });
+
+  const migration = createPostgresPoolConfig(environment, { purpose: 'migration' });
+  assert.equal(migration.connectionString, environment.DATABASE_URL);
+  assert.deepEqual(migration.ssl, { rejectUnauthorized: false });
+});
+
+test('Render internal PostgreSQL hostnames are accepted without a direct URL', () => {
+  const environment = {
+    NODE_ENV: 'production',
+    DB_SSL: 'true',
+    DATABASE_URL: 'postgresql://user:password@dpg-abc123-a/eventhub',
+  };
+  assert.deepEqual(getPostgresConfigurationErrors(environment, { purpose: 'runtime' }), []);
+  assert.deepEqual(getPostgresConfigurationErrors(environment, { purpose: 'migration' }), []);
+  assert.equal(createPostgresPoolConfig(environment).ssl.rejectUnauthorized, false);
+});

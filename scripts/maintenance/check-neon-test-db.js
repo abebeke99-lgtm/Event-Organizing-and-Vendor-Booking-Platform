@@ -458,7 +458,8 @@ try {
             'services.view', 'services.create', 'services.edit', 'services.publish',
             'services.manage_own', 'quotes.manage_own', 'payments.view_own',
             'reviews.view_own', 'notifications.view_own', 'messages.view', 'messages.send',
-            'posts.manage_own'
+            'posts.manage_own', 'support.tickets.view_own',
+            'support.tickets.create_own', 'support.tickets.reply_own'
           )) AS provider_permissions,
        (SELECT COUNT(*)::integer
         FROM role_permissions rp
@@ -477,7 +478,7 @@ try {
   if (roleIntegrity.provider_roles !== 1
     || roleIntegrity.legacy_assignments !== 0
     || roleIntegrity.missing_provider_assignments !== 0
-    || roleIntegrity.provider_permissions !== 31
+    || roleIntegrity.provider_permissions !== 34
     || roleIntegrity.admin_permissions !== 0
     || roleIntegrity.main_roles !== 3) {
     const error = new Error(
@@ -526,6 +527,7 @@ try {
     || !appliedMigrations.rows.some((row) => row.migration_name === '046_provider_oauth_role.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '048_eventhub_support_contact_defaults.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '050_provider_post_permissions.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '086_provider_support_tickets.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '053_allow_passwordless_invited_users.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '054_dashboard_tasks.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '055_account_verification_link_tokens.sql')

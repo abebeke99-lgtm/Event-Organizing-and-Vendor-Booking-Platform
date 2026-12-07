@@ -1313,13 +1313,12 @@ export function createPostgresAuthRouter({
         `SELECT u.id, u.full_name, u.email, u.phone, u.password_hash, u.digital_id, u.fid_number, u.status,
                 u.email_verified, u.registration_review_status,
                 CASE
-                  WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-                    OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+                  WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin'
                     THEN 'admin'
-                  WHEN r.main_role = 'provider'
+                  WHEN LOWER(TRIM(r.main_role)) = 'provider'
                     OR LOWER(TRIM(r.name)) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
                     THEN 'provider'
-                  WHEN r.main_role = 'customer'
+                  WHEN LOWER(TRIM(r.main_role)) = 'customer'
                     OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest')
                     THEN 'customer'
                   ELSE LOWER(TRIM(r.name))
@@ -1333,17 +1332,32 @@ export function createPostgresAuthRouter({
                   JOIN permissions p ON p.id = permission_rp.permission_id
                   WHERE permission_ur.user_id = u.id AND permission_r.is_active = TRUE
                   ORDER BY p.permission_key
-                ) AS permission_keys
+                ) AS permission_keys,
+                COALESCE((
+                  SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
+                    'id', assigned_role.id,
+                    'name', assigned_role.name,
+                    'main_role', assigned_role.main_role,
+                    'is_admin', assigned_role.is_admin,
+                    'is_super_admin', assigned_role.is_super_admin,
+                    'is_active', assigned_role.is_active
+                  ) ORDER BY assigned_role.id)
+                  FROM user_roles assigned_ur
+                  JOIN roles assigned_role ON assigned_role.id = assigned_ur.role_id
+                  WHERE assigned_ur.user_id = u.id
+                ), '[]'::jsonb) AS assigned_roles
          FROM users u
          JOIN user_roles ur ON ur.user_id = u.id
          JOIN roles r ON r.id = ur.role_id
          WHERE LOWER(u.email) = $1 OR LOWER(u.username) = $1 OR u.phone = $2
-         ORDER BY r.is_active DESC,
-           CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-                     OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
-                WHEN r.main_role = 'provider'
+         ORDER BY CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE
+                           OR LOWER(TRIM(r.main_role)) = 'admin' THEN 0 ELSE 1 END,
+           r.is_active DESC,
+           CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE
+                     OR LOWER(TRIM(r.main_role)) = 'admin' THEN 1
+                WHEN LOWER(TRIM(r.main_role)) = 'provider'
                      OR LOWER(TRIM(r.name)) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
-                WHEN r.main_role = 'customer'
+                WHEN LOWER(TRIM(r.main_role)) = 'customer'
                      OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
          `,
         [identifier, phoneIdentifier],
@@ -1454,6 +1468,12 @@ export function createPostgresAuthRouter({
       if ((user.status !== 'active' && !awaitingEmailVerification)
         || registrationPendingApproval
         || user.registration_review_status === 'rejected') {
+        if (adminNamespace) {
+          return res.status(403).json({
+            code: 'ADMIN_ACCESS_DENIED',
+            message: 'This account is not authorized for administrator access.',
+          });
+        }
         const message = user.registration_review_status === 'rejected'
           ? 'This registration was not approved.'
           : registrationPendingApproval
@@ -1465,26 +1485,76 @@ export function createPostgresAuthRouter({
         });
       }
       if (!user.email_verified) {
+        if (adminNamespace) {
+          return res.status(403).json({
+            code: 'ADMIN_ACCESS_DENIED',
+            message: 'This account is not authorized for administrator access.',
+          });
+        }
         return res.status(403).json({
           code: 'EMAIL_VERIFICATION_REQUIRED',
           message: 'Verify your email address before signing in.',
         });
       }
       if (!user.role_is_active) {
+        if (adminNamespace) {
+          return res.status(403).json({
+            code: 'ADMIN_ACCESS_DENIED',
+            message: 'This account is not authorized for administrator access.',
+          });
+        }
         return res.status(403).json({ message: 'This account role is inactive. Contact support for assistance.' });
       }
       const mainRole = getMainRoleName(user.main_role);
       const queryRole = getMainRoleName(user.role);
-      const role = user.is_admin || user.is_super_admin || mainRole === 'admin' || queryRole === 'admin'
+      const hasAdministratorRole = user.is_admin || user.is_super_admin || mainRole === 'admin';
+      const role = hasAdministratorRole
         ? 'admin'
-        : mainRole || queryRole;
+        : mainRole || (queryRole === 'admin' ? null : queryRole);
+      if (adminNamespace && role !== 'admin') {
+        const assignedRoles = Array.isArray(user.assigned_roles)
+          ? user.assigned_roles.map((assignedRole) => ({
+              id: assignedRole.id,
+              name: assignedRole.name,
+              isActive: Boolean(assignedRole.is_active),
+            }))
+          : [{
+              id: user.role_id ?? null,
+              name: user.role,
+              isActive: Boolean(user.role_is_active),
+            }];
+        await inTransaction(database, async (transaction) => {
+          await appendLoginAttempt(transaction, accountHash, ipHash, false);
+          await Promise.all(lockoutHashes.map((identifierHash) => (
+            incrementLoginFailure(transaction, identifierHash, lockoutSettings)
+          )));
+          await writeAudit(transaction, {
+            actorId: user.id,
+            action: 'auth.admin_login_denied',
+            entityId: user.id,
+            details: { reason: 'not_administrator', roles: assignedRoles },
+            ip: req.ip,
+            userAgent: req.get('user-agent'),
+            outcome: 'failure',
+          });
+        });
+        appLogger.warn('auth.admin_login_denied', {
+          userId: user.id,
+          failedCondition: 'no_active_administrator_role',
+          roles: assignedRoles,
+        });
+        return res.status(403).json({
+          code: 'ADMIN_ACCESS_DENIED',
+          message: 'This account is not authorized for administrator access.',
+        });
+      }
       if (!['admin', 'provider', 'customer'].includes(role)) {
         return res.status(403).json({ message: 'This account role is not permitted to sign in.' });
       }
-      if (adminNamespace && role !== 'admin') {
-        return res.status(403).json({ message: 'This account is not authorized for administrator access.' });
-      }
       const administratorLogin = adminNamespace && role === 'admin';
+      const assignedRoles = Array.isArray(user.assigned_roles)
+        ? user.assigned_roles.map((assignedRole) => assignedRole.name)
+        : [user.role];
       const providerCapabilities = role === 'provider'
         ? await loadProviderCapabilities(database, user.id)
         : undefined;
@@ -1529,6 +1599,8 @@ export function createPostgresAuthRouter({
           email: user.email,
           phone: user.phone,
           role,
+          roles: assignedRoles,
+          isAdministrator: role === 'admin',
           permissions: safePlatformPermissions(user.permission_keys, role),
           ...(providerCapabilities ? { providerCapabilities } : {}),
           digital_id: user.digital_id,
@@ -1536,6 +1608,13 @@ export function createPostgresAuthRouter({
         },
       });
     } catch (error) {
+      if (isMissingPostgresSchema(error)) {
+        logRouteFailure('auth.login.security-schema', error);
+        return res.status(503).json({
+          message: 'Security schema is not up to date. Run migrations.',
+          code: 'DB_SCHEMA_INCOMPLETE',
+        });
+      }
       return next(error);
     }
   });
@@ -1593,13 +1672,12 @@ export function createPostgresAuthRouter({
         `SELECT u.id, u.full_name, u.email, u.phone, u.digital_id, u.fid_number,
                 u.preferred_language, u.status, u.email_verified, u.registration_review_status,
                 CASE
-                  WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-                    OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+                  WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin'
                     THEN 'admin'
-                  WHEN r.main_role = 'provider'
+                  WHEN LOWER(TRIM(r.main_role)) = 'provider'
                     OR LOWER(TRIM(r.name)) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
                     THEN 'provider'
-                  WHEN r.main_role = 'customer'
+                  WHEN LOWER(TRIM(r.main_role)) = 'customer'
                     OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest')
                     THEN 'customer'
                   ELSE LOWER(TRIM(r.name))
@@ -1626,11 +1704,11 @@ export function createPostgresAuthRouter({
                 (SELECT STRING_AGG(role_names.name, ', ' ORDER BY role_names.name)
                  FROM (
                    SELECT DISTINCT CASE
-                     WHEN role.is_admin = TRUE OR role.is_super_admin = TRUE OR role.main_role = 'admin'
-                       OR LOWER(TRIM(role.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 'Admin'
-                     WHEN role.main_role = 'provider'
+                     WHEN role.is_admin = TRUE OR role.is_super_admin = TRUE
+                       OR LOWER(TRIM(role.main_role)) = 'admin' THEN 'Admin'
+                     WHEN LOWER(TRIM(role.main_role)) = 'provider'
                        OR LOWER(TRIM(role.name)) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider') THEN 'Provider'
-                     WHEN role.main_role = 'customer'
+                     WHEN LOWER(TRIM(role.main_role)) = 'customer'
                        OR LOWER(TRIM(role.name)) IN ('customer', 'visitor', 'guest') THEN 'Customer'
                      ELSE role.name
                    END AS name
@@ -1648,11 +1726,11 @@ export function createPostgresAuthRouter({
            AND (u.registration_review_status IS NULL OR u.registration_review_status = 'approved')
            AND r.is_active = TRUE
            AND u.email_verified = TRUE
-         ORDER BY CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-                           OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
-           WHEN r.main_role = 'provider'
+         ORDER BY CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE
+                           OR LOWER(TRIM(r.main_role)) = 'admin' THEN 1
+           WHEN LOWER(TRIM(r.main_role)) = 'provider'
                 OR LOWER(TRIM(r.name)) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
-           WHEN r.main_role = 'customer'
+           WHEN LOWER(TRIM(r.main_role)) = 'customer'
                 OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
          LIMIT 1`,
         [hashToken(token)],
@@ -1666,9 +1744,12 @@ export function createPostgresAuthRouter({
           return res.status(401).json({ message: 'Unauthorized' });
         }
         if (!(user.is_admin || user.is_super_admin
-          || getMainRoleName(user.main_role) === 'admin'
-          || getMainRoleName(user.role) === 'admin')) {
-          return res.json({ user: null });
+          || getMainRoleName(user.main_role) === 'admin')) {
+          return res.status(403).json({
+            user: null,
+            code: 'ADMIN_ACCESS_DENIED',
+            message: 'This account is not authorized for administrator access.',
+          });
         }
         return res.json({
           user: user
@@ -1680,6 +1761,7 @@ export function createPostgresAuthRouter({
                 digital_id: user.digital_id,
                 fid_number: user.fid_number,
                 role: 'admin',
+                isAdministrator: true,
                 status: user.status,
                 is_super_admin: Boolean(user.is_super_admin),
                 permissions: user.is_super_admin ? ['*'] : (user.permission_keys || []),
@@ -1705,6 +1787,7 @@ export function createPostgresAuthRouter({
             digital_id: user.digital_id,
             fid_number: user.fid_number,
             role: user.role,
+            isAdministrator: user.role === 'admin',
             preferred_language: user.preferred_language,
             permissions: safePlatformPermissions(user.permission_keys, user.role),
             ...(providerCapabilities ? { providerCapabilities } : {}),
@@ -1732,13 +1815,13 @@ export function createPostgresAuthRouter({
       const result = await query(
         database,
         `SELECT CASE
-             WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-               OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+             WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE
+               OR LOWER(TRIM(r.main_role)) = 'admin'
                THEN 'admin'
-             WHEN r.main_role = 'provider'
+             WHEN LOWER(TRIM(r.main_role)) = 'provider'
                OR LOWER(TRIM(r.name)) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
                THEN 'provider'
-             WHEN r.main_role = 'customer'
+             WHEN LOWER(TRIM(r.main_role)) = 'customer'
                OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest')
                THEN 'customer'
              ELSE LOWER(TRIM(r.name))
@@ -1751,8 +1834,8 @@ export function createPostgresAuthRouter({
          JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
          WHERE s.token_hash = $1 AND s.expires_at > NOW()
            AND u.email_verified = TRUE
-         ORDER BY CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-                       OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+         ORDER BY CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE
+                       OR LOWER(TRIM(r.main_role)) = 'admin'
                        THEN 1 ELSE 0 END DESC,
            r.id
          LIMIT 1`,

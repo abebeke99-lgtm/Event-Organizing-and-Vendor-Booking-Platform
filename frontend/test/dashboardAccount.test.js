@@ -10,7 +10,7 @@ const passwordFormSource = await readFile(new URL('../src/components/account/Acc
 test('all dashboard roles share the header profile menu and retain logout/photo actions', () => {
   assert.match(appSource, /className="dashboard-popover dashboard-profile-popover"/);
   assert.match(appSource, /aria-expanded=\{activePanel === 'profile'\}/);
-  assert.match(appSource, /Edit profile/);
+  assert.match(appSource, /translate\('nav\.customer\.myProfile', language\)/);
   assert.match(appSource, /Manage profile photo/);
   assert.match(appSource, /Account settings/);
   assert.match(appSource, /onLogout\(\)/);

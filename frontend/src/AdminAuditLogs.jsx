@@ -302,7 +302,7 @@ export default function AdminAuditLogs() {
       <header className="admin-audit-header">
         <div>
           <p className="eyebrow">Administrator Dashboard</p>
-          <h1>Audit Logs</h1>
+          <h2>Audit Logs</h2>
           <p className="muted">A read-only history of administrative and security-sensitive changes.</p>
         </div>
         <div className="admin-audit-header-actions">

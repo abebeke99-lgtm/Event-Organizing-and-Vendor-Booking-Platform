@@ -7,6 +7,7 @@ import './tailwind.css';
 import './styles.css';
 import './homepage.css';
 import './AppFooter.css';
+import './customerDashboardShell.css';
 
 const nativeConfirm = window.confirm.bind(window);
 window.confirm = (message) => nativeConfirm(translateText(String(message)));

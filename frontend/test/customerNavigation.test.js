@@ -8,6 +8,7 @@ import {
   getCustomerDashboardWorkspaceView,
   getCustomerDashboardView,
   getCustomerDashboardMainMenuItem,
+  customerDiscoverSearchPath,
 } from '../src/customerNavigation.js';
 import { publicMarketplaceMessages } from '../src/i18n/modules/publicMarketplace.js';
 
@@ -16,7 +17,7 @@ const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'ut
 test('customer sidebar has exactly eight ordered main destinations', () => {
   assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId), [
     'overview',
-    'vendors',
+    'discover',
     'events',
     'bookings',
     'payments',
@@ -38,11 +39,11 @@ test('customer sidebar has exactly eight ordered main destinations', () => {
   ]);
   assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ items }) => items.map(({ labelKey }) => labelKey)), [
     ['nav.dashboard.overview'],
-    ['nav.customer.browseVendors', 'nav.customer.searchServices', 'nav.customer.serviceCategories', 'nav.customer.posts'],
+    ['nav.customer.groupDiscover', 'nav.customer.browseVendors', 'nav.customer.searchServices', 'nav.customer.serviceCategories', 'nav.customer.posts'],
     ['nav.customer.myEvents', 'nav.customer.guestList', 'nav.customer.myTickets'],
     ['nav.dashboard.myBookings', 'nav.customer.bookingHistory', 'nav.customer.requestQuotations'],
     ['nav.customer.payments', 'nav.customer.invoices', 'nav.customer.refunds'],
-    ['nav.customer.wishlist', 'nav.customer.reviews', 'nav.customer.messages'],
+    ['nav.customer.wishlist', 'nav.customer.reviews', 'nav.customer.messages', 'nav.dashboard.notifications'],
     ['nav.customer.support', 'nav.customer.complaints'],
     ['nav.customer.myProfile', 'nav.customer.settings', 'logout'],
   ]);
@@ -55,19 +56,32 @@ test('customer sidebar renders the eight destinations flat without duplicate gro
 
   assert.ok(sidebarStart >= 0);
   assert.match(sidebarInvocation, /\bflat\b/);
-  assert.match(appSource, /items: \[\[mainItemId, labelKey, customerSidebarGroupIcons\[id\]\]\]/);
+  assert.match(appSource, /items: \[\[mainItemId, labelKey, customerSidebarGroupIcons\[id\],\s*id === 'engagement' \? engagementCounts\.messages \+ engagementCounts\.notifications : 0\]\]/);
   assert.match(appSource, /customerUser && !isFlat/);
   assert.equal(publicMarketplaceMessages.en['nav.customer.settings'], 'Settings');
   assert.equal(publicMarketplaceMessages.am['nav.customer.settings'], 'ቅንብሮች');
 });
 
+test('customer dashboard does not render the removed horizontal section navigation', () => {
+  assert.doesNotMatch(appSource, /CustomerSectionNavigation/);
+  assert.deepEqual(
+    CUSTOMER_DASHBOARD_NAVIGATION.find(({ id }) => id === 'my-events').items.map(({ id }) => id),
+    ['events', 'guests', 'tickets'],
+  );
+});
+
+test('customer top bar omits the duplicate page title and breadcrumb', () => {
+  assert.doesNotMatch(appSource, /customer-topbar-heading|customerPageTitle|customerBreadcrumb/);
+});
+
 test('customer main destinations retain active highlighting for their existing views', () => {
   const expectedMainItems = new Map([
     ['overview', 'overview'],
-    ['vendors', 'vendors'],
-    ['services', 'vendors'],
-    ['categories', 'vendors'],
-    ['updates', 'vendors'],
+    ['discover', 'discover'],
+    ['vendors', 'discover'],
+    ['services', 'discover'],
+    ['categories', 'discover'],
+    ['updates', 'discover'],
     ['events', 'events'],
     ['guests', 'events'],
     ['tickets', 'events'],
@@ -80,6 +94,7 @@ test('customer main destinations retain active highlighting for their existing v
     ['favorites', 'favorites'],
     ['reviews', 'favorites'],
     ['messages', 'favorites'],
+    ['notifications', 'favorites'],
     ['support', 'support'],
     ['complaints', 'support'],
     ['profile', 'profile'],
@@ -137,4 +152,15 @@ test('customer submenu aliases keep their current workspace destinations', () =>
   assert.equal(getCustomerDashboardWorkspaceView('refunds'), 'payments');
   assert.equal(getCustomerDashboardWorkspaceView('complaints'), 'support');
   assert.equal(getCustomerDashboardWorkspaceView('tickets'), 'tickets');
+});
+
+test('customer global search opens Discover while preserving filters and encoding the query', () => {
+  assert.equal(
+    customerDiscoverSearchPath('wedding venue', '?type=events&category=wedding&location=Addis+Ababa'),
+    '/customer/dashboard?type=events&category=wedding&location=Addis+Ababa&view=discover&q=wedding+venue',
+  );
+  assert.equal(
+    customerDiscoverSearchPath('', '?view=bookings&q=old-search&page=2'),
+    '/customer/dashboard?view=discover&page=2',
+  );
 });

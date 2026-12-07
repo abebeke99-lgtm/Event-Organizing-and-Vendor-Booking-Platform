@@ -419,21 +419,30 @@ test('post editors cannot publish or archive without the publish permission', as
     body: form,
   });
   assert.equal(createResponse.status, 403);
-  assert.deepEqual(await createResponse.json(), { error: 'Access denied.' });
+  assert.deepEqual(await createResponse.json(), {
+    message: 'Access denied.',
+    requiredPermission: 'posts.publish',
+  });
 
   const archiveResponse = await fetch(`${origin}/api/admin/posts/9/archive`, {
     method: 'PATCH',
     headers: editorCookie,
   });
   assert.equal(archiveResponse.status, 403);
-  assert.deepEqual(await archiveResponse.json(), { error: 'Access denied.' });
+  assert.deepEqual(await archiveResponse.json(), {
+    message: 'Access denied.',
+    requiredPermission: 'posts.publish',
+  });
 
   const publishResponse = await fetch(`${origin}/api/admin/posts/9/publish`, {
     method: 'PATCH',
     headers: editorCookie,
   });
   assert.equal(publishResponse.status, 403);
-  assert.deepEqual(await publishResponse.json(), { error: 'Access denied.' });
+  assert.deepEqual(await publishResponse.json(), {
+    message: 'Access denied.',
+    requiredPermission: 'posts.publish',
+  });
 });
 
 test('providers manage only their own posts and cannot feature them or bypass the posts permission', async () => {

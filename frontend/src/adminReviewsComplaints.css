@@ -16,6 +16,14 @@
 .admin-rc-detail p { overflow-wrap: anywhere; }
 .admin-rc-detail blockquote { margin: 12px 0; padding: 14px; border-left: 3px solid var(--primary, #6246ea); background: var(--surface-muted, #f8fafc); white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-rc-detail .admin-rc-attachment { display: flex; align-items: center; gap: 8px; padding: 8px 0; border: 0; background: transparent; color: var(--primary, #6246ea); cursor: pointer; text-align: left; }
+.admin-rc-conversation-message { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; background: var(--surface-muted, #f8fafc); }
+.admin-rc-conversation-message strong { color: var(--ink, #17233a); font-size: 13px; }
+.admin-rc-conversation-message time { color: var(--muted, #667085); font-size: 11px; }
+.admin-rc-conversation-message p { grid-column: 1 / -1; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-rc-reply-form { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; background: #fff; }
+.admin-rc-reply-form label { color: var(--ink, #17233a); font-size: 12px; font-weight: 650; }
+.admin-rc-reply-form textarea { min-height: 85px; padding: 9px; border: 1px solid var(--border, #d0d5dd); border-radius: 6px; font: inherit; resize: vertical; }
+.admin-rc-reply-form .button { justify-self: end; }
 .admin-rc-update { display: grid; gap: 12px; margin-top: 20px; }
 .admin-rc-update label { display: grid; gap: 5px; }
 @media (max-width: 760px) {

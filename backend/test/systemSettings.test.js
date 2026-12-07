@@ -283,19 +283,19 @@ test('maintenance middleware shares concurrent platform settings reads', async (
   assert.equal(continued, 5);
 });
 
-test('maintenance middleware allows logout and propagates database errors', async () => {
+test('maintenance middleware allows logout and keeps API traffic available when settings cannot load', async () => {
   const logoutReq = { path: '/logout', app: { locals: {} } };
   let logoutContinued = false;
   await requirePlatformAvailable(logoutReq, createMiddlewareResponse(), () => { logoutContinued = true; });
   assert.equal(logoutContinued, true);
 
   const databaseError = new Error('Settings database unavailable.');
-  let forwardedError;
+  let continued = false;
   await requirePlatformAvailable({
     path: '/events',
     app: { locals: { database: { async execute() { throw databaseError; } } } },
-  }, createMiddlewareResponse(), (error) => { forwardedError = error; });
-  assert.equal(forwardedError, databaseError);
+  }, createMiddlewareResponse(), () => { continued = true; });
+  assert.equal(continued, true);
 });
 
 test('maintenance middleware leaves platform availability reachable', async () => {

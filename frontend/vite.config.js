@@ -64,9 +64,25 @@ export default defineConfig(({ mode }) => {
             if (id.includes('/node_modules/axios/')) return 'http-vendor';
             if (id.includes('/node_modules/socket.io-client/') || id.includes('/node_modules/engine.io-client/') || id.includes('/node_modules/engine.io-parser/')) return 'realtime-vendor';
             if (id.includes('/node_modules/leaflet/')) return 'map-vendor';
-            if (id.includes('/node_modules/recharts/') || id.includes('/node_modules/recharts-scale/') || id.includes('/node_modules/d3-')) return 'charts-vendor';
+            if (id.includes('/node_modules/recharts/') || id.includes('/node_modules/recharts-scale/')) return 'recharts-vendor';
+            if (id.includes('/node_modules/d3-')) return 'd3-vendor';
             if (id.includes('/node_modules/react-markdown/') || id.includes('/node_modules/remark-gfm/') || id.includes('/node_modules/rehype-highlight/') || id.includes('/node_modules/highlight.js/')) return 'markdown-vendor';
-            if (id.includes('/src/i18n/')) return 'translations';
+            if (id.includes('/src/i18n/') || id.endsWith('/src/language.js')) return 'translations';
+            if (
+              id.includes('/src/PublicNavigation.jsx')
+              || id.includes('/src/AIChatWidget.jsx')
+              || id.includes('/src/HomeHeroSlider.jsx')
+              || id.includes('/src/HomepageSearch.jsx')
+              || id.includes('/src/HomepageImage.jsx')
+              || id.includes('/src/AppFooter.js')
+              || id.includes('/src/ContactTopBar.js')
+              || id.includes('/src/GuestRsvpPage.jsx')
+              || id.includes('/src/components/Header/')
+              || id.includes('/src/components/AuthLayout.jsx')
+              || id.includes('/src/components/AuthCard.jsx')
+              || id.includes('/src/components/RegistrationFormFields.jsx')
+              || id.includes('/src/components/PasswordPolicyChecklist.jsx')
+            ) return 'public-shell';
           },
         },
       },

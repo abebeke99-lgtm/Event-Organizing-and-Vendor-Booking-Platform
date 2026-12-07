@@ -35,7 +35,7 @@ test('StrictMode effect replay shares one in-flight administrator session reques
   assert.strictEqual(replayedLoad, firstLoad);
   assert.equal(adminCalls, 1);
 
-  resolveAdminSession({ user: { id: 8, role: 'admin' } });
+  resolveAdminSession({ user: { id: 8, role: 'admin', isAdministrator: true } });
   const [firstResult, replayedResult] = await Promise.all([firstLoad, replayedLoad]);
 
   assert.equal(firstResult.status, 'authenticated');
@@ -47,7 +47,7 @@ test('StrictMode effect replay shares one in-flight administrator session reques
 test('a refreshed verified administrator session keeps the protected dashboard open', async () => {
   const loader = createAuthSessionLoader({
     async getAdminSession() {
-      return { user: { id: 8, email: 'admin@example.test', roles: 'Admin' } };
+      return { user: { id: 8, email: 'admin@example.test', roles: 'Admin', isAdministrator: true } };
     },
     async getPlatformSession() {
       return { data: { user: null } };
@@ -65,7 +65,7 @@ test('administrator session checks skip the platform authentication endpoint', a
   let platformCalls = 0;
   const loader = createAuthSessionLoader({
     async getAdminSession() {
-      return { user: { id: 8, role: 'admin' } };
+      return { user: { id: 8, role: 'admin', isAdministrator: true } };
     },
     async getPlatformSession() {
       platformCalls += 1;
@@ -260,7 +260,7 @@ test('429 responses honor Retry-After and do not retry before the cooldown expir
     async getAdminSession() {
       adminCalls += 1;
       if (adminCalls === 1) throw httpError(429, { retryAfterMs: 5000 });
-      return { user: { id: 9 } };
+      return { user: { id: 9, isAdministrator: true } };
     },
     async getPlatformSession() {
       return { data: { user: null } };
@@ -299,7 +299,7 @@ test('network failures remain recoverable and do not cause automatic retries', a
       async getAdminSession() {
         adminCalls += 1;
         if (adminCalls < 3) throw httpError(503);
-        return { user: { id: 21, role: 'admin' } };
+        return { user: { id: 21, role: 'admin', isAdministrator: true } };
       },
       async getPlatformSession() {
         return { data: { user: null } };

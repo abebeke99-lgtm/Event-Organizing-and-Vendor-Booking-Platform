@@ -10,7 +10,7 @@ import { createPostgresDatabase } from '../src/postgresDb.js';
 import { createAdminPermissionFixture } from './adminPermissionFixture.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
-const password = 'NeonAuthPass123';
+const password = 'NeonAuthPass123!';
 
 function createServer(database, options = {}) {
   const server = createApp({ database, databaseDialect: 'postgres', ...options }).listen(0, '127.0.0.1');
@@ -179,10 +179,13 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
         await tx.query('DELETE FROM notifications WHERE id = ANY($1::bigint[])', [notificationIds]);
       }
 
+      // Test-only cleanup follows the isolated database identity check above.
+      await tx.query('ALTER TABLE public.audit_logs DISABLE TRIGGER audit_logs_reject_delete');
       await tx.query(
         'DELETE FROM audit_logs WHERE actor_id = ANY($1::bigint[])',
         [currentRunUserIds],
       );
+      await tx.query('ALTER TABLE public.audit_logs ENABLE TRIGGER audit_logs_reject_delete');
       await tx.query('DELETE FROM vendor_profiles WHERE user_id = ANY($1::bigint[])', [currentRunUserIds]);
       await tx.query('DELETE FROM users WHERE id = ANY($1::bigint[])', [currentRunUserIds]);
       if (adminRoleId) await tx.query('DELETE FROM roles WHERE id = $1', [adminRoleId]);
@@ -1027,7 +1030,7 @@ test('Neon PostgreSQL authentication registration, sessions, vendor login, and r
     const changedPasswordLogin = await fetch(`${baseUrl}/api/platform/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: customerEmail, password: 'NeonPass456A' }),
+      body: JSON.stringify({ email: customerEmail, password: 'NeonPass456A!' }),
     });
     assert.equal(changedPasswordLogin.status, 200);
 

@@ -14,6 +14,7 @@ let categoryDeleted = false;
 const database = {
   async query(sql, values = []) {
     queries.push({ sql, values });
+    if (sql.includes('UPDATE admin_sessions') && sql.includes('SET last_active_at')) return { rows: [], rowCount: 1 };
     if (sql.includes('COUNT(*) AS total FROM vendor_profiles')) {
       return { rows: [{ total: emptyVendorResults ? '0' : '1' }] };
     }
@@ -72,7 +73,7 @@ const database = {
       return { rows: [{ id: Number(values[0]), name: 'Catering', description: null, display_order: 2 }] };
     }
     if (sql.startsWith('SELECT pg_advisory_xact_lock')) return { rows: [{}] };
-    if (sql.startsWith('SELECT id FROM service_categories WHERE LOWER(BTRIM(name))')) return { rows: [] };
+    if (sql.includes('SELECT id FROM service_categories') && sql.includes('LOWER(BTRIM(name))')) return { rows: [] };
     if (sql.startsWith('UPDATE service_categories SET')) return { rows: [], rowCount: 1 };
     if (sql.startsWith('UPDATE events SET event_type =')) return { rows: [], rowCount: 2 };
     if (sql.includes('AS service_count') && sql.includes('AS vendor_count') && sql.includes('AS event_count')) {
@@ -232,7 +233,7 @@ test('renaming a category updates event category text and records the affected e
     method: 'PATCH',
     body: { name: 'Food Services' },
   });
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, await response.clone().text());
   const eventUpdate = queries.find(({ sql }) => sql.startsWith('UPDATE events SET event_type ='));
   assert.deepEqual(eventUpdate.values, ['Food Services', 'Catering']);
   const audit = queries.find(({ sql }) => sql.startsWith('INSERT INTO audit_logs'));

@@ -45,7 +45,7 @@ test('admin overview exposes the live metrics, range selector, real status tiles
   assert.match(page, /frontend: frontendStatus/);
   assert.match(page, /aria-pressed=\{visibleSeries\[key\]\}/);
   assert.match(page, /onClick=\{refresh\}/);
-  assert.match(styles, /\.overview-kpi-grid\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(styles, /\.overview-kpi-grid\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
   assert.match(styles, /html\[data-theme="dark"\] \.admin-dashboard-overview/);
   assert.match(styles, /@media\(max-width:480px\)\{\s*\.overview-kpi-grid\{grid-template-columns:minmax\(0,1fr\)\}/);
 });

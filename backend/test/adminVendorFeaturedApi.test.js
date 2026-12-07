@@ -14,6 +14,7 @@ const statements = [];
 
 async function execute(sql, values = []) {
   statements.push({ sql, values });
+  if (sql.includes('UPDATE admin_sessions') && sql.includes('SET last_active_at')) return [{ affectedRows: 1 }, []];
   if (sql.includes('FROM admin_sessions s')) {
     return [values[0] === hashToken(adminToken) ? [{
       id: 1,

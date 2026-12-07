@@ -17,7 +17,9 @@ test('header search control is removed while homepage search remains available',
 
 test('notifications remain authenticated-only and display capped unread counts', () => {
   assert.match(appSource, /isAuthenticated && authSessionState\.status === 'authenticated'[\s\S]*?PUBLIC_NOTIFICATION_ENDPOINTS\[role\]/);
-  assert.match(appSource, /PUBLIC_NOTIFICATION_COUNT_ENDPOINTS = \{[\s\S]*?customer: '\/customer\/overview'[\s\S]*?organizer: '\/platform\/organizer\/overview'[\s\S]*?vendor: '\/vendor\/overview'/);
+  assert.doesNotMatch(appSource, /PUBLIC_NOTIFICATION_COUNT_ENDPOINTS/);
+  assert.match(appSource, /api\(notificationEndpoint, \{ signal: controller\.signal \}\)\s*\.then\(\(response\) =>/);
+  assert.match(appSource, /Number\.isFinite\(response\.unreadCount\)[\s\S]*response\.data\.filter\(isUnreadNotification\)\.length/);
   assert.match(appSource, /<div className="header-actions public-header-actions">/);
   assert.match(appSource, /\{notificationEndpoint && <div className="public-notification-anchor">/);
   assert.match(appSource, /className="public-notification-anchor"/);

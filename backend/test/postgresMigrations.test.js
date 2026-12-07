@@ -238,6 +238,27 @@ test('notification campaign migration preserves existing notifications and is en
   assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
 });
 
+test('admin notification settings migration creates the email queue and is allowed on isolated Neon TEST', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/075_admin_notification_settings.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS notification_email_queue/i);
+  assert.match(migration, /REFERENCES notification_delivery_log\(id\) ON DELETE CASCADE/i);
+  assert.match(migrationScript, /'075_admin_notification_settings\.sql'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
+test('provider quote permission repair is idempotent and allowed on isolated Neon TEST', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/077_restore_provider_quote_permission.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /VALUES\s*\('quotes\.manage_own'/i);
+  assert.match(migration, /LOWER\(TRIM\(provider\.name\)\)\s*=\s*'provider'/i);
+  assert.match(migration, /ON CONFLICT \(role_id, permission_id\) DO NOTHING/i);
+  assert.match(migrationScript, /'077_restore_provider_quote_permission\.sql'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
 test('admin loyalty points migration is additive and enabled for Neon validation', async () => {
   const migration = await readFile(new URL('../src/database/migrations/067_admin_loyalty_points.sql', import.meta.url), 'utf8');
   const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
@@ -543,7 +564,7 @@ test('provider post permission is assigned idempotently and verified by isolated
   assert.doesNotMatch(migration, /\bDELETE\b|\bDROP\b|\bTRUNCATE\b/i);
   assert.match(migrationScript, /'050_provider_post_permissions\.sql'/);
   assert.match(databaseChecker, /'050_provider_post_permissions\.sql'/);
-  assert.match(databaseChecker, /roleIntegrity\.provider_permissions !== 31/);
+  assert.match(databaseChecker, /roleIntegrity\.provider_permissions !== 34/);
 });
 
 test('user index migration targets normalized user-role relationships instead of a nonexistent users.role column', async () => {
@@ -690,6 +711,116 @@ test('administrator dashboard task migration is included in isolated Neon setup 
   assert.match(schema, /'dashboard_tasks'/);
   assert.match(databaseChecker, /'054_dashboard_tasks\.sql'/);
   assert.match(databaseChecker, /dashboard_tasks/);
+});
+
+test('customer discovery and events migrations are allowed and verified on isolated Neon', async () => {
+  const discoverMigration = await readFile(new URL('../src/database/migrations/078_customer_discover.sql', import.meta.url), 'utf8');
+  const eventsMigration = await readFile(new URL('../src/database/migrations/079_customer_events_management.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+
+  assert.match(discoverMigration, /CREATE TABLE IF NOT EXISTS customer_discover_favorites/i);
+  assert.match(eventsMigration, /ADD COLUMN IF NOT EXISTS services_needed JSONB/i);
+  assert.match(eventsMigration, /ON CONFLICT \(permission_key\) DO NOTHING/i);
+  assert.match(migrationScript, /'078_customer_discover\.sql'/);
+  assert.match(migrationScript, /'079_customer_events_management\.sql'/);
+  assert.match(migrationScript, /!recordedNames\.includes\('078_customer_discover\.sql'\)/);
+  assert.match(migrationScript, /!recordedNames\.includes\('079_customer_events_management\.sql'\)/);
+  assert.match(migrationScript, /!publicTableNames\.includes\('customer_discover_favorites'\)/);
+  assert.doesNotMatch(
+    `${discoverMigration}\n${eventsMigration}`,
+    /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i,
+  );
+});
+
+test('customer support tickets migration and permission policy are included in isolated Neon checks', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/081_customer_support_tickets.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
+  const rbac = await readFile(new URL('../src/lib/rbac.js', import.meta.url), 'utf8');
+  const adminRoute = await readFile(new URL('../src/routes/postgresAdminReviewsComplaints.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS complaint_messages/i);
+  assert.match(migration, /complaint_id BIGINT NOT NULL REFERENCES complaints\(id\)/i);
+  assert.match(migration, /sender_role IN \('customer', 'admin'\)/i);
+  assert.match(migration, /'support\.tickets\.view_own'/);
+  assert.match(migration, /'support\.tickets\.create_own'/);
+  assert.match(migration, /'support\.tickets\.reply_own'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(migrationScript, /'081_customer_support_tickets\.sql'/);
+  assert.match(migrationScript, /!recordedNames\.includes\('081_customer_support_tickets\.sql'\)/);
+  assert.match(migrationScript, /!publicTableNames\.includes\('complaint_messages'\)/);
+  assert.match(schema, /'complaint_messages'/);
+  assert.match(rbac, /'support\.tickets\.view_own', 'support\.tickets\.create_own', 'support\.tickets\.reply_own'/);
+  assert.match(adminRoute, /router\.post\('\/complaints\/:id\/reply'/);
+  assert.match(adminRoute, /INSERT INTO complaint_messages/);
+});
+
+test('provider support migration grants own-ticket permissions and allows provider ticket messages', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/086_provider_support_tickets.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+  const rbac = await readFile(new URL('../src/lib/rbac.js', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /category IN \('bookings', 'services', 'payments', 'account', 'events', 'other'\)/i);
+  assert.match(migration, /sender_role IN \('customer', 'provider', 'admin'\)/i);
+  assert.match(migration, /LOWER\(TRIM\(provider\.name\)\) = 'provider'\s+AND provider\.is_active = TRUE/i);
+  assert.match(migration, /'support\.tickets\.view_own'/);
+  assert.match(migration, /'support\.tickets\.create_own'/);
+  assert.match(migration, /'support\.tickets\.reply_own'/);
+  assert.match(migrationScript, /'086_provider_support_tickets\.sql'/);
+  assert.match(migrationScript, /!recordedNames\.includes\('086_provider_support_tickets\.sql'\)/);
+  assert.match(migrationScript, /providerRoleIntegrity\.rows\[0\]\?\.provider_permissions !== 34/);
+  assert.match(databaseChecker, /migration_name === '086_provider_support_tickets\.sql'/);
+  assert.match(rbac, /'support\.tickets\.view_own', 'support\.tickets\.create_own', 'support\.tickets\.reply_own'/);
+  assert.match(app, /app\.use\('\/api\/provider\/support'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
+test('customer settings migration is additive and included in PostgreSQL readiness and isolated Neon verification', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/082_customer_settings.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../src/lib/postgresSchema.js', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS city/i);
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS bio/i);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS customer_settings/i);
+  assert.match(migration, /REFERENCES users\(id\) ON DELETE CASCADE/i);
+  assert.match(migration, /notification_preferences JSONB/i);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(migrationScript, /'082_customer_settings\.sql'/);
+  assert.match(migrationScript, /!recordedNames\.includes\('082_customer_settings\.sql'\)/);
+  assert.match(migrationScript, /!publicTableNames\.includes\('customer_settings'\)/);
+  assert.match(schema, /'customer_settings'/);
+  assert.match(app, /customer_settings:\s*\[/);
+});
+
+test('provider event pricing migration is additive and included in isolated Neon and readiness checks', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/084_provider_event_management.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS ticket_price NUMERIC\(12, 2\)/i);
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS currency CHAR\(3\) NOT NULL DEFAULT 'ETB'/i);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(migrationScript, /'084_provider_event_management\.sql'/);
+  assert.match(migrationScript, /!recordedNames\.includes\('084_provider_event_management\.sql'\)/);
+  assert.match(app, /events:\s*\['ticket_price', 'currency'\]/);
+});
+
+test('provider customer notes migration is scoped to the owning vendor and allowlisted for Neon tests', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/085_provider_customer_management.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS vendor_customer_notes/i);
+  assert.match(migration, /vendor_id BIGINT NOT NULL REFERENCES vendor_profiles\(id\) ON DELETE CASCADE/i);
+  assert.match(migration, /customer_id BIGINT NOT NULL REFERENCES users\(id\) ON DELETE CASCADE/i);
+  assert.match(migration, /CREATE INDEX IF NOT EXISTS idx_vendor_customer_notes_scope/i);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(migrationScript, /'085_provider_customer_management\.sql'/);
+  assert.match(migrationScript, /!recordedNames\.includes\('085_provider_customer_management\.sql'\)/);
+  assert.match(migrationScript, /!publicTableNames\.includes\('vendor_customer_notes'\)/);
 });
 
 test('passwordless invitation migration allows null hashes and is included in isolated Neon verification', async () => {

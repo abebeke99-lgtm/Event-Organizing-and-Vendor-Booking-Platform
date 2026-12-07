@@ -129,8 +129,16 @@ export function createAuthSessionLoader({
     const adminUser = hasAdminPayload ? adminResponse.user : null;
     const platformUser = platformResponse?.data?.user ?? platformResponse?.user ?? null;
 
-    if (adminUser) return { status: 'authenticated', user: adminUser, role: 'admin' };
-    if (platformUser) return { status: 'authenticated', user: platformUser, role: platformUser.role };
+    if (adminUser?.isAdministrator === true) {
+      return { status: 'authenticated', user: adminUser, role: 'admin' };
+    }
+    if (platformUser) {
+      return {
+        status: 'authenticated',
+        user: platformUser,
+        role: platformUser.isAdministrator === true ? 'admin' : platformUser.role,
+      };
+    }
 
     if ((adminResult.status === 'fulfilled' && !hasAdminPayload)
       || (platformResult.status === 'fulfilled' && !hasPlatformPayload)) {

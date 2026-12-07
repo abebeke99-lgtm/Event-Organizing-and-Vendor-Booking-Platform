@@ -16,7 +16,7 @@ test('each setup chip selects and controls only its matching rendered panel', ()
   assert.match(appSource, /role="tablist" aria-label="General settings sections"/);
   for (const { id } of GENERAL_SETTINGS_SECTIONS) {
     assert.match(appSource, new RegExp(`selectedGeneralSection === '${id}'.{0,180}role="tabpanel" aria-labelledby="general-section-tab-${id}"`, 's'));
-    assert.match(appSource, new RegExp(`id="general-section-tab-${id}"[\\s\\S]{0,300}role="tab"`));
+    assert.match(appSource, /id=\{`general-section-tab-\$\{sectionId\}`\}\s+role="tab"/);
     assert.ok(appSource.includes('aria-controls={`general-section-${sectionId}`}'));
   }
   assert.match(appSource, /onClick=\{\(event\) => selectGeneralSection\(sectionId, \{ focusHeading: event\.detail === 0 \}\)\}/);
@@ -28,7 +28,7 @@ test('section selection resolves deep links, remembered choices, and unknown val
   for (const { id } of GENERAL_SETTINGS_SECTIONS) {
     assert.equal(resolveGeneralSettingsSection(`?tab=general&section=${id}`, 'office'), id);
   }
-  assert.equal(resolveGeneralSettingsSection('?tab=general&section=missing', 'registration'), 'office');
+  assert.equal(resolveGeneralSettingsSection('?tab=general&section=missing', 'registration'), 'platform');
   assert.equal(resolveGeneralSettingsSection('', 'payments'), 'payments');
   assert.equal(resolveGeneralSettingsSection('', 'missing', { platform: 'configured', office: 'configured' }), 'platform');
   assert.equal(getDefaultGeneralSettingsSection({ platform: 'configured', office: 'configured', payments: 'attention' }), 'payments');

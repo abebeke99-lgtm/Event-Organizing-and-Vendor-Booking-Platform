@@ -50,6 +50,9 @@ const complaintUpdateSchema = z.object({
 }).strict().refine((value) => value.status !== undefined || value.assignedTo !== undefined, {
   message: 'Choose a status change or assignment update.',
 });
+const complaintReplySchema = z.object({
+  message: z.string().trim().min(5).max(4000),
+}).strict();
 const reviewFrom = `FROM reviews r
   JOIN bookings b ON b.id = r.booking_id
   JOIN events e ON e.id = b.event_id
@@ -306,8 +309,9 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
     }[sortBy];
     const count = await database.query(`SELECT COUNT(*) AS total ${complaintFrom} ${where}`, values);
     const rows = await database.query(
-      `SELECT c.id, c.user_id, c.booking_id, c.subject, c.details, c.status, c.resolution,
-              c.assigned_to, c.created_at, customer.full_name AS customer_name,
+      `SELECT c.id, c.user_id, c.booking_id, c.subject, c.details, c.category, c.priority,
+              c.status, c.resolution, c.assigned_to, c.created_at, c.updated_at,
+              customer.full_name AS customer_name,
               customer.email AS customer_email, b.vendor_id, vp.business_name AS vendor_name,
               vendor_user.id AS vendor_user_id, assignee.full_name AS assignee_name,
               (SELECT COUNT(*) FROM complaint_attachments ca WHERE ca.complaint_id = c.id) AS attachment_count
@@ -323,8 +327,9 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
     const id = idSchema.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: 'Complaint ID is invalid.' });
     const result = await database.query(
-      `SELECT c.id, c.user_id, c.booking_id, c.subject, c.details, c.status, c.resolution,
-              c.assigned_to, c.created_at, customer.full_name AS customer_name,
+      `SELECT c.id, c.user_id, c.booking_id, c.subject, c.details, c.category, c.priority,
+              c.status, c.resolution, c.assigned_to, c.created_at, c.updated_at,
+              customer.full_name AS customer_name,
               customer.email AS customer_email, b.vendor_id, vp.business_name AS vendor_name,
               vendor_user.id AS vendor_user_id, assignee.full_name AS assignee_name, e.title AS event_title
        ${complaintFrom}
@@ -332,7 +337,7 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
       [id.data],
     );
     if (!result.rows[0]) return res.status(404).json({ error: 'Complaint not found.' });
-    const [attachments, history] = await Promise.all([
+    const [attachments, history, messages] = await Promise.all([
       database.query(
         `SELECT id, original_name, content_type, file_size, sha256, uploaded_by, created_at
          FROM complaint_attachments WHERE complaint_id = $1 ORDER BY id DESC`,
@@ -345,13 +350,73 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
          WHERE h.complaint_id = $1 ORDER BY h.id DESC`,
         [id.data],
       ),
+      database.query(
+        `SELECT m.id, m.sender_id, m.sender_role, m.message, m.created_at,
+                u.full_name AS sender_name
+         FROM complaint_messages m JOIN users u ON u.id = m.sender_id
+         WHERE m.complaint_id = $1 ORDER BY m.created_at, m.id`,
+        [id.data],
+      ),
     ]);
     return res.json({
       data: {
         ...normalizeIds(result.rows[0]), reference: `CMP-${String(id.data).padStart(6, '0')}`,
-        attachments: attachments.rows.map(normalizeIds), history: history.rows.map(normalizeIds),
+        attachments: attachments.rows.map(normalizeIds),
+        history: history.rows.map(normalizeIds),
+        messages: messages.rows.map(normalizeIds),
       },
     });
+  }));
+
+  router.post('/complaints/:id/reply', requirePermission('complaints.manage'), asyncHandler(async (req, res) => {
+    const id = idSchema.safeParse(req.params.id);
+    const parsed = complaintReplySchema.safeParse(req.body || {});
+    if (!id.success) return res.status(400).json({ error: 'Complaint ID is invalid.' });
+    if (!parsed.success) return invalidRequest(res, parsed.error);
+    const message = await database.inTransaction(async (transaction) => {
+      const selected = await transaction.query(
+        'SELECT id, user_id, status FROM complaints WHERE id = $1 FOR UPDATE',
+        [id.data],
+      );
+      const complaint = selected.rows[0];
+      if (!complaint) throw Object.assign(new Error('Complaint not found.'), { status: 404 });
+      if (complaint.status === 'closed') {
+        throw Object.assign(new Error('Reopen this ticket before replying.'), { status: 409 });
+      }
+      const inserted = await transaction.query(
+        `INSERT INTO complaint_messages (complaint_id, sender_id, sender_role, message)
+         VALUES ($1, $2, 'admin', $3)
+         RETURNING id, created_at`,
+        [id.data, req.admin.id, parsed.data.message],
+      );
+      await transaction.query(
+        'UPDATE complaints SET updated_at = CURRENT_TIMESTAMP WHERE id = $1',
+        [id.data],
+      );
+      await transaction.query(
+        `INSERT INTO complaint_history (complaint_id, actor_id, action, from_status, to_status, details)
+         VALUES ($1, $2, 'admin_reply', $3, $3, $4::jsonb)`,
+        [id.data, req.admin.id, complaint.status, JSON.stringify({ messageId: inserted.rows[0].id })],
+      );
+      await createNotification(transaction, {
+        userId: complaint.user_id,
+        title: 'Support replied to your ticket',
+        message: `EventHub Support replied to ticket CMP-${String(id.data).padStart(6, '0')}.`,
+        relatedId: id.data,
+        actorId: req.admin.id,
+      });
+      await writeAudit(transaction, req, {
+        action: 'complaint.reply_added',
+        entityId: id.data,
+        details: { messageId: Number(inserted.rows[0].id) },
+      });
+      return {
+        id: Number(inserted.rows[0].id),
+        message: parsed.data.message,
+        createdAt: inserted.rows[0].created_at,
+      };
+    });
+    return res.status(201).json({ data: message });
   }));
 
   router.patch('/complaints/:id', requirePermission('complaints.manage'), asyncHandler(async (req, res) => {
@@ -405,7 +470,9 @@ export function createPostgresAdminReviewsComplaintsRouter({ database }) {
       }
       const resolution = parsed.data.resolution ?? complaint.resolution;
       await transaction.query(
-        'UPDATE complaints SET status = $1, resolution = $2, assigned_to = $3 WHERE id = $4',
+        `UPDATE complaints
+         SET status = $1, resolution = $2, assigned_to = $3, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $4`,
         [nextStatus, resolution, assignee, id.data],
       );
       const action = nextStatus !== complaint.status ? 'status_changed'

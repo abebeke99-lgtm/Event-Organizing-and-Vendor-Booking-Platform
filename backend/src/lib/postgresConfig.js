@@ -1,4 +1,23 @@
 const NEON_HOST_SUFFIX = '.neon.tech';
+const RENDER_HOST_SUFFIX = '.render.com';
+const RENDER_INTERNAL_HOST_PATTERN = /^dpg-[a-z0-9-]+$/i;
+
+function isNeonHost(hostname) {
+  return hostname.endsWith(NEON_HOST_SUFFIX);
+}
+
+function isRenderPostgresHost(hostname) {
+  return hostname.endsWith(RENDER_HOST_SUFFIX) || RENDER_INTERNAL_HOST_PATTERN.test(hostname);
+}
+
+function isRenderPostgresUrl(value) {
+  if (!value) return false;
+  try {
+    return isRenderPostgresHost(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
 
 function parsePostgresConnectionUrl(value, name, { requireNeon = false } = {}) {
   let url;
@@ -8,13 +27,14 @@ function parsePostgresConnectionUrl(value, name, { requireNeon = false } = {}) {
     throw new Error(`${name} must be a valid ${requireNeon ? 'Neon ' : ''}PostgreSQL URL.`);
   }
 
-  const isNeon = url.hostname.endsWith(NEON_HOST_SUFFIX);
+  const isNeon = isNeonHost(url.hostname);
+  const isRender = isRenderPostgresHost(url.hostname);
   if (!['postgres:', 'postgresql:'].includes(url.protocol)
     || !url.hostname
     || !url.username
     || !url.password
     || url.pathname.length < 2
-    || (requireNeon && !isNeon)
+    || (requireNeon && !isNeon && !isRender)
     || (isNeon && !['require', 'verify-full'].includes(url.searchParams.get('sslmode')))) {
     const provider = requireNeon || isNeon ? 'Neon ' : '';
     const tlsRequirement = provider ? ' with sslmode=require or sslmode=verify-full' : '';
@@ -33,7 +53,12 @@ export function getPostgresConfigurationErrors(environment = process.env, {
   }
 
   const errors = [];
-  const requiredNames = purpose === 'runtime' ? ['DATABASE_URL'] : ['DATABASE_URL', 'DIRECT_URL'];
+  const usesSingleRenderUrl = purpose === 'migration'
+    && expectedDatabase === undefined
+    && isRenderPostgresUrl(environment.DATABASE_URL?.trim());
+  const requiredNames = purpose === 'runtime' || usesSingleRenderUrl
+    ? ['DATABASE_URL']
+    : ['DATABASE_URL', 'DIRECT_URL'];
   for (const name of requiredNames) {
     const value = environment[name]?.trim();
     if (!value) {
@@ -117,23 +142,24 @@ export function createPostgresPoolConfig(environment = process.env, { purpose = 
 
   const configuredConnectionString = purpose === 'runtime'
     ? environment.DATABASE_URL.trim()
-    : environment.DIRECT_URL.trim();
+    : (environment.DIRECT_URL?.trim() || environment.DATABASE_URL.trim());
   const connectionUrl = new URL(configuredConnectionString);
   const sslMode = connectionUrl.searchParams.get('sslmode');
-  const isNeonPooledEndpoint = connectionUrl.hostname.endsWith(NEON_HOST_SUFFIX);
+  const isNeonEndpoint = isNeonHost(connectionUrl.hostname);
+  const isRenderEndpoint = isRenderPostgresHost(connectionUrl.hostname);
   const sslEnabled = environment.DB_SSL === 'true'
     || environment.NODE_ENV === 'production'
     || (environment.DB_SSL !== 'false' && sslMode !== 'disable');
   const certificateVerificationExplicit = environment.DB_SSL === 'true'
     || environment.NODE_ENV === 'production';
-  if (sslEnabled && certificateVerificationExplicit && sslMode === 'require') {
+  if (sslEnabled && isNeonEndpoint && certificateVerificationExplicit && sslMode === 'require') {
     connectionUrl.searchParams.set('sslmode', 'verify-full');
   }
 
   return {
     connectionString: connectionUrl.toString(),
-    ...(sslEnabled ? { ssl: { rejectUnauthorized: true } } : {}),
-    max: purpose === 'migration' ? 2 : isNeonPooledEndpoint ? 4 : 8,
+    ...(sslEnabled ? { ssl: { rejectUnauthorized: !isRenderEndpoint } } : {}),
+    max: purpose === 'migration' ? 2 : isNeonEndpoint ? 4 : 8,
     connectionTimeoutMillis: purpose === 'runtime' ? 5000 : 10000,
     idleTimeoutMillis: purpose === 'runtime' ? 10000 : 30000,
     keepAlive: true,

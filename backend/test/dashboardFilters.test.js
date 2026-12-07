@@ -252,6 +252,8 @@ test('overview never reports more verified providers than provider accounts', as
       if (sql.includes('FROM visible_vendor_profiles') && sql.includes('AS pending')) {
         return { rows: [{ total: 8, verified: 9, pending: 7 }] };
       }
+      if (sql === 'SELECT 1') return { rows: [{ '?column?': 1 }] };
+      if (sql.includes('FROM system_settings')) return { rows: [] };
       return { rows: responseFor(sql) };
     },
   }, resolveDashboardDateRange({ range: 'today' }));

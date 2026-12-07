@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { normalizeDatabaseAdapter } from '../db.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
+import { requirePermission } from '../middleware/rbac.js';
 
 const idSchema = z.coerce.number().int().positive();
 const amountSchema = z.coerce.number().finite().min(0).max(100000000);
@@ -42,8 +43,17 @@ function invalidDateTime(value) {
   return value && Number.isNaN(Date.parse(value));
 }
 
+function validDate(value) {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function httpError(message, status) {
   return Object.assign(new Error(message), { status, expose: true });
+}
+
+function isOrganizer(user) {
+  return user?.role === 'provider' && Boolean(user?.is_organizer);
 }
 
 async function ownedEvent(database, organizerId, eventId) {
@@ -121,7 +131,7 @@ export function createPostgresOrganizerPlanningRouter({ database }) {
   const router = Router();
 
   router.get('/overview', asyncHandler(async (req, res) => {
-    if (req.platformUser?.role !== 'provider' || !req.platformUser?.is_organizer) {
+    if (!isOrganizer(req.platformUser)) {
       return res.status(403).json({ error: 'Organizer access is required.' });
     }
     const result = await database.query(
@@ -192,6 +202,263 @@ export function createPostgresOrganizerPlanningRouter({ database }) {
       unreadMessages: Number(row.unread_messages || 0),
       unreadNotifications: Number(row.unread_notifications || 0),
     } });
+  }));
+
+  router.get('/reports', asyncHandler(async (req, res) => {
+    if (!isOrganizer(req.platformUser)) {
+      return res.status(403).json({ error: 'Organizer access is required.' });
+    }
+    const parsed = z.object({
+      eventId: idSchema.optional(),
+      dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    }).strict().safeParse(req.query);
+    if (!parsed.success
+      || parsed.data.dateFrom && !validDate(parsed.data.dateFrom)
+      || parsed.data.dateTo && !validDate(parsed.data.dateTo)
+      || parsed.data.dateFrom && parsed.data.dateTo && parsed.data.dateFrom > parsed.data.dateTo) {
+      return res.status(400).json({ error: 'Report filters are invalid.' });
+    }
+
+    const values = [req.platformUser.id];
+    const conditions = ['e.organizer_id = $1'];
+    if (parsed.data.eventId) {
+      values.push(parsed.data.eventId);
+      conditions.push(`e.id = $${values.length}`);
+    }
+    if (parsed.data.dateFrom) {
+      values.push(parsed.data.dateFrom);
+      conditions.push(`e.start_date >= $${values.length}::date`);
+    }
+    if (parsed.data.dateTo) {
+      values.push(parsed.data.dateTo);
+      conditions.push(`e.start_date < ($${values.length}::date + INTERVAL '1 day')`);
+    }
+
+    const result = await database.query(
+      `SELECT e.id, e.title, e.event_type, e.start_date, e.status, e.budget,
+              (SELECT COUNT(*)::int FROM bookings b WHERE b.event_id = e.id) AS booking_count,
+              (SELECT COALESCE(SUM(b.quoted_amount), 0)
+               FROM bookings b
+               WHERE b.event_id = e.id AND b.status IN ('accepted', 'confirmed', 'completed')) AS committed_amount,
+              (SELECT COALESCE(SUM(x.planned_amount), 0)
+               FROM event_expenses x WHERE x.event_id = e.id) AS planned_expenses,
+              (SELECT COALESCE(SUM(x.actual_amount), 0)
+               FROM event_expenses x WHERE x.event_id = e.id) AS actual_expenses
+       FROM events e
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY e.start_date DESC, e.id DESC`,
+      values,
+    );
+    return res.json({ data: result.rows.map((row) => ({
+      id: Number(row.id),
+      title: row.title,
+      type: row.event_type,
+      startDate: row.start_date,
+      status: row.status,
+      budget: Number(row.budget || 0),
+      bookingCount: Number(row.booking_count || 0),
+      committedAmount: Number(row.committed_amount || 0),
+      plannedExpenses: Number(row.planned_expenses || 0),
+      actualExpenses: Number(row.actual_expenses || 0),
+    })) });
+  }));
+
+  router.get('/favorites', requirePermission('favorites.manage_own'), asyncHandler(async (req, res) => {
+    if (!isOrganizer(req.platformUser)) {
+      return res.status(403).json({ error: 'Organizer access is required.' });
+    }
+    const result = await database.query(
+      `SELECT vp.id, vp.business_name, vp.city, vp.description, vp.verification_status,
+              sc.name AS category
+       FROM favorites f
+       JOIN vendor_profiles vp ON vp.id = f.vendor_id
+       LEFT JOIN service_categories sc ON sc.id = vp.category_id
+       WHERE f.user_id = $1 AND vp.verification_status = 'verified'
+       ORDER BY f.created_at DESC`,
+      [req.platformUser.id],
+    );
+    return res.json({ data: result.rows.map((row) => ({
+      id: Number(row.id),
+      name: row.business_name,
+      category: row.category || 'General',
+      city: row.city || '',
+      description: row.description || '',
+      verified: true,
+    })) });
+  }));
+
+  router.post('/favorites', requirePermission('favorites.manage_own'), asyncHandler(async (req, res) => {
+    if (!isOrganizer(req.platformUser)) {
+      return res.status(403).json({ error: 'Organizer access is required.' });
+    }
+    const parsed = z.object({ vendorId: idSchema }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: 'A valid vendor ID is required.' });
+    const vendor = await database.query(
+      `SELECT id FROM vendor_profiles
+       WHERE id = $1 AND verification_status = 'verified'`,
+      [parsed.data.vendorId],
+    );
+    if (!vendor.rows[0]) return res.status(404).json({ error: 'Verified vendor not found.' });
+    const created = await database.query(
+      `INSERT INTO favorites (user_id, vendor_id) VALUES ($1, $2)
+       ON CONFLICT (user_id, vendor_id) DO NOTHING RETURNING id`,
+      [req.platformUser.id, vendor.rows[0].id],
+    );
+    if (!created.rows[0]) return res.status(409).json({ error: 'Vendor is already saved.' });
+    return res.status(201).json({ data: {
+      id: Number(created.rows[0].id),
+      vendorId: Number(vendor.rows[0].id),
+    } });
+  }));
+
+  router.delete('/favorites/:vendorId', requirePermission('favorites.manage_own'), asyncHandler(async (req, res) => {
+    if (!isOrganizer(req.platformUser)) {
+      return res.status(403).json({ error: 'Organizer access is required.' });
+    }
+    const vendorId = idSchema.safeParse(req.params.vendorId);
+    if (!vendorId.success) return res.status(400).json({ error: 'Vendor ID is invalid.' });
+    const deleted = await database.query(
+      'DELETE FROM favorites WHERE user_id = $1 AND vendor_id = $2 RETURNING vendor_id',
+      [req.platformUser.id, vendorId.data],
+    );
+    if (!deleted.rows[0]) return res.status(404).json({ error: 'Saved vendor not found.' });
+    return res.status(204).end();
+  }));
+
+  router.get('/messages', requirePermission('messages.view'), asyncHandler(async (req, res) => {
+    if (!isOrganizer(req.platformUser)) {
+      return res.status(403).json({ error: 'Organizer access is required.' });
+    }
+    const result = await database.query(
+      `SELECT m.id, m.booking_id, m.sender_id, m.recipient_id, m.subject, m.body, m.read_at, m.created_at,
+              sender.full_name AS sender_name, recipient.full_name AS recipient_name,
+              e.id AS event_id, e.title AS event_title, vp.business_name AS vendor_name
+       FROM messages m
+       JOIN bookings b ON b.id = m.booking_id
+       JOIN events e ON e.id = b.event_id
+       JOIN vendor_profiles vp ON vp.id = b.vendor_id
+       JOIN users sender ON sender.id = m.sender_id
+       JOIN users recipient ON recipient.id = m.recipient_id
+       WHERE e.organizer_id = $1 AND (m.sender_id = $1 OR m.recipient_id = $1)
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT 100`,
+      [req.platformUser.id],
+    );
+    return res.json({ data: result.rows.map((row) => ({
+      id: Number(row.id),
+      bookingId: Number(row.booking_id),
+      eventId: Number(row.event_id),
+      eventTitle: row.event_title,
+      vendorName: row.vendor_name,
+      senderId: Number(row.sender_id),
+      recipientId: Number(row.recipient_id),
+      sender: row.sender_name,
+      recipient: row.recipient_name,
+      subject: row.subject || '',
+      body: row.body,
+      read: Boolean(row.read_at),
+      createdAt: row.created_at,
+    })) });
+  }));
+
+  router.post('/messages', requirePermission('messages.send'), asyncHandler(async (req, res) => {
+    if (!isOrganizer(req.platformUser)) {
+      return res.status(403).json({ error: 'Organizer access is required.' });
+    }
+    const parsed = z.object({
+      bookingId: idSchema,
+      body: z.string().trim().min(1).max(4000),
+    }).strict().safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Message details are invalid.' });
+    }
+    const bookingResult = await database.query(
+      `SELECT b.id, e.id AS event_id, e.title AS event_title,
+              vp.user_id AS vendor_user_id, vp.business_name AS vendor_name
+       FROM bookings b
+       JOIN events e ON e.id = b.event_id
+       JOIN vendor_profiles vp ON vp.id = b.vendor_id
+       WHERE b.id = $1 AND e.organizer_id = $2
+         AND b.status NOT IN ('cancelled', 'rejected')
+       LIMIT 1`,
+      [parsed.data.bookingId, req.platformUser.id],
+    );
+    const booking = bookingResult.rows[0];
+    if (!booking) return res.status(404).json({ error: 'Active vendor booking not found.' });
+
+    const messageId = await database.inTransaction(async (tx) => {
+      const created = await tx.query(
+        `INSERT INTO messages (sender_id, recipient_id, booking_id, subject, body)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [
+          req.platformUser.id,
+          booking.vendor_user_id,
+          booking.id,
+          `Event update: ${booking.event_title}`.slice(0, 180),
+          parsed.data.body,
+        ],
+      );
+      const id = Number(created.rows[0].id);
+      const notification = await tx.query(
+        `INSERT INTO notifications
+           (user_id, title, message, notification_type, related_entity_type, related_entity_id,
+            idempotency_key, delivery_channel, delivery_status)
+         VALUES ($1, $2, $3, 'booking', 'booking', $4, $5, 'in_app', 'delivered')
+         ON CONFLICT (idempotency_key) DO NOTHING
+         RETURNING id`,
+        [
+          booking.vendor_user_id,
+          'New organizer message',
+          `New message about ${booking.event_title}.`,
+          String(booking.id),
+          `organizer-message:${id}`,
+        ],
+      );
+      if (notification.rows[0]) {
+        await tx.query(
+          `INSERT INTO notification_history (notification_id, actor_id, action, details)
+           VALUES ($1, $2, 'created', $3::jsonb)`,
+          [notification.rows[0].id, req.platformUser.id, JSON.stringify({ source: 'booking', channel: 'in_app' })],
+        );
+      }
+      await tx.query(
+        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details, ip_address, request_id)
+         VALUES ($1, 'organizer.message_sent', 'booking', $2, $3::jsonb, $4, $5)`,
+        [
+          req.platformUser.id,
+          String(booking.id),
+          JSON.stringify({ messageId: id }),
+          req.ip || null,
+          req.requestId || null,
+        ],
+      );
+      return id;
+    });
+    return res.status(201).json({ data: {
+      id: messageId,
+      bookingId: Number(booking.id),
+      eventId: Number(booking.event_id),
+      status: 'sent',
+    } });
+  }));
+
+  router.post('/messages/:id/read', requirePermission('messages.view'), asyncHandler(async (req, res) => {
+    if (!isOrganizer(req.platformUser)) {
+      return res.status(403).json({ error: 'Organizer access is required.' });
+    }
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'A valid message ID is required.' });
+    const updated = await database.query(
+      `UPDATE messages m SET read_at = COALESCE(m.read_at, NOW())
+       FROM bookings b JOIN events e ON e.id = b.event_id
+       WHERE m.id = $1 AND m.recipient_id = $2 AND m.booking_id = b.id
+         AND e.organizer_id = $2
+       RETURNING m.id`,
+      [id.data, req.platformUser.id],
+    );
+    if (!updated.rows[0]) return res.status(404).json({ error: 'Message not found.' });
+    return res.json({ data: { id: id.data, read: true } });
   }));
 
   router.get('/events/:eventId/budget', asyncHandler(async (req, res) => {

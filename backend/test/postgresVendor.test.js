@@ -43,6 +43,7 @@ function createDatabase() {
     },
   ];
   let vendorProfileExists = true;
+  let vendorProfileName = 'Postgres Test Vendor';
   let notificationQueryFailure = null;
   return {
     statements,
@@ -82,14 +83,107 @@ function createDatabase() {
           role: identity.role,
           is_vendor: identity.is_vendor || false,
           is_organizer: identity.is_organizer || false,
-          permission_keys: ['services.manage_own', 'bookings.view_own'],
+          permission_keys: [
+            'services.manage_own',
+            'bookings.view_own',
+            'support.tickets.view_own',
+            'support.tickets.create_own',
+            'support.tickets.reply_own',
+          ],
         }] };
+      }
+      if (sql.includes('SELECT COUNT(*)::int AS total FROM complaints c')) {
+        return { rows: [{ total: 1 }] };
+      }
+      if (sql.includes('COUNT(*) FILTER (WHERE c.status =') && sql.includes('FROM complaints c')) {
+        return { rows: [{ open: 1, in_progress: 0, resolved: 0, closed: 0 }] };
+      }
+      if (sql.includes('SELECT c.id, c.booking_id, c.subject, c.details')) {
+        return { rows: [{
+          id: 15,
+          subject: 'Provider support ticket',
+          details: 'Help with a service listing that is not appearing publicly.',
+          category: 'services',
+          priority: 'medium',
+          status: 'open',
+          created_at: new Date('2026-01-03T00:00:00Z'),
+          updated_at: new Date('2026-01-03T00:00:00Z'),
+          event_title: 'Provider event',
+        }] };
+      }
+      if (sql.includes('FROM bookings b')
+        && sql.includes('vendor_profiles WHERE user_id = $1')) {
+        return { rows: [{
+          id: 81,
+          event_title: 'Provider event',
+          vendor_name: 'Postgres Test Vendor',
+        }] };
+      }
+      if (sql.includes('SELECT b.id FROM bookings b') && sql.includes('WHERE b.id = $1')) {
+        return { rows: values[0] === 81 && values[1] === 44 ? [{ id: 81 }] : [] };
+      }
+      if (sql.includes('SELECT id FROM services WHERE id = $1 AND vendor_id = $2 LIMIT 1')) {
+        return { rows: values[0] === 23 && values[1] === 10 ? [{ id: 23 }] : [] };
+      }
+      if (sql.includes("FROM audit_logs") && sql.includes("entity_type = 'service'")) {
+        return { rows: [{
+          id: 81,
+          action: 'service.created',
+          details: { title: 'Catering' },
+          created_at: new Date('2026-01-03T00:00:00Z'),
+        }] };
+      }
+      if (sql.includes('INSERT INTO complaints')) {
+        return { rows: [{
+          id: 15,
+          created_at: new Date('2026-01-03T00:00:00Z'),
+          updated_at: new Date('2026-01-03T00:00:00Z'),
+        }] };
+      }
+      if (sql.includes('AS total_customers') && sql.includes('FROM customer_bookings')) {
+        return { rows: [{
+          total_customers: 1,
+          new_this_month: 1,
+          repeat_customers: 0,
+          average_spend: '1250.00',
+          currency: 'ETB',
+        }] };
+      }
+      if (sql.includes('SELECT COUNT(*)::integer AS total')
+        && sql.includes('FROM customer_bookings cb')) {
+        return { rows: [{ total: 1 }] };
+      }
+      if (sql.includes('SELECT u.id, u.full_name, u.email, u.phone')
+        && sql.includes('FROM customer_bookings cb')) {
+        return { rows: [{
+          id: '73',
+          full_name: 'Customer Example',
+          email: 'customer@example.test',
+          phone: '+251900000000',
+          total_bookings: 1,
+          total_spend: '1250.00',
+          currency_count: 1,
+          currency: 'ETB',
+          last_booking: new Date('2026-01-02T00:00:00Z'),
+          average_rating: '5.0',
+          rating_count: 1,
+        }] };
+      }
+      if (sql.includes('FROM vendor_customer_notes n')) return { rows: [] };
+      if (sql.includes('SELECT 1 FROM bookings b') && sql.includes('e.organizer_id = $2')) {
+        return { rows: values[0] === 10 && values[1] === 73 ? [{ exists: 1 }] : [] };
+      }
+      if (sql.includes('INSERT INTO vendor_customer_notes')) {
+        return { rows: [{ id: 7, note: values[3], created_at: new Date('2026-01-03T00:00:00Z') }] };
+      }
+      if (sql.includes('DELETE FROM vendor_customer_notes')) {
+        return { rows: values[0] === 7 && values[1] === 10 && values[2] === 73 ? [{ id: 7 }] : [] };
       }
       if (sql.includes('FROM vendor_profiles vp') && sql.includes('WHERE vp.user_id = $1')) {
         return { rows: vendorProfileExists ? [{
           id: 10,
           user_id: 44,
-          business_name: 'Postgres Test Vendor',
+          business_name: vendorProfileName,
           category_id: null,
           category_name: null,
           city: 'Addis Ababa',
@@ -113,6 +207,21 @@ function createDatabase() {
       if (sql.includes('FROM vendor_profiles WHERE user_id = $1')) {
         return { rows: [{ id: 10 }] };
       }
+      if (sql.includes('SELECT id FROM service_categories WHERE id = $1 AND is_active = TRUE')) {
+        return { rows: [{ id: Number(values[0]) }] };
+      }
+      if (sql.includes('SELECT id FROM users WHERE phone = $1 AND id <> $2 LIMIT 1')) {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO vendor_profiles')) {
+        vendorProfileExists = true;
+        vendorProfileName = values[1];
+        return { rows: [{ id: 10 }] };
+      }
+      if (sql.includes('UPDATE users SET phone = $1 WHERE id = $2')) return { rows: [] };
+      if (sql.includes('FROM service_categories WHERE is_active = TRUE')) {
+        return { rows: [{ id: 5, name: 'Catering', description: 'Food services', is_active: true }] };
+      }
       if (sql.includes('AS total_services') && sql.includes('AS unread_notifications')) {
         return { rows: [{
           total_services: '3',
@@ -131,6 +240,15 @@ function createDatabase() {
           average_rating: '4.75',
           unread_messages: '2',
           unread_notifications: '4',
+        }] };
+      }
+      if (sql.includes('AS confirmed_bookings') && sql.includes('GROUP BY b.service_description, b.currency')) {
+        return { rows: [{
+          service: 'Catering',
+          currency: 'ETB',
+          bookings: 4,
+          confirmed_bookings: 3,
+          quoted_value: '25000.00',
         }] };
       }
       return { rows: [] };
@@ -183,9 +301,11 @@ test('PostgreSQL vendor dashboard exposes every frontend data endpoint and profi
       '/api/vendor/tasks',
       '/api/vendor/history',
       '/api/vendor/verification',
+      '/api/vendor/customers',
       '/api/vendor/services',
       '/api/vendor/messages',
       '/api/vendor/reports',
+      '/api/vendor/reports?status=in_progress',
       '/api/vendor/categories',
       '/api/vendor/payments',
       '/api/vendor/account',
@@ -196,9 +316,12 @@ test('PostgreSQL vendor dashboard exposes every frontend data endpoint and profi
       '/api/vendor/booking-requests',
       '/api/vendor/bookings',
       '/api/vendor/quotations',
+      '/api/vendor/services/23/history',
     ];
 
     let overviewData;
+    let customerData;
+    let reportData;
     let overviewSessionLookups;
     for (const path of paths) {
       const statementStart = database.statements.length;
@@ -212,6 +335,8 @@ test('PostgreSQL vendor dashboard exposes every frontend data endpoint and profi
         overviewSessionLookups = database.statements.slice(statementStart)
           .filter(({ sql }) => sql.includes('FROM user_sessions s')).length;
       }
+      if (path === '/api/vendor/customers') customerData = body.data;
+      if (path === '/api/vendor/reports') reportData = body.data;
     }
     const overviewQuery = database.statements.filter(({ sql }) => sql.includes('AS total_services'));
     assert.equal(overviewQuery.length, 1, 'vendor overview should use one aggregate query');
@@ -221,6 +346,37 @@ test('PostgreSQL vendor dashboard exposes every frontend data endpoint and profi
     assert.equal(overviewData.averageRating, 4.75);
     assert.equal(overviewData.unreadNotifications, 4);
     assert.equal(overviewSessionLookups, 1, 'vendor overview should authenticate the session only once');
+    assert.equal(customerData.summary.totalCustomers, 1);
+    assert.equal(customerData.customers[0].id, 73);
+    assert.equal(customerData.customers[0].email, 'customer@example.test');
+    assert.equal(customerData.pagination.total, 1);
+    assert.deepEqual(reportData.servicePerformance, [{
+      service: 'Catering',
+      currency: 'ETB',
+      bookings: 4,
+      confirmedBookings: 3,
+      quotedValue: 25000,
+    }]);
+
+    const serviceHistory = await fetch(`${baseUrl}/api/vendor/services/23/history`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(serviceHistory.status, 200);
+    assert.deepEqual((await serviceHistory.json()).data, [{
+      id: 81,
+      action: 'service.created',
+      details: { title: 'Catering' },
+      createdAt: '2026-01-03T00:00:00.000Z',
+    }]);
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('SELECT id FROM services WHERE id = $1 AND vendor_id = $2 LIMIT 1')
+      && values[0] === 23 && values[1] === 10
+    )));
+
+    const otherServiceHistory = await fetch(`${baseUrl}/api/vendor/services/999/history`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(otherServiceHistory.status, 404);
 
     const accountUpdate = await fetch(`${baseUrl}/api/vendor/account`, {
       method: 'PATCH',
@@ -257,6 +413,143 @@ test('PostgreSQL vendor dashboard denies unauthenticated and non-vendor roles', 
       headers: { Cookie: 'platform_session=postgres-admin-session' },
     });
     assert.equal(administrator.status, 401);
+  });
+});
+
+test('provider accounts without a business profile can finish setup without hidden defaults', async () => {
+  await withServer(async (baseUrl, database) => {
+    database.setVendorProfileExists(false);
+    const cookie = `platform_session=${vendorToken}`;
+    const profile = await fetch(`${baseUrl}/api/vendor/profile`, { headers: { Cookie: cookie } });
+    assert.equal(profile.status, 200);
+    assert.deepEqual(await profile.json(), { data: null, profileRequired: true });
+
+    const categories = await fetch(`${baseUrl}/api/vendor/categories`, { headers: { Cookie: cookie } });
+    assert.equal(categories.status, 200);
+    assert.equal((await categories.json()).data[0].name, 'Catering');
+
+    const account = await fetch(`${baseUrl}/api/vendor/account`, { headers: { Cookie: cookie } });
+    assert.equal(account.status, 200);
+
+    const blockedServiceRead = await fetch(`${baseUrl}/api/vendor/services`, { headers: { Cookie: cookie } });
+    assert.equal(blockedServiceRead.status, 409);
+    assert.equal((await blockedServiceRead.json()).code, 'VENDOR_PROFILE_REQUIRED');
+
+    const created = await fetch(`${baseUrl}/api/vendor/profile`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        businessName: 'North Star Catering',
+        categoryId: 5,
+        city: 'Bahir Dar',
+        description: 'Catering services for local events.',
+      }),
+    });
+    assert.equal(created.status, 201);
+    assert.equal((await created.json()).data.businessName, 'North Star Catering');
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('INSERT INTO vendor_profiles') && values[0] === 44 && values[1] === 'North Star Catering'
+    )));
+  });
+});
+
+test('provider support uses provider permissions and validates related bookings against the provider account', async () => {
+  await withServer(async (baseUrl, database) => {
+    const cookie = `platform_session=${vendorToken}`;
+    const faqResponse = await fetch(`${baseUrl}/api/provider/support/faqs`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(faqResponse.status, 200);
+    const faqs = await faqResponse.json();
+    assert.ok(faqs.data.some((faq) => faq.category === 'Services'));
+
+    const ticketResponse = await fetch(`${baseUrl}/api/provider/support/tickets`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(ticketResponse.status, 200);
+    const tickets = await ticketResponse.json();
+    assert.equal(tickets.data[0].subject, 'Provider support ticket');
+    assert.equal(tickets.bookings[0].id, 81);
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('vendor_profiles WHERE user_id = $1') && values[0] === 44
+    )));
+
+    const customerResponse = await fetch(`${baseUrl}/api/provider/support/faqs`, {
+      headers: { Cookie: 'platform_session=postgres-customer-session' },
+    });
+    assert.equal(customerResponse.status, 403);
+
+    const createResponse = await fetch(`${baseUrl}/api/provider/support/tickets`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: 'services',
+        bookingId: 81,
+        subject: 'Service listing not visible',
+        description: 'My service listing is approved but not appearing in search results.',
+      }),
+    });
+    assert.equal(createResponse.status, 201);
+    assert.equal((await createResponse.json()).data.status, 'open');
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('SELECT b.id FROM bookings b')
+      && sql.includes('vendor_profiles WHERE user_id = $2')
+      && values[0] === 81 && values[1] === 44
+    )));
+
+    const unrelatedBookingResponse = await fetch(`${baseUrl}/api/provider/support/tickets`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: 'services',
+        bookingId: 82,
+        subject: 'Unrelated booking support',
+        description: 'This booking does not belong to the authenticated provider.',
+      }),
+    });
+    assert.equal(unrelatedBookingResponse.status, 404);
+  });
+});
+
+test('provider customer details and private notes are scoped to the current vendor', async () => {
+  await withServer(async (baseUrl, database) => {
+    const cookie = `platform_session=${vendorToken}`;
+    const detailResponse = await fetch(`${baseUrl}/api/vendor/customers/73`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(detailResponse.status, 200);
+    const detail = await detailResponse.json();
+    assert.equal(detail.data.customer.id, 73);
+    assert.deepEqual(detail.data.notes, []);
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('WHERE cb.customer_id = $2') && values[0] === 10 && values[1] === 73
+    )));
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('WHERE n.vendor_id = $1 AND n.customer_id = $2')
+      && values[0] === 10 && values[1] === 73
+    )));
+
+    const noteResponse = await fetch(`${baseUrl}/api/vendor/customers/73/notes`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note: 'Follow up next week.' }),
+    });
+    assert.equal(noteResponse.status, 201);
+    assert.equal((await noteResponse.json()).data.note, 'Follow up next week.');
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('INSERT INTO vendor_customer_notes')
+      && values[0] === 10 && values[1] === 73 && values[2] === 44
+    )));
+
+    const deleteResponse = await fetch(`${baseUrl}/api/vendor/customers/73/notes/7`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie },
+    });
+    assert.equal(deleteResponse.status, 204);
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('DELETE FROM vendor_customer_notes')
+      && values[0] === 7 && values[1] === 10 && values[2] === 73
+    )));
   });
 });
 
@@ -312,7 +605,10 @@ test('provider notifications are account-scoped and available without a vendor p
     database.setNotificationQueryFailure(new Error('notification database failure'));
     const failed = await fetch(`${baseUrl}/api/vendor/notifications`, { headers });
     assert.equal(failed.status, 500);
-    assert.deepEqual(await failed.json(), { message: 'The request could not be completed.' });
+    assert.deepEqual(await failed.json(), {
+      message: 'The request could not be completed.',
+      code: 'INTERNAL_SERVER_ERROR',
+    });
   });
 });
 
@@ -522,6 +818,13 @@ test('Neon PostgreSQL vendor dashboard queries, ownership, and mutations', {
     assert.equal(overview.data.unreadNotifications, 1);
     const services = await (await request('/api/vendor/services')).json();
     assert.equal(services.data[0].id, Number(fixture.serviceId));
+    assert.equal(services.data[0].categoryId, Number(fixture.categoryId));
+    assert.equal(services.data[0].averageRating, 5);
+    assert.equal(services.data[0].ratingCount, 1);
+    assert.equal(services.data[0].approvalStatus, 'pending');
+    const serviceDetails = await request(`/api/vendor/services/${fixture.serviceId}`);
+    assert.equal(serviceDetails.status, 200);
+    assert.equal((await serviceDetails.json()).data.ratingCount, 1);
     const payments = await (await request('/api/vendor/payments')).json();
     assert.equal(payments.data.transactions[0].status, 'paid');
     const messages = await (await request('/api/vendor/messages')).json();
@@ -562,6 +865,16 @@ test('Neon PostgreSQL vendor dashboard queries, ownership, and mutations', {
     });
     assert.equal(serviceCreated.status, 201);
     const createdServiceId = (await serviceCreated.json()).data.id;
+    const serviceUpdated = await request(`/api/vendor/services/${createdServiceId}`, {
+      method: 'PUT',
+      body: { title: 'Updated integration service' },
+    });
+    assert.equal(serviceUpdated.status, 200);
+    const statusUpdated = await request(`/api/vendor/services/${createdServiceId}/status`, {
+      method: 'PATCH',
+      body: { status: 'active' },
+    });
+    assert.equal(statusUpdated.status, 200);
     const packageCreated = await request(`/api/vendor/services/${createdServiceId}/packages`, {
       method: 'POST', body: { name: 'Integration package', price: 100.25, currency: 'ETB' },
     });
@@ -574,6 +887,14 @@ test('Neon PostgreSQL vendor dashboard queries, ownership, and mutations', {
     assert.equal((await request(`/api/vendor/services/${createdServiceId}/packages/${packageId}`, {
       method: 'DELETE',
     })).status, 204);
+    const protectedDelete = await request(`/api/vendor/services/${fixture.serviceId}`, { method: 'DELETE' });
+    assert.equal(protectedDelete.status, 409);
+    assert.equal((await protectedDelete.json()).code, 'SERVICE_HAS_UPCOMING_BOOKINGS');
+    const deactivated = await request(`/api/vendor/services/${fixture.serviceId}/status`, {
+      method: 'PATCH',
+      body: { status: 'draft' },
+    });
+    assert.equal(deactivated.status, 200);
     assert.equal((await request(`/api/vendor/services/${createdServiceId}`, { method: 'DELETE' })).status, 204);
 
     const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);

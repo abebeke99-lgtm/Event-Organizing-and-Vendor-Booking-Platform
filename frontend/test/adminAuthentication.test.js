@@ -39,7 +39,7 @@ const forgotPasswordSource = appSource.slice(
 
 test('administrator login verifies the shared-auth session before returning an admin', async () => {
   const calls = [];
-  const loginUser = { id: 12, email: 'admin@example.test', role: 'admin' };
+  const loginUser = { id: 12, email: 'admin@example.test', role: 'admin', isAdministrator: true };
   const sessionUser = { ...loginUser, status: 'active', roles: ['Admin'] };
   const user = await authenticateAdministrator(async (...args) => {
     calls.push(args);
@@ -52,7 +52,7 @@ test('administrator login verifies the shared-auth session before returning an a
 });
 
 test('administrator login accepts the wrapped user response shape while verifying the cookie session', async () => {
-  const loginUser = { id: 12, email: 'admin@example.test', role: 'admin' };
+  const loginUser = { id: 12, email: 'admin@example.test', role: 'admin', isAdministrator: true };
   const sessionUser = { ...loginUser, status: 'active', roles: ['Admin'] };
   const user = await authenticateAdministrator(async (path) => (
     path === '/auth/login'
@@ -65,7 +65,7 @@ test('administrator login accepts the wrapped user response shape while verifyin
 
 test('administrator login accepts named and super-administrator roles', async () => {
   for (const role of ['administrator', 'super administrator', 'super_admin']) {
-    const loginUser = { id: 12, email: 'admin@example.test', role };
+    const loginUser = { id: 12, email: 'admin@example.test', role, isAdministrator: true };
     const sessionUser = { ...loginUser, role: 'admin', status: 'active', roles: ['Admin'] };
     const user = await authenticateAdministrator(async (...args) => {
       return args[0] === '/auth/login' ? { user: loginUser } : { user: sessionUser };
@@ -76,12 +76,12 @@ test('administrator login accepts named and super-administrator roles', async ()
 });
 
 test('administrator login rejects a mismatched, missing, or non-admin authenticated session', async () => {
-  const loginUser = { id: 12, email: 'admin@example.test', role: 'admin' };
+  const loginUser = { id: 12, email: 'admin@example.test', role: 'admin', isAdministrator: true };
   for (const sessionUser of [
     null,
-    { id: 13, email: loginUser.email, role: 'admin', status: 'active', roles: ['Admin'] },
+    { id: 13, email: loginUser.email, role: 'admin', isAdministrator: true, status: 'active', roles: ['Admin'] },
     { id: 12, email: loginUser.email, role: 'customer', status: 'active', roles: ['Customer'] },
-    { id: 12, email: loginUser.email, role: 'admin', status: 'suspended', roles: ['Admin'] },
+    { id: 12, email: loginUser.email, role: 'admin', isAdministrator: true, status: 'suspended', roles: ['Admin'] },
   ]) {
     const calls = [];
     await assert.rejects(
@@ -95,10 +95,10 @@ test('administrator login rejects a mismatched, missing, or non-admin authentica
   }
 });
 
-test('public sign-in verifies the cookie session for all supported account roles', async () => {
-  for (const role of ['admin', 'organizer', 'vendor', 'customer']) {
+test('public sign-in verifies the cookie session for all supported non-admin account roles', async () => {
+  for (const role of ['organizer', 'vendor', 'customer']) {
     const calls = [];
-    const user = { id: 12, email: 'user@example.test', role };
+    const user = { id: 12, email: 'user@example.test', role, isAdministrator: false };
     const sessionUser = { ...user, name: 'Verified User' };
     const result = await authenticatePlatformUser(async (...args) => {
       calls.push(args);
@@ -117,8 +117,33 @@ test('public sign-in verifies the cookie session for all supported account roles
   }
 });
 
+test('public sign-in accepts administrator access only when the server confirms it', async () => {
+  const adminUser = {
+    id: 12,
+    email: 'admin@example.test',
+    role: 'admin',
+    isAdministrator: true,
+  };
+  const result = await authenticatePlatformUser(async (path) => (
+    path === '/platform/login'
+      ? { user: adminUser }
+      : { data: { user: { ...adminUser } } }
+  ), adminUser.email, 'synthetic-password');
+  assert.equal(result.isAdministrator, true);
+  assert.equal(result.role, 'admin');
+
+  await assert.rejects(
+    authenticatePlatformUser(async (path) => (
+      path === '/platform/login'
+        ? { user: { ...adminUser, isAdministrator: false } }
+        : { data: { user: { ...adminUser, isAdministrator: false } } }
+    ), adminUser.email, 'synthetic-password'),
+    /server did not confirm a valid account and role/,
+  );
+});
+
 test('public sign-in clears a cookie when session verification fails or mismatches', async () => {
-  const loginUser = { id: 12, email: 'user@example.test', role: 'customer' };
+  const loginUser = { id: 12, email: 'user@example.test', role: 'customer', isAdministrator: false };
   for (const sessionResponse of [
     { data: { user: null } },
     { data: { user: { ...loginUser, id: 13 } } },
@@ -144,7 +169,7 @@ test('public sign-in terminates a session if session verification cannot be reac
     authenticatePlatformUser(async (...args) => {
       calls.push(args);
       if (args[0] === '/platform/login') {
-        return { user: { id: 12, email: 'user@example.test', role: 'customer' } };
+        return { user: { id: 12, email: 'user@example.test', role: 'customer', isAdministrator: false } };
       }
       if (args[0] === '/platform/me') throw new Error('Session verification unavailable.');
       return null;
@@ -156,7 +181,7 @@ test('public sign-in terminates a session if session verification cannot be reac
 
 test('administrator and platform login send the selected remember-me preference', async () => {
   const calls = [];
-  const adminUser = { id: 12, email: 'admin@example.test', role: 'admin' };
+  const adminUser = { id: 12, email: 'admin@example.test', role: 'admin', isAdministrator: true };
   await authenticateAdministrator(async (...args) => {
     calls.push(args);
     return args[0] === '/auth/login'
@@ -168,10 +193,10 @@ test('administrator and platform login send the selected remember-me preference'
   let platformBody;
   await authenticatePlatformUser(async (path, options) => {
     if (path === '/platform/me') {
-      return { data: { user: { id: 14, email: 'user@example.test', role: 'customer' } } };
+      return { data: { user: { id: 14, email: 'user@example.test', role: 'customer', isAdministrator: false } } };
     }
     platformBody = JSON.parse(options.body);
-    return { user: { id: 14, email: 'user@example.test', role: 'customer' } };
+    return { user: { id: 14, email: 'user@example.test', role: 'customer', isAdministrator: false } };
   }, 'user@example.test', 'synthetic-password', true);
   assert.equal(platformBody.rememberMe, true);
 });
@@ -211,9 +236,11 @@ test('login routes each role to its own dashboard', () => {
 
 test('administrator routes preserve the dedicated login and protect the dashboard', () => {
   assert.equal(getAdministratorRouteRedirect('/admin/login'), null);
-  assert.equal(getAdministratorRouteRedirect('/admin/login', { role: 'admin' }), '/admin/dashboard');
+  assert.equal(getAdministratorRouteRedirect('/admin/dashboard', { role: 'admin' }), null);
+  assert.equal(getAdministratorRouteRedirect('/admin/dashboard', { role: 'admin', isAdministrator: false }), null);
+  assert.equal(getAdministratorRouteRedirect('/admin/login', { role: 'admin', isAdministrator: true }), '/admin/dashboard');
   assert.equal(getAdministratorRouteRedirect('/admin', null), '/admin/login');
-  assert.equal(getAdministratorRouteRedirect('/admin', { role: 'admin' }), null);
+  assert.equal(getAdministratorRouteRedirect('/admin', { role: 'admin', isAdministrator: true }), null);
   assert.equal(getAdministratorRouteRedirect('/admin', { role: 'customer' }), null);
   assert.equal(getAdministratorRouteRedirect('/login', null), null);
 });
@@ -329,7 +356,9 @@ test('registration uses the shared layout for customer-only signup without passw
   assert.match(registerSource, /accountType:\s*'customer'/);
   assert.doesNotMatch(registerSource, /RoleRadio|registration-role-provider|name="accountType"|name="confirmPassword"/);
   assert.doesNotMatch(registrationValidationSource, /accountType|confirmPassword/);
-  assert.match(registerSource, /registrationPasswordRequirements/);
+  assert.match(registrationValidationSource, /registrationPasswordRequirements/);
+  assert.ok(translate('registrationPasswordRequirements', 'en'));
+  assert.ok(translate('registrationPasswordRequirements', 'am'));
   assert.doesNotMatch(registerSource, /passwordRules\.map/);
   assert.doesNotMatch(registerSource, /OAuthButtons|oauth-divider/);
   assert.match(registrationValidationSource, /registrationPasswordMinimum/);
@@ -353,7 +382,9 @@ test('admin profile retains secure email and password controls', () => {
   assert.match(adminProfileSource, /apiClient\.post\('\/admin\/profile\/email-change'/);
   assert.match(adminProfileSource, /apiClient\.post\('\/admin\/profile\/email-change\/verify'/);
   assert.match(adminProfileSource, /apiClient\.post\('\/admin\/profile\/password'/);
-  assert.match(adminProfileSource, /minLength=\{12\} maxLength=\{16\}/);
+  assert.match(adminProfileSource, /minLength=\{passwordPolicy\.rules\?\.minLength \|\| 8\}/);
+  assert.match(adminProfileSource, /maxLength=\{passwordPolicy\.rules\?\.maxLength \|\| 72\}/);
+  assert.match(adminProfileSource, /PasswordPolicyChecklist password=\{password\.newPassword\} rules=\{passwordPolicy\.rules\}/);
   assert.match(adminProfileSource, /aria-pressed=\{visible\}/);
   assert.match(adminProfileSource, /aria-label=\{label\}/);
 });

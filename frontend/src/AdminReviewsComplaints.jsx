@@ -70,6 +70,7 @@ export default function AdminReviewsComplaints({ kind }) {
   const [modal, setModal] = useState(null);
   const [detail, setDetail] = useState(null);
   const [reason, setReason] = useState('');
+  const [complaintReply, setComplaintReply] = useState('');
   const [complaintForm, setComplaintForm] = useState({ status: '', resolution: '', assignedTo: '' });
 
   const loadRows = useCallback(async (page = 1) => {
@@ -127,6 +128,7 @@ export default function AdminReviewsComplaints({ kind }) {
   const openDetails = useCallback(async (row) => {
     setError('');
     setReason('');
+    setComplaintReply('');
     setDetail(null);
     setModal({ kind: 'details', row });
     try {
@@ -191,6 +193,25 @@ export default function AdminReviewsComplaints({ kind }) {
       setNotice(`Complaint CMP-${String(modal.row.id).padStart(6, '0')} updated; timeline and audit history were recorded.`);
       setModal(null);
       setDetail(null);
+      await loadRows(pagination.page);
+    } catch (issue) {
+      setError(errorText(issue));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitComplaintReply(event) {
+    event.preventDefault();
+    if (!detail || complaintReply.trim().length < 5) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiClient.post(`/admin/complaints/${detail.id}/reply`, { message: complaintReply.trim() });
+      const response = await apiClient.get(`${endpoint}/${detail.id}`);
+      setDetail(response.data.data);
+      setComplaintReply('');
+      setNotice(`Reply sent to ticket CMP-${String(detail.id).padStart(6, '0')}.`);
       await loadRows(pagination.page);
     } catch (issue) {
       setError(errorText(issue));
@@ -331,7 +352,7 @@ export default function AdminReviewsComplaints({ kind }) {
                     <td>CMP-{String(row.id).padStart(6, '0')}<small>{displayDate(row.created_at)}</small></td>
                     <td>{row.customer_name}<small>{row.customer_email}</small></td>
                     <td>{row.vendor_name || 'Not linked'}<small>{row.booking_id ? `BK-${String(row.booking_id).padStart(6, '0')}` : 'No booking linked'}</small></td>
-                    <td><strong>{row.subject}</strong><p className="admin-rc-comment">{row.details}</p></td>
+                    <td><strong>{row.subject}</strong><small>{row.category || 'other'} · {row.priority || 'medium'} priority</small><p className="admin-rc-comment">{row.details}</p></td>
                     <td><span className={`pill ${row.status}`}>{row.status.replaceAll('_', ' ')}</span></td>
                     <td>{row.assignee_name || 'Unassigned'}</td>
                     <td>{Number(row.attachment_count || 0)}</td>
@@ -374,8 +395,32 @@ export default function AdminReviewsComplaints({ kind }) {
               <p><strong>From:</strong> {detail.customer_name} · {detail.customer_email}</p>
               <p><strong>Vendor:</strong> {detail.vendor_name || 'Not linked'}{detail.booking_id ? ` · BK-${String(detail.booking_id).padStart(6, '0')}` : ''}</p>
               <p><strong>Submitted:</strong> {displayDate(detail.created_at)}</p>
+              <p><strong>Category / priority:</strong> {detail.category || 'other'} · {detail.priority || 'medium'}</p>
               <p><strong>Subject:</strong> {detail.subject}</p>
               <blockquote>{detail.details}</blockquote>
+              <h3>Support conversation</h3>
+              {detail.messages?.length ? detail.messages.map((message) => (
+                <article className="admin-rc-conversation-message" key={message.id}>
+                  <strong>{message.sender_role === 'admin' ? message.sender_name || 'EventHub Support' : detail.customer_name}</strong>
+                  <time>{displayDate(message.created_at)}</time>
+                  <p>{message.message}</p>
+                </article>
+              )) : <p>No replies yet.</p>}
+              {detail.status !== 'closed' && <form className="admin-rc-reply-form" onSubmit={submitComplaintReply}>
+                <label htmlFor="admin-complaint-reply">Reply to customer</label>
+                <textarea
+                  id="admin-complaint-reply"
+                  required
+                  minLength={5}
+                  maxLength={4000}
+                  value={complaintReply}
+                  onChange={(event) => setComplaintReply(event.target.value)}
+                  placeholder="Write a reply…"
+                />
+                <button className="button secondary small" type="submit" disabled={busy || complaintReply.trim().length < 5}>
+                  {busy ? 'Sending…' : 'Send reply'}
+                </button>
+              </form>}
               <h3>Supporting attachments</h3>
               {detail.attachments?.length ? detail.attachments.map((file) => (
                 <button className="admin-rc-attachment" type="button" key={file.id} onClick={() => downloadAttachment(file)}>

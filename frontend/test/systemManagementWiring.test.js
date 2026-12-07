@@ -17,7 +17,8 @@ test('security controls use permission-scoped settings and reauthenticate mutati
 
 test('integrations show persistent server status, safe setup details, and distinct connection/email tests', () => {
   assert.match(appSource, /apiClient\.get\('\/admin\/integrations'/);
-  assert.match(appSource, /\/admin\/integrations\/\$\{encodeURIComponent\(reauthAction\.integration\)\}\/test/);
+  assert.match(appSource, /const endpoint = sendEmail\s*\?\s*'\/admin\/integrations\/email\/send-test'\s*:\s*`\/admin\/integrations\/\$\{encodeURIComponent\(integration\)\}\/test`;/);
+  assert.match(appSource, /apiClient\.post\(endpoint,\s*\{\s*currentPassword: reauthPassword/);
   assert.match(appSource, /\/admin\/integrations\/email\/send-test/);
   assert.match(appSource, /apiClient\.get\('\/admin\/system\/database'/);
   assert.match(appSource, /Last test/);

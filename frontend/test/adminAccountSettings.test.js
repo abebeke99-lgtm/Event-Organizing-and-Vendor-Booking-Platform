@@ -10,7 +10,7 @@ const auditSource = await readFile(new URL('../src/AdminAuditLogs.jsx', import.m
 
 test('administrator account settings uses its API-backed view without duplicate section navigation', () => {
   assert.match(appSource, /slug === 'account-settings' \? <AdminAccountSettings user=\{user\} onUserChange=\{setUser\}\/>/);
-  assert.match(appSource, /!\['users', 'profile', 'account-settings'\]\.includes\(slug\) && <AdminSectionNavigation/);
+  assert.match(appSource, /!\['users', 'profile', 'account-settings', 'settings', 'audit-logs'\]\.includes\(slug\) && <AdminSectionNavigation/);
   assert.match(settingsSource, /apiClient\.get\('\/admin\/profile'\)/);
   assert.match(settingsSource, /apiClient\.patch\('\/admin\/profile'/);
 });
@@ -30,8 +30,10 @@ test('system settings hides the marked duplicate tabs and audit heading', () => 
   const systemTabs = appSource.slice(appSource.indexOf('const SYSTEM_MANAGEMENT_TABS = ['), appSource.indexOf('function ApiSettingsPage'));
   assert.doesNotMatch(systemTabs, /Roles & Permissions/);
   assert.doesNotMatch(auditSource, /<h1>Audit Logs<\/h1>/);
-  assert.match(auditSource, /Read-only history of administrative and security-sensitive changes/);
-  assert.match(auditSource, /Export filtered records/);
+  assert.match(auditSource, /<h2>Audit Logs<\/h2>/);
+  assert.match(appSource, /<h1 id="system-management-title">System Management<\/h1>/);
+  assert.match(auditSource, /A read-only history of administrative and security-sensitive changes/);
+  assert.match(auditSource, /exporting \? 'Preparing…' : 'Export CSV'/);
 });
 
 test('audit summary requests omit unset date filters', () => {

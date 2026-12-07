@@ -77,7 +77,6 @@ async function withTransaction(database, work) {
 function clearBrowserCookie(res) {
   res.clearCookie(browserCookieName, getCookieOptions({
     path: browserCookiePath,
-    sameSite: 'lax',
   }));
 }
 
@@ -93,13 +92,12 @@ async function getPrimaryRole(executor, userId) {
   const result = await executor.query(
     `SELECT u.id, u.full_name, u.email, u.status, u.email_verified,
             CASE
-              WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-                OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+              WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin'
                 THEN 'admin'
-              WHEN r.main_role = 'provider'
+              WHEN LOWER(TRIM(r.main_role)) = 'provider'
                 OR LOWER(TRIM(r.name)) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
                 THEN 'provider'
-              WHEN r.main_role = 'customer'
+              WHEN LOWER(TRIM(r.main_role)) = 'customer'
                 OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest')
                 THEN 'customer'
               ELSE LOWER(TRIM(r.name))
@@ -110,11 +108,10 @@ async function getPrimaryRole(executor, userId) {
      JOIN roles r ON r.id = ur.role_id
      WHERE u.id = $1
      ORDER BY r.is_active DESC,
-       CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-                 OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
-            WHEN r.main_role = 'provider'
+       CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin' THEN 1
+            WHEN LOWER(TRIM(r.main_role)) = 'provider'
                  OR LOWER(TRIM(r.name)) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
-            WHEN r.main_role = 'customer'
+            WHEN LOWER(TRIM(r.main_role)) = 'customer'
                  OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
      LIMIT 1`,
     [userId],
@@ -302,7 +299,6 @@ export function createAuthOAuthRouter({
         res.cookie(browserCookieName, browserToken, getCookieOptions({
           maxAge: stateLifetimeMs,
           path: browserCookiePath,
-          sameSite: 'lax',
         }));
         return res.redirect(302, authorizationUrl);
       } catch (error) {

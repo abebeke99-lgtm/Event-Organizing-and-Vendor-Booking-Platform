@@ -57,6 +57,9 @@ function createContactDatabase({ admins = [], messages = [], settings = [] } = {
     statements,
     async execute(statement, values = []) {
       statements.push(statement);
+      if (statement.includes('UPDATE admin_sessions') && statement.includes('SET last_active_at')) {
+        return [{ affectedRows: 1 }, []];
+      }
       if (statement.startsWith('SELECT setting_key, setting_value')) {
         const keys = values.length === 1 && Array.isArray(values[0]) ? values[0] : values;
         return [settings.filter(({ setting_key }) => keys.includes(setting_key)), []];

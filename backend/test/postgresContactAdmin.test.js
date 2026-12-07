@@ -31,6 +31,7 @@ test('PostgreSQL admin contact routes are mounted, authorized, and use native qu
     dialect: 'postgres',
     async query(sql, values = []) {
       statements.push({ sql, values });
+      if (sql.includes('UPDATE admin_sessions') && sql.includes('SET last_active_at')) return { rows: [], rowCount: 1 };
       if (sql.includes('FROM system_settings')) return { rows: [] };
       if (sql.includes('FROM users u') && sql.includes('STRING_AGG')) {
         return { rows: [{

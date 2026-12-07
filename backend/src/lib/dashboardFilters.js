@@ -255,8 +255,13 @@ export async function loadAdminDashboardOverview(database, period, {
 
   const healthCheck = (async () => {
     const startedAt = Date.now();
-    const result = await database.query('SELECT 1');
-    return { result, latencyMs: Math.max(0, Date.now() - startedAt) };
+    try {
+      const result = await database.query('SELECT 1');
+      return { result, latencyMs: Math.max(0, Date.now() - startedAt) };
+    } catch (error) {
+      void error;
+      return { result: null, latencyMs: Math.max(0, Date.now() - startedAt) };
+    }
   })();
   const [settingsResult, healthResult] = await Promise.all([
     database.query(
@@ -278,8 +283,8 @@ export async function loadAdminDashboardOverview(database, period, {
     ),
     healthCheck,
   ]);
-  if (!Array.isArray(settingsResult?.rows) || !Array.isArray(healthResult?.result?.rows)) {
-    throw new TypeError('PostgreSQL dashboard health or settings query returned an invalid result.');
+  if (!Array.isArray(settingsResult?.rows)) {
+    throw new TypeError('PostgreSQL dashboard settings query returned an invalid result.');
   }
   const settings = mergeSystemSettings(settingsResult.rows);
   const databaseCheckedAt = new Date().toISOString();
@@ -582,7 +587,7 @@ export async function loadAdminDashboardOverview(database, period, {
     revenueSeries.map((row) => [`${row.period}:${row.currency}`, numberValue(row.total)]),
   );
   const currencies = [...new Set(revenueSeries.map((row) => row.currency)
-    .filter((currency) => /^[A-Z]{3}$/.test(currency)))].sort();
+    .filter((currency) => supportedCurrencyCodes.includes(currency)))].sort();
   const providerCount = numberValue(users[0]?.providers);
   const analyticsRows = analytics.map((row) => ({
     period: row.period,

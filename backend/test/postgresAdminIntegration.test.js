@@ -1159,7 +1159,10 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
       `SELECT COUNT(DISTINCT u.id)::integer AS total
        FROM users u JOIN user_roles ur ON ur.user_id = u.id
        JOIN roles r ON r.id = ur.role_id
-       WHERE u.status = 'active' AND r.is_admin = TRUE AND r.is_active = TRUE
+       WHERE u.status = 'active' AND u.email_verified = TRUE
+         AND (u.registration_review_status IS NULL OR u.registration_review_status = 'approved')
+         AND r.is_active = TRUE
+         AND (r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin')
          AND r.id <> $1`,
       [secondAdminRoleId],
     );
@@ -1169,7 +1172,7 @@ test('Neon PostgreSQL admin user, role, and report-summary workflows enforce aut
     });
     assert.equal(disableLastAdminRole.status, otherActiveAdmins.rows[0].total === 0 ? 409 : 200);
     if (otherActiveAdmins.rows[0].total === 0) {
-      assert.match((await disableLastAdminRole.json()).error, /last active Administrator role/i);
+      assert.equal((await disableLastAdminRole.json()).error, 'At least one active administrator must remain.');
       assert.equal((await database.runtimeAdapter.query(
         'SELECT is_active FROM roles WHERE id = $1',
         [secondAdminRoleId],

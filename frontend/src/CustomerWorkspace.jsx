@@ -3,16 +3,17 @@ import { ArrowUpRight, BadgeCheck, Bell, Building2, CalendarDays, Check, Chevron
 import apiClient from './api/axios.js';
 import { translate as translateKey, translateText as translatePhrase } from './language.js';
 import { formatCustomerMoney as money } from './customerMoney.js';
-import { buildCustomerPaymentReceipt } from './customerPaymentReceipt.js';
+import CustomerPayments from './CustomerPayments.jsx';
 import { MyEventBookingsPage } from './EventsExperience.jsx';
 import { MyTickets } from './components/dashboard/customer/MyTickets.jsx';
-import AccountEmailChangeForm from './components/account/AccountEmailChangeForm.jsx';
-import AccountPasswordFields from './components/account/AccountPasswordFields.jsx';
 import { clearComparedServices, getComparedServiceIds, getComparedVendorIds, toggleComparedService, toggleComparedVendor } from './navigationFeatureUtils.js';
+import CustomerSettings from './CustomerSettings.jsx';
 import ServiceCategoriesPage from './ServiceCategoriesPage.jsx';
 import { CustomerBookingsList } from './CustomerBookings.jsx';
 import CustomerBookingHistory from './CustomerBookingHistory.jsx';
 import EventGuestManagement from './EventGuestManagement.jsx';
+import CustomerEventsWorkspace from './CustomerEventsWorkspace.jsx';
+import CustomerSupportWorkspace from './CustomerSupportWorkspace.jsx';
 import PostsFeed from './PostsFeed.jsx';
 import './customerWorkspace.css';
 
@@ -24,14 +25,6 @@ const formatDate = (value) => {
 
 const statusClass = (value) => String(value || '').toLowerCase().replaceAll('_', '-');
 const EMPTY_OBJECT = Object.freeze({});
-const SUPPORT_CATEGORIES = [
-  ['general_inquiry', 'General inquiry'],
-  ['event_booking_support', 'Booking support'],
-  ['vendor_support', 'Vendor support'],
-  ['payment_billing', 'Payments and billing'],
-  ['technical_support', 'Technical support'],
-  ['account_assistance', 'Account assistance'],
-];
 const SERVICE_SORTS = new Set(['relevance', 'popular', 'newest', 'highest-rated', 'most-reviewed', 'price-low', 'price-high', 'alphabetical']);
 const VENDOR_SEARCH_HISTORY_KEY = 'eventhub:customer-vendor-searches:v1';
 const SERVICE_SEARCH_HISTORY_KEY = 'eventhub:customer-service-searches:v1';
@@ -492,14 +485,10 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
   const favorites = Array.isArray(data?.favorites) ? data.favorites.filter(Boolean) : [];
   const savedServices = Array.isArray(data?.['saved-services']) ? data['saved-services'].filter(Boolean) : [];
   const quotations = Array.isArray(data?.quotations) ? data.quotations.filter(Boolean) : [];
-  const payments = Array.isArray(data?.payments) ? data.payments.filter(Boolean) : [];
-  const refunds = Array.isArray(data?.refunds) ? data.refunds.filter(Boolean) : [];
   const messages = Array.isArray(data?.messages) ? data.messages.filter(Boolean) : [];
   const reviews = Array.isArray(data?.reviews) ? data.reviews.filter(Boolean) : [];
   const notifications = Array.isArray(data?.notifications) ? data.notifications.filter(Boolean) : [];
-  const complaints = Array.isArray(data?.complaints) ? data.complaints.filter(Boolean) : [];
   const tasks = Array.isArray(data?.tasks) ? data.tasks.filter(Boolean) : [];
-  const profile = data?.profile ?? EMPTY_OBJECT;
   const overview = data?.overview ?? EMPTY_OBJECT;
   const [busy, setBusy] = useState(false);
   const [overviewTab, setOverviewTab] = useState('overview');
@@ -531,10 +520,6 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
   const [vendorDisplay, setVendorDisplay] = useState('grid');
   const [serviceDisplay, setServiceDisplay] = useState('grid');
   const [catalogReload, setCatalogReload] = useState(0);
-  const [eventForm, setEventForm] = useState({ title: '', type: '', description: '', city: '', venue: '', startDate: '', endDate: '', guestCount: '', budget: '', capacity: '', notes: '', coverImageUrl: '' });
-  const [eventCoverFile, setEventCoverFile] = useState(null);
-  const [editingEventId, setEditingEventId] = useState(null);
-  const [eventFormOpen, setEventFormOpen] = useState(false);
   const [requestService, setRequestService] = useState(null);
   const [savedServiceIds, setSavedServiceIds] = useState(() => savedServices.map((service) => Number(service.id)));
   const [requestForm, setRequestForm] = useState({ eventId: '', guestCount: '', budget: '', notes: '' });
@@ -547,23 +532,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     rating: '5',
     comment: '',
   }));
-  const [refundForm, setRefundForm] = useState(null);
-  const [profileForm, setProfileForm] = useState({ fullName: profile.fullName || user.full_name || user.name || '', phone: profile.phone || user.phone || '' });
-  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
-  const [contactMessageForm, setContactMessageForm] = useState({
-    full_name: user.full_name || user.name || '',
-    email: user.email || '',
-    phone: user.phone || '',
-    inquiry_type: 'general_inquiry',
-    message: '',
-  });
-  const [supportForm, setSupportForm] = useState({ bookingId: '', category: 'general_inquiry', subject: '', details: '' });
-  const [supportReplies, setSupportReplies] = useState({});
   const [taskTitle, setTaskTitle] = useState('');
-
-  useEffect(() => {
-    setProfileForm({ fullName: profile.fullName || user.full_name || user.name || '', phone: profile.phone || user.phone || '' });
-  }, [profile, user.full_name, user.name, user.phone]);
 
   useEffect(() => {
     setSavedServiceIds(savedServices.map((service) => Number(service.id)));
@@ -843,52 +812,6 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     if (view === 'services') updateCustomerCatalogUrl(filters, page);
   }
 
-  async function saveEvent(event) {
-    event.preventDefault();
-    const body = {
-      ...eventForm,
-      title: eventForm.title.trim(),
-      type: eventForm.type.trim(),
-      guestCount: eventForm.guestCount === '' ? null : Number(eventForm.guestCount),
-      budget: eventForm.budget === '' ? null : Number(eventForm.budget),
-      capacity: eventForm.capacity === '' ? null : Number(eventForm.capacity),
-      endDate: eventForm.endDate || null,
-    };
-    await mutate(async () => {
-      const saved = await api(editingEventId ? `/platform/events/${editingEventId}` : '/platform/events', {
-        method: editingEventId ? 'PATCH' : 'POST', body: JSON.stringify(body),
-      });
-      const eventId = editingEventId || saved?.data?.id;
-      if (eventCoverFile && eventId) {
-        const uploaded = await api(`/platform/events/${eventId}/media`, {
-          method: 'POST',
-          body: eventCoverFile,
-          headers: { 'Content-Type': eventCoverFile.type },
-        });
-        await api(`/platform/events/${eventId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ coverImageUrl: uploaded.data.url }),
-        });
-      }
-      setEventFormOpen(false);
-      setEditingEventId(null);
-      setEventCoverFile(null);
-      setEventForm({ title: '', type: '', description: '', city: '', venue: '', startDate: '', endDate: '', guestCount: '', budget: '', capacity: '', notes: '', coverImageUrl: '' });
-    }, editingEventId ? 'Event updated.' : 'Event saved as a draft.');
-  }
-
-  function startEditEvent(event) {
-    setEditingEventId(event.id);
-    setEventCoverFile(null);
-    setEventForm({
-      title: event.title || '', type: event.type || '', description: event.description || '', city: event.location || event.city || '',
-      venue: event.venue || '', startDate: String(event.startDate || event.date || '').replace(' ', 'T').slice(0, 16),
-      endDate: String(event.endDate || '').replace(' ', 'T').slice(0, 16), guestCount: event.guestCount ?? '',
-      budget: event.budget ?? '', capacity: event.capacity ?? '', notes: event.notes || '', coverImageUrl: event.coverImageUrl || event.coverImage || '',
-    });
-    setEventFormOpen(true);
-  }
-
   function requestVendorMutation(vendorId) {
     return mutate(() => api('/customer/favorites', { method: 'POST', body: JSON.stringify({ vendorId: Number(vendorId) }) }), 'Vendor added to wishlist.');
   }
@@ -1125,29 +1048,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
 
   if (view === 'history') return <CustomerBookingHistory api={api} onNavigate={onNavigatePublic} />;
 
-  if (view === 'events') return <section className="customer-workspace">
-    {feedback}
-    <PageHeading eyebrow="EVENT PLANNING" title="My events" description="Create events, track linked bookings, and update your own event details." action={<button className="button" type="button" onClick={() => { setEditingEventId(null); setEventCoverFile(null); setEventForm({ title: '', type: '', description: '', city: '', venue: '', startDate: '', endDate: '', guestCount: '', budget: '', capacity: '', notes: '', coverImageUrl: '' }); setEventFormOpen((current) => !current); }}>New event</button>} />
-    {eventFormOpen && <form className="panel customer-workspace-form" onSubmit={saveEvent}>
-      <h3>{editingEventId ? 'Edit event' : 'Create event'}</h3>
-      <div className="customer-form-grid">
-        <label className="field"><span>Event name</span><input required minLength="2" maxLength="180" value={eventForm.title} onChange={(event) => setEventForm((current) => ({ ...current, title: event.target.value }))} /></label>
-        <label className="field"><span>Event type</span><input required minLength="2" maxLength="80" value={eventForm.type} onChange={(event) => setEventForm((current) => ({ ...current, type: event.target.value }))} /></label>
-        <label className="field"><span>Start date and time</span><input type="datetime-local" required value={eventForm.startDate} onChange={(event) => setEventForm((current) => ({ ...current, startDate: event.target.value }))} /></label>
-        <label className="field"><span>End date and time</span><input type="datetime-local" value={eventForm.endDate} onChange={(event) => setEventForm((current) => ({ ...current, endDate: event.target.value }))} /></label>
-        <label className="field"><span>Location / city</span><input maxLength="120" value={eventForm.city} onChange={(event) => setEventForm((current) => ({ ...current, city: event.target.value }))} /></label>
-        <label className="field"><span>Venue</span><input maxLength="180" value={eventForm.venue} onChange={(event) => setEventForm((current) => ({ ...current, venue: event.target.value }))} /></label>
-        <label className="field"><span>Expected guests</span><input type="number" min="1" max="100000" value={eventForm.guestCount} onChange={(event) => setEventForm((current) => ({ ...current, guestCount: event.target.value }))} /></label>
-        <label className="field"><span>Budget</span><input type="number" min="0" max="100000000" step="0.01" value={eventForm.budget} onChange={(event) => setEventForm((current) => ({ ...current, budget: event.target.value }))} /></label>
-        <label className="field customer-form-wide"><span>Cover image URL</span><input type="url" maxLength="1000" value={eventForm.coverImageUrl} onChange={(event) => setEventForm((current) => ({ ...current, coverImageUrl: event.target.value }))} /></label>
-        <label className="field customer-form-wide"><span>Upload cover image (JPG, PNG, or WebP; max 5 MB)</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setEventCoverFile(event.target.files?.[0] || null)} /></label>
-        <label className="field customer-form-wide"><span>Description</span><textarea maxLength="10000" value={eventForm.description} onChange={(event) => setEventForm((current) => ({ ...current, description: event.target.value }))} /></label>
-        <label className="field customer-form-wide"><span>Planning notes</span><textarea maxLength="2000" value={eventForm.notes} onChange={(event) => setEventForm((current) => ({ ...current, notes: event.target.value }))} /></label>
-      </div>
-      <div className="customer-actions"><button className="button" disabled={busy}>{busy ? 'Saving...' : editingEventId ? 'Save changes' : 'Save draft'}</button><button className="button secondary" type="button" onClick={() => { setEventCoverFile(null); setEventFormOpen(false); }}>Cancel</button></div>
-    </form>}
-    {events.map((event) => <article className="panel customer-event-card" key={event.id}><div><span className={`pill ${statusClass(event.status)}`}>{event.status}</span><h3>{event.title}</h3><p>{event.type} · {formatDate(event.startDate || event.date)} · {event.location || event.city}</p><p>{event.guestCount ?? 0} guests · Budget {money(event.budget, event.currency)}</p><small>{event.description || event.notes}</small></div><div className="customer-actions"><button className="button secondary small" type="button" onClick={() => startEditEvent(event)}>Edit</button>{statusClass(event.status) === 'draft' && <><button className="button small" type="button" disabled={busy} onClick={() => mutate(() => api(`/platform/events/${event.id}/publish`, { method: 'PATCH' }), 'Event published.')}>Publish</button><button className="button danger small" type="button" disabled={busy} onClick={() => window.confirm(translateText('Delete this draft event? It must not have bookings or planning records.')) && mutate(() => api(`/platform/events/${event.id}`, { method: 'DELETE' }), 'Draft event deleted.')}>Delete draft</button></>}{!['completed', 'cancelled'].includes(statusClass(event.status)) && <button className="button danger small" type="button" disabled={busy} onClick={() => window.confirm(translateText('Cancel this event? Active bookings must be resolved first.')) && mutate(() => api(`/platform/events/${event.id}/cancel`, { method: 'PATCH' }), 'Event cancelled.')}>Cancel</button>}<button className="button secondary small" type="button" onClick={() => onNavigate('bookings')}>View bookings</button></div></article>)}{!events.length && !eventFormOpen && <EmptyState>No events yet. Create your first event to start planning.</EmptyState>}
-  </section>;
+  if (view === 'events') return <CustomerEventsWorkspace api={api} onRefresh={onRefresh}/>;
 
   if (view === 'guests') return <EventGuestManagement api={api} events={events}/>;
 
@@ -1175,26 +1076,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     </article>)}{!quotations.length && <EmptyState>No quotations yet. Request a quote from a service listing.</EmptyState>}
   </section>;
 
-  if (view === 'payments') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="FINANCIAL RECORDS" title="Payments and refunds" description="Statuses are read-only and reflect verified payment/refund records." />
-    <div className="table-wrap"><table><thead><tr><th>Payment</th><th>Event</th><th>Service</th><th>Provider</th><th>Status</th><th>Amount</th><th>Date</th><th></th></tr></thead><tbody>{payments.map((payment) => <tr key={payment.id}><td>{payment.reference}</td><td>{payment.event}</td><td>{payment.service}</td><td>{payment.provider || '—'}</td><td><span className={`pill ${statusClass(payment.status)}`}>{payment.status}</span></td><td>{money(payment.amount, payment.currency)}</td><td>{formatDate(payment.date)}</td><td><div className="customer-actions">{['pending', 'authorized'].includes(statusClass(payment.status)) && <button className="button secondary small" type="button" disabled={busy} onClick={() => mutate(async () => {
-      const response = await api(`/customer/payments/${payment.id}/verify`, { method: 'POST' });
-      return response?.data?.status;
-    }, (status) => status === 'paid' ? 'Payment verified by the provider.' : 'The provider has not confirmed this payment; its status remains unchanged.')}>Verify status</button>}{['paid', 'partially_refunded'].includes(statusClass(payment.status)) && <button className="button secondary small" type="button" onClick={() => setRefundForm({ payment, amount: String(payment.amount ?? 0), reason: '' })}>Request refund</button>}{['paid', 'partially_refunded', 'refunded'].includes(statusClass(payment.status)) && <button className="button secondary small" type="button" disabled={busy} onClick={() => mutate(async () => {
-      const response = await api(`/customer/payments/${payment.id}`);
-      const receipt = buildCustomerPaymentReceipt(response?.data?.payment);
-      const blob = new Blob([receipt], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `eventhub-receipt-${payment.id}.txt`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    }, 'Verified payment receipt downloaded.')}>Download receipt</button>}</div></td></tr>)}</tbody></table></div>{!payments.length && <EmptyState>No payment records yet.</EmptyState>}
-    <section className="panel"><h3>Refund history</h3>{refunds.map((refund) => <article className="list-card" key={refund.id}><div><strong>Payment #{refund.paymentId} · {money(refund.amount, refund.currency)}</strong><small>{refund.reason} · {formatDate(refund.createdAt)}</small></div><span className={`pill ${statusClass(refund.status)}`}>{refund.status}</span></article>)}{!refunds.length && <p className="muted">No refund requests.</p>}</section>
-    {refundForm && <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && !busy && setRefundForm(null)}><form className="modal" onSubmit={(event) => { event.preventDefault(); mutate(async () => { await api(`/customer/payments/${refundForm.payment.id}/refunds`, { method: 'POST', body: JSON.stringify({ amount: Number(refundForm.amount), reason: refundForm.reason, idempotencyKey: globalThis.crypto.randomUUID() }) }); setRefundForm(null); }, 'Refund request submitted.'); }}><div className="modal-head"><h2>Request refund</h2><button className="icon-button" type="button" aria-label="Close" onClick={() => setRefundForm(null)}>×</button></div><div className="modal-body"><p>{refundForm.payment.reference} · {money(refundForm.payment.amount, refundForm.payment.currency)}</p><label className="field"><span>Amount</span><input type="number" min="0.01" max={refundForm.payment.amount} step="0.01" required value={refundForm.amount} onChange={(event) => setRefundForm((current) => ({ ...current, amount: event.target.value }))} /></label><label className="field"><span>Reason</span><textarea required minLength="5" maxLength="500" value={refundForm.reason} onChange={(event) => setRefundForm((current) => ({ ...current, reason: event.target.value }))} /></label></div><div className="modal-foot"><button className="button secondary" type="button" onClick={() => setRefundForm(null)}>Cancel</button><button className="button" disabled={busy}>{busy ? 'Submitting...' : 'Submit refund request'}</button></div></form></div>}
-  </section>;
+  if (view === 'payments') return <CustomerPayments api={api}/>;
 
   if (view === 'messages') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="CONVERSATIONS" title="Messages" description="Message vendors in the context of your bookings." />
     <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(() => api('/customer/messages', { method: 'POST', body: JSON.stringify({ bookingId: Number(messageForm.bookingId), body: messageForm.body }) }), 'Message sent.'); setMessageForm({ bookingId: '', body: '' }); }}><label className="field"><span>Booking</span><select required value={messageForm.bookingId} onChange={(event) => setMessageForm((current) => ({ ...current, bookingId: event.target.value }))}><option value="">Choose booking</option>{bookings.filter((booking) => !['cancelled', 'rejected'].includes(statusClass(booking.status))).map((booking) => <option value={booking.id} key={booking.id}>{booking.eventTitle} · {booking.vendorName} · {booking.serviceTitle}</option>)}</select></label><label className="field"><span>Message</span><textarea required maxLength="4000" value={messageForm.body} onChange={(event) => setMessageForm((current) => ({ ...current, body: event.target.value }))} /></label><button className="button" disabled={busy || !messageForm.bookingId}>{busy ? 'Sending...' : 'Send message'}</button></form>
@@ -1214,123 +1096,11 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     {notifications.map((item) => <article className={`panel customer-message ${item.read ? '' : 'unread'}`} key={item.id}><div><strong>{item.title}</strong><small>{item.type} · {formatDate(item.createdAt)}</small><p>{item.message}</p></div><div className="customer-actions">{item.relatedType === 'booking' && <button className="button secondary small" type="button" onClick={() => onNavigate('bookings')}>Open booking</button>}{item.relatedType === 'event' && <button className="button secondary small" type="button" onClick={() => onNavigate('events')}>Open event</button>}{item.relatedType === 'complaint' && <button className="button secondary small" type="button" onClick={() => onNavigate('support')}>Open support</button>}{item.relatedType === 'quotation' && <button className="button secondary small" type="button" onClick={() => onNavigate('quotations')}>Open quotation</button>}{item.relatedType === 'payment' && <button className="button secondary small" type="button" onClick={() => onNavigate('payments')}>Open payment</button>}{!item.read && <button className="button secondary small" type="button" disabled={busy} onClick={() => mutate(() => api(`/customer/notifications/${item.id}/read`, { method: 'POST' }), 'Notification marked as read.')}><Bell size={14}/> Mark read</button>}</div></article>)}{!notifications.length && <EmptyState>No notifications yet.</EmptyState>}
   </section>;
 
-  if (view === 'support') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="HELP AND SUPPORT" title="Contact Us" description="Send a message to EventHub Support or follow up on one of your private support tickets." action={<button className="button secondary" type="button" onClick={() => onNavigatePublic('/about/faqs')}>View FAQs</button>} />
-    <form className="panel customer-workspace-form" onSubmit={(event) => {
-      event.preventDefault();
-      mutate(async () => {
-        const result = await api('/contact', {
-          method: 'POST',
-          body: JSON.stringify(contactMessageForm),
-        });
-        setContactMessageForm((current) => ({ ...current, message: '' }));
-        return result;
-      }, (result) => `Message sent to support. Reference: ${result?.data?.reference || 'unavailable'}.`);
-    }}>
-      <h3>Send a message to support</h3>
-      <div className="customer-form-grid">
-        <label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={contactMessageForm.full_name} onChange={(event) => setContactMessageForm((current) => ({ ...current, full_name: event.target.value }))} /></label>
-        <label className="field"><span>Email</span><input type="email" required maxLength="254" value={contactMessageForm.email} onChange={(event) => setContactMessageForm((current) => ({ ...current, email: event.target.value }))} /></label>
-        <label className="field"><span>Phone (optional)</span><input type="tel" maxLength="40" value={contactMessageForm.phone} onChange={(event) => setContactMessageForm((current) => ({ ...current, phone: event.target.value }))} /></label>
-        <label className="field"><span>Topic</span><select value={contactMessageForm.inquiry_type} onChange={(event) => setContactMessageForm((current) => ({ ...current, inquiry_type: event.target.value }))}>{SUPPORT_CATEGORIES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-        <label className="field customer-form-wide"><span>Message</span><textarea required minLength="20" maxLength="2500" value={contactMessageForm.message} onChange={(event) => setContactMessageForm((current) => ({ ...current, message: event.target.value }))} /></label>
-      </div>
-      <button className="button" disabled={busy || contactMessageForm.message.trim().length < 20}>{busy ? 'Sending...' : 'Send message'}</button>
-    </form>
-    <form className="panel customer-workspace-form" onSubmit={(event) => {
-      event.preventDefault();
-      mutate(async () => {
-        const result = await api('/customer/complaints', {
-          method: 'POST',
-          body: JSON.stringify({
-            bookingId: supportForm.bookingId ? Number(supportForm.bookingId) : null,
-            category: supportForm.category,
-            subject: supportForm.subject,
-            details: supportForm.details,
-          }),
-        });
-        setSupportForm({ bookingId: '', category: 'general_inquiry', subject: '', details: '' });
-        return result;
-      }, 'Support ticket submitted.');
-    }}>
-      <h3>Create a private support ticket</h3>
-      <div className="customer-form-grid">
-        <label className="field"><span>Category</span><select value={supportForm.category} onChange={(event) => setSupportForm((current) => ({ ...current, category: event.target.value }))}>{SUPPORT_CATEGORIES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-        <label className="field"><span>Related booking (optional)</span><select value={supportForm.bookingId} onChange={(event) => setSupportForm((current) => ({ ...current, bookingId: event.target.value }))}><option value="">Not related to a booking</option>{bookings.map((booking) => <option value={booking.id} key={booking.id}>{booking.eventTitle} · {booking.vendorName}</option>)}</select></label>
-        <label className="field customer-form-wide"><span>Subject</span><input required minLength="3" maxLength="180" value={supportForm.subject} onChange={(event) => setSupportForm((current) => ({ ...current, subject: event.target.value }))} /></label>
-        <label className="field customer-form-wide"><span>What can we help with?</span><textarea required minLength="10" maxLength="10000" value={supportForm.details} onChange={(event) => setSupportForm((current) => ({ ...current, details: event.target.value }))} /></label>
-      </div>
-      <button className="button" disabled={busy}>{busy ? 'Submitting...' : 'Submit ticket'}</button>
-    </form>
-    <div className="customer-section-heading"><h3>Your support tickets</h3><span>{complaints.length} tickets</span></div>
-    {complaints.map((ticket) => {
-      const canReply = ['open', 'under_review', 'investigating'].includes(statusClass(ticket.status));
-      const history = Array.isArray(ticket.history) ? ticket.history : [];
-      return <article className="panel customer-message" key={ticket.id}>
-        <div className="customer-message-content">
-          <span className={`pill ${statusClass(ticket.status)}`}>{String(ticket.status || '').replaceAll('_', ' ')}</span>
-          <h3>{ticket.reference} · {ticket.subject}</h3>
-          <small>{SUPPORT_CATEGORIES.find(([value]) => value === ticket.category)?.[1] || 'General inquiry'} · {formatDate(ticket.created_at)}{ticket.booking_id ? ` · Booking #${ticket.booking_id}` : ''}</small>
-          <p>{ticket.details}</p>
-          {ticket.resolution && <p><strong>Support response:</strong> {ticket.resolution}</p>}
-          {history.filter((entry) => entry.action === 'customer_reply').map((entry) => <p key={entry.id}><strong>You · {formatDate(entry.createdAt)}:</strong> {entry.details?.message}</p>)}
-        </div>
-        {canReply && <form className="customer-support-reply" onSubmit={(event) => {
-          event.preventDefault();
-          const message = String(supportReplies[ticket.id] || '').trim();
-          mutate(async () => {
-            const result = await api(`/customer/complaints/${ticket.id}/replies`, {
-              method: 'POST',
-              body: JSON.stringify({ message }),
-            });
-            setSupportReplies((current) => ({ ...current, [ticket.id]: '' }));
-            return result;
-          }, 'Reply added to support ticket.');
-        }}>
-          <label className="field"><span>Reply to this ticket</span><textarea required minLength="5" maxLength="4000" value={supportReplies[ticket.id] || ''} onChange={(event) => setSupportReplies((current) => ({ ...current, [ticket.id]: event.target.value }))} /></label>
-          <button className="button secondary small" disabled={busy || String(supportReplies[ticket.id] || '').trim().length < 5}>{busy ? 'Sending...' : 'Send reply'}</button>
-        </form>}
-      </article>;
-    })}
-    {!complaints.length && <EmptyState>You have no support tickets yet.</EmptyState>}
-  </section>;
+  if (view === 'support') return <CustomerSupportWorkspace />;
 
-  if (view === 'profile') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="ACCOUNT" title="My Profile" description="Review and update your personal details." />
-    <div className="two-column-layout">
-      <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { const response = await api('/customer/profile', { method: 'PATCH', body: JSON.stringify(profileForm) }); const savedPhone = response?.data?.phone || ''; setProfileForm((current) => ({ ...current, phone: savedPhone })); onUserChange?.((current) => current ? { ...current, full_name: profileForm.fullName, name: profileForm.fullName, phone: savedPhone } : current); return response; }, 'Profile updated.'); }}>
-        <h3>Personal information</h3>
-        <label className="field"><span>Full name</span><input required minLength="2" maxLength="160" value={profileForm.fullName} onChange={(event) => setProfileForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
-        <label className="field"><span>Email</span><input type="email" value={user.email || profile.email || ''} disabled /></label>
-        <label className="field"><span>Phone</span><input type="tel" maxLength="40" value={profileForm.phone} onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))} /></label>
-        <div className="customer-account-meta"><span>Account status: <strong>{profile.status || user.status || 'active'}</strong></span><span>Registered: <strong>{profile.createdAt ? formatDate(profile.createdAt) : 'Not available'}</strong></span></div>
-        <p className="muted">Update your profile photo from the account menu in the dashboard header.</p>
-        <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Save profile'}</button>
-      </form>
-      <AccountEmailChangeForm className="panel customer-workspace-form" email={user.email || profile.email || ''} api={api} onEmailChanged={(email) => onUserChange?.((current) => current ? { ...current, email } : current)}/>
-      <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); if (passwordForm.newPassword !== passwordForm.confirmPassword) { setError('New password and confirmation do not match.'); return; } mutate(async () => { const { confirmPassword, ...passwordPayload } = passwordForm; await api('/customer/profile/password', { method: 'POST', body: JSON.stringify(passwordPayload) }); setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }, 'Password updated.'); }}>
-        <h3>Change password</h3>
-        <AccountPasswordFields form={passwordForm} setForm={setPasswordForm} minLength={12} maxLength={16}/>
-        <small>Use 12–16 characters and no more than 72 UTF-8 bytes.</small>
-        <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</button>
-      </form>
-    </div>
-  </section>;
-
-  if (view === 'account-settings') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="ACCOUNT" title="Account Settings" description="Manage your password and sign-in security." />
-    <div className="two-column-layout">
-      <form className="panel customer-workspace-form" onSubmit={(event) => { event.preventDefault(); if (passwordForm.newPassword !== passwordForm.confirmPassword) { setError('New password and confirmation do not match.'); return; } mutate(async () => { const { confirmPassword, ...passwordPayload } = passwordForm; await api('/customer/profile/password', { method: 'POST', body: JSON.stringify(passwordPayload) }); setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }, 'Password updated.'); }}>
-        <h3>Change password</h3>
-        <AccountPasswordFields form={passwordForm} setForm={setPasswordForm} minLength={12} maxLength={16}/>
-        <small>Use 12–16 characters and no more than 72 UTF-8 bytes.</small>
-        <button className="button" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</button>
-      </form>
-      <div className="panel customer-workspace-form">
-        <h3>Sign-in information</h3>
-        <p>Email: <strong>{user.email || profile.email || 'Not available'}</strong></p>
-        <p>Account status: <strong>{profile.status || user.status || 'active'}</strong></p>
-        <p className="muted">Use My Profile to change your email after verifying the new address.</p>
-      </div>
-    </div>
-  </section>;
+  if (view === 'profile' || view === 'account-settings') {
+    return <CustomerSettings api={api} user={user} onUserChange={onUserChange} initialTab="profile"/>;
+  }
 
   return <section className="customer-workspace">{feedback}<EmptyState>This customer section is unavailable.</EmptyState></section>;
 }

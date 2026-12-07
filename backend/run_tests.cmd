@@ -1,1 +1,0 @@
-@node scripts/run-tests.js > test-output.txt 2>&1

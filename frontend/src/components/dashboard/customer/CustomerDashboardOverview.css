@@ -1,0 +1,102 @@
+.eventhub-dashboard-overview { display: grid; gap: 11px; min-width: 0; color: var(--text, #15233f); }
+.eventhub-dashboard-welcome { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 138px; padding: 23px 30px; border: 1px solid #092849; border-radius: 13px; background: linear-gradient(90deg, #061d36f2 0%, #092b4cd9 48%, #07244499 100%), url('../../../assets/auth-bg.jpg') center 52% / cover; box-shadow: 0 8px 26px #18375d18; color: #fff; }
+.eventhub-dashboard-welcome h1 { margin: 3px 0 6px; color: #fff; font-size: clamp(24px, 3vw, 34px); line-height: 1.15; }
+.eventhub-dashboard-welcome p { margin: 0; color: #e2eaf4; }
+.eventhub-dashboard-eyebrow { margin-bottom: 5px !important; color: #b7d8f8 !important; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.eventhub-dashboard-discover { display: inline-flex; align-items: center; gap: 9px; margin-top: 12px; padding: 9px 16px; border-radius: 999px; }
+.eventhub-dashboard-brand { display: grid; justify-items: end; gap: 2px; padding: 10px 0 10px 18px; color: white; text-align: right; text-shadow: 0 2px 8px #061426aa; }
+.eventhub-dashboard-brand strong { font-family: Georgia, serif; font-size: clamp(26px, 3vw, 38px); font-style: italic; letter-spacing: -.05em; }
+.eventhub-dashboard-brand span { font-family: Georgia, serif; font-size: clamp(13px, 1.6vw, 19px); font-style: italic; }
+.eventhub-dashboard-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+.eventhub-dashboard-stat { display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 76px; padding: 11px; border: 1px solid #e4eaf2; border-radius: 12px; background: var(--surface, #fff); color: inherit; text-align: left; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease; }
+.eventhub-dashboard-stat:hover { transform: translateY(-2px); box-shadow: 0 8px 24px #16325312; }
+.eventhub-dashboard-stat-icon { display: grid; width: 48px; height: 48px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #e8f2ff; color: #147ce5; box-shadow: inset 0 0 0 6px #f4f8ff; }
+.eventhub-dashboard-stat-green .eventhub-dashboard-stat-icon { color: #0caa75; background: #e2f8ef; }
+.eventhub-dashboard-stat-purple .eventhub-dashboard-stat-icon { color: #7952db; background: #f0eaff; }
+.eventhub-dashboard-stat-pink .eventhub-dashboard-stat-icon { color: #e84973; background: #ffeaf0; }
+.eventhub-dashboard-stat-copy { display: grid; gap: 2px; min-width: 0; }
+.eventhub-dashboard-stat-copy>span { color: #66748a; font-size: 11px; font-weight: 700; }
+.eventhub-dashboard-stat-copy strong { overflow-wrap: anywhere; color: #172848; font-size: clamp(18px, 2vw, 23px); line-height: 1.05; }
+.eventhub-dashboard-stat-copy small { color: #8a97aa; font-size: 9px; }
+.eventhub-dashboard-main-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 11px; align-items: stretch; }
+.eventhub-dashboard-lower-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 11px; align-items: stretch; }
+.eventhub-dashboard-panel { min-width: 0; padding: 13px 15px; border: 1px solid #e5eaf2; border-radius: 12px; background: var(--surface, #fff); box-shadow: 0 5px 20px #18375d08; }
+.eventhub-dashboard-section-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 31px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid #edf0f5; }
+.eventhub-dashboard-section-title h2 { display: flex; align-items: center; gap: 9px; margin: 0; color: #192b4d; font-size: 16px; }
+.eventhub-dashboard-section-title h2 svg { color: #267fdf; }
+.eventhub-dashboard-link { display: inline-flex; align-items: center; gap: 5px; padding: 5px 0; border: 0; background: transparent; color: #1677d2; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.eventhub-dashboard-event-list { display: grid; }
+.eventhub-dashboard-event { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto; align-items: center; gap: 9px; min-height: 58px; padding: 5px 0; border-bottom: 1px solid #f0f2f6; }
+.eventhub-dashboard-event:last-child { border-bottom: 0; }
+.eventhub-dashboard-event-image { display: grid; width: 76px; height: 43px; place-items: center; border-radius: 7px; object-fit: cover; background: #eff5fb; color: #448bd1; }
+.eventhub-dashboard-event-copy { display: grid; gap: 4px; min-width: 0; }
+.eventhub-dashboard-event-copy strong { overflow: hidden; color: #1c2d4d; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.eventhub-dashboard-event-copy span { display: flex; align-items: center; gap: 4px; overflow: hidden; color: #748198; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.eventhub-dashboard-status { padding: 5px 9px; border-radius: 999px; background: #e8f2ff; color: #2767ac; font-size: 10px; font-weight: 750; text-transform: capitalize; white-space: nowrap; }
+.eventhub-dashboard-status-active,.eventhub-dashboard-status-confirmed,.eventhub-dashboard-status-published { background: #e1f8ee; color: #13835d; }
+.eventhub-dashboard-status-cancelled,.eventhub-dashboard-status-rejected { background: #ffebed; color: #b83b4f; }
+.eventhub-dashboard-activity { display: grid; margin: 0; padding: 0; list-style: none; }
+.eventhub-dashboard-activity li { position: relative; display: grid; grid-template-columns: 31px minmax(0, 1fr); gap: 10px; min-height: 58px; padding: 5px 0; }
+.eventhub-dashboard-activity li:not(:last-child)::after { position: absolute; top: 35px; bottom: -3px; left: 15px; width: 1px; background: #e4eaf2; content: ''; }
+.eventhub-dashboard-activity-icon { z-index: 1; display: grid; width: 31px; height: 31px; place-items: center; border-radius: 50%; background: #e0f7ed; color: #0eac73; }
+.eventhub-dashboard-activity-payment { background: #e8f2ff; color: #267fdf; }
+.eventhub-dashboard-activity-message { background: #f1eaff; color: #8658dc; }
+.eventhub-dashboard-activity li>div { display: grid; align-content: start; gap: 3px; min-width: 0; }
+.eventhub-dashboard-activity strong { overflow: hidden; color: #1c2d4d; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.eventhub-dashboard-activity p { overflow: hidden; margin: 0; color: #748198; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.eventhub-dashboard-activity time,.eventhub-dashboard-announcement time { color: #8b97a9; font-size: 10px; }
+.eventhub-dashboard-recommendations { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.eventhub-dashboard-recommendation { display: grid; grid-template-rows: 47px auto auto; gap: 6px; min-width: 0; padding: 6px; border: 1px solid #e8edf4; border-radius: 9px; background: var(--surface, #fff); }
+.eventhub-dashboard-recommendation-image { display: grid; width: 100%; height: 47px; place-items: center; border-radius: 6px; object-fit: cover; background: #edf4fb; color: #367fca; }
+.eventhub-dashboard-recommendation-copy { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.eventhub-dashboard-recommendation-copy strong { overflow: hidden; color: #1d2d4b; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.eventhub-dashboard-recommendation-copy span,.eventhub-dashboard-recommendation-copy small { overflow: hidden; color: #75839a; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.eventhub-dashboard-recommendation .button { justify-self: start; }
+.eventhub-dashboard-announcements { display: grid; grid-template-columns: 1fr; gap: 7px; }
+.eventhub-dashboard-announcement { position: relative; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px; min-width: 0; padding: 6px; border: 1px solid #e8edf4; border-radius: 9px; }
+.eventhub-dashboard-announcement-image { display: grid; width: 88px; min-height: 78px; place-items: center; border-radius: 6px; object-fit: cover; background: #eff5fb; color: #347ac0; }
+.eventhub-dashboard-announcement-copy { display: grid; align-content: center; gap: 3px; min-width: 0; padding-right: 0; }
+.eventhub-dashboard-announcement-copy h3 { overflow: hidden; margin: 0; color: #1a2c4a; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.eventhub-dashboard-announcement-copy p { display: -webkit-box; overflow: hidden; margin: 0; color: #6f7e95; font-size: 11px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.eventhub-dashboard-category { color: #5076a2; font-size: 10px; font-weight: 700; }
+.eventhub-dashboard-featured { position: absolute; top: 10px; right: 10px; padding: 4px 7px; border-radius: 999px; background: #f0eaff; color: #7650bd; font-size: 9px; font-weight: 750; }
+.eventhub-dashboard-empty { display: grid; justify-items: center; gap: 10px; padding: 26px 12px; color: #748198; text-align: center; }
+.eventhub-dashboard-empty p { max-width: 390px; margin: 0; font-size: 13px; }
+.eventhub-dashboard-error { display: grid; justify-items: center; gap: 10px; min-height: 300px; align-content: center; padding: 30px; border: 1px solid #f0d7d9; border-radius: 16px; background: #fff; color: #9c3842; text-align: center; }
+.eventhub-dashboard-error h1 { margin: 0; color: #25334b; font-size: 21px; }
+.eventhub-dashboard-error p { max-width: 520px; margin: 0 0 6px; color: #68768b; }
+.eventhub-dashboard-image-fallback { border: 1px solid #e7edf5; }
+.eventhub-dashboard-skeleton { position: relative; overflow: hidden; border-radius: 14px; background: #e9eef5; }
+.eventhub-dashboard-skeleton::after { position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, #ffffffa6, transparent); animation: eventhub-dashboard-shimmer 1.35s infinite; content: ''; }
+.eventhub-dashboard-welcome-skeleton { height: 146px; }
+.eventhub-dashboard-stat-skeleton { height: 106px; }
+.eventhub-dashboard-panel-skeleton { min-height: 250px; }
+@keyframes eventhub-dashboard-shimmer { to { transform: translateX(100%); } }
+@media (max-width: 1050px) {
+  .eventhub-dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .eventhub-dashboard-lower-grid { grid-template-columns: 1fr; }
+  .eventhub-dashboard-recommendations { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .eventhub-dashboard-main-grid { grid-template-columns: 1fr; }
+  .eventhub-dashboard-recommendations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .eventhub-dashboard-overview { gap: 12px; }
+  .eventhub-dashboard-welcome { align-items: flex-start; flex-direction: column; min-height: auto; padding: 20px; }
+  .eventhub-dashboard-brand { display: none; }
+  .eventhub-dashboard-stats,.eventhub-dashboard-recommendations { grid-template-columns: 1fr; }
+  .eventhub-dashboard-stat { min-height: 84px; }
+  .eventhub-dashboard-panel { padding: 14px 12px; }
+  .eventhub-dashboard-event { grid-template-columns: 58px minmax(0, 1fr) auto; gap: 8px; }
+  .eventhub-dashboard-event-image { width: 58px; height: 52px; }
+  .eventhub-dashboard-event>.button { grid-column: 2 / 4; justify-self: start; }
+  .eventhub-dashboard-announcement { grid-template-columns: 76px minmax(0, 1fr); gap: 9px; }
+  .eventhub-dashboard-announcement-image { width: 76px; min-height: 86px; }
+  .eventhub-dashboard-announcement-copy { padding-right: 0; }
+  .eventhub-dashboard-featured { position: static; grid-column: 2; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eventhub-dashboard-skeleton::after { animation: none; }
+  .eventhub-dashboard-stat { transition: none; }
+}

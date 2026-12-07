@@ -173,24 +173,24 @@ test('contact details load from public support settings without the old empty-st
 });
 
 test('system settings provide the anchored office form and persist the public contact fields', () => {
-  assert.match(appSource, /id="office-location" aria-labelledby="office-location-settings-title"/);
+  assert.match(appSource, /id="general-section-office" role="tabpanel" aria-labelledby="general-section-tab-office"/);
   assert.match(appSource, /textField\('office_name', 'officeName'/);
   assert.match(appSource, /textField\('support_address', 'officeAddress'/);
   assert.match(appSource, /office_directions_url/);
   assert.match(appSource, /pattern="https:\/\/\.\*"\s+maxLength="500"/);
   assert.match(appSource, /textField\('support_email', 'supportEmail'/);
-  assert.match(appSource, /textField\('support_phone', 'supportPhone'/);
+  assert.match(appSource, /name="support_phone"[\s\S]*?data-setting-key="support_phone"/);
   assert.match(appSource, /textField\('support_hours', 'supportHours'/);
   assert.match(appSource, /textField\('social_links', 'socialLinks'/);
-  assert.match(appSource, /office_latitude: coordinates\.latitudeText \? Number\(coordinates\.latitudeText\) : ''/);
-  assert.match(appSource, /office_longitude: coordinates\.longitudeText \? Number\(coordinates\.longitudeText\) : ''/);
+  assert.match(appSource, /key\.includes\('office_latitude'\) \|\| key\.includes\('office_longitude'\)/);
+  assert.match(appSource, /String\(settings\[key\] \?\? ''\)\.trim\(\) \? Number\(settings\[key\]\) : ''/);
   assert.match(appSource, /function clearOfficeLocation\(\)/);
   assert.match(appSource, /async function saveOfficeLocationSettings\(\)/);
+  assert.match(appSource, /latitude: Number\(coordinates\.latitudeText\),\s+longitude: Number\(coordinates\.longitudeText\)/);
   assert.match(appSource, /function validateOfficeCoordinates\(requireCoordinates = false\)/);
   assert.match(appSource, /validateOfficeCoordinates\(true\)/);
-  assert.match(appSource, /office_longitude: coordinates\.longitudeText \? Number\(coordinates\.longitudeText\) : ''/);
   assert.match(appSource, /officeLocationDirty/);
-  assert.match(appSource, /savedSettings\?\.support_address \|\| t\('notConfigured'\)/);
+  assert.match(appSource, /savedSettings\?\.support_address \|\| 'Address not recorded'/);
   assert.match(appSource, /onClick=\{saveOfficeLocationSettings\}/);
   assert.match(languageSource, /saveOfficeLocation:\s*"Save office location"/);
   assert.match(languageSource, /saveOfficeLocation:\s*"የቢሮ አድራሻን አስቀምጥ"/);

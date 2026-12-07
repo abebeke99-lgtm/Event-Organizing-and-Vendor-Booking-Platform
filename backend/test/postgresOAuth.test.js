@@ -544,6 +544,82 @@ test('public OAuth cannot sign in an Admin through the Customer/Provider login i
   });
 });
 
+test('public OAuth does not infer administrator access from a role display name', async () => {
+  let sessionCount = 0;
+  const user = {
+    id: 65,
+    full_name: 'Verified Account',
+    email: 'account@example.test',
+    status: 'active',
+    email_verified: true,
+    role: 'administrator',
+    main_role: null,
+    is_admin: false,
+    is_super_admin: false,
+    role_is_active: true,
+  };
+  await withOAuthServer(async (origin) => {
+    const response = await fetch(
+      `${origin}/api/platform/oauth/google/callback?state=display-name-state&code=provider-code`,
+      { headers: { Cookie: 'oauth_browser=browser-token' }, redirect: 'manual' },
+    );
+    const location = new URL(response.headers.get('location'));
+    assert.equal(location.pathname, '/login');
+    assert.equal(location.searchParams.get('reason'), 'account_unavailable');
+    assert.doesNotMatch(response.headers.get('set-cookie') || '', /platform_session=/);
+    assert.equal(sessionCount, 0);
+  }, {
+    database: {
+      async query(sql) {
+        if (sql.includes('DELETE FROM oauth_login_states')) {
+          return { rows: [{
+            provider: 'google',
+            intent: 'login',
+            user_id: null,
+            nonce: 'one-time-nonce',
+            code_verifier: 'one-time-verifier',
+            remember_me: false,
+            registration_role: null,
+          }] };
+        }
+        if (sql.includes('FROM oauth_identities oi')) {
+          return { rows: [{ id: user.id, full_name: user.full_name, email: user.email }] };
+        }
+        if (sql.includes('LOWER(r.name) AS role')) {
+          assert.doesNotMatch(sql, /LOWER\(TRIM\(r\.name\)\)\s+IN\s+\('admin'/i);
+          return { rows: [user] };
+        }
+        if (sql.startsWith('INSERT INTO user_sessions')) {
+          sessionCount += 1;
+          return { rows: [], rowCount: 1 };
+        }
+        throw new Error('Public OAuth must not create a session from a role display name.');
+      },
+      async inTransaction(work) {
+        return work(this);
+      },
+    },
+    oauthService: {
+      getProviderStatuses: () => [],
+      createAuthorizationUrl: () => '',
+      getFrontendUrl: (path, query) => {
+        const url = new URL(path, 'https://eventhub.example.test');
+        for (const [key, value] of Object.entries(query || {})) {
+          if (typeof value === 'string') url.searchParams.set(key, value);
+        }
+        return url.href;
+      },
+      exchangeAuthorizationCode: async () => ({
+        provider: 'google',
+        subject: 'display-name-subject',
+        email: user.email,
+        emailVerified: true,
+        name: user.full_name,
+      }),
+    },
+  });
+});
+
 test('unverified linked Administrators cannot receive OAuth sessions', async () => {
   let sessionCount = 0;
   await withOAuthServer(async (origin) => {

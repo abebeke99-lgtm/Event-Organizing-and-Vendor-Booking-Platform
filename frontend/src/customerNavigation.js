@@ -11,9 +11,10 @@ export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
   }),
   Object.freeze({
     id: 'discover',
-    mainItemId: 'vendors',
+    mainItemId: 'discover',
     labelKey: 'nav.customer.groupDiscover',
     items: Object.freeze([
+      navigationItem('discover', 'nav.customer.groupDiscover'),
       navigationItem('vendors', 'nav.customer.browseVendors'),
       navigationItem('services', 'nav.customer.searchServices'),
       navigationItem('categories', 'nav.customer.serviceCategories'),
@@ -58,6 +59,7 @@ export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
       navigationItem('favorites', 'nav.customer.wishlist'),
       navigationItem('reviews', 'nav.customer.reviews'),
       navigationItem('messages', 'nav.customer.messages'),
+      navigationItem('notifications', 'nav.dashboard.notifications'),
     ]),
   }),
   Object.freeze({
@@ -102,6 +104,14 @@ export function getCustomerDashboardView(search) {
 export function customerDashboardViewPath(view) {
   if (!CUSTOMER_DASHBOARD_VIEWS.has(view)) return null;
   return `/customer/dashboard?view=${encodeURIComponent(view)}`;
+}
+
+export function customerDiscoverSearchPath(query, search = '') {
+  const params = new URLSearchParams(search);
+  params.set('view', 'discover');
+  if (query) params.set('q', query);
+  else params.delete('q');
+  return `/customer/dashboard?${params.toString()}`;
 }
 
 export function getCustomerDashboardWorkspaceView(view) {

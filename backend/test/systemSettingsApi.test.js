@@ -56,6 +56,22 @@ const database = {
     return [[], []];
   },
   async query(statement, values = []) {
+    if (statement.includes('SELECT s.public_id, s.user_id')) {
+      return {
+        rows: [{
+          public_id: 17,
+          user_id: 1,
+          full_name: 'Settings Admin',
+          email: 'admin@example.test',
+          token_hash: hashToken(adminToken),
+          ip_address: '127.0.0.1',
+          user_agent: 'System Settings API Test',
+          created_at: '2026-01-01T10:00:00.000Z',
+          last_active_at: '2026-01-01T10:05:00.000Z',
+          expires_at: '2026-01-01T18:00:00.000Z',
+        }],
+      };
+    }
     if (statement.includes('admin_sessions s')) {
       const permissions = values[0] === hashToken(adminToken)
         ? ADMIN_TEST_PERMISSION_KEYS
@@ -70,19 +86,6 @@ const database = {
           roles: 'Admin',
           permission_keys: permissions,
         }] : [],
-      };
-    }
-    if (statement.includes('FROM admin_sessions') && statement.includes('WHERE user_id = $1 AND expires_at > NOW()')) {
-      return {
-        rows: [{
-          id: 17,
-          token_hash: hashToken(adminToken),
-          ip_address: '127.0.0.1',
-          user_agent: 'System Settings API Test',
-          created_at: '2026-01-01T10:00:00.000Z',
-          last_active_at: '2026-01-01T10:05:00.000Z',
-          expires_at: '2026-01-01T18:00:00.000Z',
-        }],
       };
     }
     if (statement.startsWith('SELECT setting_key, setting_value FROM system_settings')) {
@@ -140,6 +143,7 @@ test('public availability returns only non-sensitive system settings', async () 
       platformDescription: 'Event organizing and vendor booking platform.',
       maintenanceMode: false,
       maintenanceMessage: 'We are performing scheduled maintenance. Please check back soon.',
+      maintenanceEstimatedReturn: null,
       publicRegistrationEnabled: true,
       defaultRegistrationRole: 'customer',
       emailVerificationConfigured: false,
@@ -150,6 +154,7 @@ test('public availability returns only non-sensitive system settings', async () 
       platformCurrency: 'ETB',
       reportTimezone: 'Africa/Addis_Ababa',
     },
+    maintenance: false,
   });
 });
 
@@ -224,8 +229,10 @@ test('security settings return active session metadata without exposing session 
   assert.equal(result.sessions.length, 1);
   assert.deepEqual(result.sessions[0], {
     id: '17',
-    device: 'System Settings API Test',
-    ip: '127.0.0.1',
+    userId: '1',
+    administrator: 'Settings Admin',
+    device: 'Unknown browser on unknown device',
+    ip: '127.0.0.*',
     createdAt: '2026-01-01T10:00:00.000Z',
     lastActiveAt: '2026-01-01T10:05:00.000Z',
     expiresAt: '2026-01-01T18:00:00.000Z',
@@ -273,7 +280,7 @@ test('administrator settings updates validate, persist, reload, and write an aud
   assert.equal(savedSettings.office_latitude, 9.03);
   assert.equal(savedSettings.office_longitude, 38.74);
   assert.equal(savedSettings.support_email, 'contact@example.test');
-  assert.equal(savedSettings.support_phone, '+1 555 0100');
+  assert.equal(savedSettings.support_phone, '+15550100');
   assert.equal(savedSettings.support_hours, 'Weekdays');
   assert.equal(JSON.parse(savedSettings.social_links)[0].label, 'Site');
   assert.equal(storedSettings.find((row) => row.setting_key === 'booking_cancellation_cutoff_hours').setting_value, '36');

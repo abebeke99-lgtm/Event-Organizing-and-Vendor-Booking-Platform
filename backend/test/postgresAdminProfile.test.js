@@ -33,6 +33,8 @@ test('PostgreSQL administrator profile, password, and email APIs preserve the le
 
   const query = async (sql, values = []) => {
     statements.push({ sql, values });
+    if (sql.includes('FROM system_settings')) return { rows: [], rowCount: 0 };
+    if (sql.includes('UPDATE admin_sessions') && sql.includes('SET last_active_at')) return { rows: [], rowCount: 1 };
     if (sql.includes('STRING_AGG(DISTINCT r.name')) return { rows: [{ ...profile }] };
     if (sql.startsWith('SELECT id, full_name, phone FROM users')) {
       return { rows: [{ id: profile.id, full_name: profile.full_name, phone: profile.phone }] };
@@ -122,6 +124,7 @@ test('PostgreSQL administrator profile, password, and email APIs preserve the le
   };
 
   const database = {
+    dialect: 'postgres',
     query,
     async inTransaction(work) {
       return work({ query });
@@ -258,6 +261,9 @@ test('PostgreSQL administrator profile, password, and email APIs preserve the le
   assert.equal(profile.email, 'new@example.test');
   assert.ok(audits.some((values) => values[1] === 'admin.password_changed'));
   assert.ok(audits.some((values) => values[1] === 'admin.profile_email_changed'));
-  assert.ok(statements.every(({ sql }) => !/\?/.test(sql)), 'route SQL uses PostgreSQL placeholders');
+  assert.ok(
+    statements.every(({ sql }) => !/\?/.test(sql)),
+    `route SQL uses PostgreSQL placeholders: ${JSON.stringify(statements.filter(({ sql }) => /\?/.test(sql)))}`,
+  );
   assert.ok(audits.every((values) => !values.some((value) => String(value).includes(otpValue))));
 });

@@ -24,7 +24,7 @@ function isAllowedWithoutSession(pathname, method) {
   if (method === 'OPTIONS') return true;
   if (publicAvailabilityPaths.has(pathname) || pathname === '/api/public/maintenance') return true;
   if (pathname === '/api/auth/login' && method === 'POST') return true;
-  if (['/api/auth/me', '/api/auth/logout'].includes(pathname)) return true;
+  if (['/api/auth/me', '/api/auth/logout', '/api/platform/logout'].includes(pathname)) return true;
   if (pathname === '/api/auth/providers' && method === 'GET') return true;
   if (pathname.startsWith('/api/payments/webhook/')) return true;
   if (pathname === '/api/payments/webhook') return true;

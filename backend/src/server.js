@@ -72,7 +72,15 @@ if (errors.length) {
   if (!process.exitCode) {
     if (databaseConnected) console.log('Database connected.');
     const paymentProviders = await loadPaymentProviders();
-    const storage = createR2Storage();
+    let storage = null;
+    try {
+      storage = createR2Storage();
+      if (!storage) {
+        console.warn('Cloudflare R2 storage is not configured; private file uploads will be unavailable.');
+      }
+    } catch (error) {
+      console.warn(`Cloudflare R2 storage is unavailable: ${error.message}`);
+    }
     const app = createApp({ paymentProviders, databaseDialect, storage });
     const server = createServer(app);
     const io = createSocketServer(server, { database: pool });

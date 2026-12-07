@@ -1,5 +1,13 @@
-import 'dotenv/config';
+import '../../backend/src/lib/environment.js';
 import { getPostgresConfigurationErrors } from '../../backend/src/lib/postgresConfig.js';
+
+if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
+  const { loadNeonTestEnvironment } = await import('../../backend/src/lib/neonTestEnvironment.js');
+  Object.assign(process.env, await loadNeonTestEnvironment(), {
+    DB_DIALECT: 'postgres',
+    EVENTHUB_DEV_DATABASE_MODE: 'neon-test',
+  });
+}
 
 const configurationErrors = getPostgresConfigurationErrors(process.env, { purpose: 'runtime' });
 if (configurationErrors.length) {

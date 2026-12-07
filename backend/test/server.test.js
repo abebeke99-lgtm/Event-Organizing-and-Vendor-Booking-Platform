@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { once } from 'node:events';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createApp, REQUIRED_HEALTH_SCHEMA } from '../src/app.js';
 import {
   createDatabaseConfig,
@@ -164,6 +164,14 @@ test('startup configuration validation reports missing environment variable name
     'CLIENT_URL',
   ]);
   assert.equal(new Set(errors).size, errors.length);
+});
+
+test('Render Blueprint supplies production startup configuration without committing a secret', async () => {
+  const blueprint = await readFile(new URL('../../render.yaml', import.meta.url), 'utf8');
+
+  assert.match(blueprint, /- key: CLIENT_URL\s+value: https:\/\/infobekele\.netlify\.app/);
+  assert.match(blueprint, /- key: JWT_SECRET\s+generateValue: true/);
+  assert.doesNotMatch(blueprint, /- key: JWT_SECRET\s+value:/);
 });
 
 test('database dialect defaults to postgres and rejects MySQL or invalid values', () => {
@@ -398,6 +406,7 @@ test('version endpoint reports the deployed commit and runtime environment', asy
     assert.deepEqual(await response.json(), {
       commit: 'commit-test-sha',
       environment: 'production',
+      maintenance: false,
     });
   } finally {
     if (previousCommit === undefined) delete process.env.RENDER_GIT_COMMIT;
@@ -668,6 +677,36 @@ test('database readiness route returns unavailable and a safe failure code when 
     assert.doesNotMatch(JSON.stringify(body), /health-test-secret/);
     assert.doesNotMatch(loggedErrors.join(' '), /health-test-secret/);
     assert.match(loggedErrors.join(' '), /ECONNREFUSED/);
+  } finally {
+    await new Promise((resolve, reject) => {
+      unavailableServer.close((error) => error ? reject(error) : resolve());
+      unavailableServer.closeAllConnections();
+    });
+  }
+});
+
+test('liveness route stays 200 and reports database connectivity when the database is unavailable', async () => {
+  const unavailableApp = createApp({
+    databaseDialect: 'postgres',
+    database: {
+      async query() {
+        const error = new Error('connect ECONNREFUSED');
+        error.code = 'ECONNREFUSED';
+        throw error;
+      },
+    },
+  });
+  const unavailableServer = unavailableApp.listen(0, '127.0.0.1');
+  await once(unavailableServer, 'listening');
+  try {
+    const response = await fetch(`http://127.0.0.1:${unavailableServer.address().port}/api/health/live`);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.status, 'ok');
+    assert.deepEqual(body.backend, { connected: true });
+    assert.equal(body.database, 'unavailable');
+    assert.equal(typeof body.latencyMs, 'number');
+    assert.ok(Number.isFinite(Date.parse(body.timestamp)));
   } finally {
     await new Promise((resolve, reject) => {
       unavailableServer.close((error) => error ? reject(error) : resolve());

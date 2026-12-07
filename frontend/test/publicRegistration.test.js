@@ -7,6 +7,7 @@ import { getRegistrationPasswordValidation, validateRegistrationForm } from '../
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const languageSource = await readFile(new URL('../src/language.js', import.meta.url), 'utf8');
 const registrationComponentsSource = await readFile(new URL('../src/components/RegistrationFormFields.jsx', import.meta.url), 'utf8');
+const registrationValidationSource = await readFile(new URL('../src/registrationValidation.js', import.meta.url), 'utf8');
 const registrationStart = appSource.indexOf('function RegisterPage');
 const registrationEnd = appSource.indexOf('function ForgotPasswordPage', registrationStart);
 const registrationSource = appSource.slice(registrationStart, registrationEnd);
@@ -50,7 +51,9 @@ test('public registration only renders customer fields and excludes role selecti
   assert.match(registrationSource, /Icon=\{LockKeyhole\}/);
   assert.match(registrationSource, /registrationNamePlaceholder/);
   assert.match(registrationSource, /registrationEmailPlaceholder/);
-  assert.match(registrationSource, /registrationPasswordRequirements/);
+  assert.match(registrationValidationSource, /registrationPasswordRequirements/);
+  assert.ok(translate('registrationPasswordRequirements', 'en'));
+  assert.ok(translate('registrationPasswordRequirements', 'am'));
   assert.doesNotMatch(registrationSource, /passwordRules\.map|registrationPasswordRule/);
   assert.match(registrationSource, /onClick=\{\(\) => navigateBrowserPath\('\/login'\)\}/);
   assert.match(registrationSource, /<AuthHomeLink \/>/);

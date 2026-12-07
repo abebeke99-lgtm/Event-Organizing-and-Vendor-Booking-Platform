@@ -71,20 +71,18 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
              AND LOWER(provider_assignment_role.name) = 'provider'
          )`;
     const adminRoleFilter = includeAdmins ? '' : `AND NOT (
-      r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-      OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+      r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin'
     )`;
     const result = await database.query(
       `SELECT u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, u.email_verified,
          u.registration_review_status,
          CASE
-           WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-             OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
+           WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin'
              THEN 'admin'
-           WHEN r.main_role = 'provider'
+           WHEN LOWER(TRIM(r.main_role)) = 'provider'
              OR LOWER(TRIM(r.name)) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
              THEN 'provider'
-           WHEN r.main_role = 'customer'
+           WHEN LOWER(TRIM(r.main_role)) = 'customer'
              OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest')
              THEN 'customer'
            ELSE LOWER(TRIM(r.name))
@@ -122,11 +120,11 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
          AND u.email_verified = TRUE
          AND r.is_active = TRUE ${adminRoleFilter}
        GROUP BY u.id, r.name, r.main_role, r.is_admin, r.is_super_admin
-       ORDER BY CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR r.main_role = 'admin'
-                         OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
-         WHEN r.main_role = 'provider'
+       ORDER BY CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE
+                         OR LOWER(TRIM(r.main_role)) = 'admin' THEN 1
+         WHEN LOWER(TRIM(r.main_role)) = 'provider'
               OR LOWER(TRIM(r.name)) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
-         WHEN r.main_role = 'customer'
+         WHEN LOWER(TRIM(r.main_role)) = 'customer'
               OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
        LIMIT 1`,
       [hashToken(req.cookies.platform_session)],
@@ -147,9 +145,9 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
        CASE
          WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin')
            THEN 'admin'
-         WHEN LOWER(r.name) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
+         WHEN LOWER(TRIM(r.name)) IN ('organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor', 'provider')
            THEN 'provider'
-         WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest')
+         WHEN LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest')
            THEN 'customer'
          ELSE LOWER(r.name)
        END AS role,
@@ -181,9 +179,9 @@ async function loadPlatformUser(req, { includeAdmins = false } = {}) {
        AND u.email_verified = TRUE
        AND r.is_active = TRUE ${adminRoleFilter}
      GROUP BY u.id, u.full_name, u.email, u.phone, u.preferred_language, u.status, r.name, r.is_admin
-     ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
-       WHEN LOWER(r.name) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
-       WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
+     ORDER BY CASE WHEN r.is_admin = TRUE OR LOWER(TRIM(r.name)) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
+       WHEN LOWER(TRIM(r.name)) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
+       WHEN LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
      LIMIT 1`,
     [hashToken(req.cookies.platform_session)],
   );

@@ -375,7 +375,7 @@ test('PostgreSQL admin creates active password accounts and preserves legacy inv
   } = {}) => {
     const requestBody = body;
     const normalizedBody = path === '/users' && requestBody && requestBody.full_name
-      ? { ...requestBody, password: requestBody.password ?? 'AccountTestPassword9' }
+      ? { ...requestBody, password: requestBody.password ?? 'AccountTestPassword9!' }
       : requestBody;
     if (path === '/users' && normalizedBody?.username) delete normalizedBody.username;
     return fetch(`${baseUrl}${path}`, {
@@ -439,7 +439,7 @@ test('PostgreSQL admin creates active password accounts and preserves legacy inv
     form.append('full_name', 'Photo Customer');
     form.append('email', 'photo-customer@example.test');
     form.append('phone', '+251911111111');
-    form.append('password', 'PhotoAccountPassword9');
+    form.append('password', 'PhotoAccountPassword9!');
     form.append('role_id', '2');
     form.append('profile_photo', new Blob([Buffer.from([0xff, 0xd8, 0xff, 0x01])], {
       type: 'image/jpeg',
@@ -719,7 +719,7 @@ test('PostgreSQL admin creates active password accounts and preserves legacy inv
       full_name: 'Rolled Back Provider',
       username: 'rolled_back_provider',
       email: 'rolled-back-provider@example.test',
-      password: 'AccountTestPassword9',
+      password: 'AccountTestPassword9!',
       role_id: 3,
     },
   });

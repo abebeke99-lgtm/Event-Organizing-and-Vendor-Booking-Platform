@@ -9,7 +9,7 @@ import { hashToken } from '../src/lib/authFlow.js';
 const otpSecret = 'test-only-reset-otp-secret-with-32-bytes';
 
 function createDatabase() {
-  const originalPasswordHash = bcrypt.hashSync('CurrentPassword9', 4);
+  const originalPasswordHash = bcrypt.hashSync('CurrentPassword9!', 4);
   const users = new Map([
     ['active@example.test', {
       id: 1, full_name: 'Active User', email: 'active@example.test',
@@ -32,6 +32,7 @@ function createDatabase() {
   let nextOtpId = 1;
 
   async function query(sql, values = []) {
+    if (sql.includes('FROM system_settings')) return { rows: [], rowCount: 0 };
     if (sql.includes('FROM users WHERE LOWER(email) = $1')) {
       const user = users.get(values[0]);
       return { rows: user ? [{ ...user }] : [], rowCount: user ? 1 : 0 };
@@ -247,21 +248,21 @@ test('PostgreSQL OTP reset is generic, rate-limited, single-use, and invalidates
   const resetBody = {
     email: 'active@example.test',
     resetSessionToken: verifiedBody.resetSessionToken,
-    newPassword: 'StrongerPassword9',
-    confirmPassword: 'StrongerPassword9',
+    newPassword: 'StrongerPassword9!',
+    confirmPassword: 'StrongerPassword9!',
   };
   const weak = await post('reset', { ...resetBody, newPassword: 'weak', confirmPassword: 'weak' });
   assert.equal(weak.status, 400);
   const reusedPassword = await post('reset', {
     ...resetBody,
-    newPassword: 'CurrentPassword9',
-    confirmPassword: 'CurrentPassword9',
+    newPassword: 'CurrentPassword9!',
+    confirmPassword: 'CurrentPassword9!',
   });
   assert.equal(reusedPassword.status, 400);
   const reset = await post('reset', resetBody);
   assert.equal(reset.status, 200);
   assert.deepEqual(await reset.json(), { message: 'Password reset successfully. Please sign in.' });
-  assert.equal(await bcrypt.compare('StrongerPassword9', database.users.get('active@example.test').password_hash), true);
+  assert.equal(await bcrypt.compare('StrongerPassword9!', database.users.get('active@example.test').password_hash), true);
   assert.equal(database.userSessions.length, 0);
   assert.equal(database.adminSessions.length, 0);
   assert.equal(database.audits.length, 1);

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Bell, CalendarDays, Check, ExternalLink, Search,
 import AccountEmailChangeForm from './components/account/AccountEmailChangeForm.jsx';
 import AccountPasswordFields from './components/account/AccountPasswordFields.jsx';
 import EventGuestManagement from './EventGuestManagement.jsx';
+import ProviderEventManagement from './ProviderEventManagement.jsx';
 import './providerEventWorkspace.css';
 
 const messageFor = (error, fallback) => error?.message || fallback;
@@ -225,6 +226,7 @@ export default function ProviderEventWorkspace({ view, api, user, onNavigate, on
     });
   }, [categoryFilter, locationFilter, maxPrice, query, resource]);
 
+  if (view === 'events') return <ProviderEventManagement api={api} onRefresh={() => setRefreshKey((current) => current + 1)}/>;
   if (loading) return <div className="loading"><span className="spinner"/>Loading Organizer workspace...</div>;
   if (view === 'calendar') return <CalendarWorkspace events={events} onNavigate={onNavigate}/>;
 
@@ -379,7 +381,7 @@ export default function ProviderEventWorkspace({ view, api, user, onNavigate, on
 
   if (view === 'messages') return <section className="organizer-shell organizer-workspace">{feedback}<PageHeading eyebrow="CONVERSATIONS" title="Messages" description="Send and receive messages in the context of your vendor bookings." />
     <form className="panel organizer-form" onSubmit={(event) => { event.preventDefault(); mutate(async () => { await api('/platform/organizer/messages', { method: 'POST', body: JSON.stringify({ bookingId: Number(messageForm.bookingId), body: messageForm.body }) }); setMessageForm({ bookingId: '', body: '' }); }, 'Message sent.'); }}><label className="field"><span>Booking</span><select required value={messageForm.bookingId} onChange={(event) => setMessageForm((current) => ({ ...current, bookingId: event.target.value }))}><option value="">Choose booking</option>{bookings.map((booking) => <option value={booking.id} key={booking.id}>{booking.eventTitle || booking.event_title} · {booking.vendorName || booking.vendor_name}</option>)}</select></label><label className="field"><span>Message</span><textarea required minLength="1" maxLength="4000" value={messageForm.body} onChange={(event) => setMessageForm((current) => ({ ...current, body: event.target.value }))} /></label><button className="button" disabled={busy || !messageForm.bookingId}>{busy ? 'Sending...' : 'Send message'}</button></form>
-    {(Array.isArray(resource) ? resource : []).map((message) => <article className={`panel organizer-message ${message.read ? '' : 'unread'}`} key={message.id}><div><strong>{message.sender}</strong><small>{message.eventTitle} · {message.vendorName} · {displayDate(message.createdAt)}</small><p>{message.body}</p></div>{!message.read && Number(message.recipientId) === Number(user.id) && <button className="button secondary small" type="button" disabled={busy} onClick={() => mutate(() => api(`/platform/organizer/messages/${message.id}/read`, { method: 'POST' }), 'Message marked as read.')}>Mark read</button>}</article>)}
+    {(Array.isArray(resource) ? resource : []).map((message) => <article className={`panel organizer-message ${message.read ? '' : 'unread'}`} key={message.id}><div><strong>{message.sender}</strong><small>{message.eventTitle || message.event} · {message.vendorName || message.vendor} · {displayDate(message.createdAt)}</small><p>{message.body}</p></div>{!message.read && Number(message.recipientId) === Number(user.id) && <button className="button secondary small" type="button" disabled={busy} onClick={() => mutate(() => api(`/platform/organizer/messages/${message.id}/read`, { method: 'POST' }), 'Message marked as read.')}>Mark read</button>}</article>)}
     {!resource?.length && <EmptyState>No booking conversations yet.</EmptyState>}
   </section>;
 

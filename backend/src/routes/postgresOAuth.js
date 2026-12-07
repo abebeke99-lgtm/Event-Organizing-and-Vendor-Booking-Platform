@@ -76,7 +76,6 @@ function setBrowserCookie(res, token) {
   res.cookie('oauth_browser', token, getCookieOptions({
     maxAge: stateLifetimeMs,
     path: '/api/platform/oauth',
-    sameSite: 'lax',
   }));
 }
 
@@ -84,14 +83,12 @@ function setPendingAdminCookie(res, token) {
   res.cookie('admin_oauth_pending', token, getCookieOptions({
     maxAge: stateLifetimeMs,
     path: '/api/platform/oauth/admin-link',
-    sameSite: 'lax',
   }));
 }
 
 function clearPendingAdminCookie(res) {
   res.clearCookie('admin_oauth_pending', getCookieOptions({
     path: '/api/platform/oauth/admin-link',
-    sameSite: 'lax',
   }));
 }
 
@@ -131,22 +128,32 @@ async function getPlatformUser(database, req) {
 async function getPrimaryRole(database, userId) {
   const result = await query(
     database,
-    `SELECT u.id, u.full_name, u.email, u.status, u.email_verified, LOWER(r.name) AS role, r.is_admin,
-            r.is_active AS role_is_active
+    `SELECT u.id, u.full_name, u.email, u.status, u.email_verified, LOWER(r.name) AS role,
+            r.main_role, r.is_admin, r.is_super_admin, r.is_active AS role_is_active
      FROM users u
      JOIN user_roles ur ON ur.user_id = u.id
      JOIN roles r ON r.id = ur.role_id
      WHERE u.id = $1
      ORDER BY r.is_active DESC,
-       CASE WHEN r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator', 'super administrator', 'super_admin', 'super-admin') THEN 1
-            WHEN LOWER(r.name) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
-            WHEN LOWER(r.name) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
+       CASE WHEN r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin' THEN 1
+            WHEN LOWER(TRIM(r.main_role)) = 'provider'
+              OR LOWER(TRIM(r.name)) IN ('provider', 'organizer', 'event organizer', 'event_organizer', 'event-organizer', 'vendor') THEN 2
+            WHEN LOWER(TRIM(r.main_role)) = 'customer'
+              OR LOWER(TRIM(r.name)) IN ('customer', 'visitor', 'guest') THEN 3 ELSE 4 END
      LIMIT 1`,
     [userId],
   );
   const user = result.rows[0];
   if (!user || user.status !== 'active' || !user.role_is_active) return null;
-  const role = getMainRoleName(user.is_admin ? 'admin' : user.role);
+  const mainRole = String(user.main_role ?? '').trim().toLowerCase();
+  const namedRole = getMainRoleName(user.role);
+  const role = user.is_admin === true || user.is_super_admin === true || mainRole === 'admin'
+    ? 'admin'
+    : ['provider', 'customer'].includes(mainRole)
+      ? mainRole
+      : ['provider', 'customer'].includes(namedRole)
+        ? namedRole
+        : null;
   if (!['admin', 'provider', 'customer'].includes(role)) return null;
   return { ...user, role };
 }
@@ -262,7 +269,7 @@ async function completeAdminLogin(database, req, res, identity, rememberMe, oaut
      JOIN user_roles ur ON ur.user_id = u.id
      JOIN roles r ON r.id = ur.role_id
      WHERE oi.provider = $1 AND oi.provider_subject = $2
-       AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
+       AND (r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin')
      ORDER BY r.is_active DESC
      LIMIT 1`,
     [identity.provider, identity.subject],
@@ -299,7 +306,7 @@ async function completeAdminLogin(database, req, res, identity, rememberMe, oaut
      JOIN user_roles ur ON ur.user_id = u.id
      JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
      WHERE LOWER(u.email) = $1 AND u.status = 'active'
-       AND (r.is_admin = TRUE OR LOWER(r.name) IN ('admin', 'administrator'))
+       AND (r.is_admin = TRUE OR r.is_super_admin = TRUE OR LOWER(TRIM(r.main_role)) = 'admin')
      LIMIT 1`,
     [normalizeEmail(identity.email)],
   );

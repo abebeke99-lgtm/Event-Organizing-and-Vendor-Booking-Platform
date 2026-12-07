@@ -3,7 +3,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { asyncHandler } from '../middleware/asyncHandler.js';
-import { requirePlatformUser } from '../middleware/requirePlatformUser.js';
+import { requirePlatformRole } from '../middleware/requirePlatformUser.js';
 import {
   createPostgresRefundRequest,
   isSafePostgresFinancialNote,
@@ -14,6 +14,11 @@ import {
 function httpError(status, message) {
   return Object.assign(new Error(message), { status, expose: true });
 }
+
+const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+});
 
 function fromCents(cents) {
   return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
@@ -46,7 +51,7 @@ function samePayment(existing, { bookingId, requesterId, provider, amountCents }
   return Number(existing.booking_id) === Number(bookingId)
     && Number(existing.requester_id) === Number(requesterId)
     && String(existing.provider).toLowerCase() === provider
-    && toCents(existing.amount) === amountCents;
+    && (amountCents === null || toCents(existing.amount) === amountCents);
 }
 
 async function findExistingPayment(transaction, idempotencyKey) {
@@ -76,6 +81,7 @@ export function createPostgresCustomerPaymentsRouter({
   paymentProviders = {},
 } = {}) {
   const router = Router();
+  const requireCustomer = requirePlatformRole('customer');
   const initiateLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,
     limit: 10,
@@ -89,17 +95,167 @@ export function createPostgresCustomerPaymentsRouter({
     legacyHeaders: false,
   });
 
-  router.get('/payments', requirePlatformUser, asyncHandler(async (req, res) => {
+  router.get('/payments/summary', requireCustomer, asyncHandler(async (req, res) => {
+    const settingResult = await database.query(
+      "SELECT setting_value FROM system_settings WHERE setting_key = 'platform_currency'",
+    );
+    const configuredCurrency = String(settingResult.rows[0]?.setting_value || 'ETB').trim().toUpperCase();
+    const currency = /^[A-Z]{3}$/.test(configuredCurrency) ? configuredCurrency : 'ETB';
+    const [paymentTotals, bookingsResult, methodSupport] = await Promise.all([
+      database.query(
+        `SELECT COALESCE(SUM(p.amount), 0) AS total_paid,
+                COALESCE(SUM(refunds.refunded), 0) AS total_refunded
+         FROM payments p
+         JOIN bookings b ON b.id = p.booking_id
+         JOIN events e ON e.id = b.event_id
+         LEFT JOIN LATERAL (
+           SELECT SUM(r.amount) AS refunded
+           FROM refund_requests r
+           WHERE r.payment_id = p.id AND r.status = 'succeeded'
+         ) refunds ON TRUE
+         WHERE e.organizer_id = $1
+           AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $2)) = $2
+           AND p.status IN ('paid', 'partially_refunded', 'refunded')`,
+        [req.platformUser.id, currency],
+      ),
+      database.query(
+        `SELECT b.id, b.quoted_amount, b.currency,
+                COALESCE(b.scheduled_date, e.start_date) AS due_date,
+                e.title AS event_title, b.service_description,
+                vp.business_name AS provider_name,
+                COALESCE(totals.settled_amount, 0) AS settled_amount,
+                COALESCE(totals.reserved_amount, 0) AS reserved_amount,
+                totals.checkout_url
+         FROM bookings b
+         JOIN events e ON e.id = b.event_id
+         JOIN vendor_profiles vp ON vp.id = b.vendor_id
+         LEFT JOIN (
+           SELECT p.booking_id,
+                  SUM(CASE WHEN p.status IN ('paid', 'partially_refunded', 'refunded')
+                    THEN p.amount - COALESCE(refunds.refunded, 0) ELSE 0 END) AS settled_amount,
+                  SUM(CASE WHEN p.status IN ('pending', 'authorized') THEN p.amount ELSE 0 END) AS reserved_amount,
+                  MAX(p.checkout_url) FILTER (WHERE p.status IN ('pending', 'authorized')) AS checkout_url
+           FROM payments p
+           LEFT JOIN LATERAL (
+             SELECT SUM(r.amount) AS refunded
+             FROM refund_requests r
+             WHERE r.payment_id = p.id AND r.status = 'succeeded'
+           ) refunds ON TRUE
+           GROUP BY p.booking_id
+         ) totals ON totals.booking_id = b.id
+         WHERE e.organizer_id = $1 AND b.status IN ('accepted', 'confirmed')
+           AND UPPER(COALESCE(NULLIF(BTRIM(b.currency), ''), $2)) = $2
+         ORDER BY COALESCE(b.scheduled_date, e.start_date), b.id`,
+        [req.platformUser.id, currency],
+      ),
+      Promise.resolve(Object.values(paymentProviders).some((provider) => (
+        typeof provider?.listPaymentMethods === 'function'
+        && typeof provider?.createPaymentMethod === 'function'
+        && typeof provider?.setDefaultPaymentMethod === 'function'
+        && typeof provider?.deletePaymentMethod === 'function'
+      ))),
+    ]);
+    const pendingPayments = bookingsResult.rows.flatMap((row) => {
+      const bookingCents = toCents(row.quoted_amount);
+      const settledCents = toCents(row.settled_amount);
+      const reservedCents = toCents(row.reserved_amount);
+      if (bookingCents === null || settledCents === null || reservedCents === null) return [];
+      const amountDueCents = Math.max(bookingCents - settledCents, 0);
+      const amountPayableCents = Math.max(amountDueCents - reservedCents, 0);
+      if (amountDueCents <= 0) return [];
+      return [{
+        bookingId: Number(row.id),
+        reference: `BK-${String(row.id).padStart(6, '0')}`,
+        event: row.event_title,
+        service: row.service_description,
+        provider: row.provider_name,
+        amount: Number(fromCents(amountDueCents)),
+        amountPayable: Number(fromCents(amountPayableCents)),
+        reservedAmount: Number(fromCents(reservedCents)),
+        currency: String(row.currency || currency).trim().toUpperCase(),
+        dueDate: row.due_date,
+        checkoutUrl: row.checkout_url || null,
+        canPay: amountPayableCents > 0 && String(row.currency || currency).trim().toUpperCase() === 'ETB',
+      }];
+    });
+    const summary = paymentTotals.rows[0] || {};
+    return res.json({
+      success: true,
+      data: {
+        currency,
+        totalPaid: Number(summary.total_paid || 0),
+        pendingAmount: pendingPayments.reduce((total, payment) => total + Math.round(payment.amount * 100), 0) / 100,
+        refunded: Number(summary.total_refunded || 0),
+        nextDueDate: pendingPayments[0]?.dueDate || null,
+        pendingPayments,
+        paymentMethodsConfigured: methodSupport,
+      },
+    });
+  }));
+
+  router.get('/payments', requireCustomer, asyncHandler(async (req, res) => {
+    const query = z.object({
+      page: z.coerce.number().int().min(1).max(100000).default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(10),
+      status: z.enum(['all', 'paid', 'pending', 'failed', 'refunded']).default('all'),
+      dateFrom: dateOnlySchema.optional(),
+      dateTo: dateOnlySchema.optional(),
+      method: z.string().trim().max(80).optional(),
+      search: z.string().trim().max(120).optional(),
+    }).strict().safeParse(req.query);
+    if (!query.success || (query.data.dateFrom && query.data.dateTo && query.data.dateFrom > query.data.dateTo)) {
+      throw httpError(400, 'Payment filters are invalid.');
+    }
+    const values = [req.platformUser.id];
+    const clauses = ['e.organizer_id = $1'];
+    const statusGroups = {
+      paid: ['paid'],
+      pending: ['pending', 'authorized', 'refund_pending'],
+      failed: ['failed', 'cancelled'],
+      refunded: ['partially_refunded', 'refunded'],
+    };
+    if (query.data.status !== 'all') {
+      values.push(statusGroups[query.data.status]);
+      clauses.push(`p.status = ANY($${values.length}::varchar[])`);
+    }
+    if (query.data.dateFrom) {
+      values.push(query.data.dateFrom);
+      clauses.push(`p.created_at >= $${values.length}::date`);
+    }
+    if (query.data.dateTo) {
+      values.push(query.data.dateTo);
+      clauses.push(`p.created_at < ($${values.length}::date + INTERVAL '1 day')`);
+    }
+    if (query.data.method) {
+      values.push(`%${query.data.method}%`);
+      clauses.push(`COALESCE(NULLIF(BTRIM(p.payment_method), ''), p.provider, '') ILIKE $${values.length}`);
+    }
+    if (query.data.search) {
+      values.push(`%${query.data.search}%`);
+      clauses.push(`COALESCE(p.provider_reference, '') ILIKE $${values.length}`);
+    }
+    const where = clauses.join(' AND ');
+    const countResult = await database.query(
+      `SELECT COUNT(*)::int AS total
+       FROM payments p JOIN bookings b ON b.id = p.booking_id
+       JOIN events e ON e.id = b.event_id
+       WHERE ${where}`,
+      values,
+    );
+    const total = Number(countResult.rows[0]?.total || 0);
+    const listValues = [...values, query.data.limit, (query.data.page - 1) * query.data.limit];
     const result = await database.query(
       `SELECT p.id, p.booking_id, p.amount,
               COALESCE(NULLIF(BTRIM(p.currency), ''), 'ETB') AS currency,
-              p.provider, p.provider_reference, p.status, p.created_at,
-              b.service_description, e.title AS event_title
+              p.provider, p.provider_reference, p.payment_method, p.status, p.created_at,
+              b.service_description, COALESCE(b.scheduled_date, e.start_date) AS due_date,
+              e.title AS event_title
        FROM payments p JOIN bookings b ON b.id = p.booking_id
        JOIN events e ON e.id = b.event_id
-       WHERE e.organizer_id = $1
-       ORDER BY p.created_at DESC, p.id DESC`,
-      [req.platformUser.id],
+       WHERE ${where}
+       ORDER BY p.created_at DESC, p.id DESC
+       LIMIT $${listValues.length - 1} OFFSET $${listValues.length}`,
+      listValues,
     );
     return res.json({
       success: true,
@@ -107,18 +263,65 @@ export function createPostgresCustomerPaymentsRouter({
         id: Number(row.id),
         bookingId: Number(row.booking_id),
         reference: row.provider_reference || `PAY-${String(row.id).padStart(6, '0')}`,
-        provider: row.provider || null,
+        bookingReference: `BK-${String(row.booking_id).padStart(6, '0')}`,
+        method: row.payment_method || row.provider || '—',
         status: row.status,
         amount: Number(row.amount),
         currency: String(row.currency).trim(),
         service: row.service_description,
         event: row.event_title,
         date: row.created_at,
+        dueDate: row.due_date,
       })),
+      pagination: {
+        page: query.data.page,
+        limit: query.data.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / query.data.limit)),
+      },
     });
   }));
 
-  router.get('/payments/:id', requirePlatformUser, asyncHandler(async (req, res) => {
+  router.get('/payments/:id/receipt', requireCustomer, asyncHandler(async (req, res) => {
+    const paymentId = z.coerce.number().int().positive().safeParse(req.params.id);
+    if (!paymentId.success) throw httpError(400, 'Payment ID is invalid.');
+    const result = await database.query(
+      `SELECT p.id, p.booking_id, p.amount,
+              COALESCE(NULLIF(BTRIM(p.currency), ''), 'ETB') AS currency,
+              p.provider, p.provider_reference, p.payment_method, p.status, p.created_at,
+              b.service_description, COALESCE(b.scheduled_date, e.start_date) AS event_date,
+              e.title AS event_title
+       FROM payments p JOIN bookings b ON b.id = p.booking_id
+       JOIN events e ON e.id = b.event_id
+       WHERE p.id = $1 AND e.organizer_id = $2`,
+      [paymentId.data, req.platformUser.id],
+    );
+    const row = result.rows[0];
+    if (!row) throw httpError(404, 'Payment not found.');
+    if (!['paid', 'partially_refunded', 'refunded'].includes(row.status)) {
+      throw httpError(409, 'A receipt is available after the payment is confirmed.');
+    }
+    return res.json({
+      success: true,
+      data: {
+        receipt: {
+          receiptNumber: `REC-${String(row.id).padStart(8, '0')}`,
+          transactionId: row.provider_reference || `PAY-${String(row.id).padStart(6, '0')}`,
+          bookingReference: `BK-${String(row.booking_id).padStart(6, '0')}`,
+          event: row.event_title,
+          service: row.service_description,
+          eventDate: row.event_date,
+          date: row.created_at,
+          method: row.payment_method || row.provider || '—',
+          amount: Number(row.amount),
+          currency: String(row.currency).trim().toUpperCase(),
+          status: row.status,
+        },
+      },
+    });
+  }));
+
+  router.get('/payments/:id', requireCustomer, asyncHandler(async (req, res) => {
     const paymentId = z.coerce.number().int().positive().safeParse(req.params.id);
     if (!paymentId.success) throw httpError(400, 'Payment ID is invalid.');
     const result = await database.query(
@@ -174,7 +377,7 @@ export function createPostgresCustomerPaymentsRouter({
     });
   }));
 
-  router.get('/refunds', requirePlatformUser, asyncHandler(async (req, res) => {
+  router.get('/refunds', requireCustomer, asyncHandler(async (req, res) => {
     const result = await database.query(
       `SELECT r.id, r.payment_id, r.amount, r.currency, r.reason, r.status,
               r.decision_reason, r.created_at, r.decided_at, p.provider_reference
@@ -200,7 +403,7 @@ export function createPostgresCustomerPaymentsRouter({
     });
   }));
 
-  router.post('/payments/:id/refunds', requirePlatformUser, asyncHandler(async (req, res) => {
+  router.post('/payments/:id/refunds', requireCustomer, asyncHandler(async (req, res) => {
     const paymentId = z.coerce.number().int().positive().safeParse(req.params.id);
     const input = z.object({
       amount: z.union([z.string().trim().max(13), z.number().finite()]),
@@ -220,27 +423,35 @@ export function createPostgresCustomerPaymentsRouter({
     return res.status(refund.duplicate ? 200 : 201).json({ success: true, data: refund });
   }));
 
-  router.get('/payment-providers', requirePlatformUser, asyncHandler(async (_req, res) => {
+  router.get('/payment-providers', requireCustomer, asyncHandler(async (_req, res) => {
     return res.json({
       success: true,
       data: Object.entries(paymentProviders)
         .filter(([, provider]) => typeof provider?.initiatePayment === 'function'
           && typeof provider.verifyPayment === 'function'
           && typeof provider.verifyWebhook === 'function')
-        .map(([name]) => ({ id: name, name }))
+        .map(([name, provider]) => ({
+          id: name,
+          name,
+          supportsSavedMethods: typeof provider.listPaymentMethods === 'function'
+            && typeof provider.createPaymentMethod === 'function'
+            && typeof provider.setDefaultPaymentMethod === 'function'
+            && typeof provider.deletePaymentMethod === 'function',
+        }))
         .sort((left, right) => left.name.localeCompare(right.name)),
     });
   }));
 
-  router.post('/bookings/:bookingId/payments', requirePlatformUser, initiateLimiter,
+  router.post(['/bookings/:bookingId/payments', '/payments/:bookingId/pay'], requireCustomer, initiateLimiter,
     asyncHandler(async (req, res) => {
       const bookingId = z.coerce.number().int().positive().safeParse(req.params.bookingId);
       const input = z.object({
-        amount: z.union([z.string().trim().max(13), z.number().finite()]),
+        amount: z.union([z.string().trim().max(13), z.number().finite()]).optional(),
         provider: z.string().trim().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
         idempotencyKey: z.string().uuid(),
       }).strict().safeParse(req.body || {});
-      if (!bookingId.success || !input.success) {
+      if (!bookingId.success || !input.success || (input.success && input.data.amount === undefined
+        && !req.path.startsWith('/payments/'))) {
         throw httpError(400, 'A valid booking, payment amount, provider, and idempotency key are required.');
       }
       const providerName = input.data.provider.toLowerCase();
@@ -249,8 +460,8 @@ export function createPostgresCustomerPaymentsRouter({
         || typeof provider.initiatePayment !== 'function') {
         throw httpError(503, 'The selected payment provider is not configured.');
       }
-      const amountCents = toCents(input.data.amount);
-      if (amountCents === null || amountCents <= 0) {
+      let amountCents = input.data.amount === undefined ? null : toCents(input.data.amount);
+      if (input.data.amount !== undefined && (amountCents === null || amountCents <= 0)) {
         throw httpError(400, 'Payment amount must be positive with no more than two decimal places.');
       }
       const newTransactionReference = `EH-${randomUUID()}`;
@@ -320,8 +531,11 @@ export function createPostgresCustomerPaymentsRouter({
         );
         const settledCents = toCents(totals.rows[0]?.settled);
         const reservedCents = toCents(totals.rows[0]?.reserved);
-        if (settledCents === null || reservedCents === null
-          || settledCents + reservedCents + amountCents > bookingCents) {
+        if (settledCents === null || reservedCents === null) {
+          throw httpError(409, 'The booking payment balance could not be verified.');
+        }
+        if (amountCents === null) amountCents = bookingCents - settledCents - reservedCents;
+        if (amountCents <= 0 || settledCents + reservedCents + amountCents > bookingCents) {
           throw httpError(409, 'Payment exceeds the booking balance after successful and pending payments.');
         }
 
@@ -460,7 +674,7 @@ export function createPostgresCustomerPaymentsRouter({
       });
     }));
 
-  router.post('/payments/:id/verify', requirePlatformUser, verifyLimiter,
+  router.post('/payments/:id/verify', requireCustomer, verifyLimiter,
     asyncHandler(async (req, res) => {
       const paymentId = z.coerce.number().int().positive().safeParse(req.params.id);
       if (!paymentId.success) throw httpError(400, 'Payment ID is invalid.');

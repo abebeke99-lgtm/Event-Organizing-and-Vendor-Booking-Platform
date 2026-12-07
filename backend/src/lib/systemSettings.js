@@ -141,7 +141,10 @@ export const SYSTEM_SETTING_SCHEMAS = Object.freeze({
   platform_locale: sanitizedString(z.enum(['en', 'am'])),
   platform_date_format: sanitizedString(z.enum(['yyyy-MM-dd', 'dd/MM/yyyy', 'MM/dd/yyyy'])),
   support_email: sanitizedString(z.union([z.literal(''), z.string().email().max(254)])),
-  support_phone: sanitizedString(z.string().max(40).transform((value) => {
+  support_phone: sanitizedString(z.string().max(40).refine(
+    (value) => !value.trim() || /\d/.test(value),
+    'Enter a valid Ethiopian phone number (+251..., 09..., or 07...).',
+  ).transform((value) => {
     const digits = String(value).replace(/\D/g, '');
     if (!digits) return '';
     if (digits.startsWith('251') && digits.length === 12) return `+${digits}`;

@@ -66,6 +66,7 @@ function createDatabase() {
 async function execute(sql, values = []) {
     statements.push({ sql, values });
     const normalizedSql = normalizePlaceholder(sql);
+  if (normalizedSql.includes('UPDATE admin_sessions') && normalizedSql.includes('SET last_active_at')) return [{ affectedRows: 1 }, []];
     if (normalizedSql.startsWith('SELECT pg_advisory_xact_lock')) return [[], []];
     if (normalizedSql.includes('FROM admin_sessions s')) {
       return [values[0] === hashToken(adminToken) ? [{ ...admin }] : [], []];
@@ -99,6 +100,10 @@ async function execute(sql, values = []) {
     if (normalizedSql.startsWith('SELECT id, name, is_active FROM service_categories WHERE id = ? FOR UPDATE')) {
       const row = categories.find((category) => category.id === Number(values[0]));
       return [row ? [{ id: row.id, name: row.name, is_active: row.is_active }] : [], []];
+    }
+    if (normalizedSql.startsWith('SELECT id, name FROM service_categories WHERE id = ? FOR UPDATE')) {
+      const row = categories.find((category) => category.id === Number(values[0]));
+      return [row ? [{ id: row.id, name: row.name }] : [], []];
     }
     if (normalizedSql.startsWith('SELECT id, name, image_mime FROM service_categories WHERE id = ? FOR UPDATE')) {
       const row = categories.find((category) => category.id === Number(values[0]));
@@ -179,6 +184,14 @@ async function execute(sql, values = []) {
       });
       return [{ insertId: audit.length, affectedRows: 1 }, []];
     }
+    if (normalizedSql.startsWith('UPDATE events SET event_type = ?')) return [{ affectedRows: 2 }, []];
+    if (/SELECT\s+\(SELECT COUNT\(\*\)::int FROM services/.test(normalizedSql)) {
+      return [[{
+        service_count: services.filter((service) => service.category_id === Number(values[0])).length,
+        vendor_count: 0,
+        event_count: 2,
+      }], []];
+    }
     if (normalizedSql.startsWith('SELECT image, image_mime FROM service_categories')) {
       const category = categories.find((row) => row.id === Number(values[0]));
       return [category?.image ? [{ image: category.image, image_mime: category.image_mime }] : [], []];
@@ -189,6 +202,9 @@ async function execute(sql, values = []) {
   async function query(sql, values = []) {
     statements.push({ sql, values });
     const normalizedSql = normalizePlaceholder(sql);
+    if (normalizedSql.includes('UPDATE admin_sessions') && normalizedSql.includes('SET last_active_at')) {
+      return { rows: [], rowCount: 1 };
+    }
     if (normalizedSql.includes('FROM admin_sessions s')) {
       const rows = values[0] === hashToken(adminToken) ? [{ ...admin }] : [];
       return { rows, rowCount: rows.length };
@@ -428,5 +444,5 @@ test('deactivation preserves categories referenced by services and hard removal 
   assert.equal(database.audit.some((entry) => entry.action === 'service_category.status_changed' && entry.details.service_count === 1), true);
 
   const removal = await request('/api/admin/categories/1', { method: 'DELETE' });
-  assert.equal(removal.response.status, 405);
+  assert.equal(removal.response.status, 409);
 });

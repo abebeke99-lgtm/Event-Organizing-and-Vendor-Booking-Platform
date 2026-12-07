@@ -73,6 +73,8 @@ function createDatabase() {
     if (sql.startsWith('SELECT h.id, h.actor_id') && sql.includes('complaint_history')) {
       return [[{ id: 2, actor_id: 41, actor_name: 'Review Customer', action: 'created', from_status: null, to_status: 'open', reason: null, details: null, created_at: currentComplaint.created_at }]];
     }
+    if (sql.startsWith('SELECT m.id, m.sender_id, m.sender_role')) return [[]];
+    if (sql.startsWith('SELECT id, user_id, status FROM complaints')) return [[{ id: currentComplaint.id, user_id: currentComplaint.user_id, status: currentComplaint.status }]];
     if (sql.startsWith('SELECT c.id, c.user_id') && sql.includes('WHERE c.id = ? FOR UPDATE')) return [[{ ...currentComplaint }]];
     if (sql.startsWith('SELECT c.id, c.user_id') && sql.includes('LEFT JOIN events e')) return [[{ ...currentComplaint, reference: `CMP-${String(currentComplaint.id).padStart(6, '0')}` }]];
     if (sql.startsWith('SELECT u.id FROM users u') && sql.includes('r.is_admin = TRUE')) {
@@ -81,6 +83,10 @@ function createDatabase() {
     if (sql.startsWith('SELECT original_name, content_type, file_size, file_data')) {
       return [[{ original_name: 'evidence.pdf', content_type: 'application/pdf', file_size: 8, file_data: Buffer.from('%PDF-1.7') }]];
     }
+    if (sql.startsWith('INSERT INTO complaint_messages')) {
+      return [[{ id: 97, created_at: '2026-10-12 10:00:00' }]];
+    }
+    if (sql.startsWith('INSERT INTO notifications')) return [[{ id: 98 }]];
     if (sql.startsWith('SELECT id, status FROM complaints WHERE id = ?')) return [[{ id: Number(values[0]), status: currentComplaint.status }]];
     if (sql.startsWith('UPDATE reviews SET status')) currentReview = { ...currentReview, status: values[0] };
     if (sql.startsWith('UPDATE complaints SET status')) {
@@ -210,6 +216,21 @@ test('complaints support private detail, assignment, resolution, timeline, and n
   assert.ok(database.statements.some(({ sql }) => sql.includes('INSERT INTO notifications')));
   assert.ok(database.statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
   database.reset();
+});
+
+test('administrator replies are stored in the shared ticket conversation and notify the customer', async () => {
+  const response = await adminRequest('/api/admin/complaints/22/reply', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: 'We have contacted the vendor and are reviewing the delay.' }),
+  });
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  assert.equal(result.data.id, 97);
+  assert.ok(database.statements.some(({ sql }) => sql.startsWith('INSERT INTO complaint_messages')));
+  assert.ok(database.statements.some(({ sql }) => sql.startsWith('INSERT INTO notifications')));
+  assert.ok(database.statements.some(({ sql }) => sql.includes("'admin_reply'")));
+  assert.ok(database.statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
 });
 
 test('complaint attachments are validated and downloaded only through the protected route', async () => {

@@ -265,7 +265,7 @@ test('SMTP connection verification can check STARTTLS without attempting authent
   assert.equal(transportOptions.auth, undefined);
   assert.equal(transportOptions.connectionTimeout, 10_000);
   assert.equal(transportOptions.greetingTimeout, 10_000);
-  assert.equal(transportOptions.socketTimeout, 30_000);
+  assert.equal(transportOptions.socketTimeout, 10_000);
 });
 
 test('SMTP transport pool reuses connections and rotates on credential changes', () => {

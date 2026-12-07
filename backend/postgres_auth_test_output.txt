@@ -1,9 +1,0 @@
-﻿node.exe : Could not find 
-'C:\Users\user\Videos\EventHub_Project\Event-Organizing-and-Vendor-Booking-Platform\--test-concurrency=1'
-At C:\Users\user\Videos\EventHub_Project\Event-Organizing-and-Vendor-Booking-Platform\run-postgres-auth-tests.ps1:6 
-char:15
-+ ... estResult = & node --test "$backendDir/test/postgresAuth.test.js" --t ...
-+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (Could not find ...-concurrency=1':String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
