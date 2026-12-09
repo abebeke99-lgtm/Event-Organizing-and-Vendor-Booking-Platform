@@ -110,11 +110,11 @@
 .customer-payment-stat.blue { color: #1672ea; background: linear-gradient(110deg, #fff, #f8fbff); }
 .customer-payment-stat.orange { color: #f18634; background: linear-gradient(110deg, #fff, #fffaf5); }
 .customer-payment-stat.green { color: #10ae75; background: linear-gradient(110deg, #fff, #f4fff9); }
-.customer-payment-stat.purple { color: #8756e9; background: linear-gradient(110deg, #fff, #faf7ff); }
+.customer-payment-stat.purple { color: #315C9C; background: linear-gradient(110deg, #fff, #EAF0F8); }
 .customer-payment-stat.blue .customer-payment-stat-icon { background: #f1f7ff; border-color: #e2efff; }
 .customer-payment-stat.orange .customer-payment-stat-icon { background: #fff7f0; border-color: #ffecdb; }
 .customer-payment-stat.green .customer-payment-stat-icon { background: #effcf6; border-color: #dff8eb; }
-.customer-payment-stat.purple .customer-payment-stat-icon { background: #f8f3ff; border-color: #efe5ff; }
+.customer-payment-stat.purple .customer-payment-stat-icon { background: #EAF0F8; border-color: #C7D6EA; }
 
 .customer-payments-layout {
   display: grid;

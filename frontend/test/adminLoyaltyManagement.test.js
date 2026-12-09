@@ -9,7 +9,7 @@ test('loyalty management presents programs and customer point updates in the red
   assert.match(pageSource, /<h1 id="loyalty-title">Loyalty Management<\/h1>/);
   assert.match(pageSource, /Customer Points/);
   assert.match(pageSource, /Last updated \$\{lastUpdated\}/);
-  assert.match(stylesSource, /\.loyalty-view-tabs button\[aria-current="page"\][\s\S]*?background: #603bd1/);
+  assert.match(stylesSource, /\.loyalty-view-tabs button\[aria-current="page"\][\s\S]*?background: #315C9C/);
   assert.match(stylesSource, /\.loyalty-summary-card[\s\S]*?border-radius: 14px/);
 });
 

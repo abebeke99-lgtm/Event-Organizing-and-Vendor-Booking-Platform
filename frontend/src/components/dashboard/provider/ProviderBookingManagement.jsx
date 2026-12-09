@@ -437,9 +437,9 @@ export default function ProviderBookingManagement() {
           <td data-label="Booking status"><StatusPill status={booking.status}/></td>
           <td data-label="Actions"><button className="provider-booking-row-action" type="button" aria-label={`View ${booking.reference}`} onClick={(event) => { event.stopPropagation(); setSelectedBooking(null); setSelectedId(booking.id); }}>•••</button></td>
         </tr>)}</tbody>
-      </table> : <div className="provider-booking-empty">
-        <CalendarDays size={24}/><h2>No {tab} bookings found</h2>
-        <p>{search || serviceId || from || to || paymentStatus ? 'Try adjusting your filters.' : 'Bookings in this category will appear here when available.'}</p>
+      </table> : <div className="provider-booking-empty" role="status">
+        <CalendarDays size={30}/><h2>No bookings found</h2>
+        <p>Incoming bookings and existing reservations will appear here.</p>
       </div>}
       {bookings.length > 0 && <div className="provider-booking-pagination">
         <span>Showing {Math.min((page - 1) * pagination.pageSize + 1, pagination.total)}–{Math.min(page * pagination.pageSize, pagination.total)} of {pagination.total} bookings</span>

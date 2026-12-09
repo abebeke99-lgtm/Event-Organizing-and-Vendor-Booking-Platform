@@ -4,7 +4,6 @@ import { useTheme, setTheme } from '../theme.js';
 import Logo from '../common/Logo.jsx';
 import BrandLogo from '../common/BrandLogo.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
-import LanguageSelector from './LanguageSelector.jsx';
 
 function DashboardHeader({ user, onNavigate, onLogout, onToggleSidebar, roleTitle, currentPath, showGlobalSearch = false }) {
   const language = useLanguage();
@@ -233,7 +232,6 @@ function DashboardHeader({ user, onNavigate, onLogout, onToggleSidebar, roleTitl
         </form>
       )}
       <div className="dashboard-header-actions">
-        {role !== 'admin' && <LanguageSelector user={user} showIcon={false} />}
         <ThemeToggle />
         {notificationEndpoint && <div className="public-notification-anchor">
           <button type="button" className="public-header-icon-button public-notification-toggle" aria-label={`${translate('notifications', language)}${unreadCount ? `, ${unreadCount} ${translate('unread', language)}` : ''}`} title={translate('notifications', language)} aria-expanded={notificationsOpen} aria-controls="header-notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}>

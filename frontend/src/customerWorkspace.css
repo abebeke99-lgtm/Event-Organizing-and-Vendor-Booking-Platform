@@ -29,7 +29,7 @@
   pointer-events: none;
 }
 .customer-vendor-hero > * { position: relative; z-index: 1; }
-.customer-vendor-hero .eyebrow { margin: 0 0 7px; color: #3074b3; font-size: 10px; }
+.customer-vendor-hero .eyebrow { margin: 0 0 7px; color: #315C9C; font-size: 10px; }
 .customer-vendor-hero .eyebrow span { margin: 0 4px; }
 .customer-vendor-hero h2 { margin: 0; font-size: clamp(24px, 3vw, 34px); }
 .customer-vendor-hero p:not(.eyebrow) { margin: 6px 0 0; color: var(--muted, #667085); font-size: 13px; }
@@ -144,14 +144,14 @@
 .customer-vendor-categories, .customer-vendor-history { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .customer-category-chip, .customer-vendor-history button { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 5px 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 999px; background: var(--surface, #fff); color: var(--ink, #17233a); font-size: 11px; cursor: pointer; }
 .customer-category-chip span { color: var(--muted, #667085); font-size: 10px; }
-.customer-category-chip.selected { border-color: var(--primary, #286a8b); background: color-mix(in srgb, var(--primary, #286a8b) 9%, white); color: var(--primary, #286a8b); font-weight: 650; }
+.customer-category-chip.selected { border-color: var(--primary, #315C9C); background: color-mix(in srgb, var(--primary, #315C9C) 9%, white); color: var(--primary, #315C9C); font-weight: 650; }
 .customer-vendor-history { color: var(--muted, #667085); font-size: 10px; }
 .customer-vendor-history button { min-height: 27px; padding: 3px 9px; font-size: 10px; }
 .customer-vendor-results-bar, .customer-vendor-results-actions, .customer-vendor-card-labels { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .customer-vendor-results-bar { justify-content: space-between; color: var(--muted, #667085); font-size: 12px; }
 .customer-vendor-results-actions { justify-content: flex-end; }
 .customer-vendor-card-labels { justify-content: flex-end; }
-.customer-vendor-results-actions .active { border-color: var(--primary, #286a8b); color: var(--primary, #286a8b); }
+.customer-vendor-results-actions .active { border-color: var(--primary, #315C9C); color: var(--primary, #315C9C); }
 .customer-featured-badge, .customer-availability-badge { display: inline-flex; align-items: center; gap: 4px; color: #8a620f; font-size: 10px; font-weight: 650; }
 .customer-availability-badge { color: #148566; }
 .customer-portfolio-count { color: var(--muted, #667085); }
@@ -183,7 +183,7 @@
 .customer-workspace-form .field { display: grid; gap: 5px; min-width: 0; }
 .customer-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .customer-form-wide { grid-column: 1 / -1; }
-.customer-message.unread { border-left: 3px solid var(--primary, #286a8b); }
+.customer-message.unread { border-left: 3px solid var(--primary, #315C9C); }
 .customer-message-content { flex: 1 1 auto; }
 .customer-support-reply { flex: 0 1 320px; min-width: min(100%, 260px); }
 .customer-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 24px 0 12px; }
@@ -193,7 +193,7 @@
 .customer-category-row p { margin: 5px 0; color: var(--muted, #667085); }
 .customer-overview-heading { position: relative; overflow: hidden; min-height: 146px; margin: 0; padding: 26px 30px; border: 1px solid #dce8f6; border-radius: 16px; background: radial-gradient(ellipse at 92% 10%, rgba(116, 172, 226, .2), transparent 34%), linear-gradient(115deg, #fff 0%, #f2f7fd 100%); box-shadow: 0 10px 28px rgba(29, 77, 126, .07); }
 .customer-overview-heading:after { position: absolute; top: -72px; right: 18%; width: 210px; height: 210px; border: 1px solid rgba(48, 116, 179, .1); border-radius: 50%; content: ""; pointer-events: none; }
-.customer-overview-heading .eyebrow { color: #3074b3; }
+.customer-overview-heading .eyebrow { color: #315C9C; }
 .customer-overview-heading h2 { margin-top: 5px; font-size: clamp(24px, 3vw, 32px); }
 .customer-overview-actions { position: relative; z-index: 1; display: flex; align-items: center; gap: 18px; }
 .customer-overview-illustration { display: grid; width: 82px; height: 70px; place-items: center; border: 1px solid rgba(48, 116, 179, .13); border-radius: 17px; background: rgba(255, 255, 255, .66); color: #4386c1; box-shadow: 0 8px 18px rgba(48, 116, 179, .08); }
@@ -214,7 +214,7 @@
 .customer-overview-panel { min-width: 0; padding: 17px 18px; border-radius: 14px; box-shadow: 0 5px 18px rgba(21, 48, 79, .035); }
 .customer-overview-panel .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 0 12px; border-bottom: 1px solid var(--line, #e7eaf1); }
 .customer-overview-panel .panel-header h3 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink, #17233a); font-size: 13px; }
-.customer-overview-panel .panel-header h3 svg { flex: 0 0 auto; color: #3074b3; }
+.customer-overview-panel .panel-header h3 svg { flex: 0 0 auto; color: #315C9C; }
 .customer-overview-list { display: grid; }
 .customer-overview-item { display: flex; align-items: center; justify-content: space-between; gap: 11px; min-width: 0; padding: 13px 2px; border-bottom: 1px solid var(--line, #e7eaf1); }
 .customer-overview-item:last-child { border-bottom: 0; }
@@ -266,7 +266,7 @@
 .customer-task-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; border-bottom: 1px solid var(--line, #e7eaf1); }
 .customer-task-list li:last-child { border-bottom: 0; }
 .customer-task-list li > label { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--ink, #17233a); font-size: 12px; }
-.customer-task-list input[type="checkbox"] { width: 16px; height: 16px; accent-color: #3074b3; }
+.customer-task-list input[type="checkbox"] { width: 16px; height: 16px; accent-color: #315C9C; }
 .customer-task-list li > label span { overflow-wrap: anywhere; }
 .customer-task-list .customer-task-completed { color: var(--muted, #758198); text-decoration: line-through; }
 @media (max-width: 520px) { .customer-task-form { align-items: stretch; flex-direction: column; } }

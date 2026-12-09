@@ -32,7 +32,7 @@
 .customer-support-hero p:not(.eyebrow) { margin: 6px 0 0; color: #e2efff; font-size: 13px; }
 .customer-support-hero-art { position: relative; display: grid; width: 110px; height: 88px; place-items: center; color: #c9e2ff; }
 .customer-support-hero-art span { position: absolute; right: 8px; bottom: 8px; display: grid; width: 31px; height: 31px; place-items: center; border: 2px solid #0c477f; border-radius: 50%; background: #fff; color: #1268b5; }
-.customer-support-new-ticket { display: inline-flex; align-items: center; justify-self: end; gap: 7px; min-height: 40px; padding: 0 17px; border: 0; border-radius: 999px; background: #0877ed; color: #fff; font-weight: 700; white-space: nowrap; }
+.customer-support-new-ticket { display: inline-flex; align-items: center; justify-self: end; gap: 7px; min-height: 40px; padding: 0 17px; border: 0; border-radius: 999px; background: #315C9C; color: #fff; font-weight: 700; white-space: nowrap; }
 .customer-support-new-ticket:hover { background: #0069d8; }
 .provider-support-workspace .customer-support-hero { grid-template-columns: 58px minmax(0,1fr) auto; min-height: 82px; padding: 13px 15px; border-color: #dce8f8; background: linear-gradient(110deg, #edf4ff, #f8faff 65%, #fff); color: #142a4d; box-shadow: none; }
 .provider-support-workspace .customer-support-hero:after { display: none; }
@@ -50,8 +50,8 @@
 
 .customer-support-summary { display: grid; grid-template-columns: minmax(250px, 1.05fr) minmax(230px, .92fr) minmax(390px, 1.45fr); gap: 12px; }
 .support-summary-card { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 104px; padding: 14px; border: 1px solid #dfe8f5; border-radius: 12px; background: #fff; box-shadow: 0 4px 14px rgba(16, 57, 98, .045); }
-.support-summary-icon { display: grid; flex: 0 0 40px; width: 40px; height: 40px; place-items: center; border-radius: 50%; background: #e8f2ff; color: #0877ed; }
-.support-summary-icon.contact { background: #f0e9ff; color: #7943dc; }
+.support-summary-icon { display: grid; flex: 0 0 40px; width: 40px; height: 40px; place-items: center; border-radius: 50%; background: #e8f2ff; color: #315C9C; }
+.support-summary-icon.contact { background: #EAF0F8; color: #7943dc; }
 .support-summary-copy { display: grid; gap: 4px; min-width: 0; }
 .support-summary-copy h2 { margin: 0; color: #122545; font-size: 14px; }
 .support-summary-copy p { margin: 0; color: #667792; font-size: 11px; }
@@ -75,14 +75,14 @@
 .support-faq-panel, .support-tickets-panel, .support-new-ticket-panel { min-width: 0; overflow: hidden; padding: 15px; border: 1px solid #e0e8f2; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgba(16, 57, 98, .045); }
 .support-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .support-section-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: #142a4d; font-size: 15px; }
-.support-section-heading h2 svg { color: #0877ed; }
+.support-section-heading h2 svg { color: #315C9C; }
 .support-section-heading > span { color: #71819a; font-size: 10px; }
 .support-faq-search { margin-bottom: 10px; }
 .support-faq-browser { display: grid; grid-template-columns: 150px minmax(0,1fr); min-height: 190px; }
 .support-faq-categories { display: grid; align-content: start; gap: 4px; padding-right: 10px; border-right: 1px solid #e5ebf4; }
 .support-faq-categories button { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: #213655; font-size: 11px; font-weight: 650; text-align: left; cursor: pointer; }
 .support-faq-categories button:hover { background: #f3f7fd; }
-.support-faq-categories button.active { background: #0877ed; color: #fff; }
+.support-faq-categories button.active { background: #315C9C; color: #fff; }
 .support-faq-categories button span { opacity: .8; font-size: 10px; }
 .support-faq-list { display: grid; align-content: start; gap: 5px; min-width: 0; padding-left: 10px; }
 .support-faq-item { overflow: hidden; border: 1px solid #e1e8f2; border-radius: 7px; background: #fff; }
@@ -109,7 +109,7 @@
 .support-priority-badge.high { background: #ffe4e5; color: #b02d3c; }
 .support-priority-badge.medium { background: #fff0dc; color: #a65a0a; }
 .support-priority-badge.low { background: #e8f3ff; color: #3b6595; }
-.support-view-ticket { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: #0877ed; font-size: 10px; font-weight: 700; cursor: pointer; }
+.support-view-ticket { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: #315C9C; font-size: 10px; font-weight: 700; cursor: pointer; }
 .support-view-ticket:hover { text-decoration: underline; }
 
 .support-new-ticket-panel { padding: 0; }

@@ -98,6 +98,32 @@ function reportValues(userId, filters) {
   ];
 }
 
+const reportParameterTypes = [
+  'bigint',
+  'date',
+  'date',
+  'bigint',
+  'text',
+  'text',
+  'text',
+  'text',
+  'bigint',
+  'bigint',
+  'bigint',
+];
+
+function typeReportParameters(sql, values) {
+  if (!Array.isArray(values) || values.length < 10) return sql;
+  const parameters = reportParameterTypes
+    .slice(0, values.length)
+    .map((type, index) => `$${index + 1}::${type} AS parameter_${index + 1}`)
+    .join(', ');
+  const parameterCte = `report_parameters AS (SELECT ${parameters})`;
+  return /^\s*WITH\s+/i.test(sql)
+    ? sql.replace(/^(\s*WITH\s+)/i, (prefix) => `${prefix}${parameterCte}, `)
+    : `WITH ${parameterCte} ${sql}`;
+}
+
 function reportPagination(page, pageSize, total) {
   return { page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
 }
@@ -471,6 +497,10 @@ export function createPostgresProviderDashboardRouter({ database }) {
     }
 
     const values = reportValues(userId, filters);
+    const queryReport = (sql, queryValues = []) => normalizedDatabase.query(
+      typeReportParameters(sql, queryValues),
+      queryValues,
+    );
     const offset = (filters.page - 1) * filters.pageSize;
     const eventCondition = `e.organizer_id = $1 AND e.archived_at IS NULL
       AND e.created_at >= $2::date AND e.created_at < ($3::date + INTERVAL '1 day')
@@ -528,7 +558,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
     const customerActivityCte = `WITH customer_activity AS (${customerBranches.join(' UNION ALL ')})`;
 
     const statsQueries = await Promise.all([
-      access.events ? normalizedDatabase.query(
+      access.events ? queryReport(
         `SELECT COUNT(*)::int AS total_events,
                 COUNT(*) FILTER (WHERE e.status IN ('active', 'published', 'upcoming', 'open', 'booked', 'in_progress'))::int AS published_events,
                 COUNT(*) FILTER (WHERE e.status = 'draft')::int AS draft_events,
@@ -568,14 +598,14 @@ export function createPostgresProviderDashboardRouter({ database }) {
          FROM events e WHERE ${eventCondition}`,
         values,
       ) : Promise.resolve(null),
-      access.services ? normalizedDatabase.query(
+      access.services ? queryReport(
         `SELECT COUNT(*)::int AS total_services,
                 COUNT(*) FILTER (WHERE s.status = 'active')::int AS active_services
          FROM services s JOIN vendor_profiles vp ON vp.id = s.vendor_id
          WHERE ${serviceCondition}`,
         values.slice(0, 4),
       ) : Promise.resolve(null),
-      access.bookings ? normalizedDatabase.query(
+      access.bookings ? queryReport(
         `SELECT COUNT(*)::int AS total_bookings,
                 COUNT(*) FILTER (WHERE b.status IN ('requested', 'under_review', 'quoted'))::int AS pending_bookings,
                 COUNT(*) FILTER (WHERE b.status IN ('accepted', 'confirmed', 'in_progress'))::int AS confirmed_bookings,
@@ -595,7 +625,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
          WHERE ${bookingCondition}`,
         values,
       ) : Promise.resolve(null),
-      access.products ? normalizedDatabase.query(
+      access.products ? queryReport(
         `SELECT COUNT(*)::int AS total_products,
                 (SELECT COUNT(*)::int FROM product_orders o
                  JOIN vendor_profiles ovp ON ovp.id = o.vendor_id
@@ -631,7 +661,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
     const serviceStats = statsRows[1];
     const bookingStats = statsRows[2];
     const productStats = statsRows[3];
-    const customerSummaryResult = access.customers ? await normalizedDatabase.query(
+    const customerSummaryResult = access.customers ? await queryReport(
       `${customerActivityCte},
        customer_rollup AS (
          SELECT customer_id, COUNT(*) AS activity_count,
@@ -659,7 +689,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
     });
 
     const [financeResult, eventCategoriesResult, serviceCategoriesResult, productsResult, customersResult, vendorsResult] = await Promise.all([
-      access.finance ? normalizedDatabase.query(
+      access.finance ? queryReport(
         `SELECT UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), 'ETB')) AS currency,
                 COALESCE(SUM(p.amount) FILTER (WHERE p.status IN ('paid', 'partially_refunded', 'refunded')), 0) AS gross_revenue,
                 COALESCE(SUM(p.amount - refunds.refunded)
@@ -679,33 +709,33 @@ export function createPostgresProviderDashboardRouter({ database }) {
          ) refunds ON TRUE
          WHERE ${paymentCondition}
          GROUP BY UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), 'ETB'))
-         ORDER BY currency`,
+         ORDER BY 1`,
         values,
       ) : Promise.resolve(null),
-      access.events ? normalizedDatabase.query(
+      access.events ? queryReport(
         `SELECT DISTINCT e.event_type AS value FROM events e
          WHERE e.organizer_id = $1 AND e.archived_at IS NULL
            AND NULLIF(BTRIM(e.event_type), '') IS NOT NULL ORDER BY value`,
         [userId],
       ) : Promise.resolve(null),
-      access.services ? normalizedDatabase.query(
+      access.services ? queryReport(
         `SELECT DISTINCT sc.id, sc.name FROM service_categories sc
          JOIN services s ON s.category_id = sc.id
          JOIN vendor_profiles vp ON vp.id = s.vendor_id
          WHERE vp.user_id = $1 AND s.status <> 'archived' ORDER BY sc.name`,
         [userId],
       ) : Promise.resolve(null),
-      access.products ? normalizedDatabase.query(
+      access.products ? queryReport(
         `SELECT p.id, p.name FROM products p JOIN vendor_profiles vp ON vp.id = p.vendor_id
          WHERE vp.user_id = $1 AND p.status <> 'archived' ORDER BY p.name`,
         [userId],
       ) : Promise.resolve(null),
-      access.customers ? normalizedDatabase.query(
+      access.customers ? queryReport(
         `${customerActivityCte}
          SELECT DISTINCT customer_id AS id FROM customer_activity ORDER BY customer_id`,
         values,
       ) : Promise.resolve(null),
-      access.events ? normalizedDatabase.query(
+      access.events ? queryReport(
         `SELECT DISTINCT vp.id, vp.business_name FROM bookings b
          JOIN events e ON e.id = b.event_id
          JOIN vendor_profiles vp ON vp.id = b.vendor_id
@@ -738,20 +768,20 @@ export function createPostgresProviderDashboardRouter({ database }) {
     if (filters.section === 'overview') {
       const [eventTrend, bookingTrend, customerGrowth, revenueTrend, servicePerformance, statusDistribution, activity] =
         await Promise.all([
-          access.events ? normalizedDatabase.query(
+          access.events ? queryReport(
             `SELECT DATE_TRUNC('month', e.created_at)::date AS period, COUNT(*)::int AS events
              FROM events e WHERE ${eventCondition}
              GROUP BY period ORDER BY period`,
             values,
           ) : Promise.resolve({ rows: [] }),
-          access.bookings ? normalizedDatabase.query(
+          access.bookings ? queryReport(
             `SELECT DATE_TRUNC('month', b.created_at)::date AS period, COUNT(*)::int AS bookings
              FROM bookings b JOIN vendor_profiles vp ON vp.id = b.vendor_id
              JOIN events e ON e.id = b.event_id LEFT JOIN services s ON s.id = b.service_id
              WHERE ${bookingCondition} GROUP BY period ORDER BY period`,
             values,
           ) : Promise.resolve({ rows: [] }),
-          access.customers ? normalizedDatabase.query(
+          access.customers ? queryReport(
             `${customerActivityCte}
              SELECT DATE_TRUNC('month', u.created_at)::date AS period,
                     COUNT(DISTINCT ca.customer_id)::int AS customers
@@ -760,7 +790,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
              GROUP BY period ORDER BY period`,
             values,
           ) : Promise.resolve({ rows: [] }),
-          access.finance ? normalizedDatabase.query(
+          access.finance ? queryReport(
             `SELECT DATE_TRUNC('month', p.created_at)::date AS period,
                     UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), 'ETB')) AS currency,
                     COALESCE(SUM(p.amount - refunds.refunded)
@@ -773,10 +803,10 @@ export function createPostgresProviderDashboardRouter({ database }) {
                FROM refund_requests r WHERE r.payment_id = p.id AND r.status = 'succeeded'
              ) refunds ON TRUE
              WHERE ${paymentCondition}
-             GROUP BY period, currency ORDER BY period, currency`,
+             GROUP BY 1, 2 ORDER BY 1, 2`,
             values,
           ) : Promise.resolve({ rows: [] }),
-          access.services && access.bookings ? normalizedDatabase.query(
+          access.services && access.bookings ? queryReport(
             `SELECT COALESCE(s.title, b.service_description) AS service,
                     COUNT(*)::int AS bookings
              FROM bookings b JOIN vendor_profiles vp ON vp.id = b.vendor_id
@@ -786,14 +816,14 @@ export function createPostgresProviderDashboardRouter({ database }) {
              ORDER BY bookings DESC, service LIMIT 8`,
             values,
           ) : Promise.resolve({ rows: [] }),
-          access.bookings ? normalizedDatabase.query(
+          access.bookings ? queryReport(
             `SELECT b.status, COUNT(*)::int AS count
              FROM bookings b JOIN vendor_profiles vp ON vp.id = b.vendor_id
              JOIN events e ON e.id = b.event_id LEFT JOIN services s ON s.id = b.service_id
              WHERE ${bookingCondition} GROUP BY b.status ORDER BY b.status`,
             values,
           ) : Promise.resolve({ rows: [] }),
-          access.bookings ? normalizedDatabase.query(
+          access.bookings ? queryReport(
             `SELECT activity.type, activity.description, activity.status, activity.created_at
              FROM (
                SELECT 'booking'::text AS type, COALESCE(s.title, b.service_description) AS description,
@@ -838,11 +868,11 @@ export function createPostgresProviderDashboardRouter({ database }) {
         },
       };
     } else if (filters.section === 'events') {
-      const eventCount = await normalizedDatabase.query(
+      const eventCount = await queryReport(
         `SELECT COUNT(*)::int AS total FROM events e WHERE ${eventCondition}`,
         values,
       );
-      const rows = await normalizedDatabase.query(
+      const rows = await queryReport(
         `SELECT e.id, e.title, e.event_type, e.start_date, e.status, e.capacity,
                 COALESCE(guests.registrations, 0)::int + COALESCE(tickets.registrations, 0)::int AS registrations,
                 COALESCE(guests.attendance, 0)::int + COALESCE(tickets.attendance, 0)::int AS attendance,
@@ -876,13 +906,13 @@ export function createPostgresProviderDashboardRouter({ database }) {
          LIMIT $12 OFFSET $13`,
         [...values, filters.pageSize, offset],
       );
-      const categories = await normalizedDatabase.query(
+      const categories = await queryReport(
         `SELECT e.event_type AS category, COUNT(*)::int AS events
          FROM events e WHERE ${eventCondition}
          GROUP BY e.event_type ORDER BY events DESC, category`,
         values,
       );
-      const vendorPerformance = await normalizedDatabase.query(
+      const vendorPerformance = await queryReport(
         `SELECT vp.id, vp.business_name, COUNT(DISTINCT b.id)::int AS bookings,
                 COUNT(DISTINCT b.id) FILTER (WHERE b.status IN ('accepted', 'confirmed', 'in_progress', 'completed'))::int AS confirmed_bookings
          FROM bookings b JOIN vendor_profiles vp ON vp.id = b.vendor_id
@@ -922,12 +952,12 @@ export function createPostgresProviderDashboardRouter({ database }) {
         })),
       };
     } else if (filters.section === 'services') {
-      const count = await normalizedDatabase.query(
+      const count = await queryReport(
         `SELECT COUNT(*)::int AS total FROM services s
          JOIN vendor_profiles vp ON vp.id = s.vendor_id WHERE ${serviceCondition}`,
         values.slice(0, 4),
       );
-      const rows = await normalizedDatabase.query(
+      const rows = await queryReport(
         `SELECT s.id, s.title, sc.name AS category, s.status,
                 COALESCE(performance.bookings, 0)::int AS bookings,
                 COALESCE(performance.confirmed_bookings, 0)::int AS confirmed_bookings,
@@ -996,7 +1026,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
          LIMIT $12 OFFSET $13`,
         [...values, filters.pageSize, offset],
       );
-      const availability = await normalizedDatabase.query(
+      const availability = await queryReport(
         `SELECT va.status, COUNT(*)::int AS dates
          FROM vendor_availability va JOIN vendor_profiles vp ON vp.id = va.vendor_id
          WHERE vp.user_id = $1 AND va.available_date >= $2::date AND va.available_date <= $3::date
@@ -1018,21 +1048,21 @@ export function createPostgresProviderDashboardRouter({ database }) {
       };
     } else if (filters.section === 'bookings') {
       const [counts, count, rows, trends] = await Promise.all([
-        normalizedDatabase.query(
+        queryReport(
           `SELECT b.status, COUNT(*)::int AS count
            FROM bookings b JOIN vendor_profiles vp ON vp.id = b.vendor_id
            JOIN events e ON e.id = b.event_id LEFT JOIN services s ON s.id = b.service_id
            WHERE ${bookingCondition} GROUP BY b.status ORDER BY b.status`,
           values,
         ),
-        normalizedDatabase.query(
+        queryReport(
           `SELECT COUNT(*)::int AS total FROM bookings b
            JOIN vendor_profiles vp ON vp.id = b.vendor_id
            JOIN events e ON e.id = b.event_id LEFT JOIN services s ON s.id = b.service_id
            WHERE ${bookingCondition}`,
           values,
         ),
-        normalizedDatabase.query(
+        queryReport(
           `SELECT b.id, b.status, b.created_at, b.quoted_amount, b.currency,
                   COALESCE(s.title, b.service_description) AS service, e.title AS event
            FROM bookings b JOIN vendor_profiles vp ON vp.id = b.vendor_id
@@ -1041,7 +1071,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
            ORDER BY b.created_at DESC, b.id DESC LIMIT $12 OFFSET $13`,
           [...values, filters.pageSize, offset],
         ),
-        normalizedDatabase.query(
+        queryReport(
           `SELECT DATE_TRUNC('month', b.created_at)::date AS period, COUNT(*)::int AS bookings
            FROM bookings b JOIN vendor_profiles vp ON vp.id = b.vendor_id
            JOIN events e ON e.id = b.event_id LEFT JOIN services s ON s.id = b.service_id
@@ -1065,7 +1095,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
       };
     } else if (filters.section === 'customers') {
       const [growthResult, customerRows] = await Promise.all([
-        normalizedDatabase.query(
+        queryReport(
           `${customerActivityCte},
            SELECT DATE_TRUNC('month', u.created_at)::date AS period,
                   COUNT(DISTINCT ca.customer_id)::int AS customers
@@ -1074,7 +1104,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
            GROUP BY period ORDER BY period`,
           values,
         ),
-        normalizedDatabase.query(
+        queryReport(
           `${customerActivityCte}
            SELECT customer_id, COUNT(*)::int AS bookings,
                   MAX(created_at) AS last_activity
@@ -1102,17 +1132,17 @@ export function createPostgresProviderDashboardRouter({ database }) {
       };
     } else if (filters.section === 'finance') {
       const [paymentStatusesResult, refundStatusesResult] = await Promise.all([
-        normalizedDatabase.query(
+        queryReport(
           `SELECT p.status, UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), 'ETB')) AS currency,
                   COUNT(*)::int AS count, COALESCE(SUM(p.amount), 0)::numeric AS amount
            FROM payments p JOIN bookings b ON b.id = p.booking_id
            JOIN vendor_profiles vp ON vp.id = b.vendor_id
            JOIN events e ON e.id = b.event_id
            WHERE ${paymentCondition}
-           GROUP BY p.status, currency ORDER BY currency, p.status`,
+           GROUP BY 1, 2 ORDER BY 2, 1`,
           values,
         ),
-        normalizedDatabase.query(
+        queryReport(
           `SELECT r.status, UPPER(COALESCE(NULLIF(BTRIM(r.currency), ''), 'ETB')) AS currency,
                   COUNT(*)::int AS count, COALESCE(SUM(r.amount), 0)::numeric AS amount
            FROM refund_requests r
@@ -1131,7 +1161,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
              AND ($8::text IS NULL OR p.status = $8)
              AND ($9::bigint IS NULL OR e.organizer_id = $9)
              AND ($11::bigint IS NULL OR b.vendor_id = $11)
-           GROUP BY r.status, currency ORDER BY currency, r.status`,
+           GROUP BY 1, 2 ORDER BY 2, 1`,
           values,
         ),
       ]);
@@ -1154,12 +1184,12 @@ export function createPostgresProviderDashboardRouter({ database }) {
       };
     } else if (filters.section === 'products') {
       const [count, rows, orderSummary, requestSummary] = await Promise.all([
-        normalizedDatabase.query(
+        queryReport(
           `SELECT COUNT(*)::int AS total FROM products p
            JOIN vendor_profiles vp ON vp.id = p.vendor_id WHERE ${productCondition}`,
           values.slice(0, 10),
         ),
-        normalizedDatabase.query(
+        queryReport(
           `SELECT p.id, p.name, p.status, sc.name AS category,
                   COALESCE(performance.orders, 0)::int AS orders,
                   COALESCE(performance.quantity, 0)::int AS quantity,
@@ -1180,7 +1210,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
            ORDER BY orders DESC, p.name LIMIT $12 OFFSET $13`,
           [...values, filters.pageSize, offset],
         ),
-        normalizedDatabase.query(
+        queryReport(
           `SELECT o.status, COUNT(DISTINCT o.id)::int AS count,
                   COALESCE(SUM(oi.subtotal), 0)::numeric AS order_value
            FROM product_orders o JOIN vendor_profiles vp ON vp.id = o.vendor_id
@@ -1196,7 +1226,7 @@ export function createPostgresProviderDashboardRouter({ database }) {
            GROUP BY o.status ORDER BY o.status`,
           values.slice(0, 10),
         ),
-        normalizedDatabase.query(
+        queryReport(
           `SELECT r.status, COUNT(*)::int AS count
            FROM product_requests r JOIN vendor_profiles vp ON vp.id = r.vendor_id
            WHERE vp.user_id = $1 AND r.created_at >= $2::date

@@ -424,11 +424,14 @@ export function CustomerBookingsList({ api, onNavigate }) {
             <span>Page {page} of {totalPages}</span>
             <button className="button secondary small" type="button" aria-label="Next page" disabled={page >= totalPages} onClick={() => setPage((current) => current + 1)}><ChevronRight size={17}/></button></div>
         </nav>
-      </> : <div className="customer-service-bookings-empty">
-        <CalendarDays size={30}/><h2>{hasFilters ? 'No matching bookings' : 'No bookings yet'}</h2>
-        <p>{hasFilters ? 'Try changing or clearing your filters.' : 'Your service bookings will appear here once you book a service.'}</p>
-        {hasFilters ? <button className="button secondary" type="button" onClick={clearFilters}>Clear filters</button>
-          : <button className="button" type="button" onClick={() => onNavigate('/customer/dashboard?view=services')}>Book a Service</button>}
+      </> : hasFilters ? <div className="customer-service-bookings-empty">
+        <CalendarDays size={30}/><h2>No matching bookings</h2>
+        <p>Try changing or clearing your filters.</p>
+        <button className="button secondary" type="button" onClick={clearFilters}>Clear filters</button>
+      </div> : <div className="customer-service-bookings-empty">
+        <CalendarDays size={30}/><h2>No bookings yet</h2>
+        <p>Create or request a booking to see it here.</p>
+        <button className="button secondary" type="button" onClick={() => onNavigate('/customer/dashboard?view=services')}>Explore Services</button>
       </div>}
     {!loading && !error && <aside className="customer-booking-explore">
       <span className="customer-booking-explore-icon"><Check size={19}/></span>

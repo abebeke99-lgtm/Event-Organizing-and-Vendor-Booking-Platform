@@ -403,10 +403,10 @@ export default function CustomerEventsWorkspace({ api, onRefresh }) {
 
     {loadError && <div className="customer-events-error" role="alert"><p>{loadError}</p><button className="button secondary" type="button" onClick={loadEvents}>Retry</button></div>}
     {loading && <EventSkeletons/>}
-    {!loading && !loadError && events.length === 0 && <div className="customer-events-empty">
-      <span><CalendarDays size={26}/></span><h2>{status === 'upcoming' && counts.drafts === 0 ? 'Create your first event' : `No ${status} events`}</h2>
-      <p>{status === 'upcoming' && counts.drafts === 0 ? 'Start with the basics. You can add services, bookings, and tasks as you plan.' : 'Events in this section will appear here when available.'}</p>
-      {status === 'upcoming' && <button className="button" type="button" onClick={() => openCreate()}><Plus size={16}/> Create your first event</button>}
+    {!loading && !loadError && events.length === 0 && <div className="customer-events-empty" role="status">
+      <CalendarDays size={30}/><h2>Create your first event</h2>
+      <p>Plan an event and start linking providers and bookings.</p>
+      <button className="button" type="button" onClick={() => setFormOpen(true)}>Create event</button>
     </div>}
 
     {!loading && !loadError && events.length > 0 && view === 'cards' && <div className="customer-events-grid">

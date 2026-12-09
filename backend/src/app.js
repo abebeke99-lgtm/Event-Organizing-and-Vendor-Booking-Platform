@@ -454,6 +454,11 @@ export function createApp({
   app.use('/api/customer/posts', requirePlatformRole('customer'), postRouters.customerRouter);
   app.use('/api/provider/support', requirePlatformAvailable,
     createPostgresCustomerSupportRouter({ database: normalizedDatabase, role: 'provider' }));
+  app.use('/api/provider/financial-management', requirePlatformAvailable,
+    requirePlatformRole('provider'), requireProviderCapability('services'),
+    createPostgresProviderFinancialManagementRouter({ database: normalizedDatabase }));
+  app.use('/api/provider/events', requirePlatformAvailable, requireProviderCapability('events'),
+    createPostgresProviderEventsRouter({ database: normalizedDatabase, storage }));
   app.use('/api/provider', requirePlatformRole('provider'), postRouters.providerRouter);
   const homepageContentRouters = createPostgresHomepageContentRouters({ database: normalizedDatabase });
   app.use('/api', homepageContentRouters.publicRouter);
@@ -508,11 +513,6 @@ export function createApp({
     createPostgresCustomerSupportRouter({ database: normalizedDatabase }));
   app.use('/api/customer/events', requirePlatformAvailable,
     createPostgresCustomerEventsRouter({ database: normalizedDatabase }));
-  app.use('/api/provider/events', requirePlatformAvailable, requireProviderCapability('events'),
-    createPostgresProviderEventsRouter({ database: normalizedDatabase, storage }));
-  app.use('/api/provider/financial-management', requirePlatformAvailable,
-    requirePlatformRole('provider'), requireProviderCapability('services'),
-    createPostgresProviderFinancialManagementRouter({ database: normalizedDatabase }));
   app.use('/api/customer', requirePlatformAvailable,
     requirePlatformRoleOrProviderCapability('customer', 'events'),
     createPostgresMarketplaceRouter({ database: normalizedDatabase }));

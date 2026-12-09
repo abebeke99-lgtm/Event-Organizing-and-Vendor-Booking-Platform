@@ -149,6 +149,9 @@ export default function ProviderCustomerManagement({ api, onNavigate, canMessage
   const [detailTab, setDetailTab] = useState('overview');
   const [noteDraft, setNoteDraft] = useState('');
   const [loading, setLoading] = useState(true);
+  const [profileStatus, setProfileStatus] = useState('loading');
+  const [profileError, setProfileError] = useState('');
+  const [profileRetry, setProfileRetry] = useState(0);
   const [detailLoading, setDetailLoading] = useState(false);
   const [payments, setPayments] = useState(null);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
@@ -162,6 +165,24 @@ export default function ProviderCustomerManagement({ api, onNavigate, canMessage
   const searchInputRef = useRef(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    setProfileStatus('loading');
+    setProfileError('');
+    api('/vendor/profile', { signal: controller.signal })
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        setProfileStatus(response?.profileRequired || !response?.data ? 'required' : 'ready');
+      })
+      .catch((issue) => {
+        if (!controller.signal.aborted && issue?.name !== 'AbortError') {
+          setProfileError(issue.message || 'Unable to verify your business profile.');
+          setProfileStatus('error');
+        }
+      });
+    return () => controller.abort();
+  }, [api, profileRetry]);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       setQuery(search.trim());
       setPage(1);
@@ -170,6 +191,15 @@ export default function ProviderCustomerManagement({ api, onNavigate, canMessage
   }, [search]);
 
   useEffect(() => {
+    if (profileStatus !== 'ready') {
+      setLoading(false);
+      setError(profileStatus === 'error' ? profileError : '');
+      setCustomers([]);
+      setSummary(null);
+      setGrowth([]);
+      setRecentActivities([]);
+      return undefined;
+    }
     const controller = new AbortController();
     const params = new URLSearchParams({
       q: query,
@@ -214,7 +244,7 @@ export default function ProviderCustomerManagement({ api, onNavigate, canMessage
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [api, lastBooking, page, query, registeredFrom, registeredTo, retry, segment, sort, status, verification]);
+  }, [api, lastBooking, page, profileError, profileStatus, query, registeredFrom, registeredTo, retry, segment, sort, status, verification]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -348,6 +378,19 @@ export default function ProviderCustomerManagement({ api, onNavigate, canMessage
       </div>
     </header>
 
+    {profileStatus === 'required'
+      ? <div className="provider-customer-empty" role="status">
+        <UsersRound size={28}/>
+        <h2>Complete your business profile</h2>
+        <p>Set up your business profile before viewing its customer directory.</p>
+        <button className="button secondary small" type="button" onClick={() => onNavigate('profile')}>Open Business Profile</button>
+      </div>
+      : profileStatus === 'error'
+        ? <div className="provider-customer-error" role="alert">
+          <p>{profileError}</p>
+          <button className="button secondary small" type="button" onClick={() => setProfileRetry((value) => value + 1)}>Retry</button>
+        </div>
+        : <>
     {summary && <div className="provider-customer-stat-grid" aria-label="Customer summary">
       <article className="provider-customer-stat"><span className="provider-customer-stat-icon purple"><UsersRound size={19}/></span><div><span>Total Customers</span><strong>{summary.totalCustomers}</strong></div></article>
       <article className="provider-customer-stat"><span className="provider-customer-stat-icon green"><CircleCheck size={19}/></span><div><span>Active Customers</span><strong>{summary.activeCustomers}</strong></div></article>
@@ -506,5 +549,6 @@ export default function ProviderCustomerManagement({ api, onNavigate, canMessage
             </div>}
       </aside>}
     </div>
+    </>}
   </section>;
 }

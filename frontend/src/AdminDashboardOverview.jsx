@@ -40,9 +40,9 @@ const STATUS_LABELS = {
   frontend: 'Frontend Connection',
 };
 const KPI_CONFIG = [
-  { key: 'events', label: 'Total Events', icon: CalendarDays, target: 'events', color: '#3478bd' },
+  { key: 'events', label: 'Total Events', icon: CalendarDays, target: 'events', color: '#315C9C' },
   { key: 'bookings', label: 'Total Bookings', icon: ClipboardList, target: 'bookings', color: '#24947b' },
-  { key: 'users', label: 'Total Users', icon: Users, target: 'users', color: '#8064c8' },
+  { key: 'users', label: 'Total Users', icon: Users, target: 'users', color: '#315C9C' },
   { key: 'revenue', label: 'Total Revenue', icon: DollarSign, target: 'financial-reports', color: '#d69536' },
 ];
 
@@ -215,7 +215,7 @@ function SystemStatusCard({ statusItems, timezone }) {
 function PlatformAnalytics({ series, range, onRangeChange, currency, timezone, canViewRevenue }) {
   const [visibleSeries, setVisibleSeries] = useState({ events: true, bookings: true, revenue: true });
   const toggles = [
-    ['events', 'Events', '#3478bd'],
+    ['events', 'Events', '#315C9C'],
     ['bookings', 'Bookings', '#24947b'],
     ...(canViewRevenue ? [['revenue', 'Revenue', '#d69536']] : []),
   ];
@@ -248,7 +248,7 @@ function PlatformAnalytics({ series, range, onRangeChange, currency, timezone, c
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={series} margin={{ top: 10, right: 12, bottom: 4, left: -18 }}>
           <defs>
-            <linearGradient id="overview-events-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3478bd" stopOpacity={0.24}/><stop offset="95%" stopColor="#3478bd" stopOpacity={0.01}/></linearGradient>
+            <linearGradient id="overview-events-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#315C9C" stopOpacity={0.24}/><stop offset="95%" stopColor="#315C9C" stopOpacity={0.01}/></linearGradient>
             <linearGradient id="overview-bookings-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#24947b" stopOpacity={0.2}/><stop offset="95%" stopColor="#24947b" stopOpacity={0.01}/></linearGradient>
             <linearGradient id="overview-revenue-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#d69536" stopOpacity={0.2}/><stop offset="95%" stopColor="#d69536" stopOpacity={0.01}/></linearGradient>
           </defs>
@@ -261,7 +261,7 @@ function PlatformAnalytics({ series, range, onRangeChange, currency, timezone, c
             formatter={(value, name) => [name === 'Revenue' ? formatCurrency(value, currency) : Number(value).toLocaleString(), name]}
             contentStyle={{ background: 'var(--eh-surface, #fff)', border: '1px solid var(--eh-border, #e5eaf0)', borderRadius: 10, color: 'var(--eh-text, #1d2b3a)' }}
           />
-          {visibleSeries.events && <Area yAxisId="count" type="monotone" dataKey="events" name="Events" stroke="#3478bd" strokeWidth={2.5} fill="url(#overview-events-fill)" dot={false} activeDot={{ r: 4 }}/>}
+          {visibleSeries.events && <Area yAxisId="count" type="monotone" dataKey="events" name="Events" stroke="#315C9C" strokeWidth={2.5} fill="url(#overview-events-fill)" dot={false} activeDot={{ r: 4 }}/>}
           {visibleSeries.bookings && <Area yAxisId="count" type="monotone" dataKey="bookings" name="Bookings" stroke="#24947b" strokeWidth={2.5} fill="url(#overview-bookings-fill)" dot={false} activeDot={{ r: 4 }}/>}
           {canViewRevenue && visibleSeries.revenue && <Area yAxisId="revenue" type="monotone" dataKey="revenue" name="Revenue" stroke="#d69536" strokeWidth={2.5} fill="url(#overview-revenue-fill)" dot={false} activeDot={{ r: 4 }}/>}
         </AreaChart>

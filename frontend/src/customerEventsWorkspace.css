@@ -38,7 +38,7 @@
 }
 
 .customer-events-eyebrow {
-  color: var(--primary, #6653dc);
+  color: var(--primary, #315C9C);
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -72,8 +72,8 @@
 }
 
 .customer-events-tabs button.active {
-  border-bottom-color: var(--primary, #6653dc);
-  color: var(--primary, #6653dc);
+  border-bottom-color: var(--primary, #315C9C);
+  color: var(--primary, #315C9C);
   font-weight: 700;
 }
 
@@ -82,7 +82,7 @@
   padding: 0.1rem 0.35rem;
   border-radius: 999px;
   background: #f0efff;
-  color: var(--primary, #6653dc);
+  color: var(--primary, #315C9C);
   font-size: 0.72rem;
   text-align: center;
 }
@@ -116,7 +116,7 @@
 .customer-events-view-toggle button.active,
 .customer-events-pagination button.active {
   background: #f0efff;
-  color: var(--primary, #6653dc);
+  color: var(--primary, #315C9C);
 }
 
 .customer-events-grid {
@@ -142,7 +142,7 @@
   width: 100%;
   height: 12rem;
   object-fit: cover;
-  background: linear-gradient(135deg, #f1efff, #f8f6f1);
+  background: linear-gradient(135deg, #EAF0F8, #f8f6f1);
 }
 
 .customer-event-cover-empty {
@@ -189,7 +189,7 @@
 .customer-event-card-metrics svg,
 .customer-event-detail-facts svg {
   flex: 0 0 auto;
-  color: var(--primary, #6653dc);
+  color: var(--primary, #315C9C);
 }
 
 .customer-event-card-metrics {
@@ -340,7 +340,7 @@
   place-items: center;
   border-radius: 1rem;
   background: #f0efff;
-  color: var(--primary, #6653dc);
+  color: var(--primary, #315C9C);
 }
 
 .customer-events-empty h2 {
@@ -505,12 +505,12 @@
 
 .customer-event-stepper > div.active,
 .customer-event-stepper > div.complete {
-  color: var(--primary, #6653dc);
+  color: var(--primary, #315C9C);
 }
 
 .customer-event-stepper > div.active > span,
 .customer-event-stepper > div.complete > span {
-  border-color: var(--primary, #6653dc);
+  border-color: var(--primary, #315C9C);
   background: #f0efff;
   font-weight: 700;
 }
@@ -677,7 +677,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--primary, #6653dc);
+  color: var(--primary, #315C9C);
   font: inherit;
   font-weight: 650;
   cursor: pointer;
@@ -738,7 +738,7 @@
   place-items: center;
   border-radius: 999px;
   background: #f0efff;
-  color: var(--primary, #6653dc);
+  color: var(--primary, #315C9C);
   font-size: 0.75rem;
 }
 
@@ -888,7 +888,7 @@
 }
 
 .customer-events-page {
-  --primary: #0876f9;
+  --primary: #315C9C;
   --primary-soft: #e8f2ff;
   gap: 1rem;
   color: #142746;
@@ -931,7 +931,7 @@
   padding: 0.55rem 1.15rem;
   border: 1px solid #0b7cff;
   border-radius: 999px;
-  background: #0876f9;
+  background: #315C9C;
   color: #fff;
   font-weight: 700;
   box-shadow: 0 5px 16px rgb(0 96 220 / 25%);
@@ -968,8 +968,8 @@
 }
 
 .customer-events-tabs button.active {
-  border-color: #0876f9;
-  background: #0876f9;
+  border-color: #315C9C;
+  background: #315C9C;
   color: #fff;
   box-shadow: 0 4px 12px rgb(8 118 249 / 22%);
 }
@@ -1028,8 +1028,8 @@
 }
 
 .customer-events-view-toggle button.active {
-  border-color: #0876f9;
-  background: #0876f9;
+  border-color: #315C9C;
+  background: #315C9C;
   color: #fff;
 }
 
@@ -1124,14 +1124,14 @@
 }
 
 .customer-event-action:hover {
-  border-color: #0876f9;
+  border-color: #315C9C;
   background: #f0f7ff;
   color: #075fc2;
 }
 
 .customer-event-action.customer-event-action-primary {
-  border-color: #0876f9;
-  background: #0876f9;
+  border-color: #315C9C;
+  background: #315C9C;
   color: #fff;
 }
 
@@ -1173,12 +1173,12 @@
 
 .customer-event-stepper > div.active,
 .customer-event-stepper > div.complete {
-  color: #0876f9;
+  color: #315C9C;
 }
 
 .customer-event-stepper > div.active > span,
 .customer-event-stepper > div.complete > span {
-  border-color: #0876f9;
+  border-color: #315C9C;
   background: #e8f2ff;
 }
 
@@ -1188,7 +1188,7 @@
 }
 
 .customer-event-timeline-dot {
-  background: #0876f9;
+  background: #315C9C;
   box-shadow: 0 0 0 4px #e8f2ff;
 }
 

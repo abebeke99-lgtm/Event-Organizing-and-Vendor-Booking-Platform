@@ -1,6 +1,7 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { translate, useLanguage } from '../language.js';
 import { CalendarDays, ChartNoAxesCombined, UsersRound } from 'lucide-react';
+import BrandLogo from './common/BrandLogo.jsx';
 
 import authBackground from '../assets/auth-bg.jpg';
 

@@ -6,7 +6,7 @@
 .dashboard-task-items li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; border-bottom: 1px solid var(--line, #e7eaf1); }
 .dashboard-task-items li:last-child { border-bottom: 0; }
 .dashboard-task-items label { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.dashboard-task-items input[type="checkbox"] { width: 16px; height: 16px; accent-color: #3074b3; }
+.dashboard-task-items input[type="checkbox"] { width: 16px; height: 16px; accent-color: #315C9C; }
 .dashboard-task-items label span { overflow-wrap: anywhere; }
 .dashboard-task-completed { color: var(--muted, #758198); text-decoration: line-through; }
 @media (max-width: 520px) {

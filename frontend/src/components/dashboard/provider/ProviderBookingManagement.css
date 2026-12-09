@@ -3,16 +3,16 @@
 .provider-bookings[aria-label="Loading bookings"] > * { grid-column: 1 / -1; }
 .provider-booking-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .provider-booking-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.provider-booking-title-icon { display: grid; flex: 0 0 44px; width: 44px; height: 44px; place-items: center; border-radius: 50%; background: #e8f2ff; color: #1678e8; }
+.provider-booking-title-icon { display: grid; flex: 0 0 44px; width: 44px; height: 44px; place-items: center; border-radius: 50%; background: #e8f2ff; color: #315C9C; }
 .provider-booking-title>div { display: grid; gap: 3px; }
 .provider-booking-heading h1 { margin: 0; color: #14284c; font-size: clamp(22px, 2.1vw, 28px); }
 .provider-booking-heading span { color: #68778e; font-size: 13px; }
 .provider-booking-heading>.button { display: inline-flex; align-items: center; gap: 7px; }
 .provider-booking-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .provider-booking-stat { display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: 1fr 1fr; align-items: center; column-gap: 10px; min-height: 76px; padding: 11px 14px; border: 1px solid #e3eaf3; border-radius: 11px; background: #fff; box-shadow: 0 4px 14px #18375d08; }
-.provider-booking-stat>span { grid-row: span 2; display: grid; width: 42px; height: 42px; place-items: center; border-radius: 50%; background: #e8f2ff; color: #1678e8; }
+.provider-booking-stat>span { grid-row: span 2; display: grid; width: 42px; height: 42px; place-items: center; border-radius: 50%; background: #e8f2ff; color: #315C9C; }
 .provider-booking-stat.green>span { background: #e0f8ef; color: #18a976; }
-.provider-booking-stat.purple>span { background: #f0e9ff; color: #8859df; }
+.provider-booking-stat.purple>span { background: #EAF0F8; color: #315C9C; }
 .provider-booking-stat.red>span { background: #ffe8e9; color: #e34f57; }
 .provider-booking-stat strong { align-self: end; color: #192b4d; font-size: 23px; line-height: 1; }
 .provider-booking-stat small { align-self: start; color: #697991; font-size: 11px; }

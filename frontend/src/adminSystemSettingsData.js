@@ -55,7 +55,7 @@ export const DEFAULT_ADMIN_SYSTEM_SETTINGS = {
     platformName: 'EventHub', organizationName: 'EventHub Events', owner: 'Platform Administrator', institution: 'EventHub Events PLC', registrationNumber: 'DEMO-REG-2025', supportEmail: 'support@eventhub.example', supportPhone: '+251 11 123 4567', address: 'Bole Road, Friendship City Center', country: 'Ethiopia', city: 'Addis Ababa', postalCode: '1000',
   },
   appearance: {
-    primaryColor: '#3074b3', secondaryColor: '#172554', accentColor: '#7658d6', backgroundColor: '#f4f6fb', textColor: '#17233a', theme: 'Light', sidebarAppearance: 'Dark', dashboardLayout: 'Comfortable', fontFamily: 'DM Sans', borderRadius: '12', cardStyle: 'Elevated',
+    primaryColor: '#315C9C', secondaryColor: '#172554', accentColor: '#7658d6', backgroundColor: '#f4f6fb', textColor: '#17233a', theme: 'Light', sidebarAppearance: 'Dark', dashboardLayout: 'Comfortable', fontFamily: 'DM Sans', borderRadius: '12', cardStyle: 'Elevated',
   },
   localization: {
     language: 'English', availableLanguages: ['English', 'Amharic'], currency: 'ETB', currencySymbol: 'Br', currencyPosition: 'Before amount', timezone: 'Africa/Addis_Ababa', dateFormat: 'DD/MM/YYYY', timeFormat: '12-hour', numberFormat: '1,234.56', firstDayOfWeek: 'Monday',

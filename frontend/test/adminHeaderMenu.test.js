@@ -19,9 +19,8 @@ const logoutSource = appSource.slice(logoutStart, logoutEnd);
 test('administrator top bar omits language selector and renders one responsive dashboard search', () => {
   assert.match(navbarSource, /!isAdmin && !isCustomer && <LanguageSelector user=\{user\}\/>/);
   assert.equal((navbarSource.match(/<LanguageSelector\b/g) || []).length, 1);
-  assert.match(sharedDashboardHeaderSource, /role !== 'admin' && <LanguageSelector user=\{user\} showIcon=\{false\} \/>/);
-  assert.equal((navbarSource.match(/className="dashboard-global-search"/g) || []).length, 1);
-  assert.match(navbarSource, /\(isCustomer \|\| \(isAdmin && showGlobalSearch\)\)/);
+  assert.doesNotMatch(sharedDashboardHeaderSource, /LanguageSelector/);
+  assert.equal((sharedDashboardHeaderSource.match(/className="dashboard-global-search"/g) || []).length, 1);
   assert.match(stylesSource, /\.dashboard-admin-shell \.dashboard-profile-copy,\.dashboard-admin-shell \.dashboard-profile-caret\{display:none\}/);
   assert.match(stylesSource, /@media\(min-width:761px\) and \(max-width:1024px\)[\s\S]*?\.dashboard-admin-shell \.dashboard-header-actions \.dashboard-profile-copy\{display:grid/);
 });

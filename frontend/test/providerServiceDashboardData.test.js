@@ -102,7 +102,15 @@ test('provider customer management uses the customer directory API and responsiv
   assert.match(customerManagementSource, /type="date"/);
   assert.match(customerManagementSource, /activeBookings > 0/);
   assert.match(customerManagementSource, /No customers found/);
+  assert.match(customerManagementSource, /api\('\/vendor\/profile'/);
+  assert.match(customerManagementSource, /profileStatus !== 'ready'/);
+  assert.match(customerManagementSource, /Complete your business profile/);
   assert.match(customerManagementSource, /Provider Notes/);
   assert.match(appSource, /canMessage=\{availableProviderItems\.some/);
   assert.match(appSource, /canViewPayments=\{availableProviderItems\.some/);
+});
+
+test('direct event calendar and finance routes do not fetch APIs without their view permissions', () => {
+  assert.match(appSource, /view === 'calendar' && !canViewProviderEvents/);
+  assert.match(appSource, /view === 'payments' && !canViewProviderPayments/);
 });

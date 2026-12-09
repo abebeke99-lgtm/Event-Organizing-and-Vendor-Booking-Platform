@@ -9,7 +9,7 @@ import {
   getEmailDeliveryStatus,
   getNotificationStatusLabel,
 } from './notificationChannelStatus.js';
-import { Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Home, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Package, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, Banknote, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Home, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Package, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
 import {
   GENERAL_SETTINGS_SECTIONS,
   getGeneralSettingsSectionDirty,
@@ -118,6 +118,7 @@ const MyEventBookingsPage = React.lazy(() => pageModules().then(({ MyEventBookin
 const ProviderEventWorkspace = React.lazy(() => import('./ProviderEventWorkspace.jsx'));
 const ProviderServiceWorkspace = React.lazy(() => import('./ProviderServiceWorkspace.jsx'));
 const ProviderProductMarketplace = React.lazy(() => import('./MarketplaceProductWorkspaces.jsx').then(({ ProviderProductMarketplace: Component }) => ({ default: Component })));
+const CustomerProductMarketplace = React.lazy(() => import('./MarketplaceProductWorkspaces.jsx').then(({ CustomerProductMarketplace: Component }) => ({ default: Component })));
 const ProviderDashboardOverview = React.lazy(() => import('./components/dashboard/provider/ProviderDashboardOverview.jsx'));
 const ProviderReports = React.lazy(() => import('./ProviderReports.jsx'));
 const ProviderBookingManagement = React.lazy(() => import('./components/dashboard/provider/ProviderBookingManagement.jsx'));
@@ -173,9 +174,7 @@ const menuGroups = [
       ['users', 'nav.admin.groupUserManagement', Users],
       ['roles', 'nav.admin.groupRoleManagement', ShieldCheck],
       ['all-providers', 'nav.admin.groupProviderManagement', Store],
-      ['events', 'nav.admin.groupEventManagement', CalendarDays],
-      ['categories', 'nav.admin.groupServiceManagement', BriefcaseBusiness],
-      ['bookings', 'nav.admin.groupBookingManagement', ClipboardList],
+      ['event-operations', 'nav.admin.eventOperationsManagement', CalendarRange],
       ['payments', 'nav.admin.groupFinancialManagement', WalletCards],
       ['posts', 'nav.admin.groupContentManagement', FileText],
       ['messages', 'nav.admin.groupCommunication', MessagesSquare],
@@ -357,9 +356,12 @@ const customerSidebarGroupIcons = {
   'my-events': CalendarDays,
   bookings: ClipboardList,
   payments: Wallet,
+  groups: Users,
+  products: Package,
   engagement: Heart,
   support: LifeBuoy,
-  account: Settings,
+  settings: Settings,
+  logout: LogOut,
 };
 
 function AuthBrand({ showEventHubLogo = true }) {
@@ -451,7 +453,7 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
       <Logo className="sidebar-brand-logo" size="sm" variant="mono-white" />
       <Logo className="sidebar-brand-symbol" size="xs" variant="icon" />
       <div className="sidebar-brand-copy">
-        <strong>{providerUser ? 'EH – EventHub' : 'EventHub'}</strong>
+        <strong>{providerUser || customerUser ? 'EH – EventHub' : 'EventHub'}</strong>
         <span>{roleTitle}</span>
       </div>
     </div>
@@ -4053,9 +4055,7 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
     <div className="contact-shell">
       <header className="contact-hero">
         <div className="contact-hero-copy">
-          <span className="contact-hero-eyebrow">{t('contactHeroEyebrow')}</span>
-          <h1>{t('eventhubLocation')}</h1>
-          <p>{t('eventhubLocationDescription')}</p>
+          <h1>{t('contactEventHubTitle')}</h1>
         </div>
         <div className="contact-hero-art" aria-hidden="true">
           <span className="contact-hero-orbit contact-hero-orbit-one" />
@@ -4072,7 +4072,7 @@ function ContactPage({ currentPath, canManageOfficeLocation = false, onNavigate 
       <section className="contact-panel contact-location-panel" aria-labelledby="office-location-heading">
         <div className="contact-panel-head">
           <div>
-            <p className="contact-panel-kicker">{t('contactOfficeLocationKicker')}</p>
+            <p className="contact-panel-kicker">{t('contactOfficeLocationHeading')}</p>
             <h2 id="office-location-heading">{t('eventhubOffice')}</h2>
           </div>
           {officeLocationConfigured && <span className="contact-status-chip is-configured">{t('locationConfigured')}</span>}
@@ -4835,7 +4835,7 @@ function RegisterPage({
         `?oauth=error&reason=${encodeURIComponent(callbackError.reason)}&provider=${encodeURIComponent(callbackError.provider)}`,
         language,
       )}</span>
-      <button className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="button" aria-label={t('dismiss')} onClick={() => setCallbackError(null)}>
+      <button className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-eventhub-focus" type="button" aria-label={t('dismiss')} onClick={() => setCallbackError(null)}>
         <X size={16} aria-hidden="true" />
       </button>
     </div>}
@@ -4981,11 +4981,11 @@ function RegisterPage({
             aria-invalid={Boolean(fieldErrors.acceptedTerms)}
             aria-describedby={fieldErrors.acceptedTerms ? 'registration-terms-error' : undefined}
             required
-            className="mt-1 h-5 w-5 shrink-0 rounded accent-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="mt-1 h-5 w-5 shrink-0 rounded accent-eventhub-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-eventhub-focus"
           />
           <span>
             {t('termsAcceptancePrefix')}
-            <a href="/terms" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-indigo-700 underline decoration-indigo-400 underline-offset-2 hover:text-indigo-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-300 dark:hover:text-indigo-200">
+            <a href="/terms" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-eventhub-primary underline decoration-primary-border underline-offset-2 hover:text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-eventhub-focus dark:text-eventhub-primary dark:hover:text-eventhub-primary">
               {t('termsConditions')}
             </a>
             {t('termsAcceptanceSuffix')}
@@ -4995,11 +4995,11 @@ function RegisterPage({
       </div>
       {serverError && <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200 sm:flex-row sm:items-center sm:justify-between" role="alert">
         <span>{serverError}</span>
-        <button type="button" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-current px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" onClick={() => void submitRegistration()} disabled={busy}>
+        <button type="button" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-current px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-eventhub-focus" onClick={() => void submitRegistration()} disabled={busy}>
           {t('tryAgain')}
         </button>
       </div>}
-      <button className="button login-button registration-submit-button min-h-12 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="submit" disabled={busy || !registrationEnabled || !registrationValid} aria-busy={busy}>
+      <button className="button login-button registration-submit-button min-h-12 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-eventhub-focus" type="submit" disabled={busy || !registrationEnabled || !registrationValid} aria-busy={busy}>
         {busy && <span className="registration-spinner" aria-hidden="true" />}
         {!busy && <UserPlus size={19} aria-hidden="true"/>}
         {busy ? t('creatingAccount') : t('register')}
@@ -5014,7 +5014,7 @@ function RegisterPage({
     {oauthAvailability.status === 'unconfigured' && <p className="oauth-status-note" role="status">{t('oauthNotConfigured')}</p>}
     {['discovery_failed', 'unreachable', 'invalid'].includes(oauthAvailability.status)
       && <p className="oauth-status-note" role="status">{t('oauthServiceUnreachable')}</p>}
-    <div className="registration-login-link"><span>{t('alreadyHaveAccount')}</span><button className="inline-flex min-h-11 items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="button" onClick={() => navigateBrowserPath('/login')}>{t('signIn')}<ArrowRight size={16} aria-hidden="true"/></button></div>
+    <div className="registration-login-link"><span>{t('alreadyHaveAccount')}</span><button className="inline-flex min-h-11 items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-eventhub-focus" type="button" onClick={() => navigateBrowserPath('/login')}>{t('signIn')}<ArrowRight size={16} aria-hidden="true"/></button></div>
   </AuthCard></AuthLayout>;
 }
 
@@ -5442,6 +5442,12 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
   }
 
   useEffect(() => {
+    if (slug === 'payments') {
+      setLoading(false);
+      setError('');
+      setSecondaryError('');
+      return undefined;
+    }
     const controller = new AbortController();
     async function load() {
       try {
@@ -5497,6 +5503,7 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
   }, [refreshKey, slug, user.id]);
 
   const renderSection = () => {
+    if (slug === 'payments') return <ProviderServiceWorkspace view={slug} data={data} api={api} user={user} onNavigate={changeView} onUserChange={onUserChange} onRefresh={() => setRefreshKey((current) => current + 1)} />;
     if (loading) return <div className="loading"><span className="spinner"/>{t('loading')}</div>;
     if (error) return <section className="dashboard-error" role="alert"><div className="alert error">{error}</div><button className="button" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></section>;
     if (slug !== 'verification') return <>{secondaryError && <div className="alert error" role="alert">{secondaryError} <button className="text-action" type="button" onClick={() => setRefreshKey((current) => current + 1)}>Retry dashboard</button></div>}<ProviderServiceWorkspace view={slug} data={data} api={api} user={user} onNavigate={changeView} onUserChange={onUserChange} onRefresh={() => setRefreshKey((current) => current + 1)} /></>;
@@ -5710,6 +5717,9 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
 
   const renderSection = () => {
     if (slug === 'discover') return <CustomerDiscover key={discoverSearchRevision} api={api} user={user} onNavigate={navigateCustomerView}/>;
+    if (['products', 'product-requests', 'product-orders', 'product-payments'].includes(slug)) {
+      return <CustomerProductMarketplace api={api} view={slug} onNavigate={navigateCustomerView}/>;
+    }
     if (['favorites', 'reviews', 'messages', 'notifications'].includes(slug)) {
       return <CustomerEngagement
         activeTab={slug}
@@ -5993,6 +6003,10 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     Bell, Star, ChartNoAxesCombined, UserRound, UserRoundCog, Settings, LifeBuoy,
   };
   const availableProviderItems = getAuthorizedProviderNavigationItems(user);
+  const canViewProviderEvents = availableProviderItems.some((item) =>
+    item.workspace === 'events' && item.permission === 'events.view_own');
+  const canViewProviderPayments = availableProviderItems.some((item) =>
+    item.permission === 'payments.view_own');
   const providerSections = PROVIDER_DASHBOARD_SECTIONS.map((section) => ({
     ...section,
     items: section.itemKeys
@@ -6051,6 +6065,24 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   }
 
   function handleSidebarNavigation(sectionId) {
+    const financeDestinations = {
+      'provider-finance-dashboard': { tab: 'overview', status: '' },
+      'provider-finance-transactions': { tab: 'transactions', status: '' },
+      'provider-finance-revenue': { tab: 'revenue', status: '' },
+      'provider-finance-refunds': { tab: 'refunds', status: '' },
+      'provider-finance-commissions': { tab: 'commissions', status: '' },
+      'provider-finance-payouts': { tab: 'payouts', status: '' },
+      'provider-finance-business': { tab: 'business', status: '' },
+    };
+    if (financeDestinations[sectionId]) {
+      navigateProviderView('services', 'payments');
+      const { tab } = financeDestinations[sectionId];
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', tab);
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      return;
+    }
     const section = providerSections.find((entry) => entry.id === sectionId);
     if (!section) return;
     if (section.externalPath) {
@@ -6115,6 +6147,8 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     || (view === 'posts' ? availableProviderItems.find((item) => item.view === view) : null);
   const activeProviderSection = providerSections.find((section) => section.id === unavailableSection)
     || providerSections.find((section) => section.id === getProviderDashboardSectionId(workspace, view));
+  const providerAccountViewGuard = !(workspace === 'services' && ['profile', 'verification', 'account'].includes(view));
+  const isProviderBusinessView = workspace === 'services' && ['profile', 'verification', 'account'].includes(view);
   const content = unavailableSection
     ? <div className="alert warning" role="status">{translate('providerSectionNoAccess', language)}</div>
     : view === 'posts'
@@ -6154,6 +6188,10 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     />
     : workspace === 'services' && ['products', 'product-requests', 'product-orders', 'product-payments'].includes(view)
     ? <ProviderProductMarketplace api={api} view={view}/>
+    : workspace === 'events' && view === 'calendar' && !canViewProviderEvents
+    ? <div className="alert warning" role="status">{translate('providerSectionNoAccess', language)}</div>
+    : workspace === 'services' && view === 'payments' && !canViewProviderPayments
+    ? <div className="alert warning" role="status">{translate('providerSectionNoAccess', language)}</div>
     : !hasEventCapability && !hasServiceCapability
     ? <div className="alert warning">{translate('providerNoCapabilities', language)}</div>
     : workspace === 'services' && ['confirmed', 'history', 'quotations'].includes(view)
@@ -10200,7 +10238,7 @@ export default function App(){
     if (user) {
       return user.isAdministrator === true
         ? <Navigate to="/admin/dashboard" replace />
-        : <AccessDeniedPage onNavigate={navigatePublic} />;
+        : <Navigate to="/login" replace />;
     }
     return <LoginPage onLogin={loginAdministrator} onOAuthLink={linkAdministratorOAuth} onNavigate={navigatePublic} administrator />;
   }
@@ -10375,7 +10413,7 @@ export default function App(){
                   : ['all-providers', 'vendors'].includes(slug) ? <AdminProviderManagement/>
                     : slug === 'vendor-verification' ? <AdminProviderVerification/>
                       : ['verification-requests', 'approved-providers', 'rejected-providers'].includes(slug) ? <AdminProviderVerification key={slug} initialStatus={slug === 'verification-requests' ? 'pending' : slug === 'approved-providers' ? 'verified' : 'rejected'}/>
-                        : ['events', 'pending-events', 'approved-events', 'rejected-events'].includes(slug) ? <AdminEventManagement key={slug} initialStatus={slug === 'pending-events' ? 'pending_approval' : slug === 'approved-events' ? 'published' : slug === 'rejected-events' ? 'rejected' : ''} permissions={{
+                        : ['events', 'event-operations', 'pending-events', 'approved-events', 'rejected-events'].includes(slug) ? <AdminEventManagement key={slug} initialStatus={slug === 'pending-events' ? 'pending_approval' : slug === 'approved-events' ? 'published' : slug === 'rejected-events' ? 'rejected' : ''} permissions={{
                           create: hasAdminPermission(user, 'events.create'),
                           edit: hasAdminPermission(user, 'events.edit'),
                           approve: hasAdminPermission(user, 'events.approve'),

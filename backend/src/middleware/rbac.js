@@ -29,7 +29,13 @@ export async function getEffectiveUserPermissions(userId, database = pool) {
 
 export function requirePermission(requiredPermission) {
   return async (req, res, next) => {
-    const permissions = normalizePermissionKeys(req.user?.permissions ?? req.permissions ?? []);
+    const permissions = normalizePermissionKeys(
+      req.user?.permissions
+      ?? req.platformUser?.permissions
+      ?? req.admin?.permissions
+      ?? req.permissions
+      ?? [],
+    );
     if (!hasPermission(permissions, requiredPermission)) {
       return res.status(403).json({ error: 'Access denied. The required permission is not assigned to this account.' });
     }

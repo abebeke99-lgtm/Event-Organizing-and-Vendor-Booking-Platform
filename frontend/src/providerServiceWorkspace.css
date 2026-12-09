@@ -58,7 +58,7 @@
 .vendor-message > div { min-width: 0; }
 .vendor-message p { margin: 5px 0; overflow-wrap: anywhere; }
 .vendor-message small { display: block; margin-top: 4px; color: var(--muted, #667085); }
-.vendor-message.unread { border-left: 3px solid var(--primary, #286a8b); }
+.vendor-message.unread { border-left: 3px solid var(--primary, #315C9C); }
 .vendor-review-summary { display: flex; align-items: baseline; gap: 12px; padding: 14px 0; }
 .vendor-review-summary strong { font-size: 24px; }
 .vendor-review-summary span { color: var(--muted, #667085); }

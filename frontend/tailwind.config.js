@@ -1,4 +1,4 @@
-﻿/** @type {import('tailwindcss').Config} */
+/** @type {import('tailwindcss').Config} */
 export default {
   darkMode: ['selector', '[data-theme="dark"]'],
   corePlugins: { preflight: false },
@@ -75,11 +75,11 @@ export default {
           focus: 'var(--eh-focus)',
         },
         brand: {
-          navy: '#1B3A78',
-          navyDark: '#142e64',
+          navy: '#315C9C',
+          navyDark: '#203F70',
           gold: '#C9A24B',
           goldSoft: '#E2C98A',
-          sky: '#3074B3',
+          sky: '#315C9C',
         },
         surface: {
           page: 'var(--eh-page-background, #F8FAFC)',

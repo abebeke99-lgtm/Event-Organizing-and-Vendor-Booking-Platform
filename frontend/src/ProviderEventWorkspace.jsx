@@ -262,7 +262,7 @@ export default function ProviderEventWorkspace({ view, api, user, onNavigate, on
       </section>
       <section className="panel"><div className="panel-header"><h3>Recent bookings</h3><button className="button secondary small" type="button" onClick={() => onNavigate('bookings')}>View bookings</button></div>
         {bookings.slice(0, 5).map((booking) => <article className="list-card" key={booking.id}><div><strong>{booking.serviceTitle || booking.service_description}</strong><small>{booking.eventTitle || booking.event_title} · {displayDate(booking.eventDate || booking.scheduledDate)}</small></div><span className={`pill ${booking.status}`}>{booking.status}</span></article>)}
-        {!bookings.length && <EmptyState>No bookings yet.</EmptyState>}
+        {!bookings.length && null}
       </section>
     </div>
     {feedback}

@@ -222,6 +222,17 @@ test('provider event archival migration preserves event and dependent records', 
   assert.doesNotMatch(migration, /\bDROP\b|\bTRUNCATE\b|\bDELETE\b/i);
 });
 
+test('customer profile address migration is allowlisted and verified for isolated Neon', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/090_customer_profile_address.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.doesNotMatch(migration, /\bDROP\b|\bTRUNCATE\b|\bDELETE\b/i);
+  assert.match(migrationScript, /'090_customer_profile_address\.sql'/);
+  assert.match(migrationScript, /!recordedNames\.includes\('090_customer_profile_address\.sql'\)/);
+  assert.match(databaseChecker, /'090_customer_profile_address\.sql'/);
+});
+
 test('homepage content migration is additive and stores durable image metadata', async () => {
   const sql = await readFile(new URL('../src/database/migrations/026_homepage_content.sql', import.meta.url), 'utf8');
 

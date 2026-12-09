@@ -621,7 +621,7 @@ export default function AdminFinancialManagement({
                           <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
                           <YAxis tick={{ fill: '#7d8798', fontSize: 10 }}/>
                           <Tooltip formatter={(value, name) => [selectedCurrency ? formatAmount(safeNumber(value), selectedCurrency) : value, formatStatus(name)]}/>
-                          <Line type="monotone" dataKey="grossPayments" name="Captured payments" stroke="#3074b3" strokeWidth={2.5} dot={false}/>
+                          <Line type="monotone" dataKey="grossPayments" name="Captured payments" stroke="#315C9C" strokeWidth={2.5} dot={false}/>
                           <Line type="monotone" dataKey="refunds" name="Confirmed refunds" stroke="#c27a26" strokeWidth={2} dot={false}/>
                           <Line type="monotone" dataKey="netRevenue" name="Net revenue" stroke="#24865d" strokeWidth={2.5} dot={false}/>
                         </LineChart>

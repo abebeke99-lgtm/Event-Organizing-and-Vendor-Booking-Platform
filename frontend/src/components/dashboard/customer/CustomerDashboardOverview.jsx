@@ -140,9 +140,6 @@ export default function CustomerDashboardOverview({
         <p className="eventhub-dashboard-eyebrow">YOUR EVENT SPACE</p>
         <h1>Welcome back, {firstName(user)}</h1>
         <p>Plan your next celebration and keep everything in one place.</p>
-        <button className="button eventhub-dashboard-discover" type="button" onClick={() => onNavigate('browse-events')}>
-          Discover Events <ArrowRight size={17}/>
-        </button>
       </div>
       <div className="eventhub-dashboard-brand" aria-label="EventHub: Plan. Book. Celebrate.">
         <strong>EventHub</strong>
@@ -183,7 +180,7 @@ export default function CustomerDashboardOverview({
             <span className={`eventhub-dashboard-status eventhub-dashboard-status-${String(event.status || 'planned').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{String(event.status || 'Planned').replaceAll('_', ' ')}</span>
             <button className="button secondary small" type="button" onClick={() => onNavigate('events')}>View</button>
           </article>)}
-        </div> : <EmptyState action={<button className="button secondary small" type="button" onClick={() => onNavigate('events')}>Create an event</button>}>
+        </div> : <EmptyState action={<button className="button secondary small" type="button" onClick={() => onNavigate('browse-events')}>Create an event</button>}>
           No upcoming events yet. Create an event to start planning.
         </EmptyState>}
       </section>

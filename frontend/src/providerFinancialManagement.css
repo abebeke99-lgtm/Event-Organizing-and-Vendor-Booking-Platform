@@ -1,5 +1,8 @@
 .provider-finance {
   display: grid;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   gap: 14px;
   color: #172a4d;
 }
@@ -212,7 +215,7 @@
 .provider-finance-stat.blue .provider-finance-stat-icon { background: #e8f1ff; color: #1672e8; }
 .provider-finance-stat.green .provider-finance-stat-icon { background: #e5f8ee; color: #1ca66e; }
 .provider-finance-stat.orange .provider-finance-stat-icon { background: #fff2df; color: #ec8b14; }
-.provider-finance-stat.purple .provider-finance-stat-icon { background: #f2eaff; color: #8f4ce1; }
+.provider-finance-stat.purple .provider-finance-stat-icon { background: #EAF0F8; color: #315C9C; }
 
 .provider-finance-stat > div {
   display: grid;
@@ -788,7 +791,7 @@
   color: #513c9e;
 }
 
-.provider-finance-hero-actions button:hover:not(:disabled) { background: #f7f5ff; }
+.provider-finance-hero-actions button:hover:not(:disabled) { background: #EAF0F8; }
 
 .provider-finance-tabs {
   overflow-x: auto;
@@ -798,7 +801,7 @@
 }
 
 .provider-finance-tabs button:hover { color: #654acb; }
-.provider-finance-tabs button.active { border-bottom-color: #7157e8; color: #654acb; }
+.provider-finance-tabs button.active { border-bottom-color: #315C9C; color: #654acb; }
 
 .provider-finance-main-grid.single { grid-template-columns: minmax(0, 1fr); }
 
@@ -836,7 +839,7 @@
 }
 
 .provider-finance-detail-button:hover,
-.provider-finance-business-actions button:hover { background: #f7f5ff; }
+.provider-finance-business-actions button:hover { background: #EAF0F8; }
 
 .provider-finance-business-links { padding-bottom: 12px; }
 .provider-finance-business-actions { display: flex; flex-wrap: wrap; gap: 9px; padding: 14px; }
@@ -849,10 +852,10 @@
 .provider-finance-revenue-list article span { overflow-wrap: anywhere; }
 .provider-finance-revenue-list article strong { flex: 0 0 auto; color: #40336d; }
 .provider-finance-product-revenue-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 12px 12px; padding: 10px; border: 1px solid #e8eaf1; border-radius: 8px; color: #717b8d; font-size: 10px; line-height: 1.5; }
-.provider-finance-product-revenue-note svg { flex: 0 0 auto; color: #7157e8; }
+.provider-finance-product-revenue-note svg { flex: 0 0 auto; color: #315C9C; }
 .provider-finance-product-revenue-note span { flex: 1 1 250px; }
 .provider-finance-product-revenue-note button { min-height: 30px; padding: 0 9px; border: 1px solid #ded5fa; border-radius: 7px; background: #fff; color: #5b46aa; font: inherit; font-weight: 750; cursor: pointer; }
-.provider-finance-product-revenue-note button:hover { background: #f7f5ff; }
+.provider-finance-product-revenue-note button:hover { background: #EAF0F8; }
 
 .provider-finance-dialog-backdrop {
   position: fixed;
@@ -876,7 +879,7 @@
 }
 
 .provider-finance-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #edf0f5; }
-.provider-finance-dialog > header p { margin: 0 0 4px; color: #7157e8; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.provider-finance-dialog > header p { margin: 0 0 4px; color: #315C9C; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
 .provider-finance-dialog > header h2 { margin: 0; color: #252b3a; font-size: 18px; }
 .provider-finance-dialog > header button { display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid #e7e9ef; border-radius: 8px; background: #fff; color: #667085; cursor: pointer; }
 .provider-finance-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
@@ -896,4 +899,116 @@
   .provider-finance-detail-grid { grid-template-columns: minmax(0, 1fr); }
   .provider-finance-revenue-breakdowns { grid-template-columns: minmax(0, 1fr); }
   .provider-finance-donut { max-width: 230px; justify-self: center; }
+}
+
+/* EventHub Finance official palette */
+.provider-finance {
+  color: #172B45;
+  background: #F3F6FA;
+}
+.provider-finance-hero {
+  border-color: #315C9C;
+  background: #315C9C;
+  box-shadow: 0 8px 20px rgba(41, 96, 160, .16);
+  color: #FFFFFF;
+}
+.provider-finance-hero-icon {
+  border: 1px solid rgba(255, 255, 255, .35);
+  background: rgba(255, 255, 255, .14);
+  color: #FFFFFF;
+}
+.provider-finance-hero-copy p,
+.provider-finance-hero-copy h1,
+.provider-finance-hero-copy span {
+  color: #FFFFFF;
+}
+.provider-finance-hero-actions label,
+.provider-finance-hero-actions button {
+  border-color: #DCE5EF;
+  color: #315C9C;
+}
+.provider-finance-hero-actions button:hover:not(:disabled) {
+  background: #EAF1F9;
+  color: #315C9C;
+}
+.provider-finance-date-filters,
+.provider-finance-panel,
+.provider-finance-stat,
+.provider-finance-tabs,
+.provider-finance-dialog {
+  border-color: #DCE5EF;
+  background: #FFFFFF;
+}
+.provider-finance-page,
+.provider-finance-date-filters,
+.provider-finance-table-toolbar {
+  background: #FFFFFF;
+}
+.provider-finance-stat.blue .provider-finance-stat-icon,
+.provider-finance-stat.purple .provider-finance-stat-icon,
+.provider-finance-stat-icon,
+.provider-finance-footnote svg,
+.provider-finance-dialog > header p {
+  background: #EAF1F9;
+  color: #315C9C;
+}
+.provider-finance-stat.green .provider-finance-stat-icon {
+  background: #DCFCE7;
+  color: #15803D;
+}
+.provider-finance-stat.orange .provider-finance-stat-icon {
+  background: #FFEDD5;
+  color: #C2410C;
+}
+.provider-finance-stat strong,
+.provider-finance-panel-heading h2,
+.provider-finance-table td strong,
+.provider-finance-table-footer strong,
+.provider-finance-detail-button,
+.provider-finance-business-actions button {
+  color: #172B45;
+}
+.provider-finance-tabs button:hover,
+.provider-finance-tabs button.active,
+.provider-finance-recent .provider-finance-panel-heading button,
+.provider-finance-table-footer button,
+.provider-finance-detail-button,
+.provider-finance-business-actions button,
+.provider-finance-product-revenue-note button {
+  color: #315C9C;
+}
+.provider-finance-tabs button.active {
+  border-bottom-color: #315C9C;
+}
+.provider-finance-detail-button,
+.provider-finance-business-actions button,
+.provider-finance-product-revenue-note button {
+  border-color: #DCE5EF;
+  background: #FFFFFF;
+}
+.provider-finance-detail-button:hover,
+.provider-finance-business-actions button:hover,
+.provider-finance-product-revenue-note button:hover {
+  background: #EAF1F9;
+  color: #315C9C;
+}
+.provider-finance-request-payout {
+  background: #315C9C;
+  color: #FFFFFF;
+}
+.provider-finance-request-payout:hover:not(:disabled) {
+  background: #315C9C;
+}
+.provider-finance-request-payout:disabled {
+  background: #94A3B8;
+}
+.provider-finance-revenue-list article,
+.provider-finance-product-revenue-note,
+.provider-finance-business-actions button {
+  border-color: #DCE5EF;
+  background: #FFFFFF;
+}
+.provider-finance-revenue-list article strong,
+.provider-finance-product-revenue-note svg {
+  color: #315C9C;
 }

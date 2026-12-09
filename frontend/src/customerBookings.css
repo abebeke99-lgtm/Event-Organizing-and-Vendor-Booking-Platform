@@ -60,9 +60,9 @@
 }
 
 .customer-service-bookings-tabs button.active {
-  border-color: var(--primary, #5b4bdb);
-  background: var(--primary-soft, #f1efff);
-  color: var(--primary, #5b4bdb);
+  border-color: var(--primary, #315C9C);
+  background: var(--primary-soft, #EAF0F8);
+  color: var(--primary, #315C9C);
 }
 
 .customer-service-bookings-tabs button span {

@@ -38,7 +38,7 @@
 .organizer-task > div, .organizer-message > div { min-width: 0; }
 .organizer-task p, .organizer-message p { margin: 5px 0; overflow-wrap: anywhere; }
 .organizer-task small, .organizer-message small { display: block; margin-top: 4px; color: var(--muted, #667085); }
-.organizer-message.unread { border-left: 3px solid var(--primary, #286a8b); }
+.organizer-message.unread { border-left: 3px solid var(--primary, #315C9C); }
 .organizer-over-budget { color: var(--danger, #b42318); }
 @media (max-width: 900px) {
   .organizer-workspace-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }

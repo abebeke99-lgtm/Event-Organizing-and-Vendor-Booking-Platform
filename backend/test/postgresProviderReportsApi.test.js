@@ -168,6 +168,9 @@ test('provider reports return real scoped summaries and support the selected rep
       const parameterCount = [...sql.matchAll(/\$(\d+)/g)]
         .reduce((highest, match) => Math.max(highest, Number(match[1])), 0);
       assert.equal(values.length, parameterCount, 'SQL bind values must match the highest parameter index');
+      if (values.length >= 10) {
+        assert.match(sql, /report_parameters AS \(SELECT \$1::bigint AS parameter_1/);
+      }
     }
     assert.ok(statements.some(({ sql }) => sql.includes('e.organizer_id = $1')));
     assert.ok(statements.some(({ sql }) => sql.includes('vp.user_id = $1')));

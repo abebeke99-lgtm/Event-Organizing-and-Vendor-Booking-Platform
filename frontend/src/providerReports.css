@@ -1,7 +1,7 @@
 .provider-reports {
   --reports-ink: #1c2234;
   --reports-muted: #727b8f;
-  --reports-purple: #7157e8;
+  --reports-purple: #315C9C;
   --reports-border: #e8eaf1;
   display: grid;
   gap: 18px;
@@ -190,7 +190,7 @@
 .provider-reports-export-actions button:hover,
 .provider-reports-panel-heading button:hover {
   border-color: #bfb3f3;
-  background: #f7f5ff;
+  background: #EAF0F8;
 }
 
 .provider-reports-advanced-filters {
@@ -240,7 +240,7 @@
   border: 1px solid #dcd5ff;
   border-radius: 8px;
   color: #4b3b91;
-  background: #f7f5ff;
+  background: #EAF0F8;
   font-size: 12px;
 }
 

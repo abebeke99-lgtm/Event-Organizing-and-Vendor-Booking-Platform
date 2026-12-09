@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { once } from 'node:events';
 import test from 'node:test';
+import { createApp } from '../src/app.js';
+import { hashToken } from '../src/lib/security.js';
 import { createPostgresProviderEventsRouter } from '../src/routes/postgresProviderEvents.js';
 
 function providerEventRow(overrides = {}) {
@@ -413,6 +415,106 @@ test('provider attendance check-in and check-out are owner-scoped and reject dup
       assert.ok(statements.every(({ sql }) => !sql.includes('?')));
     });
   });
+
+test('mounted provider events route lists owned events and preserves authentication and RBAC', async () => {
+    const providerToken = 'mounted-events-provider-session';
+    const nonOrganizerToken = 'mounted-events-provider-without-events-capability';
+    const customerToken = 'mounted-events-customer-session';
+    const deniedPermissionToken = 'mounted-events-provider-without-view-permission';
+    const statements = [];
+    const identities = new Map([
+      [hashToken(providerToken), {
+        id: 17, role: 'provider', permission_keys: ['events.view_own'], is_organizer: true,
+      }],
+      [hashToken(nonOrganizerToken), {
+        id: 18, role: 'provider', permission_keys: ['events.view_own'], is_organizer: false,
+      }],
+      [hashToken(customerToken), {
+        id: 19, role: 'customer', permission_keys: ['events.view_own'], is_organizer: true,
+      }],
+      [hashToken(deniedPermissionToken), {
+        id: 20, role: 'provider', permission_keys: [], is_organizer: true,
+      }],
+    ]);
+    const database = {
+      async query(sql, values = []) {
+        statements.push({ sql, values });
+        if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
+          return { rows: [{ history_table_exists: true }] };
+        }
+        if (sql.includes('FROM user_sessions s')) {
+          const identity = identities.get(values[0]);
+          return { rows: identity ? [{
+            ...identity,
+            full_name: 'Test account',
+            email_verified: true,
+            is_vendor: false,
+          }] : [] };
+        }
+        if (sql.includes('COUNT(*) FILTER')) {
+          return { rows: [{ upcoming: 0, ongoing: 0, completed: 0, drafts: 1, cancelled: 0, archived: 0 }] };
+        }
+        if (sql.includes('AS total_events')) {
+          return { rows: [{
+            total_events: 1,
+            published_events: 0,
+            review_events: 1,
+            attendees: 0,
+            revenue_by_currency: {},
+            bookings: 0,
+          }] };
+        }
+        if (sql.includes('SELECT COUNT(*)::int AS total FROM events e')) return { rows: [{ total: 1 }] };
+        if (sql.includes('booking_count')) return { rows: [providerEventRow()] };
+        if (sql.includes('SELECT DISTINCT e.event_type')) return { rows: [{ event_type: 'Wedding' }] };
+        return { rows: [] };
+      },
+    };
+    const app = createApp({ database, databaseDialect: 'postgres' });
+    app.locals.platformSettingsCache = {
+      values: { platform_status: 'open', maintenance_mode: false, maintenance_message: '' },
+      expiresAt: Date.now() + 60_000,
+    };
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const url = `http://127.0.0.1:${server.address().port}/api/provider/events?status=all&search=&category=&from=&to=&sort=date_asc&page=1&pageSize=10`;
+      const providerResponse = await fetch(url, {
+        headers: { Cookie: `platform_session=${providerToken}` },
+});
+      assert.equal(providerResponse.status, 200, await providerResponse.clone().text());
+      const body = await providerResponse.json();
+      assert.equal(body.data.length, 1);
+      assert.equal(body.data[0].id, 8);
+      assert.deepEqual(body.categories, ['Wedding']);
+      const eventList = statements.find(({ sql }) => sql.includes('booking_count'));
+      assert.match(eventList.sql, /e\.organizer_id = \$1/);
+      assert.equal(eventList.values[0], 17);
+
+      const unauthenticated = await fetch(url);
+      assert.equal(unauthenticated.status, 401);
+
+      const customer = await fetch(url, {
+        headers: { Cookie: `platform_session=${customerToken}` },
+      });
+      assert.equal(customer.status, 403);
+
+      const missingCapability = await fetch(url, {
+        headers: { Cookie: `platform_session=${nonOrganizerToken}` },
+      });
+      assert.equal(missingCapability.status, 403);
+
+      const missingPermission = await fetch(url, {
+        headers: { Cookie: `platform_session=${deniedPermissionToken}` },
+      });
+      assert.equal(missingPermission.status, 403);
+    } finally {
+      await new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+        server.closeAllConnections();
+      });
+    }
+});
 
 test('provider attendance CSV export is owner-scoped and protects spreadsheet formula cells', async () => {
     await withServer(async (root, { statements }) => {

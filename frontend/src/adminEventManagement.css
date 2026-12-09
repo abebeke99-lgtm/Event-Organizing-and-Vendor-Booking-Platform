@@ -21,13 +21,13 @@
 .admin-event-stat.amber .admin-event-stat-icon{background:#fff6e8;color:#c28a2c}
 .admin-event-stat.green .admin-event-stat-icon{background:#eaf8f1;color:#26956b}
 .admin-event-stat.red .admin-event-stat-icon{background:#fff0f0;color:#d05e69}
-.admin-event-stat.purple .admin-event-stat-icon{background:#f3efff;color:#8765c6}
+.admin-event-stat.purple .admin-event-stat-icon{background:#EAF0F8;color:#315C9C}
 .admin-event-tabs{display:flex;align-items:center;gap:4px;overflow-x:auto;border-bottom:1px solid #e7ebf2;margin-bottom:16px;scrollbar-width:thin}
 .admin-event-tabs button{display:inline-flex;align-items:center;gap:8px;flex:none;padding:11px 13px;border:0;border-bottom:2px solid transparent;background:transparent;color:#727e91;font:600 12px Manrope,sans-serif;cursor:pointer;white-space:nowrap}
 .admin-event-tabs button span{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#f0f2f7;color:#69758a;font-size:10px}
-.admin-event-tabs button:hover,.admin-event-tabs button.active{color:#515fc8}
+.admin-event-tabs button:hover,.admin-event-tabs button.active{color:#315C9C}
 .admin-event-tabs button.active{border-bottom-color:#5968d0}
-.admin-event-tabs button.active span{background:#eef0ff;color:#515fc8}
+.admin-event-tabs button.active span{background:#eef0ff;color:#315C9C}
 .admin-event-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .admin-event-search,.admin-event-date-filter{display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;border:1px solid #e3e7ef;border-radius:8px;background:#fff;color:#8a94a5}
 .admin-event-search{flex:1 1 245px;min-width:190px}
@@ -154,7 +154,7 @@
 .admin-event-management .admin-event-stat-icon{width:36px;height:36px;border-radius:50%}
 .admin-event-management .admin-event-stat strong{font-size:21px}
 .admin-event-management .admin-event-stat>div>span{font-size:11px;font-weight:600}
-.admin-event-trend{position:absolute;right:12px;bottom:13px;color:#4d6fd8;font-size:10px;font-weight:700}
+.admin-event-trend{position:absolute;right:12px;bottom:13px;color:#315C9C;font-size:10px;font-weight:700}
 .admin-event-management .admin-event-tabs{margin-bottom:14px;border-bottom:0}
 .admin-event-management .admin-event-tabs button{height:40px;margin-right:4px;padding:0 16px;border:0;border-radius:7px 7px 0 0;color:#667085;font-size:12px}
 .admin-event-management .admin-event-tabs button.active{border:0;background:#dcecff;color:#1d64b3}
@@ -200,7 +200,7 @@
 .admin-event-category-tile svg{margin-bottom:1px}
 .admin-event-category-tile strong{max-width:100%;overflow:hidden;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
 .admin-event-category-tile span{color:#7b8495;font-size:9px}
-.admin-event-category-tile.purple{background:#f7f5ff;color:#7650c9}
+.admin-event-category-tile.purple{background:#EAF0F8;color:#315C9C}
 .admin-event-category-tile.pink{background:#fff3f5;color:#c44e66}
 .admin-event-category-tile.blue{background:#eff8ff;color:#2d82a7}
 .admin-event-category-tile.orange{background:#fff8eb;color:#b27827}

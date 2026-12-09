@@ -18,13 +18,14 @@ const summaryQuerySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   currency: z.string().trim().length(3).toUpperCase().optional(),
-  granularity: z.enum(['day', 'week', 'month']).default('day'),
+  granularity: z.enum(['day', 'week', 'month', 'year']).default('day'),
 }).strict();
 const transactionsQuerySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   currency: z.string().trim().length(3).toUpperCase().optional(),
   status: z.enum(['all', ...paymentStatuses]).default('all'),
+  method: z.string().trim().max(50).optional(),
   search: z.string().trim().max(120).default(''),
   page: z.coerce.number().int().min(1).max(10000).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(10),
@@ -94,10 +95,12 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
     const currency = parsed.data.currency || defaultCurrency;
     const values = [req.user.id, from, to, currency];
     const currencyOptionsValues = [req.user.id];
-    const bucket = { day: 'day', week: 'week', month: 'month' }[granularity];
-    const [summary, trend, services, events, products, currencies, statuses, monthlyRevenue] = await Promise.all([
+    const bucket = { day: 'day', week: 'week', month: 'month', year: 'year' }[granularity];
+    const [summary, totalRevenue, trend, services, events, products, currencies, statuses, monthlyRevenue] = await Promise.all([
       database.query(
         `SELECT UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4)) AS currency,
+                COALESCE(SUM(p.amount)
+                  FILTER (WHERE p.status IN ('paid', 'partially_refunded', 'refunded')), 0) AS gross_revenue,
                 COALESCE(SUM(p.amount - refunds.refunded)
                   FILTER (WHERE p.status IN ('paid', 'partially_refunded', 'refunded')), 0) AS net_earnings,
                 COALESCE(SUM(p.amount)
@@ -110,6 +113,17 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
            AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4)) = $4
          GROUP BY UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4))`,
         values,
+      ),
+      database.query(
+        `SELECT COALESCE(SUM(p.amount)
+                  FILTER (WHERE p.status IN ('paid', 'partially_refunded', 'refunded')), 0) AS total_revenue
+         FROM payments p
+         LEFT JOIN bookings b ON b.id = p.booking_id
+         LEFT JOIN product_orders po ON po.id = p.order_id
+         JOIN vendor_profiles vp ON vp.id = COALESCE(b.vendor_id, po.vendor_id)
+         WHERE vp.user_id = $1
+           AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $2)) = $2`,
+        [req.user.id, currency],
       ),
       database.query(
         `SELECT DATE_TRUNC('${bucket}', p.created_at)::date AS period,
@@ -179,8 +193,8 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
           WHERE vp.user_id = $1
             AND p.created_at >= DATE_TRUNC('month', CURRENT_DATE)
             AND p.created_at < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
-            AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4)) = $4`,
-         values,
+             AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $2)) = $2`,
+          [req.user.id, currency],
       ),
     ]);
 
@@ -196,6 +210,7 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
         currency,
         defaultCurrency,
         currencyOptions: currencies.rows.map((row) => row.currency),
+        totalRevenue: amount(totalRevenue.rows[0]?.total_revenue),
         grossRevenue: amount(totals.gross_revenue),
         netEarnings: amount(totals.net_earnings),
         monthlyRevenue: amount(monthlyRevenue.rows[0]?.net_earnings),
@@ -373,7 +388,7 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
   router.get('/transactions', asyncHandler(async (req, res) => {
     const parsed = transactionsQuerySchema.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Transaction filters are invalid.' });
-    const { from, to, currency, status, search, page, pageSize } = parsed.data;
+    const { from, to, currency, status, method, search, page, pageSize } = parsed.data;
     if (!validDateRange(from, to)) return res.status(400).json({ error: 'End date must be on or after the start date.' });
 
     const values = [req.user.id, from, to];
@@ -387,6 +402,7 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
       conditions.push(`UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), 'ETB')) = ${parameter}`);
     }
     if (status !== 'all') conditions.push(`p.status = ${bind(status)}`);
+    if (method) conditions.push(`COALESCE(NULLIF(BTRIM(p.provider), ''), 'Unknown') = ${bind(method)}`);
     if (search) {
       const parameter = bind(`%${search}%`);
       conditions.push(`(

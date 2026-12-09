@@ -668,10 +668,8 @@ export default function ProviderEventManagement({ api, onRefresh, initialEventId
 
     {loading ? <EventSkeleton/> : loadError ? <section className="provider-event-empty" role="alert">
       <h2>{t('Events could not be loaded')}</h2><p>{t(loadError)}</p><button type="button" className="provider-event-secondary" onClick={loadEvents}>{t('Retry')}</button>
-    </section> : !events.length ? <section className="provider-event-empty">
-      <CalendarDays size={34}/><h2>{t(!hasAnyEvents ? 'Create your first event' : pagination.total === 0 && (filters.search || filters.category || filters.from || filters.to) ? 'No events match these filters' : 'No events in this status')}</h2>
-      <p>{t(!hasAnyEvents ? 'Add your event details, capacity, and ticket information to get started.' : 'Try another status tab or adjust your filters.')}</p>
-      {!hasAnyEvents && <button type="button" className="provider-event-primary" onClick={() => openForm()}><Plus size={17}/> {t('Create Event')}</button>}
+    </section> : !events.length ? <section className="provider-event-empty" role="status">
+      <h2>Create your first event</h2><p>Start with an event draft, then submit it for administrator review.</p><button type="button" className="provider-event-primary" onClick={openCreate}>{t('Create Event')}</button>
     </section> : layout === 'calendar'
       ? <EventCalendar events={events} month={month} onMonthChange={setMonth} onOpen={loadDetail}/>
       : layout === 'grid'

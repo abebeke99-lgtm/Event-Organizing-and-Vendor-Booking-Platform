@@ -1,12 +1,21 @@
-﻿@tailwind base;
+@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
     color-scheme: light;
-    --eh-primary: #2165A6;
-    --eh-primary-hover: #18558D;
+    --primary: #315C9C;
+    --primary-hover: #264B83;
+    --primary-light: #EAF0F8;
+    --primary-dark: #203F70;
+    --primary-border: #C7D6EA;
+    --brand-color: #315C9C;
+    --eh-primary: #315C9C;
+    --eh-primary-hover: #264B83;
+    --eh-primary-light: #EAF0F8;
+    --eh-primary-border: #C7D6EA;
+    --eh-primary-dark: #203F70;
     --eh-secondary: #142B47;
     --eh-accent: #DF4B55;
     --eh-success: #16A34A;
@@ -17,22 +26,31 @@
     --eh-text: #172B45;
     --eh-muted: #687B92;
     --eh-border: #E1E8F0;
-    --eh-focus: #2A77B9;
+    --eh-focus: #315C9C;
     --eh-font-body: 'DM Sans', 'Noto Sans Ethiopic', system-ui, sans-serif;
     --eh-font-display: 'Manrope', 'DM Sans', 'Noto Sans Ethiopic', sans-serif;
     --eh-radius-control: 0.7rem;
     --eh-radius-panel: 1.1rem;
     --eh-shadow-soft: 0 12px 30px rgba(17, 42, 70, 0.08);
-    --tw-brand-navy: #1B3A78;
+    --tw-brand-navy: #315C9C;
     --tw-brand-gold: #C9A24B;
     --tw-surface-page: #F8FAFC;
     --tw-surface-card: #FFFFFF;
-    --tw-focus: #2A77B9;
+    --tw-focus: #315C9C;
   }
   html[data-theme='dark'] {
     color-scheme: dark;
-    --eh-primary: #78B8EE;
-    --eh-primary-hover: #9BCBF3;
+    --primary: #315C9C;
+    --primary-hover: #264B83;
+    --primary-light: #203F70;
+    --primary-dark: #203F70;
+    --primary-border: #315C9C;
+    --brand-color: #315C9C;
+    --eh-primary: #315C9C;
+    --eh-primary-hover: #264B83;
+    --eh-primary-light: #203F70;
+    --eh-primary-border: #315C9C;
+    --eh-primary-dark: #203F70;
     --eh-secondary: #142B47;
     --eh-accent: #F08087;
     --eh-success: #4ADE80;
@@ -43,11 +61,11 @@
     --eh-text: #E7EDF7;
     --eh-muted: #A3B0C5;
     --eh-border: #29364B;
-    --eh-focus: #8CC7F6;
+    --eh-focus: #315C9C;
     --eh-shadow-soft: 0 12px 32px rgba(0, 0, 0, 0.32);
     --tw-surface-page: #0B1220;
     --tw-surface-card: #121E31;
-    --tw-focus: #B8AAFF;
+    --tw-focus: #315C9C;
   }
   html { scroll-behavior: smooth; }
   body {

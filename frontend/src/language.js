@@ -1,4 +1,4 @@
-﻿import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { adminAuditLogMessages } from './i18n/modules/adminAuditLogs.js';
 import { providerServiceWorkspaceMessages } from './i18n/modules/providerServiceWorkspace.js';
 import { customerWorkspaceMessages } from './i18n/modules/customerWorkspace.js';
@@ -521,6 +521,13 @@ const messages = {
     photoFormatHint: "JPG, PNG, or WebP up to 5 MB.",
     contactDetails: "Contact Details",
     contactHeroEyebrow: "Contact & Location",
+    contactEventHubTitle: "Contact EventHub",
+    contactEventHubSubtitle: "We're here to help you plan, organize and celebrate.",
+    contactOfficeLocationHeading: "Find our office",
+    contactInquiryType: "Inquiry type",
+    subjectPlaceholder: "Briefly describe what you need",
+    subjectRequired: "Subject is required.",
+    subjectLengthError: "Subject must be between 2 and 160 characters.",
     contactPhoneNumber: "Phone Number",
     contactOfficeAddress: "Office Address",
     eventhubLocation: "EventHub Location",
@@ -1762,6 +1769,13 @@ const messages = {
     photoFormatHint: "እስከ 5 MB JPG፣ PNG ወይም WebP።",
     contactDetails: "የመገኛ ዝርዝሮች",
     contactHeroEyebrow: "መገናኛ እና አካባቢ",
+    contactEventHubTitle: "EventHubን ያግኙ",
+    contactEventHubSubtitle: "ለመቅዳት፣ ለማዘጋጀት እና ለማክበር እንረዳዎታለን።",
+    contactOfficeLocationHeading: "ቢሮዎቻችንን ያግኙ",
+    contactInquiryType: "የጥያቄ አይነት",
+    subjectPlaceholder: "የሚፈልጉትን በአጭሩ ይግለጹ",
+    subjectRequired: "ርዕስ ያስፈልጋል።",
+    subjectLengthError: "ርዕስ ከ2 እስከ 160 ቁምፊዎች መሆን አለበት።",
     contactPhoneNumber: "የስልክ ቁጥር",
     contactOfficeAddress: "የቢሮ አድራሻ",
     eventhubLocation: "የEventHub አካባቢ",

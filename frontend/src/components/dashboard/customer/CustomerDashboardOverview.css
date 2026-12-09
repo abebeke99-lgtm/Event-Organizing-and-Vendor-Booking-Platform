@@ -10,9 +10,9 @@
 .eventhub-dashboard-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
 .eventhub-dashboard-stat { display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 76px; padding: 11px; border: 1px solid #e4eaf2; border-radius: 12px; background: var(--surface, #fff); color: inherit; text-align: left; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease; }
 .eventhub-dashboard-stat:hover { transform: translateY(-2px); box-shadow: 0 8px 24px #16325312; }
-.eventhub-dashboard-stat-icon { display: grid; width: 48px; height: 48px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #e8f2ff; color: #147ce5; box-shadow: inset 0 0 0 6px #f4f8ff; }
+.eventhub-dashboard-stat-icon { display: grid; width: 48px; height: 48px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #e8f2ff; color: #315C9C; box-shadow: inset 0 0 0 6px #f4f8ff; }
 .eventhub-dashboard-stat-green .eventhub-dashboard-stat-icon { color: #0caa75; background: #e2f8ef; }
-.eventhub-dashboard-stat-purple .eventhub-dashboard-stat-icon { color: #7952db; background: #f0eaff; }
+.eventhub-dashboard-stat-purple .eventhub-dashboard-stat-icon { color: #315C9C; background: #EAF0F8; }
 .eventhub-dashboard-stat-pink .eventhub-dashboard-stat-icon { color: #e84973; background: #ffeaf0; }
 .eventhub-dashboard-stat-copy { display: grid; gap: 2px; min-width: 0; }
 .eventhub-dashboard-stat-copy>span { color: #66748a; font-size: 11px; font-weight: 700; }
@@ -23,7 +23,7 @@
 .eventhub-dashboard-panel { min-width: 0; padding: 13px 15px; border: 1px solid #e5eaf2; border-radius: 12px; background: var(--surface, #fff); box-shadow: 0 5px 20px #18375d08; }
 .eventhub-dashboard-section-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 31px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid #edf0f5; }
 .eventhub-dashboard-section-title h2 { display: flex; align-items: center; gap: 9px; margin: 0; color: #192b4d; font-size: 16px; }
-.eventhub-dashboard-section-title h2 svg { color: #267fdf; }
+.eventhub-dashboard-section-title h2 svg { color: #315C9C; }
 .eventhub-dashboard-link { display: inline-flex; align-items: center; gap: 5px; padding: 5px 0; border: 0; background: transparent; color: #1677d2; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .eventhub-dashboard-event-list { display: grid; }
 .eventhub-dashboard-event { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto; align-items: center; gap: 9px; min-height: 58px; padding: 5px 0; border-bottom: 1px solid #f0f2f6; }
@@ -32,15 +32,15 @@
 .eventhub-dashboard-event-copy { display: grid; gap: 4px; min-width: 0; }
 .eventhub-dashboard-event-copy strong { overflow: hidden; color: #1c2d4d; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .eventhub-dashboard-event-copy span { display: flex; align-items: center; gap: 4px; overflow: hidden; color: #748198; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.eventhub-dashboard-status { padding: 5px 9px; border-radius: 999px; background: #e8f2ff; color: #2767ac; font-size: 10px; font-weight: 750; text-transform: capitalize; white-space: nowrap; }
+.eventhub-dashboard-status { padding: 5px 9px; border-radius: 999px; background: #e8f2ff; color: #315C9C; font-size: 10px; font-weight: 750; text-transform: capitalize; white-space: nowrap; }
 .eventhub-dashboard-status-active,.eventhub-dashboard-status-confirmed,.eventhub-dashboard-status-published { background: #e1f8ee; color: #13835d; }
 .eventhub-dashboard-status-cancelled,.eventhub-dashboard-status-rejected { background: #ffebed; color: #b83b4f; }
 .eventhub-dashboard-activity { display: grid; margin: 0; padding: 0; list-style: none; }
 .eventhub-dashboard-activity li { position: relative; display: grid; grid-template-columns: 31px minmax(0, 1fr); gap: 10px; min-height: 58px; padding: 5px 0; }
 .eventhub-dashboard-activity li:not(:last-child)::after { position: absolute; top: 35px; bottom: -3px; left: 15px; width: 1px; background: #e4eaf2; content: ''; }
 .eventhub-dashboard-activity-icon { z-index: 1; display: grid; width: 31px; height: 31px; place-items: center; border-radius: 50%; background: #e0f7ed; color: #0eac73; }
-.eventhub-dashboard-activity-payment { background: #e8f2ff; color: #267fdf; }
-.eventhub-dashboard-activity-message { background: #f1eaff; color: #8658dc; }
+.eventhub-dashboard-activity-payment { background: #e8f2ff; color: #315C9C; }
+.eventhub-dashboard-activity-message { background: #EAF0F8; color: #8658dc; }
 .eventhub-dashboard-activity li>div { display: grid; align-content: start; gap: 3px; min-width: 0; }
 .eventhub-dashboard-activity strong { overflow: hidden; color: #1c2d4d; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .eventhub-dashboard-activity p { overflow: hidden; margin: 0; color: #748198; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
@@ -59,7 +59,7 @@
 .eventhub-dashboard-announcement-copy h3 { overflow: hidden; margin: 0; color: #1a2c4a; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .eventhub-dashboard-announcement-copy p { display: -webkit-box; overflow: hidden; margin: 0; color: #6f7e95; font-size: 11px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .eventhub-dashboard-category { color: #5076a2; font-size: 10px; font-weight: 700; }
-.eventhub-dashboard-featured { position: absolute; top: 10px; right: 10px; padding: 4px 7px; border-radius: 999px; background: #f0eaff; color: #7650bd; font-size: 9px; font-weight: 750; }
+.eventhub-dashboard-featured { position: absolute; top: 10px; right: 10px; padding: 4px 7px; border-radius: 999px; background: #EAF0F8; color: #7650bd; font-size: 9px; font-weight: 750; }
 .eventhub-dashboard-empty { display: grid; justify-items: center; gap: 10px; padding: 26px 12px; color: #748198; text-align: center; }
 .eventhub-dashboard-empty p { max-width: 390px; margin: 0; font-size: 13px; }
 .eventhub-dashboard-error { display: grid; justify-items: center; gap: 10px; min-height: 300px; align-content: center; padding: 30px; border: 1px solid #f0d7d9; border-radius: 16px; background: #fff; color: #9c3842; text-align: center; }

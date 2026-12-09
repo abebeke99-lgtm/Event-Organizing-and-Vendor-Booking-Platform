@@ -1,8 +1,9 @@
 .provider-dashboard-shell{
   --dashboard-blue:#111a35;
-  --accent:#7452e8;
-  --eh-primary:#7452e8;
-  --eh-accent:#7452e8;
+  --accent:#315C9C;
+  --eh-primary:#315C9C;
+  --eh-primary-hover:#264B83;
+  --eh-accent:#315C9C;
   --eh-text:#1c2440;
   --eh-muted:#6f7890;
   --eh-border:#e7e9f1;
@@ -149,7 +150,7 @@
 .provider-dashboard-shell .dashboard-sidebar-toggle:hover,
 .provider-dashboard-shell .dashboard-sidebar-toggle:focus-visible{
   border-color:#cfc4fa;
-  background:#f1edff;
+  background:#EAF0F8;
   color:#6548d3;
 }
 
@@ -228,7 +229,7 @@
 }
 
 .provider-dashboard-shell .dashboard-header .notification-count{
-  background:#7452e8;
+  background:#315C9C;
 }
 
 .provider-dashboard-shell .content{
@@ -370,7 +371,7 @@
 }
 
 .provider-dashboard-shell .provider-overview-section-title h2 svg{
-  color:#7452e8;
+  color:#315C9C;
 }
 
 .provider-dashboard-shell .provider-overview-link{
@@ -382,7 +383,7 @@
 }
 
 .provider-dashboard-shell .provider-overview-legend .events-dot{
-  background:#7857e8;
+  background:#315C9C;
 }
 
 .provider-dashboard-shell .provider-overview-legend .bookings-dot{
@@ -390,7 +391,7 @@
 }
 
 .provider-dashboard-shell .provider-overview-legend .revenue-dot{
-  background:#a48cf4;
+  background:#315C9C;
 }
 
 .provider-dashboard-shell .provider-overview-range{
@@ -402,7 +403,7 @@
 }
 
 .provider-dashboard-shell .provider-overview-range button.selected{
-  background:#7452e8;
+  background:#315C9C;
   color:#fff;
   box-shadow:0 2px 6px rgba(116,82,232,.25);
 }
@@ -572,7 +573,7 @@
 .provider-dashboard-shell .provider-overview-announcement>svg,
 .provider-dashboard-shell .provider-overview-quick-action>svg:first-child{
   flex:0 0 auto;
-  color:#7452e8;
+  color:#315C9C;
 }
 
 .provider-dashboard-shell .provider-overview-announcement-error{
@@ -589,7 +590,7 @@
   padding:6px 10px;
   border:1px solid #e6d9fc;
   border-radius:7px;
-  background:#f5f1ff;
+  background:#EAF0F8;
   color:#6548d3;
   font-size:10px;
   font-weight:700;

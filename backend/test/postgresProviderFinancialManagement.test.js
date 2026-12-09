@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { once } from 'node:events';
 import test from 'node:test';
+import { createApp } from '../src/app.js';
+import { hashToken } from '../src/lib/security.js';
 import { createPostgresProviderFinancialManagementRouter } from '../src/routes/postgresProviderFinancialManagement.js';
 
 function createServer() {
@@ -10,6 +12,7 @@ function createServer() {
     async query(sql, values = []) {
       statements.push({ sql, values });
       if (sql.includes("setting_key = 'platform_currency'")) return { rows: [{ setting_value: 'ETB' }] };
+      if (sql.includes('AS total_revenue')) return { rows: [{ total_revenue: '2500.00' }] };
       if (sql.includes('AS net_earnings') && sql.includes('GROUP BY UPPER')) {
         return { rows: [{ currency: 'ETB', gross_revenue: '1000.00', net_earnings: '950.00', pending_amount: '125.00', refunded_amount: '50.00', paid_count: 2, pending_count: 1 }] };
       }
@@ -136,6 +139,7 @@ test('provider financial summary reports only scoped verified payments and discl
     const response = await fetch(`${root}/summary?from=2026-12-01&to=2026-12-31&currency=ETB&granularity=day`);
     assert.equal(response.status, 200, await response.clone().text());
     const body = await response.json();
+    assert.equal(body.data.totalRevenue, 2500);
     assert.equal(body.data.netEarnings, 950);
     assert.equal(body.data.grossRevenue, 1000);
     assert.deepEqual(body.data.byEvent[0], { event: 'Winter Wedding', amount: 900 });
@@ -151,6 +155,13 @@ test('provider financial summary reports only scoped verified payments and discl
     assert.equal(body.data.feesRecorded, false);
     assert.equal(body.data.trend[0].period, '2026-12-01');
     assert.equal(body.data.byService[0].service, 'Florist');
+    const lifetimeRevenue = statements.find(({ sql }) => sql.includes('AS total_revenue'));
+    assert.match(lifetimeRevenue.sql, /vp\.user_id = \$1/);
+    assert.deepEqual(lifetimeRevenue.values, [17, 'ETB']);
+    assert.doesNotMatch(lifetimeRevenue.sql, /product_order_items/);
+    const currentMonthRevenue = statements.find(({ sql }) => sql.includes("DATE_TRUNC('month', CURRENT_DATE)"));
+    assert.match(currentMonthRevenue.sql, /UPPER\(COALESCE\(NULLIF\(BTRIM\(p\.currency\), ''\), \$2\)\) = \$2/);
+    assert.deepEqual(currentMonthRevenue.values, [17, 'ETB']);
     for (const { sql, values } of statements.slice(1, 4)) {
       assert.match(sql, /vp\.user_id = \$1/);
       assert.equal(values[0], 17);
@@ -230,4 +241,90 @@ test('provider financial endpoints reject invalid filters and require payment pe
     assert.equal(denied.status, 403);
     assert.equal(statements.length, 0);
   });
+});
+
+test('mounted provider finance routes require authentication, provider capability, and payment permission', async () => {
+  const providerToken = 'mounted-finance-provider-session';
+  const nonServiceProviderToken = 'mounted-finance-provider-without-services';
+  const customerToken = 'mounted-finance-customer-session';
+  const statements = [];
+  const database = {
+    async query(sql, values = []) {
+      statements.push({ sql, values });
+      if (sql.includes("to_regclass('public.provider_role_migration_history')")) {
+        return { rows: [{ history_table_exists: true }] };
+      }
+      if (sql.includes('FROM user_sessions s')) {
+        const isCustomer = values[0] === hashToken(customerToken);
+        const lacksServices = values[0] === hashToken(nonServiceProviderToken);
+        return { rows: [{
+          id: isCustomer ? 18 : 17,
+          role: isCustomer ? 'customer' : 'provider',
+          full_name: isCustomer ? 'Customer' : 'Provider',
+          email_verified: true,
+          permission_keys: ['payments.view_own'],
+          is_vendor: !lacksServices,
+          is_organizer: false,
+        }] };
+      }
+      if (sql.includes("setting_key = 'platform_currency'")) {
+        return { rows: [{ setting_value: 'ETB' }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const app = createApp({ database, databaseDialect: 'postgres' });
+  app.locals.platformSettingsCache = {
+    values: { platform_status: 'open', maintenance_mode: false, maintenance_message: '' },
+    expiresAt: Date.now() + 60_000,
+  };
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const root = `http://127.0.0.1:${server.address().port}/api/provider/financial-management`;
+    const providerCookie = { headers: { Cookie: `platform_session=${providerToken}` } };
+    const summaryResponse = await fetch(
+      `${root}/summary?from=2026-12-01&to=2026-12-31&currency=ETB&granularity=day`,
+      providerCookie,
+    );
+    assert.equal(summaryResponse.status, 200, await summaryResponse.clone().text());
+    const summary = await summaryResponse.json();
+    assert.equal(summary.success, true);
+    assert.equal(summary.data.currency, 'ETB');
+    assert.equal(summary.data.totalPayments, 0);
+
+    const transactionsResponse = await fetch(
+      `${root}/transactions?from=2026-12-01&to=2026-12-31&currency=ETB&status=all&page=1&pageSize=10`,
+      providerCookie,
+    );
+    assert.equal(transactionsResponse.status, 200, await transactionsResponse.clone().text());
+    const transactions = await transactionsResponse.json();
+    assert.deepEqual(transactions.data, []);
+    assert.equal(transactions.pagination.total, 0);
+
+    const unauthenticatedResponse = await fetch(
+      `${root}/summary?from=2026-12-01&to=2026-12-31&currency=ETB&granularity=day`,
+    );
+    assert.equal(unauthenticatedResponse.status, 401);
+
+    const customerResponse = await fetch(
+      `${root}/summary?from=2026-12-01&to=2026-12-31&currency=ETB&granularity=day`,
+      { headers: { Cookie: `platform_session=${customerToken}` } },
+    );
+    assert.equal(customerResponse.status, 403);
+    const nonServiceProviderResponse = await fetch(
+      `${root}/summary?from=2026-12-01&to=2026-12-31&currency=ETB&granularity=day`,
+      { headers: { Cookie: `platform_session=${nonServiceProviderToken}` } },
+    );
+    assert.equal(nonServiceProviderResponse.status, 403);
+    assert.equal(statements.filter(({ sql }) => sql.includes('FROM payments p')).length, 11);
+    for (const { sql } of statements.filter(({ sql }) => sql.includes('FROM payments p'))) {
+      assert.match(sql, /vp\.user_id = \$1/);
+    }
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    });
+  }
 });

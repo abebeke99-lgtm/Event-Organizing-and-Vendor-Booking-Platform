@@ -26,7 +26,7 @@
 .customer-settings-tabs { display: flex; flex-wrap: wrap; gap: 9px; }
 .customer-settings-tab { display: inline-flex; min-height: 38px; align-items: center; justify-content: center; gap: 8px; padding: 7px 17px; border: 1px solid #dce5f1; border-radius: 999px; background: #fff; color: #142a50; font-size: 12px; font-weight: 700; cursor: pointer; transition: background .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease; }
 .customer-settings-tab:hover { border-color: #9dc1ef; background: #f5f9ff; }
-.customer-settings-tab.selected { border-color: #0876f9; background: #0876f9; color: #fff; box-shadow: 0 5px 14px rgba(8, 118, 249, .18); }
+.customer-settings-tab.selected { border-color: #315C9C; background: #315C9C; color: #fff; box-shadow: 0 5px 14px rgba(8, 118, 249, .18); }
 .customer-settings-tab.danger-tab { color: #c62837; }
 .customer-settings-tab.danger-tab.selected { border-color: #d9303e; background: #d9303e; color: #fff; }
 .customer-settings-feedback { margin: 0; }
@@ -39,7 +39,7 @@
 .customer-settings-panel { min-width: 0; outline: none; }
 .customer-settings-card { min-width: 0; padding: 17px; border: 1px solid #e0e9f5; border-radius: 13px; background: #fff; box-shadow: 0 4px 14px rgba(23, 55, 96, .035); }
 .customer-settings-card-heading { display: flex; min-height: 40px; align-items: center; gap: 10px; margin-bottom: 14px; padding-bottom: 11px; border-bottom: 1px solid #edf1f6; }
-.customer-settings-card-icon { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 9px; background: #e8f2ff; color: #0876f9; }
+.customer-settings-card-icon { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 9px; background: #e8f2ff; color: #315C9C; }
 .customer-settings-card-icon.danger { background: #fff0ef; color: #d9303e; }
 .customer-settings-card-heading h2 { margin: 0; color: #12264a; font-size: 14px; }
 .customer-settings-card-heading p { margin: 2px 0 0; color: #687892; font-size: 11px; }
@@ -127,7 +127,7 @@
 .customer-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .customer-toggle > span { position: relative; width: 35px; height: 19px; border-radius: 999px; background: #d2d8e1; transition: background .15s ease; }
 .customer-toggle > span:after { position: absolute; top: 3px; left: 3px; width: 13px; height: 13px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, .2); content: ""; transition: transform .15s ease; }
-.customer-toggle input:checked + span { background: #0876f9; }
+.customer-toggle input:checked + span { background: #315C9C; }
 .customer-toggle input:checked + span:after { transform: translateX(16px); }
 .customer-toggle input:focus-visible + span { outline: 3px solid rgba(8, 118, 249, .3); outline-offset: 2px; }
 .customer-toggle.disabled { cursor: not-allowed; opacity: .45; }

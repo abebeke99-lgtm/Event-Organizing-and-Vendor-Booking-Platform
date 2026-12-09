@@ -35,8 +35,8 @@ import apiClient from '../../../api/axios.js';
 import './ProviderDashboardOverview.css';
 
 const STATUS_COLORS = {
-  accepted: '#7452e8',
-  confirmed: '#7452e8',
+  accepted: '#315C9C',
+  confirmed: '#315C9C',
   requested: '#ff9c2a',
   under_review: '#ff9c2a',
   quoted: '#ff9c2a',
@@ -285,9 +285,9 @@ export default function ProviderDashboardOverview({
               <YAxis yAxisId="volume" axisLine={false} tickLine={false} tick={{ fill: '#718099', fontSize: 10 }} allowDecimals={false}/>
               <YAxis yAxisId="revenue" orientation="right" axisLine={false} tickLine={false} tick={{ fill: '#718099', fontSize: 10 }} tickFormatter={(value) => Number(value).toLocaleString()}/>
               <Tooltip formatter={(value, name) => name === 'Revenue' ? formatMoney(value, currency) : [value, name]}/>
-              <Bar yAxisId="volume" dataKey="events" name="Events" fill="#7857e8" radius={[4, 4, 0, 0]} maxBarSize={24}/>
+              <Bar yAxisId="volume" dataKey="events" name="Events" fill="#315C9C" radius={[4, 4, 0, 0]} maxBarSize={24}/>
               <Line yAxisId="volume" dataKey="bookings" name="Bookings" type="monotone" stroke="#ed8b42" strokeWidth={2} dot={{ r: 3 }}/>
-              <Area yAxisId="revenue" dataKey="revenue" name="Revenue" type="monotone" stroke="#a48cf4" strokeWidth={2} fill="#a48cf4" fillOpacity={0.14} dot={false}/>
+              <Area yAxisId="revenue" dataKey="revenue" name="Revenue" type="monotone" stroke="#315C9C" strokeWidth={2} fill="#315C9C" fillOpacity={0.14} dot={false}/>
             </ComposedChart>
           </ResponsiveContainer>
         </div> : <EmptyState>No event, booking or revenue activity is available for this period.</EmptyState>}

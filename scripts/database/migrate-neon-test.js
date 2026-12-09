@@ -134,6 +134,7 @@ try {
       '087_provider_event_attendance.sql',
       '088_product_marketplace.sql',
       '089_provider_event_archival.sql',
+      '090_customer_profile_address.sql',
     ],
   });
   if (applied.length) {
@@ -412,6 +413,7 @@ try {
     || !recordedNames.includes('087_provider_event_attendance.sql')
     || !recordedNames.includes('088_product_marketplace.sql')
     || !recordedNames.includes('089_provider_event_archival.sql')
+    || !recordedNames.includes('090_customer_profile_address.sql')
     || postgresApplicationTables.some((tableName) => !publicTableNames.includes(tableName))
     || !publicTableNames.includes('homepage_content')
     || !publicTableNames.includes('posts')

@@ -1,4 +1,4 @@
-﻿import Logo from './Logo.js';
+import Logo from './Logo.js';
 
 export default function SplashScreen({ label = 'Loading…' }) {
   return (

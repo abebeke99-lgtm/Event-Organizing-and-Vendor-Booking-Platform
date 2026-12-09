@@ -21,7 +21,7 @@
 .av-list{display:grid;max-height:720px;overflow:auto}
 .av-list-item{display:flex;align-items:flex-start;gap:10px;width:100%;padding:12px;border:0;border-bottom:1px solid #eef0f5;background:#fff;text-align:left}
 .av-list-item:hover{background:#f8f9fd}
-.av-list-item.selected{background:#f1f4ff;box-shadow:inset 3px 0 #5369dc}
+.av-list-item.selected{background:#f1f4ff;box-shadow:inset 3px 0 #315C9C}
 .av-avatar{display:grid;flex:0 0 34px;width:34px;height:34px;place-items:center;border:1px solid #e6e9f1;border-radius:9px;background:#f7f8fc;color:#5669be}
 .av-item-copy{display:grid;flex:1;min-width:0;gap:4px}
 .av-item-copy strong{overflow:hidden;color:#34425b;font-size:10px;text-overflow:ellipsis}

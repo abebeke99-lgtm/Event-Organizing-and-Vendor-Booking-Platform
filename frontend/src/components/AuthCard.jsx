@@ -1,4 +1,4 @@
-﻿import BrandLogo from './common/BrandLogo.jsx';
+import BrandLogo from './common/BrandLogo.jsx';
 
 export default function AuthCard({ children, className = '' }) {
   return (

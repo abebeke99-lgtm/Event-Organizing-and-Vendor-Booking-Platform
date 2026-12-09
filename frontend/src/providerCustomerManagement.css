@@ -105,7 +105,7 @@
 
 .provider-customer-stat-icon.blue { background: #e8f1ff; color: #246de0; }
 .provider-customer-stat-icon.green { background: #e5f8ee; color: #15965b; }
-.provider-customer-stat-icon.purple { background: #f1eaff; color: #8746d8; }
+.provider-customer-stat-icon.purple { background: #EAF0F8; color: #315C9C; }
 .provider-customer-stat-icon.amber { background: #fff5e3; color: #dd9410; }
 
 .provider-customer-stat > div {
@@ -811,7 +811,7 @@
 .provider-customer-page {
   --customer-accent: #5b35eb;
   --customer-accent-dark: #4320c9;
-  --customer-accent-soft: #f1edff;
+  --customer-accent-soft: #EAF0F8;
 }
 
 .provider-customer-hero {
@@ -822,7 +822,7 @@
   border-color: #e2d9ff;
   background:
     radial-gradient(ellipse at 82% 10%, rgba(255, 255, 255, .9), transparent 34%),
-    linear-gradient(108deg, #f3efff 0%, #e9e1ff 56%, #ded4ff 100%);
+    linear-gradient(108deg, #EAF0F8 0%, #e9e1ff 56%, #ded4ff 100%);
   box-shadow: 0 5px 16px rgba(88, 59, 174, .09);
   color: #1d1859;
 }
@@ -925,11 +925,11 @@
   border-color: #e5def9;
   box-shadow: 0 4px 13px rgba(48, 37, 112, .055);
 }
-.provider-customer-stat:nth-child(1) { background: linear-gradient(135deg, #faf7ff, #f1eaff); }
+.provider-customer-stat:nth-child(1) { background: linear-gradient(135deg, #EAF0F8, #EAF0F8); }
 .provider-customer-stat:nth-child(2) { border-color: #d7eaff; background: linear-gradient(135deg, #f7fbff, #eaf4ff); }
 .provider-customer-stat:nth-child(3) { border-color: #d3f0e2; background: linear-gradient(135deg, #f7fdf9, #e9f9ef); }
 .provider-customer-stat:nth-child(4) { border-color: #f7e4d7; background: linear-gradient(135deg, #fffaf6, #fff0e6); }
-.provider-customer-stat:nth-child(5) { background: linear-gradient(135deg, #faf7ff, #f1eaff); }
+.provider-customer-stat:nth-child(5) { background: linear-gradient(135deg, #EAF0F8, #EAF0F8); }
 .provider-customer-stat-icon.purple { background: var(--customer-accent-soft); color: var(--customer-accent); }
 .provider-customer-stat-icon.blue { background: #e8f1ff; color: #246de0; }
 .provider-customer-stat-icon.amber { background: #fff5e3; color: #dd9410; }
@@ -1003,7 +1003,7 @@
   align-items: end;
   overflow: hidden;
   border-radius: 5px 5px 2px 2px;
-  background: #f1edff;
+  background: #EAF0F8;
 }
 
 .provider-customer-growth-month i {

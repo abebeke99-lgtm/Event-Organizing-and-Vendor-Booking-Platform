@@ -14,7 +14,7 @@
 .asm-stat-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
 .asm-stat-grid article{display:flex;align-items:center;gap:11px;min-width:0;padding:13px;border:1px solid var(--asm-line);border-radius:11px;background:var(--asm-surface)}
 .asm-stat-icon{display:grid;flex:0 0 36px;width:36px;height:36px;place-items:center;border-radius:9px}
-.asm-stat-icon.blue{background:#e8f2fe;color:#2878c7}.asm-stat-icon.green{background:#e9f7ef;color:#22834c}.asm-stat-icon.orange{background:#fff3e4;color:#bd6d13}.asm-stat-icon.red{background:#fff0f0;color:#be3d47}.asm-stat-icon.purple{background:#f1edff;color:#7253c6}
+.asm-stat-icon.blue{background:#e8f2fe;color:#2878c7}.asm-stat-icon.green{background:#e9f7ef;color:#22834c}.asm-stat-icon.orange{background:#fff3e4;color:#bd6d13}.asm-stat-icon.red{background:#fff0f0;color:#be3d47}.asm-stat-icon.purple{background:#EAF0F8;color:#315C9C}
 .asm-stat-grid article div{display:grid;min-width:0;gap:4px}
 .asm-stat-grid article div>span{color:var(--asm-muted);font-size:.74rem;line-height:1.2;overflow-wrap:anywhere;white-space:normal}
 .asm-stat-grid strong{font-size:1.28rem;line-height:1.1}
@@ -126,7 +126,7 @@ html[data-theme="dark"] .asm-stat-icon.blue{background:#1b304a;color:#9ac8f3}
 html[data-theme="dark"] .asm-stat-icon.green{background:#1b3325;color:#9bd9ad}
 html[data-theme="dark"] .asm-stat-icon.orange{background:#3a2b18;color:#f0c078}
 html[data-theme="dark"] .asm-stat-icon.red{background:#3a2025;color:#f09aa1}
-html[data-theme="dark"] .asm-stat-icon.purple{background:#2b2247;color:#c6b5ff}
+html[data-theme="dark"] .asm-stat-icon.purple{background:#203F70;color:#315C9C}
 html[data-theme="dark"] .asm-tabs button{color:#a3b0c5}
 html[data-theme="dark"] .asm-tabs button[aria-selected="true"]{color:#9ac8f3}
 html[data-theme="dark"] .asm-tab-count{background:#1b2b42;color:#b8c5d8}
@@ -139,7 +139,7 @@ html[data-theme="dark"] .asm-status.approved{background:#183728;color:#9bd9ad}
 html[data-theme="dark"] .asm-status.pending{background:#3a2b18;color:#f0c078}
 html[data-theme="dark"] .asm-status.rejected{background:#3a2025;color:#f09aa1}
 html[data-theme="dark"] .asm-status.archived{background:#1b2b42;color:#a3b0c5}
-html[data-theme="dark"] .asm-featured.on{background:#2b2247;color:#c6b5ff}
+html[data-theme="dark"] .asm-featured.on{background:#203F70;color:#315C9C}
 html[data-theme="dark"] .asm-image-placeholder{background:#1b304a;color:#9db7d0}
 html[data-theme="dark"] .asm-upload-control{border-color:#34445c;background:#17263b;color:#c3cede}
 html[data-theme="dark"] .asm-editor-preview{background:#0b1220}

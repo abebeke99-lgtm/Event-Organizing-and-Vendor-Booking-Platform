@@ -50,7 +50,7 @@ const EVENT_STATUSES = [
   'draft', 'pending_approval', 'active', 'published', 'booked', 'in_progress',
   'completed', 'rejected', 'cancelled', 'upcoming', 'open',
 ];
-const CHART_COLORS = ['#7157e8', '#23a994', '#efa343', '#e26a82', '#2c83d5', '#a16ef2', '#75879d'];
+const CHART_COLORS = ['#315C9C', '#23a994', '#efa343', '#e26a82', '#2c83d5', '#315C9C', '#75879d'];
 const EXPORT_PAGE_SIZE = 500;
 const MAX_EXPORT_ROWS = 10000;
 
@@ -188,7 +188,7 @@ function StatusChart({ rows, dataKey = 'count', nameKey = 'status' }) {
   </div>;
 }
 
-function LinePanel({ title, rows, dataKey, name = title, color = '#7157e8', formatTooltip }) {
+function LinePanel({ title, rows, dataKey, name = title, color = '#315C9C', formatTooltip }) {
   return <section className="provider-reports-panel">
     <div className="provider-reports-panel-heading"><h2>{title}</h2></div>
     {rows?.length ? <div className="provider-reports-chart">

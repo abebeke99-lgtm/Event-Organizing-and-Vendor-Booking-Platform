@@ -154,7 +154,7 @@ export default function GoogleOfficeMap({
 
     const routeLine = L.polyline(route.coordinates, {
       className: 'eventhub-route-line',
-      color: '#5425e8',
+      color: '#315C9C',
       weight: 5,
       opacity: 0.88,
     }).addTo(map);

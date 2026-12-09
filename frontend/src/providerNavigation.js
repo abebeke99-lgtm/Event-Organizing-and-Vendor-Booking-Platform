@@ -95,8 +95,8 @@ export const providerNavigation = Object.freeze([
     labelKey: 'nav.provider.finance',
     items: [
       { key: 'provider-payments-earnings', labelKey: 'nav.provider.financialManagement', route: '/provider/dashboard?workspace=services&view=payments', icon: 'WalletCards', permission: 'payments.view_own', workspace: 'services', view: 'payments', capability: 'services' },
-      { key: 'provider-product-payments', labelKey: 'nav.provider.productPayments', route: '/provider/dashboard?workspace=services&view=product-payments', icon: 'WalletCards', permission: 'payments.view_own', workspace: 'services', view: 'product-payments', capability: 'services' },
-      { key: 'provider-budget-expenses', labelKey: 'nav.provider.budgetExpenses', route: '/provider/dashboard?workspace=events&view=budget', icon: 'Calculator', permission: 'events.manage_own', workspace: 'events', view: 'budget', capability: 'events' },
+      { key: 'provider-product-payments', labelKey: 'nav.provider.productPayments', route: '/provider/dashboard?workspace=services&view=product-payments', icon: 'CreditCard', permission: 'payments.view_own', workspace: 'services', view: 'product-payments', capability: 'services' },
+      { key: 'provider-budget-expenses', labelKey: 'nav.provider.budgetExpenses', route: '/provider/dashboard?workspace=events&view=budget', icon: 'Calculator', permission: 'dashboard.reports', workspace: 'events', view: 'budget', capability: 'events' },
     ],
   },
   {
@@ -181,12 +181,18 @@ export const PROVIDER_DASHBOARD_SECTIONS = Object.freeze([
     icon: 'BriefcaseBusiness',
     defaultItemKey: 'provider-payments-earnings',
     itemKeys: [
-      'provider-payments-earnings', 'provider-product-payments', 'provider-budget-expenses',
-      'provider-business-profile', 'provider-vendor-verification',
+      'provider-payments-earnings',
+      'provider-product-payments',
+      'provider-budget-expenses',
+      'provider-business-profile',
+      'provider-vendor-verification',
     ],
     views: [
-      'events:budget', 'services:payments', 'services:product-payments',
-      'services:profile', 'services:verification',
+      'services:payments',
+      'services:product-payments',
+      'events:budget',
+      'services:profile',
+      'services:verification',
     ],
   },
   {

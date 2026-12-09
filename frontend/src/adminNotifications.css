@@ -28,7 +28,7 @@
 .notification-summary-icon { display: grid; flex: none; width: 37px; height: 37px; place-items: center; border-radius: 50%; background: #eaf2ff; color: #1768ce; }
 .notification-summary-card.green .notification-summary-icon { background: #e7f8ef; color: #19965b; }
 .notification-summary-card.orange .notification-summary-icon { background: #fff2df; color: #de8500; }
-.notification-summary-card.purple .notification-summary-icon { background: #f0e9ff; color: #7748dd; }
+.notification-summary-card.purple .notification-summary-icon { background: #EAF0F8; color: #315C9C; }
 .notification-summary-card > div { display: grid; gap: 2px; min-width: 0; }
 .notification-summary-card small { color: #687993; font-size: 10px; font-weight: 650; }
 .notification-summary-card strong { color: #14264a; font-size: 21px; line-height: 1.1; }
@@ -84,7 +84,7 @@
 .delivery-failed { background: #ffeded; color: #b42318; }
 .delivery-cancelled { background: #eef0f4; color: #626f82; }
 .read-read { background: #edf8f1; color: #318255; }
-.read-unread { background: #f1edff; color: #6341cb; }
+.read-unread { background: #EAF0F8; color: #6341cb; }
 .notification-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .notification-row-actions button { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid #dfe6f0; border-radius: 6px; background: #fff; color: #3866a2; }
 .notification-row-actions button:hover { border-color: #b7c9e2; background: #f7faff; }
@@ -107,7 +107,7 @@
 .notification-activity-list { display: grid; gap: 13px; margin: 0; padding: 0; list-style: none; }
 .notification-activity-list li { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; gap: 7px; }
 .notification-activity-icon { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 8px; background: #e9f2ff; color: #3075d4; }
-.notification-activity-icon.announcement { background: #f1eaff; color: #7549d3; }
+.notification-activity-icon.announcement { background: #EAF0F8; color: #7549d3; }
 .notification-activity-icon.system { background: #fff2e3; color: #d47700; }
 .notification-activity-list li > div { display: grid; gap: 2px; min-width: 0; }
 .notification-activity-list strong { color: #263757; font-size: 9px; text-transform: capitalize; }

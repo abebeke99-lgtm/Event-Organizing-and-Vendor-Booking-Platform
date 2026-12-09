@@ -133,9 +133,6 @@ export default function TopBar({ language: languageProp, onLanguageChange, envir
                 <li role="none">
                   <button type="button" role="menuitemradio" aria-checked={language === 'en'} onClick={() => { setLanguage('en'); setOpen(false); }}>🇬🇧 English</button>
                 </li>
-                <li role="none">
-                  <button type="button" role="menuitemradio" aria-checked={language === 'am'} onClick={() => { setLanguage('am'); setOpen(false); }}>🇪🇹 አማርኛ</button>
-                </li>
               </ul>
             )}
           </div>

@@ -5,9 +5,7 @@ export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
     id: 'dashboard',
     mainItemId: 'overview',
     labelKey: 'nav.customer.groupDashboard',
-    items: Object.freeze([
-      navigationItem('overview', 'nav.dashboard.overview'),
-    ]),
+    items: Object.freeze([navigationItem('overview', 'nav.dashboard.overview')]),
   }),
   Object.freeze({
     id: 'discover',
@@ -83,7 +81,7 @@ export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
     ]),
   }),
   Object.freeze({
-    id: 'account',
+    id: 'settings',
     mainItemId: 'profile',
     labelKey: 'nav.customer.settings',
     items: Object.freeze([
@@ -100,11 +98,8 @@ export function getCustomerDashboardMainMenuItem(view) {
 }
 
 const CUSTOMER_DASHBOARD_VIEWS = new Set([
-  ...CUSTOMER_DASHBOARD_NAVIGATION.flatMap(({ items }) => items
-    .map(({ id }) => id)
-    .filter((id) => id !== 'logout')),
+  ...CUSTOMER_DASHBOARD_NAVIGATION.flatMap(({ items }) => items.map(({ id }) => id).filter((id) => id !== 'logout')),
   'browse-events',
-  'notifications',
 ]);
 
 export function getCustomerDashboardView(search) {
@@ -128,5 +123,6 @@ export function customerDiscoverSearchPath(query, search = '') {
 export function getCustomerDashboardWorkspaceView(view) {
   if (view === 'invoices' || view === 'refunds') return 'payments';
   if (view === 'complaints') return 'support';
+  if (view === 'groups') return 'guests';
   return view;
 }

@@ -184,7 +184,7 @@ html[data-theme="dark"] .um-create-modal{border-color:var(--line);background:var
 html[data-theme="dark"] .um-create-modal .um-modal-header{border-color:var(--line);background:var(--card)}
 html[data-theme="dark"] .um-create-modal .um-modal-header h3,html[data-theme="dark"] .um-create-form .um-form-field>span:first-child{color:var(--ink)}
 html[data-theme="dark"] .um-create-modal .um-modal-header p{color:var(--muted)}
-html[data-theme="dark"] .um-create-title-icon{background:#2b2247;color:#b8a7ff}
+html[data-theme="dark"] .um-create-title-icon{background:#203F70;color:#b8a7ff}
 html[data-theme="dark"] .um-create-modal .um-modal-close{border-color:var(--line);background:var(--card);color:var(--muted)}
 html[data-theme="dark"] .um-create-form .um-form-field input,html[data-theme="dark"] .um-create-form .um-select-wrap select{border-color:var(--line);background:#0b1220;color:var(--ink)}
 html[data-theme="dark"] .um-create-form .um-form-field input:focus-visible,html[data-theme="dark"] .um-create-form .um-select-wrap select:focus-visible{background:var(--card)}
@@ -212,7 +212,7 @@ html[data-theme="dark"] .um-create-form .um-modal-action-secondary{border-color:
 .um-summary-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-bottom:23px}
 .um-summary-card{position:relative;display:flex;align-items:center;gap:15px;min-width:0;min-height:112px;overflow:hidden;border:1px solid #e9ebf1;border-radius:13px;background:#fff;padding:19px;box-shadow:0 4px 14px #1c27400a}
 .um-summary-card::after{position:absolute;right:-20px;bottom:-37px;width:94px;height:94px;border-radius:50%;background:var(--um-card-tint);content:""}
-.um-summary-card.is-purple{--um-card-tint:#f5f1ff;--um-card-ink:#7657d7}
+.um-summary-card.is-purple{--um-card-tint:#EAF0F8;--um-card-ink:#315C9C}
 .um-summary-card.is-blue{--um-card-tint:#eef5ff;--um-card-ink:#4681d4}
 .um-summary-card.is-orange{--um-card-tint:#fff4e9;--um-card-ink:#d78c37}
 .um-summary-card.is-green{--um-card-tint:#eaf8f1;--um-card-ink:#3b9c70}
@@ -264,7 +264,7 @@ html[data-theme="dark"] .um-create-form .um-modal-action-secondary{border-color:
 .um-user-email{overflow:hidden;max-width:230px;color:#657087;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
 .um-role-badge,.um-status-badge{display:inline-flex;align-items:center;min-height:23px;border:1px solid transparent;border-radius:99px;padding:0 9px;font-size:9px;font-weight:650;white-space:nowrap}
 .um-role-badge.is-customer{border-color:#dce9ff;background:#f0f6ff;color:#4674b6}
-.um-role-badge.is-provider{border-color:#e6dcff;background:#f5f1ff;color:#7656c4}
+.um-role-badge.is-provider{border-color:#e6dcff;background:#EAF0F8;color:#7656c4}
 .um-role-badge.is-admin{border-color:#f5e1c4;background:#fff8eb;color:#a7742c}
 .um-role-badge.is-other{border-color:#e7e9ef;background:#f7f8fa;color:#70798a}
 .um-status-badge.is-active,.um-status-badge.is-approved,.um-status-badge.is-verified{border-color:#ccebdc;background:#eef9f3;color:#31835f}

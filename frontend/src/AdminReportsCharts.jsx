@@ -31,7 +31,7 @@ export default function AdminReportsCharts({ overview }) {
               <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
               <YAxis allowDecimals={false} tick={{ fill: '#7d8798', fontSize: 10 }}/>
               <Tooltip/>
-              <Line type="monotone" dataKey="total" name="Registrations" stroke="#4776e6" strokeWidth={2.5} dot={false}/>
+              <Line type="monotone" dataKey="total" name="Registrations" stroke="#315C9C" strokeWidth={2.5} dot={false}/>
             </LineChart>
           </ResponsiveContainer></div>
           : <div className="reports-chart-empty">No registrations in this date range.</div>}
@@ -65,7 +65,7 @@ export default function AdminReportsCharts({ overview }) {
                 type="monotone"
                 dataKey={code}
                 name={code}
-                stroke={['#4776e6', '#32a887', '#9864d8'][index % 3]}
+                stroke={['#315C9C', '#32a887', '#315C9C'][index % 3]}
                 strokeWidth={2.5}
                 dot={false}
                 connectNulls

@@ -2,7 +2,7 @@
   --content-ink: #17213d;
   --content-muted: #748099;
   --content-line: #e7eaf1;
-  --content-blue: #5368d8;
+  --content-blue: #315C9C;
   color: var(--content-ink);
   display: grid;
   gap: 20px;
@@ -23,7 +23,7 @@
   align-items: center;
   background: #eeefff;
   border-radius: 12px;
-  color: #5368d8;
+  color: #315C9C;
   display: flex;
   flex: 0 0 48px;
   height: 48px;
@@ -135,7 +135,7 @@
   align-items: center;
   background: #eef1ff;
   border-radius: 9px;
-  color: #5368d8;
+  color: #315C9C;
   display: flex;
   flex: 0 0 37px;
   height: 37px;
@@ -157,7 +157,7 @@
 
 .admin-content-stat.green .admin-content-stat-icon { background: #e8f7f0; color: #23845c; }
 .admin-content-stat.amber .admin-content-stat-icon { background: #fff5e6; color: #b97820; }
-.admin-content-stat.violet .admin-content-stat-icon { background: #f1eaff; color: #8251b7; }
+.admin-content-stat.violet .admin-content-stat-icon { background: #EAF0F8; color: #315C9C; }
 .admin-content-stat.rose .admin-content-stat-icon { background: #ffedf1; color: #c75272; }
 
 .admin-content-tabs {
@@ -353,7 +353,7 @@
 
 .admin-content-status.published { background: #e7f6ef; color: #27835d; }
 .admin-content-status.draft { background: #fff4e4; color: #a26d22; }
-.admin-content-status.pending_review { background: #f1eaff; color: #7951ad; }
+.admin-content-status.pending_review { background: #EAF0F8; color: #7951ad; }
 .admin-content-status.archived { background: #edf0f5; color: #69748a; }
 
 .admin-content-featured {
