@@ -113,6 +113,10 @@ function createPaymentDatabase({
       const matches = state.payment.provider === values[0] && state.payment.provider_reference === values[1];
       return [matches ? [{ ...state.payment }] : [], []];
     }
+    if (statement.startsWith('select id, booking_id, order_id, amount, currency, status from payments')) {
+      const matches = state.payment.provider === values[0] && state.payment.provider_reference === values[1];
+      return [matches ? [{ ...state.payment, order_id: state.payment.order_id ?? null }] : [], []];
+    }
     if (statement.startsWith('select id, booking_id, amount, currency, status from payments')) {
       const matches = state.payment.provider === values[0] && state.payment.provider_reference === values[1];
       return [matches ? [{ ...state.payment }] : [], []];

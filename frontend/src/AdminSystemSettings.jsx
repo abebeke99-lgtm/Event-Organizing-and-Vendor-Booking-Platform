@@ -58,7 +58,7 @@ const sectionsWithFields = {
   ],
   payments: [
     ['currency', 'Default Currency', 'select'], ['currencySymbol', 'Currency Symbol'], ['platformCommission', 'Platform Commission (%)', 'number'],
-    ['vendorCommission', 'Vendor Commission (%)', 'number'], ['minimumBookingAmount', 'Minimum Booking Amount', 'number'],
+    ['vendorCommission', 'Provider Commission (%)', 'number'], ['minimumBookingAmount', 'Minimum Booking Amount', 'number'],
     ['maximumBookingAmount', 'Maximum Booking Amount', 'number'],
   ],
   bookings: [
@@ -92,9 +92,9 @@ const sectionsWithFields = {
 const toggleFields = {
   email: [['enabled', 'Enable Email Notifications']],
   payments: [['paymentDemo', 'Enable Payment Demonstration'], ['refundDemo', 'Enable Refund Demonstration']],
-  bookings: [['newBookings', 'Enable New Bookings'], ['customerLogin', 'Require Customer Login'], ['vendorApproval', 'Require Vendor Approval'], ['bookingConfirmation', 'Require Booking Confirmation'], ['cancellation', 'Allow Booking Cancellation'], ['quotations', 'Enable Quotation Requests'], ['reviews', 'Enable Booking Reviews'], ['contactVendors', 'Allow Customers to Contact Vendors']],
+  bookings: [['newBookings', 'Enable New Bookings'], ['customerLogin', 'Require Customer Login'], ['vendorApproval', 'Require Provider Approval'], ['bookingConfirmation', 'Require Booking Confirmation'], ['cancellation', 'Allow Booking Cancellation'], ['quotations', 'Enable Quotation Requests'], ['reviews', 'Enable Booking Reviews'], ['contactProviders', 'Allow Customers to Contact Providers']],
   security: [['twoFactorDemo', 'Enable Two-Factor Authentication (demo)'], ['uppercase', 'Require Uppercase Letters'], ['lowercase', 'Require Lowercase Letters'], ['numbers', 'Require Numbers'], ['specialCharacters', 'Require Special Characters'], ['loginNotifications', 'Enable Login Notifications'], ['accountLockout', 'Enable Account Lockout'], ['activeSessions', 'Display Active Sessions']],
-  privacy: [['cookieConsent', 'Cookie Consent Demonstration'], ['publicProfiles', 'Public Profile Visibility'], ['customerProfiles', 'Customer Profile Visibility'], ['vendorProfiles', 'Vendor Profile Visibility'], ['reviewVisibility', 'Review Visibility']],
+  privacy: [['cookieConsent', 'Cookie Consent Demonstration'], ['publicProfiles', 'Public Profile Visibility'], ['customerProfiles', 'Customer Profile Visibility'], ['vendorProfiles', 'Provider Profile Visibility'], ['reviewVisibility', 'Review Visibility']],
   media: [['imagePreview', 'Enable Image Preview']],
   maintenance: [['displayContact', 'Display Contact Information']],
   social: [['enabled', 'Enable Social Links']],
@@ -646,7 +646,7 @@ function resetSection() {
       case 'media':
         return <>
           <Card title="Upload preferences" description="Limits are previews only; no file is uploaded to a server.">{renderFields('media')}{renderToggles('media')}</Card>
-          <Card title="Default image previews"><div className="as-fields as-asset-grid">{renderImageUpload('media', 'defaultProfileImage', 'Default Profile Image')}{renderImageUpload('media', 'defaultEventImage', 'Default Event Image')}{renderImageUpload('media', 'defaultVendorImage', 'Default Vendor Image')}</div></Card>
+          <Card title="Default image previews"><div className="as-fields as-asset-grid">{renderImageUpload('media', 'defaultProfileImage', 'Default Profile Image')}{renderImageUpload('media', 'defaultEventImage', 'Default Event Image')}{renderImageUpload('media', 'defaultProviderImage', 'Default Provider Image')}</div></Card>
         </>;
       case 'maintenance':
         return <>

@@ -119,6 +119,10 @@ test('footer attribution is translated without a copyright symbol or design cred
 });
 
 test('About page values are translated in English and Amharic', () => {
+  for (const key of ['aboutJoinEyebrow', 'aboutJoinTitle', 'aboutJoinCopy']) {
+    assert.notEqual(translate(key, 'en'), key);
+    assert.notEqual(translate(key, 'am'), key);
+  }
   assert.deepEqual(
     ['trustTransparency', 'qualityService', 'customerSatisfaction'].map((key) => translate(key, 'en')),
     ['Trust and Transparency', 'Quality Service', 'Customer Satisfaction'],

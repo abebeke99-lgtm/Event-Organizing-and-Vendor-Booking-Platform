@@ -208,11 +208,11 @@ async function assertCategoryNameAvailable(executor, name, categoryId = null) {
 
 async function notifyVendor(transaction, { userId, vendorId, actorId, historyId, status, reason }) {
   const messages = {
-    under_review: ['Vendor application under review', 'Your vendor application is now under review.'],
-    verified: ['Vendor application approved', 'Your vendor application has been approved.'],
-    rejected: ['Vendor application update', `Your vendor application was not approved: ${reason}`],
+    under_review: ['Provider application under review', 'Your provider application is now under review.'],
+    verified: ['Provider application approved', 'Your provider application has been approved.'],
+    rejected: ['Provider application update', `Your provider application was not approved: ${reason}`],
     information_requested: ['More information requested', `Please provide additional information for your vendor application: ${reason}`],
-    suspended: ['Vendor account suspended', `Your vendor account has been suspended: ${reason}`],
+    suspended: ['Provider account suspended', `Your provider account has been suspended: ${reason}`],
   }[status];
   if (!messages) return;
 
@@ -241,9 +241,9 @@ async function updateVendorVerification(database, { vendorId, actorId, status, r
       [vendorId],
     );
     const vendor = result.rows[0];
-    if (!vendor) throw statusError('Vendor application not found.', 404);
+    if (!vendor) throw statusError('Provider application not found.', 404);
     if (Number(vendor.user_id) === Number(actorId)) {
-      throw statusError('Administrators cannot review their own vendor applications.', 403);
+      throw statusError('Administrators cannot review their own provider applications.', 403);
     }
 
     const allowedTransitions = {
@@ -396,7 +396,7 @@ export function createPostgresAdminCatalogRouter({ database, storage = null }) {
         [id.data],
       );
       const vendor = result.rows[0];
-      if (!vendor) return res.status(404).json({ error: 'Vendor application not found.' });
+      if (!vendor) return res.status(404).json({ error: 'Provider application not found.' });
       const [documents, history] = await Promise.all([
         database.query(
           `SELECT id, original_name, content_type, file_size, created_at,

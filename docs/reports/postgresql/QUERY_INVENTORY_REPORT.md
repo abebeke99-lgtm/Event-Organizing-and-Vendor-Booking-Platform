@@ -11,7 +11,7 @@ The current generated inventory contains 1,444 backend database `query`/`execute
 | `UNVERIFIED` insufficient execution evidence | 827 |
 | `EXEMPT` database infrastructure | 18 |
 
-The detailed source path, function, line, SQL classification, binding details, and evidence fields are in the [generated inventory](../../POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv).
+The detailed source path, function, line, SQL classification, binding details, and evidence fields are in the [generated inventory](./POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv).
 
 `NEEDS_FIX` consists of 545 question-mark compatibility markers and 37 explicit MySQL syntax markers. These are static flags, not proof that each call site is reachable or independently broken. `UNVERIFIED` rows lack current query-specific isolated-Neon evidence; this includes operational scripts such as `seed.js`, whose database execution was not run. No status was promoted solely because a similarly named test exists or because SQL appears PostgreSQL-compatible.
 

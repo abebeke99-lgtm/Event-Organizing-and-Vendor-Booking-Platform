@@ -11,7 +11,7 @@ The regenerated inventory scans 102 backend source JavaScript files and records 
 | UNVERIFIED: insufficient current evidence | 654 |
 | EXEMPT: PostgreSQL infrastructure, not an application query | 18 |
 
-The complete matrix is [`docs/POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv`](./POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv). Each row records source path/line, function, SQL operation, parameter-binding method, transaction and pagination context, joins, PostgreSQL compatibility, error handling, test evidence, and certification status. Static guesses are explicitly marked unverified; candidate tests are not evidence.
+The complete matrix is [`POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv`](./POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv). Each row records source path/line, function, SQL operation, parameter-binding method, transaction and pagination context, joins, PostgreSQL compatibility, error handling, test evidence, and certification status. Static guesses are explicitly marked unverified; candidate tests are not evidence.
 
 ## Current isolated-Neon evidence
 

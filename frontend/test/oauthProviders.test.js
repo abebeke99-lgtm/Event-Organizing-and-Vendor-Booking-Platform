@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { buildOAuthStartUrl, getConfiguredOAuthProviders, parseOAuthProviderStatuses } from '../src/oauthProviders.js';
+
+const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 
 const providerResponse = {
   providers: [
@@ -15,6 +18,11 @@ test('provider discovery preserves independent configured states', () => {
     microsoft: 'configured',
   });
   assert.deepEqual(getConfiguredOAuthProviders(providerResponse), ['google', 'microsoft']);
+});
+
+test('social login uses the registered platform OAuth discovery route for every role', () => {
+  assert.match(appSource, /api\('\/platform\/oauth\/providers', \{ signal: controller\.signal \}\)/);
+  assert.doesNotMatch(appSource, /api\('\/auth\/providers'/);
 });
 
 test('provider discovery returns no sign-in buttons when all providers are unconfigured', () => {
@@ -48,11 +56,11 @@ test('provider discovery rejects malformed status data instead of reporting unco
 test('OAuth start URL uses one API prefix and the provider-specific start route', () => {
   assert.equal(
     buildOAuthStartUrl('https://api.example.test/api/', 'google'),
-    'https://api.example.test/api/auth/google',
+    'https://api.example.test/api/platform/oauth/google/start',
   );
   assert.equal(
     buildOAuthStartUrl('https://api.example.test/api', 'microsoft', 'login', { rememberMe: true }),
-    'https://api.example.test/api/auth/microsoft?rememberMe=true',
+    'https://api.example.test/api/platform/oauth/microsoft/start?rememberMe=true',
   );
   assert.equal(
     buildOAuthStartUrl('/api', 'microsoft', 'link'),
@@ -70,6 +78,9 @@ test('OAuth start URL uses one API prefix and the provider-specific start route'
     buildOAuthStartUrl('http://127.0.0.1:4000/api', 'microsoft', 'admin-login'),
     'http://127.0.0.1:4000/api/platform/oauth/microsoft/start?intent=admin-login',
   );
+  assert.equal(
+    buildOAuthStartUrl('https://api.example.test/api', 'google', 'register'),
+    'https://api.example.test/api/platform/oauth/google/start?intent=register',
+  );
   assert.throws(() => buildOAuthStartUrl('/api', 'facebook'), /Unsupported social sign-in provider/);
-  assert.throws(() => buildOAuthStartUrl('/api', 'google', 'register'), /Unsupported social sign-in intent/);
 });

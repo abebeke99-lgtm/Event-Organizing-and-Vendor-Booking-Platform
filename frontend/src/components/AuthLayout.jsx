@@ -1,10 +1,20 @@
 ﻿import { useState } from 'react';
 import { translate, useLanguage } from '../language.js';
-import BrandLogo from './common/BrandLogo.jsx';
+import { CalendarDays, ChartNoAxesCombined, UsersRound } from 'lucide-react';
 
-const authBackground = '/assets/auth-bg.jpg';
+import authBackground from '../assets/auth-bg.jpg';
 
-export default function AuthLayout({ children, languageSelector, showBrandingContent = true, className = '' }) {
+export default function AuthLayout({
+  children,
+  languageSelector,
+  showBrandingContent = true,
+  className = '',
+  heroTitle,
+  heroSubtitle,
+  heroDescription,
+  heroFeatures,
+  trustText,
+}) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const [imageUnavailable, setImageUnavailable] = useState(false);
@@ -28,20 +38,35 @@ export default function AuthLayout({ children, languageSelector, showBrandingCon
         )}
         {showBrandingContent && <>
           <div className="auth-panel-logo">
-            <BrandLogo size="clamp(48px, 8vw, 112px)" />
+            <div className="auth-panel-brand">
+              <img src="/eventhub-symbol.png" alt="" aria-hidden="true"/>
+              <span><strong>EventHub</strong><small>Plan. Book. Celebrate.</small></span>
+            </div>
           </div>
           <div className="auth-panel-copy">
-            <h2>{t('authHeroTitle')}</h2>
-            <p>{t('authHeroSubtitle')}</p>
+            <h2>{heroTitle || t('authHeroTitle')}</h2>
+            <p>{heroSubtitle || t('authHeroSubtitle')}</p>
+            {heroDescription && <p className="auth-panel-description">{heroDescription}</p>}
             <ul className="auth-panel-features" aria-label={t('authFeaturesLabel')}>
-              <li>{t('authFeatureVenues')}</li>
-              <li>{t('authFeatureVendors')}</li>
-              <li>{t('authFeatureGuests')}</li>
+              {(heroFeatures || [
+                t('authFeatureVenues'),
+                t('authFeatureVendors'),
+                t('authFeatureGuests'),
+              ]).map((feature, index) => {
+                const FeatureIcon = typeof feature === 'string'
+                  ? [CalendarDays, UsersRound, ChartNoAxesCombined][index % 3]
+                  : feature.icon;
+                const label = typeof feature === 'string' ? feature : feature.label;
+                return <li key={label}>
+                  {FeatureIcon && <span className="auth-feature-icon"><FeatureIcon size={20} aria-hidden="true"/></span>}
+                  <span>{label}</span>
+                </li>;
+              })}
             </ul>
           </div>
           <div className="auth-trust-card">
             <span className="auth-trust-mark" aria-hidden="true">✓</span>
-            <span>{t('authTrustText')}</span>
+            <span>{trustText || t('authTrustText')}</span>
           </div>
         </>}
       </section>

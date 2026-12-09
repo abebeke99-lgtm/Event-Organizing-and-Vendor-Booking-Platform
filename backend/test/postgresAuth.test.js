@@ -138,7 +138,7 @@ function createDatabase() {
         return { rows: [{ id: roleIds[values[0]] || 2 }], rowCount: 1 };
       }
       if (sql.startsWith('INSERT INTO users')) {
-        const [fullName, email, phone, passwordHash, preferredLanguage] = values;
+        const [fullName, email, phone, passwordHash, emailVerified, preferredLanguage] = values;
         if (email && [...users.values()].some((user) => user.email?.toLowerCase() === email.toLowerCase())) {
           throw Object.assign(new Error('duplicate user'), { code: '23505', constraint: 'uq_users_email_lower' });
         }
@@ -153,7 +153,7 @@ function createDatabase() {
           password_hash: passwordHash,
           preferred_language: preferredLanguage,
           status: 'pending',
-          email_verified: false,
+          email_verified: emailVerified,
           registration_review_status: 'pending',
         };
         users.set(email || phone, user);

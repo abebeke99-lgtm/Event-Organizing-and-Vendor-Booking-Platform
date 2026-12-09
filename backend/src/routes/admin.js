@@ -289,9 +289,9 @@ async function transitionVendorVerification(database, { vendorId, actorId, statu
     'SELECT id, user_id, verification_status FROM vendor_profiles WHERE id = ? FOR UPDATE',
     [vendorId],
   );
-  if (!vendor) throw Object.assign(new Error('Vendor application not found.'), { status: 404 });
+  if (!vendor) throw Object.assign(new Error('Provider application not found.'), { status: 404 });
   if (Number(vendor.user_id) === Number(actorId)) {
-    throw Object.assign(new Error('Administrators cannot review their own vendor applications.'), { status: 403 });
+    throw Object.assign(new Error('Administrators cannot review their own provider applications.'), { status: 403 });
   }
 
   const allowedTransitions = {
@@ -319,11 +319,11 @@ async function transitionVendorVerification(database, { vendorId, actorId, statu
     [vendorId, actorId, vendor.verification_status, status, reason],
   );
   const notice = {
-    under_review: ['Vendor application under review', 'Your vendor application is now under review.'],
-    verified: ['Vendor application approved', 'Your vendor application has been approved.'],
-    rejected: ['Vendor application update', `Your vendor application was not approved: ${reason}`],
+    under_review: ['Provider application under review', 'Your provider application is now under review.'],
+    verified: ['Provider application approved', 'Your provider application has been approved.'],
+    rejected: ['Provider application update', `Your provider application was not approved: ${reason}`],
     information_requested: ['More information requested', `Please provide additional information for your vendor application: ${reason}`],
-    suspended: ['Vendor account suspended', `Your vendor account has been suspended: ${reason}`],
+    suspended: ['Provider account suspended', `Your provider account has been suspended: ${reason}`],
   }[status];
   if (notice) {
     await createNotification(database, {
@@ -2103,7 +2103,7 @@ router.get('/vendor-verification/:id', requirePermission('vendors.verify'), asyn
        WHERE vp.id = ?`,
       [id.data],
     );
-    if (!vendor) return res.status(404).json({ error: 'Vendor application not found.' });
+    if (!vendor) return res.status(404).json({ error: 'Provider application not found.' });
     const [documents] = await database.execute(
       `SELECT id, original_name, content_type, file_size, created_at
        FROM vendor_verification_documents WHERE vendor_id = ? ORDER BY created_at DESC`,

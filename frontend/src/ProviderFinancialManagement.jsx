@@ -3,14 +3,17 @@ import {
   AlertCircle,
   ArrowDownToLine,
   Banknote,
+  Building2,
   CalendarDays,
   CheckCircle2,
   Clock3,
   CreditCard,
+  Eye,
   Info,
   Search,
   ShieldAlert,
   WalletCards,
+  X,
 } from 'lucide-react';
 import {
   CartesianGrid,
@@ -28,6 +31,7 @@ import './providerFinancialManagement.css';
 
 const COLORS = ['#1672e8', '#f59a23', '#23ba88', '#a16cf2', '#22a6c7', '#e76478', '#6b7b91', '#86a82a'];
 const PAYMENT_STATUSES = ['all', 'paid', 'pending', 'authorized', 'partially_refunded', 'refunded', 'refund_pending', 'failed', 'cancelled'];
+const REFUND_STATUSES = ['all', 'pending', 'processing', 'succeeded', 'failed', 'rejected'];
 
 function localDate(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -85,7 +89,7 @@ function ChartTooltip({ active, payload, label, currency }) {
   </div>;
 }
 
-export default function ProviderFinancialManagement({ api }) {
+export default function ProviderFinancialManagement({ api, onNavigate }) {
   const today = useMemo(() => localDate(new Date()), []);
   const thirtyDaysAgo = useMemo(() => {
     const date = new Date();
@@ -104,9 +108,20 @@ export default function ProviderFinancialManagement({ api }) {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState('transactions');
+  const [activeTab, setActiveTab] = useState('overview');
   const [transactionsLoading, setTransactionsLoading] = useState(true);
   const [transactionsError, setTransactionsError] = useState('');
+  const [refundRows, setRefundRows] = useState([]);
+  const [refundPagination, setRefundPagination] = useState({ page: 1, pageSize: 10, total: 0, totalPages: 1 });
+  const [refundStatus, setRefundStatus] = useState('all');
+  const [refundPage, setRefundPage] = useState(1);
+  const [refundLoading, setRefundLoading] = useState(false);
+  const [refundError, setRefundError] = useState('');
+  const [selectedTransaction, setSelectedTransaction] = useState(null);
+  const [transactionDetails, setTransactionDetails] = useState(null);
+  const [transactionDetailsLoading, setTransactionDetailsLoading] = useState(false);
+  const [transactionDetailsError, setTransactionDetailsError] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
 
@@ -126,7 +141,10 @@ export default function ProviderFinancialManagement({ api }) {
         }
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setSummaryError(apiError(error, 'Financial summary could not be loaded.'));
+        if (!controller.signal.aborted) {
+          setSummary(null);
+          setSummaryError(apiError(error, 'Financial summary could not be loaded.'));
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setSummaryLoading(false);
@@ -135,7 +153,7 @@ export default function ProviderFinancialManagement({ api }) {
   }, [api, currency, from, granularity, reload, to]);
 
   useEffect(() => {
-    if (activeTab !== 'transactions') return undefined;
+    if (!['overview', 'transactions'].includes(activeTab)) return undefined;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       const params = queryString({ from, to, currency, status, search, page, pageSize: 10 });
@@ -147,7 +165,11 @@ export default function ProviderFinancialManagement({ api }) {
           setPagination(response?.pagination || { page, pageSize: 10, total: 0, totalPages: 1 });
         })
         .catch((error) => {
-          if (!controller.signal.aborted) setTransactionsError(apiError(error, 'Transactions could not be loaded.'));
+          if (!controller.signal.aborted) {
+            setTransactionsError(apiError(error, 'Transactions could not be loaded.'));
+            setRows([]);
+            setPagination({ page, pageSize: 10, total: 0, totalPages: 1 });
+          }
         })
         .finally(() => {
           if (!controller.signal.aborted) setTransactionsLoading(false);
@@ -159,12 +181,83 @@ export default function ProviderFinancialManagement({ api }) {
     };
   }, [activeTab, api, currency, from, page, reload, search, status, to]);
 
-  function exportTransactions() {
-    if (!rows.length) return;
+  useEffect(() => {
+    if (activeTab !== 'refunds') return undefined;
+    const controller = new AbortController();
+    setRefundLoading(true);
+    setRefundError('');
+    const params = queryString({ from, to, status: refundStatus, page: refundPage, pageSize: 10 });
+    api(`/provider/financial-management/refunds?${params}`, { signal: controller.signal })
+      .then((response) => {
+        setRefundRows(response?.data || []);
+        setRefundPagination(response?.pagination || { page: refundPage, pageSize: 10, total: 0, totalPages: 1 });
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setRefundError(apiError(error, 'Refund history could not be loaded.'));
+          setRefundRows([]);
+          setRefundPagination({ page: refundPage, pageSize: 10, total: 0, totalPages: 1 });
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRefundLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeTab, api, from, refundPage, refundStatus, reload, to]);
+
+  useEffect(() => {
+    if (!selectedTransaction) {
+      setTransactionDetails(null);
+      setTransactionDetailsError('');
+      return undefined;
+    }
+    const controller = new AbortController();
+    setTransactionDetailsLoading(true);
+    setTransactionDetailsError('');
+    api(`/provider/financial-management/transactions/${selectedTransaction.id}`, { signal: controller.signal })
+      .then((response) => {
+        if (!response?.data) throw new Error('Transaction details were empty.');
+        setTransactionDetails(response.data);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setTransactionDetailsError(apiError(error, 'Transaction details could not be loaded.'));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTransactionDetailsLoading(false);
+      });
+    return () => controller.abort();
+  }, [api, selectedTransaction]);
+
+  async function exportTransactions() {
+    const exportFilters = { from, to, currency, status, search };
+    setExporting(true);
+    setNotice('');
+    try {
+      const firstResponse = await api(`/provider/financial-management/transactions?${queryString({ ...exportFilters, page: 1, pageSize: 50 })}`);
+      const firstPage = firstResponse?.data || [];
+      const total = Number(firstResponse?.pagination?.total || 0);
+      if (total > 10000) throw new Error('More than 10,000 transactions match. Narrow the date range or filters and export again.');
+      const allRows = [...firstPage];
+      const totalPages = Number(firstResponse?.pagination?.totalPages || 1);
+      for (let exportPage = 2; exportPage <= totalPages; exportPage += 1) {
+        const response = await api(`/provider/financial-management/transactions?${queryString({ ...exportFilters, page: exportPage, pageSize: 50 })}`);
+        if (!Array.isArray(response?.data)) throw new Error('A transaction page could not be loaded for export.');
+        allRows.push(...response.data);
+      }
+      if (!allRows.length) {
+        setNotice('There are no transaction records to export for these filters.');
+        return;
+      }
     const headings = ['Transaction ID', 'Date', 'Booking Reference', 'Event', 'Service', 'Customer', 'Amount', 'Refunded', 'Currency', 'Method', 'Status'];
     const content = [
+      ['EventHub', 'Provider payment transactions'],
+      ['Date range', `${from} to ${to}`],
+      ['Currency', currency],
+      ['Payment status', status],
+      ['Generated', new Date().toLocaleString()],
+      [],
       headings,
-      ...rows.map((row) => [
+      ...allRows.map((row) => [
         row.reference, row.date, row.bookingReference, row.booking, row.service, row.customer,
         row.amount, row.refunded, row.currency, row.method, row.status,
       ]),
@@ -172,10 +265,15 @@ export default function ProviderFinancialManagement({ api }) {
     const url = URL.createObjectURL(new Blob([`\uFEFF${content}`], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `provider-transactions-page-${page}.csv`;
+    link.download = `eventhub-provider-transactions-${from}-to-${to}.csv`;
     link.click();
-    URL.revokeObjectURL(url);
-    setNotice('Current transaction page exported.');
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice(`${allRows.length.toLocaleString()} filtered transactions exported.`);
+    } catch (error) {
+      setNotice(`Transaction export failed: ${apiError(error, 'Transactions could not be exported.')}`);
+    } finally {
+      setExporting(false);
+    }
   }
 
   const chartData = (summary?.trend || []).map((item) => ({
@@ -183,14 +281,21 @@ export default function ProviderFinancialManagement({ api }) {
     label: dateLabel(item.period),
   }));
   const serviceData = summary?.byService || [];
+  const eventRevenue = summary?.byEvent || [];
+  const paymentStatusData = summary?.paymentStatuses || [];
+  const failedCount = summary?.failedCount || 0;
+  const successfulCount = summary?.paidCount || 0;
+  const pendingCount = paymentStatusData
+    .filter((item) => ['pending', 'authorized', 'refund_pending'].includes(item.status))
+    .reduce((total, item) => total + item.count, 0);
 
   return <section className="provider-finance" aria-labelledby="provider-finance-title">
     <header className="provider-finance-hero">
       <div className="provider-finance-hero-icon"><CreditCard size={30}/></div>
       <div className="provider-finance-hero-copy">
-        <p>PROVIDER DASHBOARD</p>
-        <h1 id="provider-finance-title">Financial Management</h1>
-        <span>Track verified earnings, review transactions, and check payout availability.</span>
+        <p>EVENTHUB FINANCE</p>
+        <h1 id="provider-finance-title">Finance &amp; Business Management</h1>
+        <span>Review verified payments, revenue performance, and available business finance tools.</span>
       </div>
       <div className="provider-finance-hero-actions">
         <label><CalendarDays size={16}/><span className="sr-only">Date range</span>
@@ -199,21 +304,22 @@ export default function ProviderFinancialManagement({ api }) {
             setFrom(nextFrom);
             setTo(nextTo);
             setPage(1);
-          }}>
+            setRefundPage(1);
+          }} disabled={exporting}>
             <option value={`${thirtyDaysAgo}|${today}`}>Last 30 days</option>
             <option value={`${localDate(new Date(Date.now() - 89 * 86400000))}|${today}`}>Last 90 days</option>
             <option value={`${localDate(new Date(Date.now() - 364 * 86400000))}|${today}`}>Last 12 months</option>
             <option value={`${from}|${to}`}>Custom range</option>
           </select>
         </label>
-        <button type="button" className="provider-finance-export" onClick={exportTransactions} disabled={!rows.length || transactionsLoading}><ArrowDownToLine size={16}/> Export</button>
+        <button type="button" className="provider-finance-export" onClick={exportTransactions} disabled={exporting || transactionsLoading}><ArrowDownToLine size={16}/>{exporting ? 'Preparing…' : 'Export payments'}</button>
       </div>
     </header>
 
     <div className="provider-finance-date-filters">
-      <label>From <input type="date" aria-label="From date" value={from} max={to} onChange={(event) => { setFrom(event.target.value); setPage(1); }}/></label>
-      <label>To <input type="date" aria-label="To date" value={to} min={from} onChange={(event) => { setTo(event.target.value); setPage(1); }}/></label>
-      {summary?.currencyOptions?.length > 1 && <label>Currency <select aria-label="Currency" value={currency} onChange={(event) => { setCurrency(event.target.value); setPage(1); }}>{summary.currencyOptions.map((option) => <option key={option}>{option}</option>)}</select></label>}
+      <label>From <input type="date" aria-label="From date" value={from} max={to} disabled={exporting} onChange={(event) => { setFrom(event.target.value); setPage(1); setRefundPage(1); }}/></label>
+      <label>To <input type="date" aria-label="To date" value={to} min={from} disabled={exporting} onChange={(event) => { setTo(event.target.value); setPage(1); setRefundPage(1); }}/></label>
+      {summary?.currencyOptions?.length > 1 && <label>Currency <select aria-label="Currency" value={currency} disabled={exporting} onChange={(event) => { setCurrency(event.target.value); setPage(1); }}>{summary.currencyOptions.map((option) => <option key={option}>{option}</option>)}</select></label>}
       {summaryError && <button type="button" className="provider-finance-retry" onClick={() => setReload((value) => value + 1)}>Retry</button>}
     </div>
 
@@ -221,14 +327,38 @@ export default function ProviderFinancialManagement({ api }) {
     {notice && <p className="provider-finance-notice" role="status">{notice}</p>}
 
     <div className="provider-finance-stats">
-      <StatCard icon={Banknote} label="Total Earnings" value={summaryLoading ? 'Loading…' : money(summary?.netEarnings, currency)} caption={`${summary?.paidCount || 0} paid transactions, net of confirmed refunds`} tone="blue"/>
-      <StatCard icon={WalletCards} label="Available Balance" value="Not configured" caption="No payout balance ledger is available" tone="green" unavailable/>
-      <StatCard icon={Clock3} label="Pending Payouts" value="Not configured" caption={summary ? `${money(summary.pendingPayments, currency)} pending payment records` : 'Payout processing is not configured'} tone="orange" unavailable/>
-      <StatCard icon={ShieldAlert} label="Platform Fees Paid" value="Not recorded" caption="No commission or fee ledger exists" tone="purple" unavailable/>
+      <StatCard icon={Banknote} label="Total Revenue" value={summaryLoading ? 'Loading…' : summaryError ? 'Unavailable' : money(summary?.grossRevenue, currency)} caption="Verified successful payments before refunds" tone="blue" unavailable={Boolean(summaryError)}/>
+      <StatCard icon={WalletCards} label="Net Revenue" value={summaryLoading ? 'Loading…' : summaryError ? 'Unavailable' : money(summary?.netEarnings, currency)} caption="Successful payments less confirmed refunds" tone="green" unavailable={Boolean(summaryError)}/>
+      <StatCard icon={CalendarDays} label="Monthly Revenue" value={summaryLoading ? 'Loading…' : summaryError ? 'Unavailable' : money(summary?.monthlyRevenue, currency)} caption="Current calendar month · selected currency" tone="green" unavailable={Boolean(summaryError)}/>
+      <StatCard icon={CreditCard} label="Total Payments" value={summaryLoading ? 'Loading…' : summaryError ? 'Unavailable' : Number(summary?.totalPayments || 0).toLocaleString()} caption="All recorded payment statuses" tone="orange" unavailable={Boolean(summaryError)}/>
+      <StatCard icon={CheckCircle2} label="Successful Payments" value={summaryLoading ? 'Loading…' : summaryError ? 'Unavailable' : Number(successfulCount).toLocaleString()} caption="Provider-confirmed paid transactions" tone="purple" unavailable={Boolean(summaryError)}/>
+      <StatCard icon={Clock3} label="Pending Payments" value={summaryLoading ? 'Loading…' : summaryError ? 'Unavailable' : Number(pendingCount).toLocaleString()} caption="Pending, authorized, or refund pending" tone="orange" unavailable={Boolean(summaryError)}/>
+      <StatCard icon={ShieldAlert} label="Failed Payments" value={summaryLoading ? 'Loading…' : summaryError ? 'Unavailable' : Number(failedCount).toLocaleString()} caption="Recorded failed transactions" tone="purple" unavailable={Boolean(summaryError)}/>
+      <StatCard icon={WalletCards} label="Total Refunds" value={summaryLoading ? 'Loading…' : summaryError ? 'Unavailable' : money(summary?.refunded, currency)} caption="Confirmed refunds on selected-range payments" tone="blue" unavailable={Boolean(summaryError)}/>
+      <StatCard icon={Banknote} label="Platform Commission" value="Not recorded" caption="No commission ledger or rate is configured" tone="green" unavailable/>
+      <StatCard icon={WalletCards} label="Available Balance" value="Not configured" caption="No payout balance ledger is available" tone="orange" unavailable/>
     </div>
 
-    <div className="provider-finance-main-grid">
+    <nav className="provider-finance-tabs" aria-label="Finance and business management sections">
+      {[
+        ['overview', 'Financial overview'],
+        ['transactions', 'Payment management'],
+        ['revenue', 'Revenue management'],
+        ['refunds', `Refund management (${refundPagination.total})`],
+        ['commissions', 'Commission management'],
+        ['business', 'Vendor business'],
+        ['payouts', 'Payout management'],
+        ['settings', 'Business settings'],
+      ].map(([tab, label]) => <button type="button" key={tab} className={activeTab === tab ? 'active' : ''} aria-current={activeTab === tab ? 'page' : undefined} disabled={exporting} onClick={() => {
+        setActiveTab(tab);
+        if (tab === 'transactions') setPage(1);
+        if (tab === 'refunds') setRefundPage(1);
+      }}>{label}</button>)}
+    </nav>
+
+    <div className={`provider-finance-main-grid${activeTab === 'overview' ? '' : ' single'}`}>
       <div className="provider-finance-primary-column">
+        {['overview', 'revenue'].includes(activeTab) && <>
         <div className="provider-finance-chart-grid">
           <section className="provider-finance-panel provider-finance-earnings-chart">
             <div className="provider-finance-panel-heading">
@@ -263,49 +393,123 @@ export default function ProviderFinancialManagement({ api }) {
               : <div className="provider-finance-chart-empty">No service revenue to display.</div>}
           </section>
         </div>
+        <section className="provider-finance-panel provider-finance-status-panel">
+          <div className="provider-finance-panel-heading"><div><h2>Payment status distribution</h2><p>Payment counts for {currency} in the selected date range.</p></div></div>
+          {paymentStatusData.length ? <div className="provider-finance-status-content">
+            <div className="provider-finance-status-chart"><ResponsiveContainer width="100%" height="100%">
+              <PieChart><Pie data={paymentStatusData} dataKey="count" nameKey="status" innerRadius="58%" outerRadius="84%" paddingAngle={2}>
+                {paymentStatusData.map((item, index) => <Cell key={item.status} fill={COLORS[index % COLORS.length]}/>)}
+              </Pie><Tooltip formatter={(value, name) => [Number(value).toLocaleString(), String(name).replaceAll('_', ' ')]}/></PieChart>
+            </ResponsiveContainer></div>
+            <ul>{paymentStatusData.map((item, index) => <li key={item.status}><i style={{ backgroundColor: COLORS[index % COLORS.length] }}/><span>{item.status.replaceAll('_', ' ')}</span><strong>{Number(item.count).toLocaleString()}</strong></li>)}</ul>
+          </div> : <div className="provider-finance-chart-empty">{summaryLoading ? 'Loading payment status…' : summaryError ? 'Payment statuses are unavailable.' : 'No payment activity in this date range.'}</div>}
+        </section>
+        </>}
 
-        <section className="provider-finance-panel provider-finance-transactions">
-          <nav className="provider-finance-tabs" aria-label="Financial records">
-            <button type="button" className={activeTab === 'transactions' ? 'active' : ''} onClick={() => setActiveTab('transactions')}>Transactions ({pagination.total})</button>
-            <button type="button" className={activeTab === 'payouts' ? 'active' : ''} onClick={() => setActiveTab('payouts')}>Payouts</button>
-            <button type="button" className={activeTab === 'invoices' ? 'active' : ''} onClick={() => setActiveTab('invoices')}>Invoices</button>
-          </nav>
-          {activeTab === 'transactions' ? <>
+        {activeTab === 'transactions' && <section className="provider-finance-panel provider-finance-transactions">
             <div className="provider-finance-table-toolbar">
-              <label className="provider-finance-search"><Search size={16}/><span className="sr-only">Search transactions</span><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search reference, event, service, customer…"/></label>
-              <label><span className="sr-only">Payment status</span><select aria-label="Filter by payment status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>{PAYMENT_STATUSES.map((value) => <option value={value} key={value}>{value === 'all' ? 'All statuses' : value.replaceAll('_', ' ')}</option>)}</select></label>
+              <label className="provider-finance-search"><Search size={16}/><span className="sr-only">Search transactions</span><input value={search} disabled={exporting} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search reference, event, service, customer…"/></label>
+              <label><span className="sr-only">Payment status</span><select aria-label="Filter by payment status" value={status} disabled={exporting} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>{PAYMENT_STATUSES.map((value) => <option value={value} key={value}>{value === 'all' ? 'All statuses' : value.replaceAll('_', ' ')}</option>)}</select></label>
             </div>
             {transactionsError && <div className="provider-finance-error" role="alert">{transactionsError}<button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div>}
             <div className="provider-finance-table-scroll">
               <table className="provider-finance-table">
-                <thead><tr><th>Transaction ID</th><th>Date</th><th>Booking / Event</th><th>Customer</th><th>Gross</th><th>Fee</th><th>Net</th><th>Status</th></tr></thead>
+                <thead><tr><th>Transaction ID</th><th>Date</th><th>Booking / Event</th><th>Customer</th><th>Amount</th><th>Fee</th><th>Net</th><th>Method</th><th>Status</th><th>Details</th></tr></thead>
                 <tbody>
-                  {transactionsLoading ? <tr><td colSpan="8"><div className="provider-finance-table-skeleton" aria-label="Loading transactions"/></td></tr>
+                  {transactionsLoading ? <tr><td colSpan="10"><div className="provider-finance-table-skeleton" aria-label="Loading transactions"/></td></tr>
                     : rows.length ? rows.map((row) => <tr key={row.id}>
                       <td data-label="Transaction ID"><strong>{row.reference}</strong></td>
                       <td data-label="Date">{dateLabel(row.date)}</td>
                       <td data-label="Booking / Event"><strong>{row.bookingReference}</strong><small>{row.booking || row.service}</small></td>
                       <td data-label="Customer">{row.customer || '—'}</td>
-                      <td data-label="Gross">{money(row.amount, row.currency)}</td>
+                      <td data-label="Amount">{money(row.amount, row.currency)}</td>
                       <td data-label="Fee"><span className="provider-finance-unrecorded">Not recorded</span></td>
                       <td data-label="Net">{money(Math.max(0, row.amount - row.refunded), row.currency)}{row.refunded > 0 && <small>{money(row.refunded, row.currency)} refunded</small>}</td>
+                      <td data-label="Method">{row.method || '—'}</td>
                       <td data-label="Status"><span className={`provider-finance-status ${row.status}`}>{row.status.replaceAll('_', ' ')}</span></td>
-                    </tr>) : <tr><td colSpan="8" className="provider-finance-empty">{transactionsError ? 'Transactions are unavailable.' : 'No transactions match these filters.'}</td></tr>}
+                      <td data-label="Details"><button type="button" className="provider-finance-detail-button" onClick={() => setSelectedTransaction(row)} aria-label={`View transaction ${row.reference}`}><Eye size={15}/><span>Details</span></button></td>
+                    </tr>) : <tr><td colSpan="10" className="provider-finance-empty">{transactionsError ? 'Transactions are unavailable.' : 'No transactions match these filters.'}</td></tr>}
                 </tbody>
               </table>
             </div>
             <footer className="provider-finance-table-footer">
               <span>Showing {rows.length ? (page - 1) * pagination.pageSize + 1 : 0}–{Math.min(page * pagination.pageSize, pagination.total)} of {pagination.total} transactions</span>
-              <div><button type="button" aria-label="Previous page" disabled={page <= 1 || transactionsLoading} onClick={() => setPage((value) => value - 1)}>‹</button><strong>{page}</strong><button type="button" aria-label="Next page" disabled={page >= pagination.totalPages || transactionsLoading} onClick={() => setPage((value) => value + 1)}>›</button></div>
+              <div><button type="button" aria-label="Previous page" disabled={page <= 1 || transactionsLoading || exporting} onClick={() => setPage((value) => value - 1)}>‹</button><strong>{page}</strong><button type="button" aria-label="Next page" disabled={page >= pagination.totalPages || transactionsLoading || exporting} onClick={() => setPage((value) => value + 1)}>›</button></div>
             </footer>
-            <p className="provider-finance-footnote"><Info size={15}/> Amounts reflect verified payment records. Fees, commissions, invoices, and payouts are not recorded by the current platform.</p>
-          </> : activeTab === 'payouts'
-            ? <div className="provider-finance-unavailable"><ShieldAlert size={25}/><h3>Payout processing is not configured</h3><p>There is no payout ledger or provider-confirmed payout integration, so no payout history or available balance can be verified.</p></div>
-            : <div className="provider-finance-unavailable"><Info size={25}/><h3>Invoices are not available</h3><p>The current payment records do not include provider invoices or downloadable invoice documents.</p></div>}
-        </section>
+            <p className="provider-finance-footnote"><Info size={15}/> Amounts reflect provider-confirmed payment records. Payment statuses are read-only; payment details and refund status are recorded in the existing payment ledger.</p>
+        </section>}
+
+        {activeTab === 'refunds' && <section className="provider-finance-panel provider-finance-transactions">
+          <div className="provider-finance-panel-heading"><div><h2>Refund history</h2><p>Provider-scoped refund requests and confirmed processing statuses. Refund decisions are restricted to authorized administrators.</p></div></div>
+          <div className="provider-finance-table-toolbar">
+            <label><span className="sr-only">Filter by refund status</span><select aria-label="Filter by refund status" value={refundStatus} disabled={exporting} onChange={(event) => { setRefundStatus(event.target.value); setRefundPage(1); }}>{REFUND_STATUSES.map((value) => <option value={value} key={value}>{value === 'all' ? 'All refund statuses' : value}</option>)}</select></label>
+          </div>
+          {refundError && <div className="provider-finance-error" role="alert">{refundError}<button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div>}
+          <div className="provider-finance-table-scroll">
+            <table className="provider-finance-table">
+              <thead><tr><th>Refund ID</th><th>Requested</th><th>Payment</th><th>Event / Service</th><th>Amount</th><th>Status</th><th>Processed</th></tr></thead>
+              <tbody>
+                {refundLoading ? <tr><td colSpan="7"><div className="provider-finance-table-skeleton" aria-label="Loading refund history"/></td></tr>
+                  : refundRows.length ? refundRows.map((row) => <tr key={row.id}>
+                    <td data-label="Refund ID"><strong>RF-{row.id}</strong></td>
+                    <td data-label="Requested">{dateLabel(row.createdAt)}</td>
+                    <td data-label="Payment"><strong>{row.paymentReference}</strong><small>{row.method || 'Payment provider not recorded'}</small></td>
+                    <td data-label="Event / Service"><strong>{row.event || '—'}</strong><small>{row.service || '—'}</small></td>
+                    <td data-label="Amount">{money(row.amount, row.currency)}</td>
+                    <td data-label="Status"><span className={`provider-finance-status ${row.status}`}>{row.status}</span></td>
+                    <td data-label="Processed">{dateLabel(row.processedAt || row.decidedAt)}</td>
+                  </tr>) : <tr><td colSpan="7" className="provider-finance-empty">{refundError ? 'Refund history is unavailable.' : 'No refunds match these filters.'}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <footer className="provider-finance-table-footer">
+            <span>Showing {refundRows.length ? (refundPage - 1) * refundPagination.pageSize + 1 : 0}–{Math.min(refundPage * refundPagination.pageSize, refundPagination.total)} of {refundPagination.total} refunds</span>
+            <div><button type="button" aria-label="Previous refund page" disabled={refundPage <= 1 || refundLoading} onClick={() => setRefundPage((value) => value - 1)}>‹</button><strong>{refundPage}</strong><button type="button" aria-label="Next refund page" disabled={refundPage >= refundPagination.totalPages || refundLoading} onClick={() => setRefundPage((value) => value + 1)}>›</button></div>
+          </footer>
+          <p className="provider-finance-footnote"><Info size={15}/> This workspace is read-only for refund decisions. A refund is successful only after confirmation from the existing payment provider.</p>
+        </section>}
+
+        {activeTab === 'revenue' && <section className="provider-finance-panel provider-finance-revenue-breakdown">
+          <div className="provider-finance-revenue-breakdowns">
+            <section><h3>Event revenue</h3>{eventRevenue.length ? <div className="provider-finance-revenue-list">{eventRevenue.map((item) => <article key={item.event}><span>{item.event}</span><strong>{money(item.amount, currency)}</strong></article>)}
+              </div> : <div className="provider-finance-chart-empty">{summaryLoading ? 'Loading event revenue…' : summaryError ? 'Event revenue is unavailable.' : 'No event revenue in this date range.'}</div>}</section>
+            <section><h3>Product revenue</h3>{summary?.byProduct?.length ? <div className="provider-finance-revenue-list">{summary.byProduct.map((item) => <article key={item.product}><span>{item.product}</span><strong>{money(item.amount, currency)}</strong></article>)}
+              </div> : <div className="provider-finance-chart-empty">{summaryLoading ? 'Loading product revenue…' : summaryError ? 'Product revenue is unavailable.' : 'No verified product payments in this date range.'}</div>}</section>
+          </div>
+          <div className="provider-finance-product-revenue-note"><Info size={16}/><span>Product revenue includes provider-confirmed payments linked to product orders; pending orders are excluded.</span><button type="button" onClick={() => onNavigate?.('product-payments')}>Open product payment records</button></div>
+        </section>}
+
+        {activeTab === 'commissions' && <section className="provider-finance-panel provider-finance-unavailable">
+          <ShieldAlert size={25}/><h3>Commission records are not configured</h3>
+          <p>The existing finance schema does not record commission rates, per-transaction fees, or a commission ledger. This view does not infer a rate or calculate commissions from payment totals.</p>
+        </section>}
+
+        {activeTab === 'payouts' && <section className="provider-finance-panel provider-finance-unavailable">
+          <ShieldAlert size={25}/><h3>Payout management is not configured</h3>
+          <p>No payout ledger, provider payout account, or verified payout integration is available. Requests, approvals, balances, and payout history cannot be safely shown or changed.</p>
+        </section>}
+
+        {activeTab === 'business' && <section className="provider-finance-panel provider-finance-business-links">
+          <div className="provider-finance-panel-heading"><div><h2><Building2 size={18}/> Vendor business management</h2><p>Open your existing authorized business workspaces.</p></div></div>
+          <div className="provider-finance-business-actions">
+            <button type="button" onClick={() => onNavigate?.('profile')}><Building2 size={16}/>Business profile</button>
+            <button type="button" onClick={() => onNavigate?.('services')}><CreditCard size={16}/>Manage services</button>
+            <button type="button" onClick={() => onNavigate?.('requests')}><Clock3 size={16}/>Bookings and requests</button>
+            <button type="button" onClick={() => onNavigate?.('verification')}><ShieldAlert size={16}/>Verification status</button>
+          </div>
+          <p className="provider-finance-footnote"><Info size={15}/> These links open the existing provider workspaces and retain their current permissions and ownership checks.</p>
+        </section>}
+
+        {activeTab === 'settings' && <section className="provider-finance-panel provider-finance-business-links">
+          <div className="provider-finance-panel-heading"><div><h2>Business settings</h2><p>Manage your existing provider and account settings.</p></div></div>
+          <div className="provider-finance-business-actions">
+            <button type="button" onClick={() => onNavigate?.('profile')}><Building2 size={16}/>Business profile and preferences</button>
+            <button type="button" onClick={() => onNavigate?.('account')}><CreditCard size={16}/>Account settings</button>
+          </div>
+        </section>}
       </div>
 
-      <aside className="provider-finance-sidebar">
+      {activeTab === 'overview' && <aside className="provider-finance-sidebar">
         <section className="provider-finance-panel provider-finance-payout-settings">
           <div className="provider-finance-panel-heading"><div><h2><Banknote size={18}/> Payout Settings</h2><p>Bank transfer details and payout rules</p></div></div>
           <div className="provider-finance-unconfigured"><span><ShieldAlert size={20}/></span><div><strong>Not configured</strong><small>No payout account is linked to this provider.</small></div></div>
@@ -323,7 +527,34 @@ export default function ProviderFinancialManagement({ api }) {
           </article>)}
           {!transactionsLoading && !rows.length && <p className="provider-finance-recent-empty">No recent payment records.</p>}
         </section>
-      </aside>
+      </aside>}
     </div>
+    {selectedTransaction && <div className="provider-finance-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedTransaction(null); }}>
+      <section className="provider-finance-dialog" role="dialog" aria-modal="true" aria-labelledby="provider-finance-detail-title">
+        <header><div><p>PAYMENT RECORD</p><h2 id="provider-finance-detail-title">{selectedTransaction.reference}</h2></div><button type="button" aria-label="Close transaction details" onClick={() => setSelectedTransaction(null)}><X size={18}/></button></header>
+        {transactionDetailsLoading ? <div className="provider-finance-chart-skeleton" aria-label="Loading transaction details"/> : transactionDetailsError
+          ? <div className="provider-finance-error" role="alert">{transactionDetailsError}</div>
+          : transactionDetails && <>
+            <dl className="provider-finance-detail-grid">
+              <div><dt>Status</dt><dd><span className={`provider-finance-status ${transactionDetails.status}`}>{transactionDetails.status.replaceAll('_', ' ')}</span></dd></div>
+              <div><dt>Provider / Method</dt><dd>{transactionDetails.method || 'Not recorded'}</dd></div>
+              <div><dt>Booking</dt><dd>{transactionDetails.bookingReference}</dd></div>
+              <div><dt>Event</dt><dd>{transactionDetails.event || '—'}</dd></div>
+              <div><dt>Service</dt><dd>{transactionDetails.service || '—'}</dd></div>
+              <div><dt>Customer</dt><dd>{transactionDetails.customer || '—'}</dd></div>
+              <div><dt>Gross amount</dt><dd>{money(transactionDetails.amount, transactionDetails.currency)}</dd></div>
+              <div><dt>Confirmed refunds</dt><dd>{money(transactionDetails.refunded, transactionDetails.currency)}</dd></div>
+              <div><dt>Net amount</dt><dd>{money(Math.max(0, transactionDetails.amount - transactionDetails.refunded), transactionDetails.currency)}</dd></div>
+              <div><dt>Created</dt><dd>{dateLabel(transactionDetails.date)}</dd></div>
+            </dl>
+            <section><h3>Refund history</h3>{transactionDetails.refunds?.length
+              ? transactionDetails.refunds.map((refund) => <article className="provider-finance-history-row" key={refund.id}><span>RF-{refund.id} · {refund.status}</span><strong>{money(refund.amount, refund.currency)}</strong><small>{dateLabel(refund.createdAt)}</small></article>)
+              : <p className="provider-finance-dialog-empty">No refund requests recorded.</p>}</section>
+            <section><h3>Payment activity</h3>{transactionDetails.history?.length
+              ? transactionDetails.history.map((item, index) => <article className="provider-finance-history-row" key={`${item.action}-${item.createdAt}-${index}`}><span>{item.action.replaceAll('_', ' ')}{item.fromStatus && item.toStatus ? ` · ${item.fromStatus} → ${item.toStatus}` : ''}</span><small>{dateLabel(item.createdAt)}</small></article>)
+              : <p className="provider-finance-dialog-empty">No payment history entries.</p>}</section>
+          </>}
+      </section>
+    </div>}
   </section>;
 }

@@ -242,6 +242,7 @@ async function completeLogin(database, req, identity, rememberMe, oauthService) 
 export function createAuthOAuthRouter({
   database,
   oauthService = providerService,
+  enableProviderRoutes = false,
 } = {}) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
@@ -254,14 +255,16 @@ export function createAuthOAuthRouter({
     message: 'Too many social sign-in attempts. Please try again later.',
   });
 
-  router.get('/providers', (_req, res) => {
-    const providers = oauthService.getProviderStatuses();
-    res.set('Cache-Control', 'no-store');
-    return res.json({
-      providers,
-      configured: Object.fromEntries(providers.map((provider) => [provider.id, provider.configured])),
+  if (enableProviderRoutes) {
+    router.get('/providers', (_req, res) => {
+      const providers = oauthService.getProviderStatuses();
+      res.set('Cache-Control', 'no-store');
+      return res.json({
+        providers,
+        configured: Object.fromEntries(providers.map((provider) => [provider.id, provider.configured])),
+      });
     });
-  });
+  }
 
   function startHandler(provider) {
     return async (req, res, next) => {
@@ -361,10 +364,12 @@ export function createAuthOAuthRouter({
     };
   }
 
-  router.get('/google', oauthLimiter, startHandler('google'));
-  router.get('/microsoft', oauthLimiter, startHandler('microsoft'));
-  router.get('/google/callback', oauthLimiter, callbackHandler('google'));
-  router.get('/microsoft/callback', oauthLimiter, callbackHandler('microsoft'));
+  if (enableProviderRoutes) {
+    router.get('/google', oauthLimiter, startHandler('google'));
+    router.get('/microsoft', oauthLimiter, startHandler('microsoft'));
+    router.get('/google/callback', oauthLimiter, callbackHandler('google'));
+    router.get('/microsoft/callback', oauthLimiter, callbackHandler('microsoft'));
+  }
 
   router.get('/session', oauthLimiter, async (req, res) => {
     const header = req.headers.authorization || '';

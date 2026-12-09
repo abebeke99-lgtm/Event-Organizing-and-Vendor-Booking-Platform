@@ -30,7 +30,9 @@ const TABS = [
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 function responseData(response) {
-  return response?.data?.data ?? response?.data ?? null;
+  const body = response?.data;
+  if (body && Object.prototype.hasOwnProperty.call(body, 'data')) return body.data;
+  return body ?? null;
 }
 
 function toProfileForm(profile) {
@@ -103,7 +105,8 @@ export default function ProviderBusinessManagement({ initialTab = 'profile', onN
   const [error, setError] = useState('');
   const [verificationError, setVerificationError] = useState('');
   const [notice, setNotice] = useState('');
-  const [retryKey, setRetryKey] = useState(0);
+  const [profileRetryKey, setProfileRetryKey] = useState(0);
+  const [verificationRetryKey, setVerificationRetryKey] = useState(0);
 
   const loadProfile = useCallback(async (signal) => {
     const [profileResponse, categoriesResponse] = await Promise.all([
@@ -136,7 +139,7 @@ export default function ProviderBusinessManagement({ initialTab = 'profile', onN
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [loadProfile, retryKey]);
+  }, [loadProfile, profileRetryKey]);
 
   useEffect(() => {
     if (!profile || businessTab !== 'verification' || verification) return undefined;
@@ -154,7 +157,7 @@ export default function ProviderBusinessManagement({ initialTab = 'profile', onN
         if (!controller.signal.aborted) setVerificationLoading(false);
       });
     return () => controller.abort();
-  }, [businessTab, retryKey, verification]);
+  }, [businessTab, verificationRetryKey, verification]);
 
   const logo = useMemo(() => media.find((item) => item.type === 'logo' && !item.serviceId), [media]);
   const cover = useMemo(() => media.find((item) => item.type === 'cover' && !item.serviceId), [media]);
@@ -313,7 +316,7 @@ export default function ProviderBusinessManagement({ initialTab = 'profile', onN
   </section>;
   if (error && !profile) return <section className="provider-business-error" role="alert">
     <h1>Business details unavailable</h1><p>{error}</p>
-    <button className="button" type="button" onClick={() => setRetryKey((current) => current + 1)}>Retry</button>
+    <button className="button" type="button" onClick={() => setProfileRetryKey((current) => current + 1)}>Retry</button>
   </section>;
 
   const categoriesList = Array.isArray(categories) ? categories : categories?.categories || [];
@@ -428,7 +431,7 @@ export default function ProviderBusinessManagement({ initialTab = 'profile', onN
 
     {businessTab === 'verification' && <section className="provider-business-card provider-business-secondary-panel">
       <header className="provider-business-card-heading"><div><h2><ShieldCheck size={18}/>Verification & Documents</h2><p>Review your business verification status and securely manage submitted documents.</p></div><span className={`provider-business-status-pill ${verification?.status || status}`}>{statusText(verification?.status || status)}</span></header>
-      {verificationError && <div className="provider-business-alert" role="alert">{verificationError}<button type="button" onClick={() => setRetryKey((current) => current + 1)}>Retry</button></div>}
+      {verificationError && <div className="provider-business-alert" role="alert">{verificationError}<button type="button" onClick={() => setVerificationRetryKey((current) => current + 1)}>Retry</button></div>}
       {verificationLoading ? <div className="provider-business-inline-loading" role="status">Loading verification details…</div> : <>
         <div className="provider-business-verification-summary"><ShieldCheck size={25}/><div><strong>{statusText(verification?.status || status)}</strong><span>{verification?.reasons?.[0] || verification?.reviewProgress || 'Verification status from your provider profile.'}</span></div>{verification?.submittedAt && <small>Submitted {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(verification.submittedAt))}</small>}</div>
         {['pending', 'under_review', 'information_requested'].includes(verification?.status || status) && <label className="provider-business-document-upload"><Upload size={19}/><strong>{busy ? 'Uploading…' : 'Upload verification documents'}</strong><span>PDF, JPEG, or PNG · up to 5 MB per file</span><input type="file" accept="application/pdf,image/jpeg,image/png" multiple disabled={busy} onChange={uploadDocuments}/></label>}

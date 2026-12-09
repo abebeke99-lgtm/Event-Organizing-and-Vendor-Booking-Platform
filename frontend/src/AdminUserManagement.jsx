@@ -704,7 +704,6 @@ function UserModal({
           cameraStream && React.createElement('div', { className: 'um-camera-capture' },
             React.createElement('video', {
               ref: cameraVideoRef,
-              autoPlay: true,
               playsInline: true,
               muted: true,
               'aria-label': translate('adminUserCameraPreview'),
@@ -1520,7 +1519,7 @@ function AdminUserManagement(props) {
       || (user.status === 'active' && user.email_verified === false ? 'pending' : user.status || 'unknown');
     const mainRole = canonicalDashboardRole(user);
     const userTypeLabel = mainRole === 'provider'
-      ? user.vendor_profile_id ? 'Vendor' : 'Organizer'
+      ? user.vendor_profile_id ? 'Provider' : 'Provider'
       : mainRole === 'admin' ? 'Administrator' : mainRole === 'customer' ? 'Customer' : 'Unassigned';
     return React.createElement('tr', { key: user.id },
       React.createElement('td', { className: 'um-select-cell' },
@@ -1584,8 +1583,8 @@ function AdminUserManagement(props) {
   const userTypeTabs = [
     { value: '', label: 'All Users', count: hasRoleCounts ? summary.totalUsers : null },
     { value: 'customer', label: 'Customers', count: hasRoleCounts ? roleCounts.customer : null },
-    { value: 'organizer', label: 'Organizers', count: hasRoleCounts ? roleCounts.organizer : null },
-    { value: 'vendor', label: 'Vendors', count: hasRoleCounts ? roleCounts.vendor : null },
+      { value: 'organizer', label: 'Organizers', count: hasRoleCounts ? roleCounts.organizer : null },
+      { value: 'vendor', label: 'Vendors', count: hasRoleCounts ? roleCounts.vendor : null },
     { value: 'admin', label: 'Administrators', count: hasRoleCounts ? roleCounts.admin : null },
   ];
 

@@ -15,7 +15,7 @@ export function FormField({ id, label, required = false, error = '', className =
     </div>
   );
 }
-export function RegistrationInput({ id, name, type, value, onChange, onBlur, autoComplete, required = false, minLength, maxLength, inputMode, placeholder, error = '', Icon }) {
+export function RegistrationInput({ id, name, type, value, onChange, onBlur, autoComplete, required = false, readOnly = false, minLength, maxLength, inputMode, placeholder, error = '', Icon }) {
   const input = (
     <input
       id={id}
@@ -26,6 +26,7 @@ export function RegistrationInput({ id, name, type, value, onChange, onBlur, aut
       onBlur={onBlur}
       autoComplete={autoComplete}
       required={required}
+      readOnly={readOnly}
       minLength={minLength}
       maxLength={maxLength}
       inputMode={inputMode}

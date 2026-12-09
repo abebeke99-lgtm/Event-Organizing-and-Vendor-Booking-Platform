@@ -15,8 +15,8 @@ const OAUTH_PROVIDERS = Object.freeze({
       'GOOGLE_CLIENT_ID',
       'GOOGLE_CLIENT_SECRET',
       'GOOGLE_CALLBACK_URL',
-      'GOOGLE_AUTH_CALLBACK_URL',
       'GOOGLE_PLATFORM_CALLBACK_URL',
+      'GOOGLE_OAUTH_ENABLED',
     ],
     discoveryUrl: 'https://accounts.google.com/.well-known/openid-configuration',
   },
@@ -29,8 +29,8 @@ const OAUTH_PROVIDERS = Object.freeze({
       'MICROSOFT_CLIENT_SECRET',
       'MICROSOFT_TENANT_ID',
       'MICROSOFT_CALLBACK_URL',
-      'MICROSOFT_AUTH_CALLBACK_URL',
       'MICROSOFT_PLATFORM_CALLBACK_URL',
+      'MICROSOFT_OAUTH_ENABLED',
     ],
     discoveryUrl: 'https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration',
   },
@@ -93,87 +93,80 @@ function frontendEnvironmentName(environment) {
   };
 }
 
-function oauthService(provider, environment, callbackType) {
+function oauthService(provider, environment) {
   const prefix = provider.toUpperCase();
   const callbackEnvironment = { ...environment };
-  const alias = `${prefix}_${callbackType.toUpperCase()}_CALLBACK_URL`;
+  const alias = `${prefix}_PLATFORM_CALLBACK_URL`;
   if (isPresent(environment, alias)) callbackEnvironment[`${prefix}_CALLBACK_URL`] = environment[alias];
   return createOAuthProviderService({
     environment: callbackEnvironment,
-    callbackPath: (name) => `/api/${callbackType === 'auth' ? 'auth' : 'platform/oauth'}/${name}/callback`,
+    callbackPath: (name) => `/api/platform/oauth/${name}/callback`,
   });
 }
 
-function oauthCallbackDetails(provider, environment, flow) {
+function oauthCallbackDetails(provider, environment) {
   const prefix = provider.toUpperCase();
   const canonicalName = `${prefix}_CALLBACK_URL`;
-  const aliasName = `${prefix}_${flow.toUpperCase()}_CALLBACK_URL`;
+  const aliasName = `${prefix}_PLATFORM_CALLBACK_URL`;
   const configuredName = isPresent(environment, aliasName) ? aliasName : canonicalName;
   const value = environment[configuredName];
   const url = safeCallbackUrl(value);
-  const expectedPath = `/api/${flow === 'auth' ? 'auth' : 'platform/oauth'}/${provider}/callback`;
+  const expectedPath = `/api/platform/oauth/${provider}/callback`;
   const isSecure = environment.NODE_ENV !== 'production' || url?.startsWith('https://');
   const valid = Boolean(url && isSecure && new URL(url).pathname === expectedPath);
   const missingVariables = [];
   const invalidVariables = [];
 
   if (!valid) {
-    if (configuredName === aliasName) {
-      invalidVariables.push(aliasName);
-    } else if (!isPresent(environment, canonicalName)) {
-      missingVariables.push(aliasName);
-    } else {
-      const callbackPath = url ? new URL(url).pathname : null;
-      const validForOtherFlow = url
-        && isSecure
-        && callbackPath === `/api/${flow === 'auth' ? 'platform/oauth' : 'auth'}/${provider}/callback`;
-      if (!validForOtherFlow) invalidVariables.push(canonicalName);
-      missingVariables.push(aliasName);
-    }
+    if (isPresent(environment, configuredName)) invalidVariables.push(configuredName);
+    else missingVariables.push(canonicalName);
   }
 
   return {
     valid,
     callbackUrl: valid ? url : null,
     fallbackUrl: url && isSecure ? url : null,
-    requiredVariable: valid ? configuredName : aliasName,
+    requiredVariable: valid ? configuredName : canonicalName,
     missingVariables,
     invalidVariables,
   };
 }
 
 function oauthDetails(provider, environment) {
-  const authStatus = oauthService(provider, environment, 'auth')
-    .getProviderStatuses().find(({ id }) => id === provider);
-  const platformStatus = oauthService(provider, environment, 'platform')
+  const platformStatus = oauthService(provider, environment)
     .getProviderStatuses().find(({ id }) => id === provider);
   const frontend = frontendEnvironmentName(environment);
-  const authCallback = oauthCallbackDetails(provider, environment, 'auth');
-  const platformCallback = oauthCallbackDetails(provider, environment, 'platform');
+  const platformCallback = oauthCallbackDetails(provider, environment);
   const variables = OAUTH_PROVIDERS[provider].variables;
-  const missingVariables = [...authCallback.missingVariables, ...platformCallback.missingVariables];
-  const invalidVariables = [...authCallback.invalidVariables, ...platformCallback.invalidVariables];
+  const missingVariables = [...platformCallback.missingVariables];
+  const invalidVariables = [...platformCallback.invalidVariables];
   const primaryVariables = variables.slice(0, provider === 'google' ? 2 : 3);
+  const enableVariable = `${provider.toUpperCase()}_OAUTH_ENABLED`;
+  if (environment[enableVariable] !== 'true') missingVariables.push(enableVariable);
+  if (!isPresent(environment, 'JWT_SECRET')) {
+    missingVariables.push('JWT_SECRET');
+  } else if (environment.JWT_SECRET.trim().length < 32) {
+    invalidVariables.push('JWT_SECRET');
+  }
   for (const name of primaryVariables) {
     if (!isPresent(environment, name)) {
       missingVariables.push(name);
     } else if (name.endsWith('_CLIENT_ID') && !validOAuthClientId(provider, environment)) {
       invalidVariables.push(name);
     } else if (name === 'MICROSOFT_TENANT_ID'
-      && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(environment[name])) {
+      && !/^(common|organizations|consumers|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(environment[name])) {
       invalidVariables.push(name);
     }
   }
   missingVariables.push(...frontend.missingNames);
   invalidVariables.push(...frontend.invalidNames);
   const configured = Boolean(
-    authStatus?.configured
-    && platformStatus?.configured
+    platformStatus?.configured
     && !missingVariables.length
     && !invalidVariables.length,
   );
   let redirectUri = platformCallback.callbackUrl;
-  const fallbackCallbackUrl = platformCallback.fallbackUrl || authCallback.fallbackUrl;
+  const fallbackCallbackUrl = platformCallback.fallbackUrl;
   if (!redirectUri && fallbackCallbackUrl) {
     const expected = new URL(fallbackCallbackUrl);
     expected.pathname = `/api/platform/oauth/${provider}/callback`;
@@ -181,18 +174,10 @@ function oauthDetails(provider, environment) {
     expected.hash = '';
     redirectUri = expected.href;
   }
-  let authRedirectUri = authCallback.callbackUrl;
-  const fallbackAuthUrl = authCallback.fallbackUrl || platformCallback.fallbackUrl;
-  if (!authRedirectUri && fallbackAuthUrl) {
-    const expected = new URL(fallbackAuthUrl);
-    expected.pathname = `/api/auth/${provider}/callback`;
-    expected.search = '';
-    expected.hash = '';
-    authRedirectUri = expected.href;
-  }
   const requiredVariables = [
     ...primaryVariables,
-    authCallback.requiredVariable,
+    enableVariable,
+    'JWT_SECRET',
     platformCallback.requiredVariable,
     frontend.name,
   ];
@@ -201,14 +186,14 @@ function oauthDetails(provider, environment) {
     configured,
     missingVariables: configured ? [] : [...new Set(missingVariables)],
     invalidVariables: configured ? [] : [...new Set(invalidVariables)],
-    variables: [...variables, 'CLIENT_URL', 'FRONTEND_URL', 'WEB_ORIGIN'].map((name) => ({
+    variables: [...variables, 'JWT_SECRET', 'CLIENT_URL', 'FRONTEND_URL', 'WEB_ORIGIN'].map((name) => ({
       name,
       present: isPresent(environment, name),
       optional: !requiredVariables.includes(name)
         && !missingVariables.includes(name)
         && !invalidVariables.includes(name),
     })),
-    publicValues: { redirectUri, authRedirectUri },
+    publicValues: { redirectUri },
     requiredVariables,
   };
 }

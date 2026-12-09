@@ -5,6 +5,7 @@ import test from 'node:test';
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const settingsSource = await readFile(new URL('../src/AdminAccountSettings.jsx', import.meta.url), 'utf8');
 const settingsStyles = await readFile(new URL('../src/adminAccountSettings.css', import.meta.url), 'utf8');
+const userManagementSource = await readFile(new URL('../src/AdminUserManagement.jsx', import.meta.url), 'utf8');
 const profileSource = await readFile(new URL('../src/AdminProfile.jsx', import.meta.url), 'utf8');
 const auditSource = await readFile(new URL('../src/AdminAuditLogs.jsx', import.meta.url), 'utf8');
 
@@ -73,6 +74,14 @@ test('administrator image controls open file selection and camera capture separa
   assert.match(settingsSource, /cameraError && <button[\s\S]*?Choose Image/);
   assert.match(settingsSource, /validateProfilePhotoFile\(blob\)/);
   assert.match(settingsSource, /setCameraOpen\(false\)/);
+});
+
+test('camera preview starts are promise-handled without competing autoplay requests', () => {
+  assert.match(settingsSource, /await video\.play\(\);/);
+  assert.match(settingsSource, /\.catch\(\(issue\) => \{\s*if \(!active\) return;[\s\S]*?issue\?\.name === 'AbortError'/);
+  assert.doesNotMatch(settingsSource, /^\s*autoPlay\s*$/m);
+  assert.match(userManagementSource, /video\.play\(\)\.catch\(\(issue\) => \{\s*if \(issue\?\.name === 'AbortError'/);
+  assert.doesNotMatch(userManagementSource, /autoPlay:\s*true/);
 });
 
 test('profile photo remove and helper text reflect saved and staged image states', () => {

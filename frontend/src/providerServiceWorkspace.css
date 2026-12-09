@@ -95,6 +95,8 @@
 .service-management-hero h1 { margin: 0; font-size: clamp(22px, 2.8vw, 29px); line-height: 1.15; }
 .service-management-hero p:last-child { margin: 5px 0 0; color: #e0ebf8; font-size: 12px; }
 .service-management-hero .button { display: inline-flex; min-height: 40px; align-items: center; gap: 7px; border-color: #337df1; background: #1768ed; color: #fff; white-space: nowrap; }
+.service-management-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.service-management-hero-actions .button.secondary { border-color: #a9c5e8; background: rgba(255,255,255,.94); color: #174b8d; }
 .service-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .service-summary-card { display: flex; min-width: 0; min-height: 74px; align-items: center; gap: 11px; padding: 12px; border: 1px solid #e1e9f4; border-radius: 12px; background: #fff; box-shadow: 0 3px 12px rgba(18, 53, 96, .045); }
 .service-summary-icon { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border-radius: 50%; }
@@ -134,6 +136,7 @@
 .service-status-label,.service-approval-badge { display: inline-flex; min-height: 23px; align-items: center; padding: 0 8px; border: 1px solid #fff; border-radius: 999px; background: #e5f8ed; color: #17844c; box-shadow: 0 1px 5px #10233f20; font-size: 9px; font-weight: 700; }
 .service-status-label.inactive { background: #f0f2f5; color: #59677c; }
 .service-approval-badge { background: #fff5df; color: #9a6200; }
+.service-approval-badge.rejected { background: #fff0f1; color: #b42332; }
 .service-status-switch { position: relative; width: 35px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: #c9d1de; cursor: pointer; transition: background .16s ease; }
 .service-status-switch[aria-checked="true"] { background: #17b978; }
 .service-status-switch:disabled { cursor: not-allowed; opacity: .6; }
@@ -141,6 +144,7 @@
 .service-status-switch[aria-checked="true"] span { transform: translateX(15px); }
 .service-card-content { display: grid; gap: 7px; padding: 10px; }
 .service-card-content h3 { overflow: hidden; margin: 0; color: #14264a; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.service-card-description { display: -webkit-box; min-height: 30px; overflow: hidden; margin: 0; color: #61718a; font-size: 10px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .service-category-chip { width: fit-content; max-width: 100%; overflow: hidden; padding: 4px 8px; border-radius: 999px; background: #edf4ff; color: #1e65c9; font-size: 9px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .service-card-stats { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 0; color: #55647c; font-size: 9px; }
 .service-card-stats > span { display: inline-flex; align-items: center; gap: 4px; }
@@ -212,6 +216,22 @@
 .service-delete-dialog > div { display: flex; justify-content: flex-end; gap: 8px; }
 .service-delete-dialog .button { min-height: 35px; }
 .service-delete-dialog .alert { margin: 0; }
+.service-detail-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; overflow-y: auto; padding: 18px; background: rgba(15, 31, 55, .52); }
+.service-detail-dialog { display: grid; width: min(100%, 620px); max-height: min(88vh, 760px); gap: 14px; overflow-y: auto; padding: 22px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; box-shadow: 0 20px 70px rgba(6, 20, 42, .24); }
+.service-detail-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.service-detail-dialog > header .eyebrow { margin: 0 0 4px; color: #557293; font-size: 10px; font-weight: 750; letter-spacing: .1em; }
+.service-detail-dialog h2 { margin: 0; color: #17294b; font-size: 20px; }
+.service-detail-dialog h3 { margin: 0 0 8px; color: #1d304f; font-size: 14px; }
+.service-detail-dialog > p { margin: 0; color: #596a82; font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+.service-detail-cover { width: 100%; max-height: 260px; aspect-ratio: 16 / 7; object-fit: cover; border-radius: 9px; }
+.service-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.service-detail-meta > strong { margin-left: auto; color: #183967; font-size: 16px; }
+.service-detail-meta > strong small { color: #708098; font-size: 11px; font-weight: 450; }
+.service-detail-package { padding: 10px; border: 1px solid #e4ebf4; border-radius: 8px; background: #f9fbfe; }
+.service-detail-package p { margin: 5px 0; color: #596a82; font-size: 12px; }
+.service-detail-package small { color: #728096; }
+.service-detail-dialog > footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 9px; border-top: 1px solid #edf1f6; }
+.service-detail-dialog > footer .button { min-height: 34px; }
 @media (max-width: 900px) {
   .vendor-workspace-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vendor-calendar-day { min-height: 88px; padding: 5px; }
@@ -231,6 +251,7 @@
   .service-summary-icon { width: 34px; height: 34px; flex-basis: 34px; }
   .service-summary-card strong { font-size: 18px; }
   .service-management-hero { align-items: flex-start; padding: 15px; }
+  .service-management-hero-actions { justify-content: flex-end; }
   .service-management-hero .button { min-height: 35px; padding: 6px 9px; font-size: 10px; }
   .service-filters { align-items: stretch; }
   .service-search-field { flex-basis: 100%; }
@@ -244,4 +265,7 @@
   .service-list-meta > div { gap: 3px; }
   .service-editor-actions { flex-wrap: wrap; }
   .service-editor-actions .button { flex: 1; }
+  .service-detail-dialog { padding: 16px; }
+  .service-detail-dialog > footer { justify-content: stretch; }
+  .service-detail-dialog > footer .button { flex: 1 1 45%; }
 }

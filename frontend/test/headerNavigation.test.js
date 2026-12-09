@@ -62,11 +62,14 @@ test('About routes render one dedicated view without the removed closing banner'
     assert.ok(aboutPageSource.includes(`pageKey === '${page}'`), `missing dedicated About view: ${page}`);
     assert.ok(appSource.includes(`/about/${page}`), `missing About route: ${page}`);
   }
-  assert.doesNotMatch(aboutPageSource, /about-cta|closingCallToAction|aboutCtaTitle/);
+  assert.match(aboutPageSource, /className="about-join-section"/);
+  assert.match(aboutPageSource, /aboutJoinTitle/);
   assert.doesNotMatch(aboutPageSource, /onNavigate\('\/vendors'\)|onNavigate\('\/events'\)/);
   for (const destination of ['/register']) {
     assert.ok(aboutPageSource.includes(`destination: '${destination}'`), `missing About audience route: ${destination}`);
   }
+  assert.match(aboutPageSource, /aboutJoinEyebrow/);
+  assert.match(aboutPageSource, /aboutJoinCopy/);
   for (const contentKey of ['aboutServicePaymentsCopy', 'aboutServiceEventRegistrationCopy', 'aboutJourneyTrackCopy', 'aboutValueReliabilityCopy']) {
     assert.ok(aboutPageSource.includes(contentKey), `missing About content: ${contentKey}`);
   }

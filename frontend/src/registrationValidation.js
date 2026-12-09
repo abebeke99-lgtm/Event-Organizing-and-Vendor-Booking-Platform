@@ -38,6 +38,7 @@ export function validateRegistrationForm(form, passwordRules = null) {
   const passwordValidation = getRegistrationPasswordValidation(password);
   const email = typeof form.email === 'string' ? form.email.trim() : '';
   const fullName = typeof form.fullName === 'string' ? form.fullName.trim() : '';
+  const confirmPassword = typeof form.confirmPassword === 'string' ? form.confirmPassword : '';
 
   return {
     fullName: !fullName
@@ -61,6 +62,11 @@ export function validateRegistrationForm(form, passwordRules = null) {
           return '';
         })()
       : passwordValidation.errorKey,
+    confirmPassword: !confirmPassword
+      ? 'registrationConfirmPasswordRequired'
+      : confirmPassword === password
+        ? ''
+        : 'registrationConfirmPasswordMismatch',
     acceptedTerms: form.acceptedTerms === true ? '' : 'termsAcceptanceRequired',
   };
 }

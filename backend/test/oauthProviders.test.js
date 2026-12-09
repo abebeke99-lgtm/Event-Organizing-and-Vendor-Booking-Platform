@@ -1,6 +1,54 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createOAuthProviderService } from '../src/lib/oauthProviders.js';
+import { createOAuthProviderService as createOAuthProviderServiceImpl } from '../src/lib/oauthProviders.js';
+
+function createOAuthProviderService(options = {}) {
+  return createOAuthProviderServiceImpl({
+    ...options,
+    environment: {
+      GOOGLE_OAUTH_ENABLED: 'true',
+      MICROSOFT_OAUTH_ENABLED: 'true',
+      JWT_SECRET: 'oauth-provider-test-secret-with-32-chars',
+      ...options.environment,
+    },
+  });
+}
+
+function microsoftToken(tenantId) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ tid: tenantId })}.signature`;
+}
+
+test('providers stay disabled until fully configured and explicitly enabled', () => {
+  const service = createOAuthProviderServiceImpl({
+    environment: {
+      NODE_ENV: 'production',
+      FRONTEND_URL: 'https://frontend.example.test',
+      GOOGLE_CLIENT_ID: 'google-client',
+      GOOGLE_CLIENT_SECRET: 'google-secret',
+      GOOGLE_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/google/callback',
+      MICROSOFT_CLIENT_ID: 'microsoft-client',
+      MICROSOFT_CLIENT_SECRET: 'microsoft-secret',
+      MICROSOFT_TENANT_ID: '11111111-2222-4333-8444-555555555555',
+      MICROSOFT_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/microsoft/callback',
+    },
+  });
+  assert.deepEqual(service.getEnabledProviders(), []);
+});
+
+test('providers stay disabled when the short-lived registration-ticket secret is missing', () => {
+  const service = createOAuthProviderServiceImpl({
+    environment: {
+      NODE_ENV: 'production',
+      FRONTEND_URL: 'https://frontend.example.test',
+      GOOGLE_OAUTH_ENABLED: 'true',
+      GOOGLE_CLIENT_ID: 'google-client',
+      GOOGLE_CLIENT_SECRET: 'google-secret',
+      GOOGLE_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/google/callback',
+    },
+  });
+  assert.deepEqual(service.getEnabledProviders(), []);
+});
 
 test('only providers with complete callback and credential configuration are advertised', () => {
   const service = createOAuthProviderService({
@@ -197,6 +245,28 @@ test('Microsoft authorization uses tenant-bound OIDC state, nonce, and S256 PKCE
   assert.equal(authorizationUrl.searchParams.get('code_challenge_method'), 'S256');
 });
 
+test('Microsoft tenant policies support common, organizations, and consumers', () => {
+  const baseEnvironment = {
+    NODE_ENV: 'development',
+    FRONTEND_URL: 'http://localhost:5173',
+    MICROSOFT_CLIENT_ID: 'microsoft-client',
+    MICROSOFT_CLIENT_SECRET: 'microsoft-secret',
+    MICROSOFT_CALLBACK_URL: 'http://localhost:4000/api/platform/oauth/microsoft/callback',
+  };
+  for (const tenantId of ['common', 'organizations', 'consumers']) {
+    const service = createOAuthProviderService({
+      environment: { ...baseEnvironment, MICROSOFT_TENANT_ID: tenantId },
+    });
+    assert.deepEqual(service.getEnabledProviders(), ['microsoft']);
+    const authorizationUrl = new URL(service.createAuthorizationUrl('microsoft', {
+      state: 'state',
+      nonce: 'nonce',
+      codeChallenge: 'challenge',
+    }));
+    assert.equal(authorizationUrl.pathname, `/${tenantId}/oauth2/v2.0/authorize`);
+  }
+});
+
 test('Microsoft token validation enforces tenant, audience, issuer, nonce, and verified email', async () => {
   const tenantId = '11111111-2222-4333-8444-555555555555';
   let verifierOptions;
@@ -211,7 +281,7 @@ test('Microsoft token validation enforces tenant, audience, issuer, nonce, and v
     },
     fetchImpl: async (url, options) => {
       tokenRequest = { url: new URL(url), options };
-      return { ok: true, json: async () => ({ id_token: 'microsoft-id-token' }) };
+      return { ok: true, json: async () => ({ id_token: microsoftToken(tenantId) }) };
     },
     verifyJwt: async (_token, _keys, options) => {
       verifierOptions = options;
@@ -259,7 +329,10 @@ test('Microsoft token validation does not trust an unverified email claim', asyn
       MICROSOFT_TENANT_ID: tenantId,
       MICROSOFT_CALLBACK_URL: 'http://localhost:4000/api/platform/oauth/microsoft/callback',
     },
-    fetchImpl: async () => ({ ok: true, json: async () => ({ id_token: 'microsoft-id-token' }) }),
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ id_token: microsoftToken(tenantId) }),
+    }),
     verifyJwt: async () => ({
       payload: {
         tid: tenantId,
@@ -277,4 +350,36 @@ test('Microsoft token validation does not trust an unverified email claim', asyn
   });
   assert.equal(identity.email, null);
   assert.equal(identity.emailVerified, false);
+});
+
+test('Microsoft tenant policies reject tokens from outside the configured audience', async () => {
+  const consumerTenantId = '9188040d-6c67-4c5b-b112-36a304b66dad';
+  let verifierCalled = false;
+  const service = createOAuthProviderService({
+    environment: {
+      NODE_ENV: 'development',
+      MICROSOFT_CLIENT_ID: 'microsoft-client',
+      MICROSOFT_CLIENT_SECRET: 'microsoft-secret',
+      MICROSOFT_TENANT_ID: 'organizations',
+      MICROSOFT_CALLBACK_URL: 'http://localhost:4000/api/platform/oauth/microsoft/callback',
+    },
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ id_token: microsoftToken(consumerTenantId) }),
+    }),
+    verifyJwt: async () => {
+      verifierCalled = true;
+      return { payload: {} };
+    },
+  });
+
+  await assert.rejects(
+    service.exchangeAuthorizationCode('microsoft', {
+      code: 'authorization-code',
+      codeVerifier: 'code-verifier',
+      nonce: 'expected-nonce',
+    }),
+    { code: 'invalid_identity' },
+  );
+  assert.equal(verifierCalled, false);
 });

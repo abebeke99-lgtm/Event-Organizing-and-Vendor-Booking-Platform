@@ -1,10 +1,38 @@
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createRemoteJWKSet, decodeJwt, jwtVerify } from 'jose';
 import { normalizeEmail } from './authFlow.js';
 
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 const GOOGLE_JWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const OAUTH_TIMEOUT_MS = 10_000;
 const microsoftJwks = new Map();
+const MICROSOFT_TENANT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const MICROSOFT_CONSUMER_TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
+
+function isMicrosoftTenantPolicy(value) {
+  return ['common', 'organizations', 'consumers'].includes(value)
+    || MICROSOFT_TENANT_ID_PATTERN.test(value || '');
+}
+
+function isTenantAllowed(policy, tenantId) {
+  if (policy === 'common') return true;
+  if (policy === 'organizations') return tenantId !== MICROSOFT_CONSUMER_TENANT_ID;
+  if (policy === 'consumers') return tenantId === MICROSOFT_CONSUMER_TENANT_ID;
+  return policy === tenantId;
+}
+
+function getMicrosoftTenantId(token) {
+  let claims;
+  try {
+    claims = decodeJwt(token);
+  } catch {
+    throw new OAuthProviderError('invalid_identity');
+  }
+  const tenantId = typeof claims.tid === 'string' ? claims.tid.toLowerCase() : '';
+  if (!MICROSOFT_TENANT_ID_PATTERN.test(tenantId)) {
+    throw new OAuthProviderError('invalid_identity');
+  }
+  return tenantId;
+}
 
 export class OAuthProviderError extends Error {
   constructor(code) {
@@ -56,10 +84,16 @@ function configuredFrontendUrl(environment) {
     .find(Boolean) || null;
 }
 
+function hasRegistrationTicketSecret(environment) {
+  return typeof environment.JWT_SECRET === 'string' && environment.JWT_SECRET.trim().length >= 32;
+}
+
 function readProviderConfig(provider, environment = process.env, callbackPath) {
   if (provider === 'google') {
     const callbackUrl = configuredCallback(environment, provider, callbackPath);
-    if (!environment.GOOGLE_CLIENT_ID?.trim()
+    if (environment.GOOGLE_OAUTH_ENABLED !== 'true'
+      || !hasRegistrationTicketSecret(environment)
+      || !environment.GOOGLE_CLIENT_ID?.trim()
       || !environment.GOOGLE_CLIENT_SECRET?.trim()
       || !callbackUrl) return null;
     return {
@@ -72,9 +106,11 @@ function readProviderConfig(provider, environment = process.env, callbackPath) {
   if (provider === 'microsoft') {
     const callbackUrl = configuredCallback(environment, provider, callbackPath);
     const tenantId = environment.MICROSOFT_TENANT_ID?.trim().toLowerCase();
-    if (!environment.MICROSOFT_CLIENT_ID?.trim()
+    if (environment.MICROSOFT_OAUTH_ENABLED !== 'true'
+      || !hasRegistrationTicketSecret(environment)
+      || !environment.MICROSOFT_CLIENT_ID?.trim()
       || !environment.MICROSOFT_CLIENT_SECRET?.trim()
-      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(tenantId || '')
+      || !isMicrosoftTenantPolicy(tenantId)
       || !callbackUrl) return null;
     return {
       clientId: environment.MICROSOFT_CLIENT_ID.trim(),
@@ -183,8 +219,6 @@ export function createOAuthProviderService({
         code_challenge_method: 'S256',
       }).toString();
     } else {
-      const config = readProviderConfig(provider, environment, callbackPath);
-      if (!config) throw new OAuthProviderError('provider_unavailable');
       url = new URL(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/authorize`);
       url.search = new URLSearchParams({
         client_id: config.clientId,
@@ -254,6 +288,10 @@ export function createOAuthProviderService({
           scope: 'openid email profile',
         });
       if (typeof tokens.id_token !== 'string') throw new OAuthProviderError('invalid_identity');
+        const tokenTenantId = getMicrosoftTenantId(tokens.id_token);
+        if (!isTenantAllowed(config.tenantId, tokenTenantId)) {
+          throw new OAuthProviderError('invalid_identity');
+        }
       let payload;
       try {
         const keys = microsoftJwks.get(config.tenantId) || createRemoteJWKSet(
@@ -261,7 +299,7 @@ export function createOAuthProviderService({
         );
         microsoftJwks.set(config.tenantId, keys);
         ({ payload } = await verifyJwt(tokens.id_token, keys, {
-          issuer: `https://login.microsoftonline.com/${config.tenantId}/v2.0`,
+            issuer: `https://login.microsoftonline.com/${tokenTenantId}/v2.0`,
           audience: config.clientId,
           algorithms: ['RS256'],
           clockTolerance: 5,
@@ -269,7 +307,10 @@ export function createOAuthProviderService({
       } catch {
         throw new OAuthProviderError('invalid_identity');
       }
-      if (payload.nonce !== nonce || payload.tid !== config.tenantId) {
+      if (payload.nonce !== nonce
+        || typeof payload.tid !== 'string'
+        || payload.tid.toLowerCase() !== tokenTenantId
+        || !isTenantAllowed(config.tenantId, tokenTenantId)) {
         throw new OAuthProviderError('invalid_identity');
       }
       const verifiedEmail = payload.email_verified === true;

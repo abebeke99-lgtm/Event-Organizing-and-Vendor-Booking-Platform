@@ -18,7 +18,10 @@
 
 ## Implementation
 
-The Express application is in `backend/src/app.js`. Feature routes are in `backend/src/routes/`, and PostgreSQL route implementations use `backend/src/lib/postgres*.js` and `backend/postgres/`.
+The Express application is in `backend/src/app.js`. Feature routes are in
+`backend/src/routes/`; PostgreSQL-specific route modules are colocated there,
+with shared PostgreSQL helpers in `backend/src/lib/` and migrations in
+`backend/src/database/`.
 
 ## Customer Discover
 
@@ -29,7 +32,8 @@ The Express application is in `backend/src/app.js`. Feature routes are in `backe
 
 ## Provider Dashboard
 
-- `GET /api/provider/dashboard/overview?range=7d|30d|12m` returns provider-owned booking, payment, event, review, and activity data. The default range is `30d`.
+- `GET /api/provider/dashboard/overview?range=7d|30d|12m` returns provider-owned event and service totals, published/active counts, booking totals by completion state, recent services, bookings, events, reviews, and activity. The default range is `30d`.
+- `GET /api/provider/dashboard/reports` serves the provider Reports & Analytics module. It requires `dashboard.reports`, validates a maximum 366-day date range, supports overview/event/service/booking/customer/finance/product sections, filters, and pagination, and applies the matching event, service, booking, payment, or product permissions to provider-scoped aggregates. Customer analytics and exports omit contact details and payment references. Commissions and payouts are reported as unavailable when their ledgers are not configured.
 - The route requires the provider role and `dashboard.view`; booking and payment results are scoped through the authenticated provider's vendor profile, and events through their organizer ownership.
 - Provider booking decisions continue to use the existing authorized `PATCH /api/platform/bookings/:id/status` route.
 - `GET /api/provider/bookings` supports status tabs, text/service/date/payment filters, pagination, sorting, summary counts, and the booked/blocked calendar. `GET /api/provider/bookings/:id` returns customer contact, payment, and booking-history timeline details.

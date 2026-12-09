@@ -59,19 +59,24 @@ const decisionSchema = z.discriminatedUnion('decision', [
 const idSchema = z.coerce.number().int().positive();
 
 const paymentSelect = `
-  SELECT p.id, p.booking_id, CONCAT('BK-', b.id) AS booking_reference,
+  SELECT p.id, p.booking_id, p.order_id,
+         CASE WHEN p.order_id IS NOT NULL THEN CONCAT('PO-', po.id)
+              ELSE CONCAT('BK-', b.id) END AS booking_reference,
          p.amount, p.currency, p.provider, p.payment_method, p.provider_reference,
          p.status, p.created_at, p.verified_at,
          u.id AS customer_id, u.full_name AS customer_name, u.email AS customer_email,
-         e.title AS event_title,
+         COALESCE(e.title, poi.product_name_snapshot) AS event_title,
          COALESCE(SUM(r.amount) FILTER (WHERE r.status = 'succeeded'), 0) AS refunded_amount
   FROM payments p
-  JOIN bookings b ON b.id = p.booking_id
-  JOIN events e ON e.id = b.event_id
-  JOIN users u ON u.id = e.organizer_id
+  LEFT JOIN bookings b ON b.id = p.booking_id
+  LEFT JOIN events e ON e.id = b.event_id
+  LEFT JOIN product_orders po ON po.id = p.order_id
+  LEFT JOIN product_order_items poi ON poi.order_id = po.id
+  JOIN users u ON u.id = COALESCE(e.organizer_id, po.customer_id)
   LEFT JOIN refund_requests r ON r.payment_id = p.id`;
 const paymentGroup = `
-  GROUP BY p.id, p.booking_id, b.id, p.amount, p.currency, p.provider, p.payment_method,
+  GROUP BY p.id, p.booking_id, p.order_id, b.id, po.id, poi.product_name_snapshot,
+           p.amount, p.currency, p.provider, p.payment_method,
            p.provider_reference, p.status, p.created_at, p.verified_at,
            u.id, u.full_name, u.email, e.title`;
 const refundSelect = `
@@ -79,12 +84,17 @@ const refundSelect = `
          r.decision_reason, r.provider_refund_reference,
          r.decided_by, r.created_at, r.decided_at, r.processed_at,
          p.provider, p.provider_reference, p.status AS payment_status,
-         b.id AS booking_id, CONCAT('BK-', b.id) AS booking_reference,
-         u.full_name AS customer_name, u.email AS customer_email, e.title AS event_title
+         b.id AS booking_id, po.id AS order_id,
+         CASE WHEN p.order_id IS NOT NULL THEN CONCAT('PO-', po.id)
+              ELSE CONCAT('BK-', b.id) END AS booking_reference,
+         u.full_name AS customer_name, u.email AS customer_email,
+         COALESCE(e.title, poi.product_name_snapshot) AS event_title
   FROM refund_requests r
   JOIN payments p ON p.id = r.payment_id
-  JOIN bookings b ON b.id = p.booking_id
-  JOIN events e ON e.id = b.event_id
+  LEFT JOIN bookings b ON b.id = p.booking_id
+  LEFT JOIN events e ON e.id = b.event_id
+  LEFT JOIN product_orders po ON po.id = p.order_id
+  LEFT JOIN product_order_items poi ON poi.order_id = po.id
   JOIN users u ON u.id = r.requester_id`;
 
 function validDate(value) {
@@ -128,11 +138,14 @@ function paymentFilters(query) {
   const clauses = [];
   const values = [];
   if (query.q) {
-    values.push(query.q, query.q, query.q, `%${query.q}%`, `%${query.q}%`, `%${query.q}%`, `%${query.q}%`, `%${query.q}%`);
-    const [paymentId, bookingId, bookingReference, providerReference, provider, paymentMethod, customerName, customerEmail]
+    values.push(query.q, query.q, query.q, query.q, query.q,
+      `%${query.q}%`, `%${query.q}%`, `%${query.q}%`, `%${query.q}%`, `%${query.q}%`);
+    const [paymentId, bookingId, orderId, bookingReference, orderReference,
+      providerReference, provider, paymentMethod, customerName, customerEmail]
       = values.map((_, index) => `$${index + 1}`);
     clauses.push(`(
-      p.id::text = ${paymentId} OR b.id::text = ${bookingId} OR CONCAT('BK-', b.id) = ${bookingReference}
+      p.id::text = ${paymentId} OR b.id::text = ${bookingId} OR po.id::text = ${orderId}
+      OR CONCAT('BK-', b.id) = ${bookingReference} OR CONCAT('PO-', po.id) = ${orderReference}
       OR p.provider_reference ILIKE ${providerReference} OR COALESCE(p.provider, '') ILIKE ${provider}
       OR COALESCE(p.payment_method, '') ILIKE ${paymentMethod} OR u.full_name ILIKE ${customerName}
       OR u.email ILIKE ${customerEmail}
@@ -154,12 +167,15 @@ function refundFilters(query) {
   const clauses = [];
   const values = [];
   if (query.q) {
-    values.push(query.q, query.q, query.q, query.q, `%${query.q}%`, `%${query.q}%`, `%${query.q}%`, `%${query.q}%`);
-    const [refundId, paymentId, bookingId, bookingReference, providerReference, customerName, customerEmail, reason]
+    values.push(query.q, query.q, query.q, query.q, query.q,
+      `%${query.q}%`, `%${query.q}%`, `%${query.q}%`, `%${query.q}%`);
+    const [refundId, paymentId, bookingId, orderId, bookingReference,
+      providerReference, customerName, customerEmail, reason]
       = values.map((_, index) => `$${index + 1}`);
     clauses.push(`(
       r.id::text = ${refundId} OR r.payment_id::text = ${paymentId} OR b.id::text = ${bookingId}
-      OR CONCAT('BK-', b.id) = ${bookingReference} OR p.provider_reference ILIKE ${providerReference}
+      OR po.id::text = ${orderId} OR CONCAT('BK-', b.id) = ${bookingReference}
+      OR CONCAT('PO-', po.id) = ${bookingReference} OR p.provider_reference ILIKE ${providerReference}
       OR u.full_name ILIKE ${customerName} OR u.email ILIKE ${customerEmail} OR r.reason ILIKE ${reason}
     )`);
   }
@@ -201,7 +217,8 @@ function normalizePayment(row) {
   return {
     ...row,
     id: Number(row.id),
-    booking_id: Number(row.booking_id),
+    booking_id: row.booking_id === null ? null : Number(row.booking_id),
+    order_id: row.order_id === null ? null : Number(row.order_id),
     customer_id: Number(row.customer_id),
     amount: Number(row.amount),
     refunded_amount: Number(row.refunded_amount),
@@ -236,7 +253,7 @@ export function createPostgresAdminPaymentsRouter({ database }) {
       id: 'p.id',
       amount: 'p.amount',
       customer: 'u.full_name',
-      event: 'e.title',
+      event: 'COALESCE(e.title, poi.product_name_snapshot)',
       payment_method: 'p.payment_method',
       status: 'p.status',
       created_at: 'p.created_at',
@@ -244,8 +261,11 @@ export function createPostgresAdminPaymentsRouter({ database }) {
     const direction = query.sortDirection === 'asc' ? 'ASC' : 'DESC';
     const count = await database.query(
       `SELECT COUNT(DISTINCT p.id) AS total FROM payments p
-       JOIN bookings b ON b.id = p.booking_id JOIN events e ON e.id = b.event_id
-       JOIN users u ON u.id = e.organizer_id ${where}`,
+       LEFT JOIN bookings b ON b.id = p.booking_id
+       LEFT JOIN events e ON e.id = b.event_id
+       LEFT JOIN product_orders po ON po.id = p.order_id
+       LEFT JOIN product_order_items poi ON poi.order_id = po.id
+       JOIN users u ON u.id = COALESCE(e.organizer_id, po.customer_id) ${where}`,
       values,
     );
     const pageValues = [...values, query.pageSize, (query.page - 1) * query.pageSize];
@@ -292,8 +312,12 @@ export function createPostgresAdminPaymentsRouter({ database }) {
     const filters = paymentFilters(parsed.data);
     const payments = await database.query(
       `SELECT p.status, p.currency, COUNT(*) AS count, COALESCE(SUM(p.amount), 0) AS amount
-       FROM payments p JOIN bookings b ON b.id = p.booking_id
-       JOIN events e ON e.id = b.event_id JOIN users u ON u.id = e.organizer_id
+       FROM payments p
+       LEFT JOIN bookings b ON b.id = p.booking_id
+       LEFT JOIN events e ON e.id = b.event_id
+       LEFT JOIN product_orders po ON po.id = p.order_id
+       LEFT JOIN product_order_items poi ON poi.order_id = po.id
+       JOIN users u ON u.id = COALESCE(e.organizer_id, po.customer_id)
        ${filters.where} GROUP BY p.status, p.currency ORDER BY p.currency, p.status`,
       filters.values,
     );
@@ -406,7 +430,9 @@ export function createPostgresAdminPaymentsRouter({ database }) {
     const { where, values } = refundFilters(query);
     const count = await database.query(
       `SELECT COUNT(*) AS total FROM refund_requests r JOIN payments p ON p.id = r.payment_id
-       JOIN bookings b ON b.id = p.booking_id JOIN events e ON e.id = b.event_id
+       LEFT JOIN bookings b ON b.id = p.booking_id
+       LEFT JOIN events e ON e.id = b.event_id
+       LEFT JOIN product_orders po ON po.id = p.order_id
        JOIN users u ON u.id = r.requester_id ${where}`,
       values,
     );

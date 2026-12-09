@@ -278,7 +278,7 @@ function createPostgresPlatformRouter({ database, storage = null }) {
               gallery_images, start_date, end_date, budget, guest_count, capacity,
               notes, status, published_at, created_at
        FROM events
-       WHERE organizer_id = $1
+       WHERE organizer_id = $1 AND archived_at IS NULL
        ORDER BY start_date DESC, id DESC`,
       [req.platformUser.id],
     );

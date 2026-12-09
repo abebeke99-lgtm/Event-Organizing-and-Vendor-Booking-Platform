@@ -4,7 +4,7 @@
 
 **PARTIAL.** The isolated Neon schema and selected API workflows are verified, but the query migration is not complete. No production database, deployment provider, or GitHub push was used.
 
-The call-site inventory is the source of truth for individual outstanding queries. For every listed site it records the exact source file and line, function, operation, binding, transaction/pagination/join context, compatibility assessment, error handling, candidate test, and verification result: [`docs/POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv`](../postgresql/POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv).
+The call-site inventory is the source of truth for individual outstanding queries. For every listed site it records the exact source file and line, function, operation, binding, transaction/pagination/join context, compatibility assessment, error handling, candidate test, and verification result: [`POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv`](../postgresql/POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv).
 
 ## Blockers
 

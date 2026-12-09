@@ -24,11 +24,26 @@ async function withOAuthServer(callback, {
       return url.href;
     },
   },
+  registrationTokenSigner = async () => 'opaque-test-registration-ticket',
+  registrationTokenVerifier = async (token) => {
+    if (token !== 'opaque-test-registration-ticket') throw new Error('Invalid test registration ticket.');
+    return {
+      provider: 'google',
+      email: 'new-user@example.test',
+      emailVerified: true,
+      name: 'New Provider User',
+    };
+  },
 } = {}) {
   const app = express();
   app.use(express.json());
   app.use(cookieParser());
-  app.use('/api/platform/oauth', createPostgresOAuthRouter({ database, oauthService }));
+  app.use('/api/platform/oauth', createPostgresOAuthRouter({
+    database,
+    oauthService,
+    registrationTokenSigner,
+    registrationTokenVerifier,
+  }));
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -50,6 +65,27 @@ test('provider discovery returns all provider identifiers and safe status fields
         { id: 'microsoft', configured: false, status: 'not_configured' },
       ],
     });
+  });
+});
+
+test('OAuth registration identity is read from the HttpOnly ticket, never returned as a token', async () => {
+  await withOAuthServer(async (origin) => {
+    const missing = await fetch(`${origin}/api/platform/oauth/registration`);
+    assert.equal(missing.status, 401);
+
+    const response = await fetch(`${origin}/api/platform/oauth/registration`, {
+      headers: { Cookie: 'oauth_registration=opaque-test-registration-ticket' },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), {
+      identity: {
+        provider: 'google',
+        email: 'new-user@example.test',
+        name: 'New Provider User',
+      },
+    });
+    assert.equal(response.headers.get('set-cookie'), null);
   });
 });
 
@@ -203,7 +239,7 @@ test('unconfigured providers redirect to a click-time login error without creati
   assert.equal(databaseQueries, 0);
 });
 
-test('OAuth start does not accept a registration intent or requested role', async () => {
+test('OAuth registration intent is supported but cannot request a role', async () => {
   let insertedStateValues;
   const database = {
     async query(sql, values = []) {
@@ -220,16 +256,16 @@ test('OAuth start does not accept a registration intent or requested role', asyn
       { redirect: 'manual' },
     );
     assert.equal(registration.status, 302);
-    assert.deepEqual(insertedStateValues.slice(3, 5), ['login', null]);
-    assert.equal(insertedStateValues[8], null);
+    assert.deepEqual(insertedStateValues.slice(3, 5), ['register', null]);
+    assert.equal(insertedStateValues[8], 'customer');
 
     const administratorRole = await fetch(
       `${origin}/api/platform/oauth/google/start?intent=register&role=admin`,
       { redirect: 'manual' },
     );
     assert.equal(administratorRole.status, 302);
-    assert.deepEqual(insertedStateValues.slice(3, 5), ['login', null]);
-    assert.equal(insertedStateValues[8], null);
+    assert.deepEqual(insertedStateValues.slice(3, 5), ['register', null]);
+    assert.equal(insertedStateValues[8], 'customer');
 
     for (const provider of ['facebook', 'apple']) {
       const removedProvider = await fetch(`${origin}/api/platform/oauth/${provider}/start`, {
@@ -254,7 +290,7 @@ test('OAuth start does not accept a registration intent or requested role', asyn
   });
 });
 
-test('an unknown verified OAuth login redirects to sign-up without creating a session', async () => {
+test('an unknown verified OAuth login gets a short-lived registration ticket without a session', async () => {
   const stateToken = 'oauth-login-state';
   const database = {
     async query(sql) {
@@ -286,9 +322,10 @@ test('an unknown verified OAuth login redirects to sign-up without creating a se
     const location = new URL(response.headers.get('location'));
     assert.equal(location.pathname, '/register');
     assert.equal(location.searchParams.get('oauth'), 'registration_required');
-    assert.equal(location.searchParams.get('name'), 'New Provider User');
-    assert.equal(location.searchParams.get('email'), 'new-user@example.test');
-    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(location.searchParams.has('name'), false);
+    assert.equal(location.searchParams.has('email'), false);
+    assert.match(response.headers.get('set-cookie'), /oauth_registration=opaque-test-registration-ticket/);
+    assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
   }, {
     database,
     oauthService: {
@@ -835,7 +872,7 @@ test('invalid OAuth callbacks return a specific safe error without exchanging a 
   });
 });
 
-test('legacy provider registration callback sends unknown users to password-based sign-up', async () => {
+test('unknown OAuth registration remains customer-only and creates no account before the standard form', async () => {
   const stateToken = 'oauth-register-state';
   const saved = { users: [], roles: [], identities: [], sessions: [] };
   const database = {
@@ -901,13 +938,13 @@ test('legacy provider registration callback sends unknown users to password-base
     const location = new URL(response.headers.get('location'));
     assert.equal(location.pathname, '/register');
     assert.equal(location.searchParams.get('oauth'), 'registration_required');
-    assert.equal(location.searchParams.get('name'), 'New Provider User');
-    assert.equal(location.searchParams.get('email'), 'new-user@example.test');
+    assert.equal(location.searchParams.has('name'), false);
+    assert.equal(location.searchParams.has('email'), false);
     assert.equal(saved.users.length, 0);
     assert.equal(saved.roles.length, 0);
     assert.equal(saved.identities.length, 0);
     assert.equal(saved.sessions.length, 0);
-    assert.equal(response.headers.get('set-cookie'), null);
+    assert.match(response.headers.get('set-cookie'), /oauth_registration=opaque-test-registration-ticket/);
   }, {
     database,
     oauthService: {

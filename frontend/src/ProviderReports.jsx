@@ -2,19 +2,23 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   CalendarDays,
+  CheckCircle2,
   Download,
+  FileSpreadsheet,
   FileText,
-  MessageCircle,
-  Search,
-  ShoppingCart,
-  Star,
+  LayoutDashboard,
+  Package,
+  Printer,
+  RefreshCw,
+  ShoppingBag,
+  TrendingUp,
   UsersRound,
 } from 'lucide-react';
 import {
+  BarChart,
   Bar,
   CartesianGrid,
   Cell,
-  ComposedChart,
   Line,
   LineChart,
   Pie,
@@ -26,15 +30,29 @@ import {
 } from 'recharts';
 import './providerReports.css';
 
-const TABS = [
-  ['sales', 'Sales', BarChart3],
-  ['bookings', 'Bookings', CalendarDays],
-  ['services', 'Services Performance', Star],
-  ['customers', 'Customers', UsersRound],
-  ['reviews', 'Reviews', MessageCircle],
+const SECTIONS = [
+  ['events', 'Event Reports', CalendarDays],
+  ['services', 'Service Reports', CheckCircle2],
+  ['bookings', 'Booking Reports', BarChart3],
+  ['customers', 'Customer Reports', UsersRound],
+  ['finance', 'Financial Reports', TrendingUp],
+  ['products', 'Product & Business Reports', Package],
 ];
-const COLORS = ['#1472e8', '#f59a23', '#31c18a', '#a16ef2', '#22a6c7', '#e76478', '#85a735'];
-const BOOKING_STATUSES = ['requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'in_progress', 'completed', 'rejected', 'cancelled'];
+const BOOKING_STATUSES = [
+  'requested', 'under_review', 'quoted', 'accepted', 'confirmed', 'in_progress',
+  'completed', 'rejected', 'cancelled',
+];
+const PAYMENT_STATUSES = [
+  'pending', 'authorized', 'paid', 'partially_refunded', 'refunded',
+  'refund_pending', 'failed', 'cancelled',
+];
+const EVENT_STATUSES = [
+  'draft', 'pending_approval', 'active', 'published', 'booked', 'in_progress',
+  'completed', 'rejected', 'cancelled', 'upcoming', 'open',
+];
+const CHART_COLORS = ['#7157e8', '#23a994', '#efa343', '#e26a82', '#2c83d5', '#a16ef2', '#75879d'];
+const EXPORT_PAGE_SIZE = 500;
+const MAX_EXPORT_ROWS = 10000;
 
 function localDate(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -46,16 +64,43 @@ function shiftDate(value, days) {
   return localDate(date);
 }
 
-function dayDistance(from, to) {
-  return Math.round((new Date(`${to}T12:00:00`) - new Date(`${from}T12:00:00`)) / 86400000);
+function daysBetween(from, to) {
+  return Math.round((Date.parse(`${to}T12:00:00`) - Date.parse(`${from}T12:00:00`)) / 86400000);
 }
 
-function money(value, currency = 'ETB') {
-  try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(value || 0));
-  } catch {
-    return `${currency} ${Number(value || 0).toLocaleString()}`;
+function initialRange() {
+  const end = new Date();
+  const start = new Date(end);
+  start.setDate(start.getDate() - 29);
+  return { from: localDate(start), to: localDate(end) };
+}
+
+function rangeForPreset(preset, today = new Date()) {
+  const end = localDate(today);
+  const currentMonthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  if (preset === 'today') return { from: end, to: end };
+  if (preset === 'yesterday') {
+    const yesterday = shiftDate(end, -1);
+    return { from: yesterday, to: yesterday };
   }
+  if (preset === 'last7') return { from: shiftDate(end, -6), to: end };
+  if (preset === 'last30') return { from: shiftDate(end, -29), to: end };
+  if (preset === 'thisMonth') return { from: localDate(currentMonthStart), to: end };
+  if (preset === 'lastMonth') {
+    const lastMonthEnd = new Date(today.getFullYear(), today.getMonth(), 0);
+    const lastMonthStart = new Date(lastMonthEnd.getFullYear(), lastMonthEnd.getMonth(), 1);
+    return { from: localDate(lastMonthStart), to: localDate(lastMonthEnd) };
+  }
+  if (preset === 'thisYear') return { from: `${today.getFullYear()}-01-01`, to: end };
+  return initialRange();
+}
+
+function queryString(values) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== '' && value !== undefined && value !== null) params.set(key, String(value));
+  }
+  return params.toString();
 }
 
 function dateLabel(value, options = { month: 'short', day: 'numeric' }) {
@@ -65,439 +110,809 @@ function dateLabel(value, options = { month: 'short', day: 'numeric' }) {
   return Number.isNaN(date.getTime()) ? normalized : new Intl.DateTimeFormat(undefined, options).format(date);
 }
 
-function getError(error, fallback) {
-  return error?.response?.data?.error || error?.response?.data?.message || error?.message || fallback;
+function money(value, currency = 'ETB') {
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number(value || 0));
+  } catch {
+    return `${currency} ${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  }
 }
 
-function query(values) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(values)) {
-    if (value !== '' && value !== undefined && value !== null) params.set(key, String(value));
+async function exportPdf() {
+  const exportSection = section;
+  const exportDateFrom = dateFrom;
+  const exportDateTo = dateTo;
+  const exportFilters = { ...filters };
+  setExporting(true);
+  setNotice('');
+  try {
+    const exportReport = await loadExportReport(exportSection, exportDateFrom, exportDateTo, exportFilters);
+    setPrintReport(exportReport);
+    await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+    window.print();
+  } catch (issue) {
+    setNotice(`PDF export failed: ${reportError(issue)}`);
+  } finally {
+    setPrintReport(null);
+    setExporting(false);
   }
-  return params.toString();
+}
+
+function currencyBreakdown(rows = [], key) {
+  if (!rows.length) return '—';
+  return rows.map((row) => `${money(row[key], row.currency)}`).join(' · ');
+}
+
+function number(value) {
+  return Number(value || 0).toLocaleString();
+}
+
+function reportError(error) {
+  return error?.response?.data?.error || error?.response?.data?.message || error?.message || 'Reports could not be loaded.';
+}
+
+function safeCell(value) {
+  const text = String(value ?? '');
+  return /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
 }
 
 function csvCell(value) {
-  const text = String(value ?? '');
-  const safe = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
-  return `"${safe.replaceAll('"', '""')}"`;
+  return `"${safeCell(value).replaceAll('"', '""')}"`;
 }
 
-function amountChange(current, previous) {
-  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0) return null;
-  return Math.round(((current - previous) / previous) * 100);
+function download(blob, fileName) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function totalBookings(statuses = {}) {
-  return Object.values(statuses).reduce((total, count) => total + Number(count || 0), 0);
-}
-
-function Stat({ icon: Icon, label, value, note, change, tone, subdued = false }) {
-  return <article className={`provider-reports-stat ${tone}${subdued ? ' subdued' : ''}`}>
-    <span className="provider-reports-stat-icon"><Icon size={20}/></span>
-    <div><p>{label}</p><strong>{value}</strong><small>{note}</small></div>
-    {change !== undefined && change !== null && <span className={`provider-reports-change ${change >= 0 ? 'up' : 'down'}`}>{change >= 0 ? '↑' : '↓'} {Math.abs(change)}%</span>}
-  </article>;
-}
-
-function LoadingPanel({ rows = 4 }) {
-  return <div className="provider-reports-loading" aria-label="Loading report" aria-busy="true">
-    {Array.from({ length: rows }, (_, index) => <i key={index}/>)}
+function StatusChart({ rows, dataKey = 'count', nameKey = 'status' }) {
+  if (!rows?.length) return <EmptyState>No status data in this date range.</EmptyState>;
+  return <div className="provider-reports-chart provider-reports-donut-chart">
+    <ResponsiveContainer width="100%" height="100%">
+      <PieChart>
+        <Pie data={rows} dataKey={dataKey} nameKey={nameKey} innerRadius="57%" outerRadius="82%" paddingAngle={2}>
+          {rows.map((row, index) => <Cell key={`${row[nameKey]}-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]}/>)}
+        </Pie>
+        <Tooltip formatter={(value, name) => [number(value), name]}/>
+      </PieChart>
+    </ResponsiveContainer>
   </div>;
 }
 
-function EmptyPanel({ children }) {
+function LinePanel({ title, rows, dataKey, name = title, color = '#7157e8', formatTooltip }) {
+  return <section className="provider-reports-panel">
+    <div className="provider-reports-panel-heading"><h2>{title}</h2></div>
+    {rows?.length ? <div className="provider-reports-chart">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={rows} margin={{ top: 10, right: 12, left: 0, bottom: 4 }}>
+          <CartesianGrid stroke="#e9eaf1" vertical={false}/>
+          <XAxis dataKey="period" tickFormatter={dateLabel} minTickGap={24} tick={{ fontSize: 10, fill: '#788094' }}/>
+          <YAxis allowDecimals={false} width={34} tick={{ fontSize: 10, fill: '#788094' }}/>
+          <Tooltip labelFormatter={dateLabel} formatter={formatTooltip || ((value) => number(value))}/>
+          <Line type="monotone" dataKey={dataKey} name={name} stroke={color} strokeWidth={2.5} dot={false} activeDot={{ r: 4 }}/>
+        </LineChart>
+      </ResponsiveContainer>
+    </div> : <EmptyState>No report activity in this date range.</EmptyState>}
+  </section>;
+}
+
+function EmptyState({ children = 'No data matches these filters.' }) {
   return <div className="provider-reports-empty"><FileText size={22}/><p>{children}</p></div>;
 }
 
-function makeTrend(from, to, currentRows = [], previousRows = []) {
-  const days = dayDistance(from, to) + 1;
-  if (!Number.isInteger(days) || days < 1 || days > 366) return [];
-  const previousTo = shiftDate(from, -1);
-  const previousFrom = shiftDate(previousTo, -(days - 1));
-  const current = new Map(currentRows.map((row) => [String(row.period).slice(0, 10), Number(row.netEarnings || 0)]));
-  const previous = new Map(previousRows.map((row) => [String(row.period).slice(0, 10), Number(row.netEarnings || 0)]));
-  return Array.from({ length: days }, (_, index) => {
-    const date = shiftDate(from, index);
-    const previousDate = shiftDate(previousFrom, index);
-    return {
-      date,
-      label: dateLabel(date),
-      revenue: current.get(date) || 0,
-      previousRevenue: previous.get(previousDate) || 0,
-    };
+function LoadingState() {
+  return <div className="provider-reports-loading" role="status" aria-busy="true">
+    <span/><span/><span/><span/>
+    <span className="sr-only">Loading reports</span>
+  </div>;
+}
+
+function SummaryCard({ icon: Icon, label, value, note }) {
+  return <article className="provider-reports-stat">
+    <span className="provider-reports-stat-icon"><Icon size={19}/></span>
+    <div><p>{label}</p><strong>{value}</strong><small>{note}</small></div>
+  </article>;
+}
+
+function statusRows(rows = []) {
+  return rows.map(({ status, count, orderValue }) => ({
+    status: String(status || '').replaceAll('_', ' '),
+    count: Number(count || 0),
+    orderValue,
+  }));
+}
+
+export default function ProviderReports({ api, user, onNavigate }) {
+  const [range, setRange] = useState('last30');
+  const initialDates = useMemo(initialRange, []);
+  const [dateFrom, setDateFrom] = useState(initialDates.from);
+  const [dateTo, setDateTo] = useState(initialDates.to);
+  const [section, setSection] = useState('overview');
+  const [filters, setFilters] = useState({
+    eventCategory: '',
+    eventStatus: '',
+    serviceCategoryId: '',
+    bookingStatus: '',
+    paymentStatus: '',
+    customerId: '',
+    productId: '',
+    vendorId: '',
   });
-}
-
-function ReportTooltip({ active, payload, label, currency }) {
-  if (!active || !payload?.length) return null;
-  return <div className="provider-reports-tooltip"><strong>{label}</strong>{payload.map((item) => <span key={item.dataKey}>{item.name}: {money(item.value, currency)}</span>)}</div>;
-}
-
-export default function ProviderReports({ api, data, onNavigate }) {
-  const today = useMemo(() => localDate(new Date()), []);
-  const initialFrom = useMemo(() => shiftDate(localDate(new Date()), -29), []);
-  const [from, setFrom] = useState(initialFrom);
-  const [to, setTo] = useState(today);
-  const [range, setRange] = useState('30');
-  const [compare, setCompare] = useState(true);
-  const [currency, setCurrency] = useState('ETB');
-  const [activeTab, setActiveTab] = useState('sales');
-  const [bookingStatus, setBookingStatus] = useState('');
-  const [serviceId, setServiceId] = useState('');
-  const [reports, setReports] = useState(null);
-  const [previousReports, setPreviousReports] = useState(null);
-  const [financial, setFinancial] = useState(null);
-  const [previousFinancial, setPreviousFinancial] = useState(null);
-  const [transactions, setTransactions] = useState([]);
-  const [financialError, setFinancialError] = useState('');
-  const [transactionError, setTransactionError] = useState('');
-  const [customers, setCustomers] = useState(null);
-  const [reviews, setReviews] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(20);
+  const [compare, setCompare] = useState(false);
+  const [report, setReport] = useState(null);
+  const [printReport, setPrintReport] = useState(null);
+  const [comparison, setComparison] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [customerLoading, setCustomerLoading] = useState(false);
-  const [reviewLoading, setReviewLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState('');
   const [comparisonError, setComparisonError] = useState('');
-  const [customerError, setCustomerError] = useState('');
-  const [reviewError, setReviewError] = useState('');
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
-  const services = data.services || [];
-  const reportFilter = query({ dateFrom: from, dateTo: to, serviceId, status: bookingStatus });
-  const rangeInvalid = dayDistance(from, to) < 0 || dayDistance(from, to) >= 366;
+  const [reviewSummary, setReviewSummary] = useState(null);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewLoading, setReviewLoading] = useState(false);
+
+  const invalidRange = !dateFrom || !dateTo || daysBetween(dateFrom, dateTo) < 0 || daysBetween(dateFrom, dateTo) >= 366;
+  const requestQuery = useMemo(() => queryString({
+    section,
+    dateFrom,
+    dateTo,
+    ...filters,
+    page,
+    pageSize,
+  }), [dateFrom, dateTo, filters, page, pageSize, section]);
+  const reviewPermission = user?.permissions?.includes('reviews.view_own') === true;
 
   function chooseRange(value) {
     setRange(value);
-    const end = localDate(new Date());
     if (value === 'custom') return;
-    const days = value === 'year' ? 365 : Number(value);
-    setFrom(shiftDate(end, -(days - 1)));
-    setTo(end);
+    const next = rangeForPreset(value);
+    setDateFrom(next.from);
+    setDateTo(next.to);
+    setPage(1);
+  }
+
+  function updateFilter(key, value) {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setPage(1);
   }
 
   useEffect(() => {
-    const controller = new AbortController();
-    if (rangeInvalid) {
-      setReports(null);
-      setFinancial(null);
-      setTransactions([]);
+    if (invalidRange) {
       setLoading(false);
-      setError('Select a valid report range of 12 months or less.');
-      return () => controller.abort();
+      setError('Select a valid report range of 366 days or less.');
+      setReport(null);
+      setComparison(null);
+      return undefined;
     }
-    const financeQuery = query({ from, to, currency, granularity: 'day' });
-    const transactionsQuery = query({ from, to, currency, status: 'paid', page: 1, pageSize: 50 });
+    const controller = new AbortController();
     setLoading(true);
     setError('');
-    setFinancialError('');
-    setTransactionError('');
-    Promise.allSettled([
-      api(`/vendor/reports?${reportFilter}`, { signal: controller.signal }),
-      api(`/provider/financial-management/summary?${financeQuery}`, { signal: controller.signal }),
-      api(`/provider/financial-management/transactions?${transactionsQuery}`, { signal: controller.signal }),
-    ]).then(([reportResult, financeResult, transactionResult]) => {
-      if (reportResult.status === 'rejected') throw reportResult.reason;
-      const reportResponse = reportResult.value;
-      const financeResponse = financeResult.status === 'fulfilled' ? financeResult.value : null;
-      const transactionResponse = transactionResult.status === 'fulfilled' ? transactionResult.value : null;
-      if (!reportResponse?.data) throw new Error('Report data was incomplete.');
-      setReports(reportResponse.data);
-      if (financeResult.status === 'fulfilled' && financeResponse?.data) {
-        setFinancial(financeResponse.data);
-        const options = financeResponse.data.currencyOptions || [];
-        if (options.length && !options.includes(currency)) {
-          setCurrency(options.includes(financeResponse.data.defaultCurrency) ? financeResponse.data.defaultCurrency : options[0]);
-        }
+    setComparisonError('');
+    setNotice('');
+    const currentRequest = api(`/provider/dashboard/reports?${requestQuery}`, { signal: controller.signal });
+    const previousDays = daysBetween(dateFrom, dateTo) + 1;
+    const previousTo = shiftDate(dateFrom, -1);
+    const previousFrom = shiftDate(previousTo, -(previousDays - 1));
+    const previousQuery = queryString({
+      section,
+      dateFrom: previousFrom,
+      dateTo: previousTo,
+      ...filters,
+      page,
+      pageSize,
+    });
+    const comparisonRequest = compare
+      ? api(`/provider/dashboard/reports?${previousQuery}`, { signal: controller.signal })
+      : Promise.resolve(null);
+    Promise.allSettled([currentRequest, comparisonRequest]).then(([currentResult, previousResult]) => {
+      if (currentResult.status === 'rejected') throw currentResult.reason;
+      const currentData = currentResult.value?.data;
+      if (!currentData) throw new Error('Reports response did not include report data.');
+      setReport(currentData);
+      if (compare && previousResult.status === 'fulfilled') {
+        setComparison(previousResult.value?.data || null);
       } else {
-        setFinancial(null);
-        setFinancialError(financeResult.status === 'rejected'
-          ? getError(financeResult.reason, 'Financial analytics are unavailable.')
-          : 'Financial analytics response was incomplete.');
-      }
-      if (transactionResult.status === 'fulfilled' && Array.isArray(transactionResponse?.data)) {
-        setTransactions(transactionResponse.data);
-      } else {
-        setTransactions([]);
-        setTransactionError(transactionResult.status === 'rejected'
-          ? getError(transactionResult.reason, 'Sales transactions are unavailable.')
-          : 'Sales transactions response was incomplete.');
+        setComparison(null);
+        if (compare) setComparisonError(reportError(previousResult.reason));
       }
     }).catch((issue) => {
-      if (!controller.signal.aborted) setError(getError(issue, 'Reports could not be loaded.'));
+      if (!controller.signal.aborted) {
+        setReport(null);
+        setError(reportError(issue));
+      }
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [api, currency, from, rangeInvalid, reload, reportFilter, to]);
+  }, [api, compare, dateFrom, dateTo, filters, invalidRange, page, pageSize, reload, requestQuery, section]);
 
   useEffect(() => {
-    if (!compare || !from || !to || rangeInvalid) {
-      setPreviousReports(null);
-      setPreviousFinancial(null);
-      setComparisonError(rangeInvalid ? 'Comparison is unavailable for an invalid date range.' : '');
+    if (section !== 'services' || !reviewPermission) {
+      setReviewSummary(null);
+      setReviewError('');
       return undefined;
     }
-    const controller = new AbortController();
-    const days = dayDistance(from, to) + 1;
-    const previousTo = shiftDate(from, -1);
-    const previousFrom = shiftDate(previousTo, -(days - 1));
-    const previousReportQuery = query({ dateFrom: previousFrom, dateTo: previousTo, serviceId, status: bookingStatus });
-    const previousFinanceQuery = query({ from: previousFrom, to: previousTo, currency, granularity: 'day' });
-    setComparisonError('');
-    Promise.allSettled([
-      api(`/vendor/reports?${previousReportQuery}`, { signal: controller.signal }),
-      api(`/provider/financial-management/summary?${previousFinanceQuery}`, { signal: controller.signal }),
-    ]).then(([reportResult, financeResult]) => {
-      if (reportResult.status === 'rejected') throw reportResult.reason;
-      setPreviousReports(reportResult.value?.data || null);
-      if (financeResult.status === 'fulfilled' && financeResult.value?.data) {
-        setPreviousFinancial(financeResult.value.data);
-      } else {
-        setPreviousFinancial(null);
-        setComparisonError(financeResult.status === 'rejected'
-          ? getError(financeResult.reason, 'Previous-period financial comparison is unavailable.')
-          : 'Previous-period financial comparison response was incomplete.');
-      }
-    }).catch((issue) => {
-      if (!controller.signal.aborted) setComparisonError(getError(issue, 'Previous-period comparison is unavailable.'));
-    });
-    return () => controller.abort();
-  }, [api, bookingStatus, compare, currency, from, rangeInvalid, serviceId, to, reload]);
-
-  useEffect(() => {
-    if (activeTab !== 'customers') return undefined;
-    const controller = new AbortController();
-    setCustomerLoading(true);
-    setCustomerError('');
-    api('/vendor/customers?page=1&pageSize=8&sort=spend', { signal: controller.signal })
-      .then((response) => setCustomers(response?.data || null))
-      .catch((issue) => {
-        if (!controller.signal.aborted) setCustomerError(getError(issue, 'Customer report could not be loaded.'));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setCustomerLoading(false);
-      });
-    return () => controller.abort();
-  }, [activeTab, api, reload]);
-
-  useEffect(() => {
-    if (!['sales', 'reviews'].includes(activeTab)) return undefined;
     const controller = new AbortController();
     setReviewLoading(true);
     setReviewError('');
     api('/vendor/reviews', { signal: controller.signal })
-      .then((response) => setReviews(response?.data || []))
+      .then((response) => {
+        const reviews = Array.isArray(response?.data) ? response.data : [];
+        const published = reviews.filter((review) => review.status === 'published');
+        const ratingCounts = [5, 4, 3, 2, 1].map((rating) => ({
+          rating,
+          count: published.filter((review) => Number(review.rating) === rating).length,
+        }));
+        setReviewSummary({
+          count: published.length,
+          average: published.length
+            ? published.reduce((total, review) => total + Number(review.rating || 0), 0) / published.length
+            : 0,
+          ratingCounts,
+        });
+      })
       .catch((issue) => {
-        if (!controller.signal.aborted) setReviewError(getError(issue, 'Reviews could not be loaded.'));
+        if (!controller.signal.aborted) setReviewError(reportError(issue));
       })
       .finally(() => {
         if (!controller.signal.aborted) setReviewLoading(false);
       });
     return () => controller.abort();
-  }, [activeTab, api, reload]);
+  }, [api, reload, reviewPermission, section]);
 
-  const trend = useMemo(() => makeTrend(from, to, financial?.trend, compare ? previousFinancial?.trend : []), [
-    compare, financial?.trend, from, previousFinancial?.trend, to,
-  ]);
-  const bookingTotal = totalBookings(reports?.bookingStatus);
-  const previousBookingTotal = totalBookings(previousReports?.bookingStatus);
-  const revenueChange = compare ? amountChange(Number(financial?.netEarnings), Number(previousFinancial?.netEarnings)) : null;
-  const bookingChange = compare ? amountChange(bookingTotal, previousBookingTotal) : null;
-  const averageOrder = Number(financial?.paidCount) ? Number(financial.netEarnings || 0) / Number(financial.paidCount) : 0;
-  const previousAverage = Number(previousFinancial?.paidCount)
-    ? Number(previousFinancial.netEarnings || 0) / Number(previousFinancial.paidCount)
-    : 0;
-  const averageChange = compare ? amountChange(averageOrder, previousAverage) : null;
-  const servicePerformance = reports?.servicePerformance || [];
-  const serviceChartData = financial?.byService || [];
-  const ratedReviews = reviews.filter((review) => review.status === 'published');
-  const reviewCount = ratedReviews.length;
-  const averageRating = reviewCount ? ratedReviews.reduce((sum, review) => sum + Number(review.rating || 0), 0) / reviewCount : 0;
-  const ratingDistribution = [5, 4, 3, 2, 1].map((rating) => ({
-    rating,
-    count: ratedReviews.filter((review) => Number(review.rating) === rating).length,
-  }));
-  const weekdayCounts = useMemo(() => {
-    const values = new Map();
-    for (const item of transactions) {
-      const date = String(item.date || '').slice(0, 10);
-      if (!date) continue;
-      const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(`${date}T12:00:00`));
-      values.set(weekday, (values.get(weekday) || 0) + 1);
+  const access = printReport?.access || report?.access || {};
+  const summary = printReport?.summary || report?.summary || {};
+  const details = printReport?.details || report?.details || {};
+  const financeRows = details.byCurrency || report?.summary?.revenueByCurrency || [];
+  const totalRevenue = financeRows.length > 1
+    ? 'Multiple currencies'
+    : financeRows.length === 1
+      ? money(financeRows[0].netRevenue ?? financeRows[0].amount, financeRows[0].currency)
+      : access.finance ? 'No records' : 'Restricted';
+  const sectionName = section === 'overview'
+    ? 'Reports overview'
+    : SECTIONS.find(([id]) => id === section)?.[1] || 'Reports';
+  const dateRangeLabel = `${dateLabel(dateFrom, { month: 'short', day: 'numeric', year: 'numeric' })} – ${dateLabel(dateTo, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  const visibleSections = SECTIONS.filter(([id]) => access[id]);
+  const revenueChart = useMemo(() => {
+    const rows = details.revenueTrend || [];
+    const currencies = [...new Set(rows.map((row) => row.currency))];
+    const grouped = new Map();
+    for (const row of rows) {
+      const period = String(row.period).slice(0, 10);
+      const item = grouped.get(period) || { period };
+      item[row.currency] = Number(row.amount || 0);
+      grouped.set(period, item);
     }
-    return [...values.entries()].sort((left, right) => right[1] - left[1])[0] || null;
-  }, [transactions]);
+    return { rows: [...grouped.values()], currencies };
+  }, [details.revenueTrend]);
 
-  function exportCsv() {
-    const sales = transactions || [];
-    if (!sales.length) {
-      setNotice('There are no sales records to export for this range.');
-      return;
+  async function loadExportReport(exportSection, exportDateFrom, exportDateTo, exportFilters) {
+    const exportQuery = (exportPage) => queryString({
+      section: exportSection,
+      dateFrom: exportDateFrom,
+      dateTo: exportDateTo,
+      ...exportFilters,
+      page: exportPage,
+      pageSize: EXPORT_PAGE_SIZE,
+    });
+    const firstResponse = await api(`/provider/dashboard/reports?${exportQuery(1)}`);
+    const firstReport = firstResponse?.data;
+    if (!firstReport || firstReport.section !== exportSection) {
+      throw new Error('The reports response did not include export data.');
     }
-    const headings = ['Transaction ID', 'Date', 'Booking Reference', 'Event', 'Service', 'Customer', 'Amount', 'Currency', 'Status'];
-    const lines = [
-      headings,
-      ...sales.map((item) => [
-        item.reference, item.date, item.bookingReference, item.booking, item.service,
-        item.customer, item.amount, item.currency, item.status,
-      ]),
-    ].map((line) => line.map(csvCell).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([`\uFEFF${lines}`], { type: 'text/csv;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `provider-sales-${from}-to-${to}.csv`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice(`Exported ${sales.length} recorded sales transactions.`);
+
+    const total = Number(firstReport.pagination?.total || 0);
+    if (total > MAX_EXPORT_ROWS) {
+      throw new Error(`This report contains ${number(total)} rows. Narrow the date range or filters to export up to ${number(MAX_EXPORT_ROWS)} rows at a time.`);
+    }
+
+    const rows = [...(firstReport.details?.rows || [])];
+    const totalPages = Number(firstReport.pagination?.totalPages || 1);
+    for (let exportPage = 2; exportPage <= totalPages; exportPage += 1) {
+      const response = await api(`/provider/dashboard/reports?${exportQuery(exportPage)}`);
+      if (!response?.data || response.data.section !== exportSection) {
+        throw new Error('A report page could not be loaded for export.');
+      }
+      rows.push(...(response.data.details?.rows || []));
+    }
+
+    return {
+      ...firstReport,
+      details: { ...firstReport.details, rows },
+    };
   }
 
-  const reportOptions = [
-    { value: '30', label: 'Last 30 Days' },
-    { value: '90', label: 'Last 90 Days' },
-    { value: 'year', label: 'Last 12 Months' },
-    { value: 'custom', label: 'Custom Range' },
-  ];
+  function exportRows(exportReport, exportSection) {
+    const exportDetails = exportReport.details || {};
+    const exportSummary = exportReport.summary || {};
+    const exportAccess = exportReport.access || {};
+    const appendTable = (targetRows, title, headings, entries) => {
+      if (!entries?.length) return;
+      targetRows.push([], [title], headings, ...entries);
+    };
+    if (exportSection === 'overview') {
+      const rows = [
+        ['Metric', 'Value'],
+        ['Total events', exportAccess.events ? exportSummary.totalEvents : 'Restricted'],
+        ['Total services', exportAccess.services ? exportSummary.totalServices : 'Restricted'],
+        ['Total bookings', exportAccess.bookings ? exportSummary.totalBookings : 'Restricted'],
+        ['Total customers', exportAccess.customers ? exportSummary.totalCustomers : 'Restricted'],
+        ['Completed bookings', exportAccess.bookings ? exportSummary.completedBookings : 'Restricted'],
+        ['Pending bookings', exportAccess.bookings ? exportSummary.pendingBookings : 'Restricted'],
+        ['Booking success rate', exportAccess.bookings ? `${exportSummary.bookingSuccessRate}%` : 'Restricted'],
+      ];
+      for (const item of exportSummary.revenueByCurrency || []) rows.push(['Net revenue', money(item.amount, item.currency)]);
+      if (exportAccess.events) {
+        appendTable(rows, 'Event performance', ['Period', 'Events'], (exportDetails.eventPerformance || []).map((item) => [dateLabel(item.period), item.events]));
+      }
+      if (exportAccess.bookings) {
+        appendTable(rows, 'Booking trend', ['Period', 'Bookings'], (exportDetails.bookingTrend || []).map((item) => [dateLabel(item.period), item.bookings]));
+        appendTable(rows, 'Booking status distribution', ['Status', 'Bookings'], (exportDetails.bookingStatus || []).map((item) => [item.status, item.count]));
+        appendTable(rows, 'Recent booking and payment activity', ['Type', 'Description', 'Status', 'Date'], (exportDetails.recentActivity || []).map((item) => [item.type, item.description, item.status, dateLabel(item.createdAt)]));
+      }
+      if (exportAccess.customers) {
+        appendTable(rows, 'Customer growth', ['Period', 'New customers'], (exportDetails.customerGrowth || []).map((item) => [dateLabel(item.period), item.customers]));
+      }
+      if (exportAccess.finance) {
+        appendTable(rows, 'Revenue trend', ['Period', 'Currency', 'Net revenue'], (exportDetails.revenueTrend || []).map((item) => [dateLabel(item.period), item.currency, item.amount]));
+      }
+      if (exportAccess.services) {
+        appendTable(rows, 'Service performance', ['Service', 'Bookings'], (exportDetails.servicePerformance || []).map((item) => [item.service, item.bookings]));
+      }
+      return rows;
+    }
+    if (exportSection === 'events') {
+      const rows = [
+        ['Event', 'Category', 'Date', 'Status', 'Registrations', 'Attendance', 'Capacity utilization', 'Bookings'],
+        ...(exportDetails.rows || []).map((row) => [
+        row.title, row.category, dateLabel(row.startDate), row.status, row.registrations, row.attendance,
+        row.capacity ? `${Math.round((row.attendance / row.capacity) * 100)}%` : 'Not set',
+        row.bookings,
+        ]),
+      ];
+      appendTable(rows, 'Event categories', ['Category', 'Events'], (exportDetails.categories || []).map((row) => [row.category || 'Uncategorized', row.events]));
+      appendTable(rows, 'Vendor performance', ['Vendor', 'Bookings', 'Confirmed or completed'], (exportDetails.vendorPerformance || []).map((row) => [row.vendor, row.bookings, row.confirmedBookings]));
+      return rows;
+    }
+    if (exportSection === 'services') {
+      const rows = [
+        ['Service', 'Category', 'Status', 'Bookings', 'Confirmed bookings', 'Quoted value', 'Net revenue'],
+        ...(exportDetails.rows || []).map((row) => [
+        row.service, row.category, row.status, row.bookings, row.confirmedBookings,
+        currencyBreakdown(row.amountsByCurrency, 'quotedValue'),
+        currencyBreakdown(row.amountsByCurrency, 'revenue'),
+        ]),
+      ];
+      appendTable(rows, 'Service availability', ['Availability status', 'Dates'], (exportDetails.availability || []).map((row) => [row.status, row.dates]));
+      return rows;
+    }
+    if (exportSection === 'bookings') return [
+      ['Date', 'Event', 'Service', 'Status', 'Quoted value', 'Currency'],
+      ...(exportDetails.rows || []).map((row) => [
+        dateLabel(row.createdAt), row.event, row.service, row.status, row.amount, row.currency,
+      ]),
+      ...((exportDetails.statusDistribution || []).length ? [[], ['Booking status distribution'], ['Status', 'Bookings'], ...exportDetails.statusDistribution.map((row) => [row.status, row.count])] : []),
+      ...((exportDetails.trend || []).length ? [[], ['Booking trend'], ['Period', 'Bookings'], ...exportDetails.trend.map((row) => [dateLabel(row.period), row.bookings])] : []),
+    ];
+    if (exportSection === 'customers') return [
+      ['Metric', 'Value'],
+      ['Total customers', exportDetails.summary?.totalCustomers || 0],
+      ['New customers', exportDetails.summary?.newCustomers || 0],
+      ['Active customers', exportDetails.summary?.activeCustomers || 0],
+      ['Repeat customers', exportDetails.summary?.repeatCustomers || 0],
+      ['Repeat customer rate', exportDetails.summary?.totalCustomers
+        ? `${(100 * exportDetails.summary.repeatCustomers / exportDetails.summary.totalCustomers).toFixed(1)}%`
+        : '0.0%'],
+      [],
+      ['Customer', 'Bookings', 'Last booking'],
+      ...(exportDetails.rows || []).map((row) => [row.label, row.bookings, dateLabel(row.lastBooking)]),
+      ...((exportDetails.growth || []).length ? [[], ['Customer growth'], ['Period', 'New customers'], ...exportDetails.growth.map((row) => [dateLabel(row.period), row.customers])] : []),
+    ];
+    if (exportSection === 'finance') {
+      const rows = [['Record type', 'Currency', 'Status', 'Count', 'Amount', 'Gross revenue', 'Net revenue', 'Refunds', 'Successful payments', 'Pending payments', 'Failed payments']];
+      for (const row of exportDetails.byCurrency || []) {
+        rows.push([
+          'Financial summary', row.currency, '', '', '', row.grossRevenue, row.netRevenue, row.refunds,
+          row.successfulPayments, row.pendingPayments, row.failedPayments,
+        ]);
+      }
+      for (const row of exportDetails.paymentStatuses || []) {
+        rows.push(['Payment', row.currency, row.status, row.count, row.amount, '', '', '', '', '', '']);
+      }
+      for (const row of exportDetails.refundStatuses || []) {
+        rows.push(['Refund', row.currency, row.status, row.count, row.amount, '', '', '', '', '', '']);
+      }
+      return rows;
+    }
+    const rows = [
+      ['Product', 'Category', 'Status', 'Orders', 'Quantity ordered', 'Order value'],
+      ...(exportDetails.rows || []).map((row) => [
+        row.product, row.category, row.status, row.orders, row.quantity, row.orderValue,
+      ]),
+    ];
+    appendTable(rows, 'Product order outcomes', ['Status', 'Orders', 'Order value'], (exportDetails.orderStatuses || []).map((row) => [row.status, row.count, row.orderValue]));
+    appendTable(rows, 'Product request outcomes', ['Status', 'Requests'], (exportDetails.requestStatuses || []).map((row) => [row.status, row.count]));
+    return rows;
+  }
+
+  async function exportCsv() {
+    const exportSection = section;
+    const exportDateFrom = dateFrom;
+    const exportDateTo = dateTo;
+    const exportFilters = { ...filters };
+    const exportSectionName = exportSection === 'overview'
+      ? 'Reports overview'
+      : SECTIONS.find(([id]) => id === exportSection)?.[1] || 'Reports';
+    const exportDateRangeLabel = `${dateLabel(exportDateFrom, { month: 'short', day: 'numeric', year: 'numeric' })} – ${dateLabel(exportDateTo, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    setExporting(true);
+    setNotice('');
+    try {
+      const exportReport = await loadExportReport(exportSection, exportDateFrom, exportDateTo, exportFilters);
+      const rows = exportRows(exportReport, exportSection);
+      if (rows.length <= 1) {
+        setNotice('There are no report records to export for this range.');
+        return;
+      }
+      const csv = [
+        ['EventHub', exportSectionName],
+        ['Date range', exportDateRangeLabel],
+        ['Generated', new Date().toLocaleString()],
+        [],
+        ...rows,
+      ].map((row) => row.map(csvCell).join(',')).join('\r\n');
+      download(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), `eventhub-${exportSection}-report-${exportDateFrom}-to-${exportDateTo}.csv`);
+      setNotice('CSV report exported without customer contact or payment-reference data.');
+    } catch (issue) {
+      setNotice(`CSV export failed: ${reportError(issue)}`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function exportExcel() {
+    const exportSection = section;
+    const exportDateFrom = dateFrom;
+    const exportDateTo = dateTo;
+    const exportFilters = { ...filters };
+    const exportSectionName = exportSection === 'overview'
+      ? 'Reports overview'
+      : SECTIONS.find(([id]) => id === exportSection)?.[1] || 'Reports';
+    const exportDateRangeLabel = `${dateLabel(exportDateFrom, { month: 'short', day: 'numeric', year: 'numeric' })} – ${dateLabel(exportDateTo, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    setExporting(true);
+    setNotice('');
+    try {
+      const exportReport = await loadExportReport(exportSection, exportDateFrom, exportDateTo, exportFilters);
+      const excelModule = await import('exceljs');
+      const Workbook = excelModule.default;
+      const workbook = new Workbook();
+      workbook.creator = 'EventHub';
+      workbook.company = 'EventHub';
+      workbook.title = exportSectionName;
+      workbook.created = new Date();
+      const sheet = workbook.addWorksheet('Report');
+      sheet.addRow(['EventHub', exportSectionName]);
+      sheet.addRow(['Date range', exportDateRangeLabel]);
+      sheet.addRow(['Generated', new Date().toLocaleString()]);
+      sheet.addRow([]);
+      for (const row of exportRows(exportReport, exportSection)) sheet.addRow(row.map(safeCell));
+      for (let columnNumber = 1; columnNumber <= sheet.columnCount; columnNumber += 1) {
+        const values = sheet.getColumn(columnNumber).values;
+        sheet.getColumn(columnNumber).width = Math.min(42, Math.max(14, ...values.map((value) => String(value || '').length + 2)));
+      }
+      sheet.getRow(1).font = { bold: true, size: 15, color: { argb: 'FF30235B' } };
+      sheet.getRow(5).font = { bold: true, color: { argb: 'FF30235B' } };
+      const buffer = await workbook.xlsx.writeBuffer();
+      download(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `eventhub-${exportSection}-report-${exportDateFrom}-to-${exportDateTo}.xlsx`);
+      setNotice('Excel report exported without customer contact or payment-reference data.');
+    } catch (issue) {
+      setNotice(`Excel export failed: ${reportError(issue)}`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  function clearFilters() {
+    setFilters({
+      eventCategory: '',
+      eventStatus: '',
+      serviceCategoryId: '',
+      bookingStatus: '',
+      paymentStatus: '',
+      customerId: '',
+      productId: '',
+      vendorId: '',
+    });
+    setPage(1);
+  }
+
+  function navigateTo(targetWorkspace, targetView) {
+    if (onNavigate?.length > 1) onNavigate(targetWorkspace, targetView);
+    else onNavigate?.(targetView);
+  }
+
+  const pageCount = Math.max(1, report?.pagination?.totalPages || 1);
+  const statusData = statusRows(details.statusDistribution || []);
 
   return <section className="provider-reports" aria-labelledby="provider-reports-title">
-    <header className="provider-reports-heading">
-      <div className="provider-reports-title">
-        <span><BarChart3 size={22}/></span>
-        <div><h1 id="provider-reports-title">Reports</h1><p>Track business performance and download reports from recorded data.</p></div>
+    <header className="provider-reports-hero">
+      <div className="provider-reports-brand">
+        <span className="provider-reports-brand-mark"><BarChart3 size={22}/></span>
+        <div><p className="provider-reports-eyebrow">EVENTHUB ANALYTICS</p><h1 id="provider-reports-title">Reports &amp; Analytics</h1>
+          <p>Business performance from your authorized EventHub records.</p></div>
       </div>
-      <div className="provider-reports-actions">
+      <div className="provider-reports-hero-actions">
         <label className="provider-reports-range"><CalendarDays size={16}/><span className="sr-only">Report date range</span>
-          <select value={range} onChange={(event) => chooseRange(event.target.value)}>{reportOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select>
+          <select value={range} onChange={(event) => chooseRange(event.target.value)} aria-label="Report date preset" disabled={exporting}>
+            <option value="today">Today</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="last7">Last 7 Days</option>
+            <option value="last30">Last 30 Days</option>
+            <option value="thisMonth">This Month</option>
+            <option value="lastMonth">Last Month</option>
+            <option value="thisYear">This Year</option>
+            <option value="custom">Custom Date Range</option>
+          </select>
         </label>
-        <label className="provider-reports-compare"><input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)}/><span>vs Previous Period</span></label>
-        <button type="button" onClick={exportCsv} disabled={loading || Boolean(transactionError)}><Download size={15}/>Export CSV</button>
-        <button type="button" onClick={() => window.print()}><FileText size={15}/>Export PDF</button>
+        <button type="button" className="provider-reports-hero-refresh" onClick={() => setReload((value) => value + 1)} disabled={loading || exporting} aria-label="Refresh reports"><RefreshCw size={16}/></button>
       </div>
     </header>
 
-    <div className="provider-reports-date-filters">
-      <label>From <input type="date" aria-label="Report start date" value={from} max={to} onChange={(event) => { setRange('custom'); setFrom(event.target.value); }}/></label>
-      <label>To <input type="date" aria-label="Report end date" value={to} min={from} onChange={(event) => { setRange('custom'); setTo(event.target.value); }}/></label>
-      {financial?.currencyOptions?.length > 1 && <label>Currency <select aria-label="Report currency" value={currency} onChange={(event) => setCurrency(event.target.value)}>{financial.currencyOptions.map((option) => <option value={option} key={option}>{option}</option>)}</select></label>}
-      {notice && <span role="status">{notice}</span>}
-    </div>
-
-    {error && <div className="provider-reports-error" role="alert">{error}<button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div>}
-    {financialError && <div className="provider-reports-comparison-note" role="status">Financial analytics unavailable: {financialError}<button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div>}
-    {comparisonError && compare && <div className="provider-reports-comparison-note" role="status">{comparisonError}</div>}
-
-    <nav className="provider-reports-tabs" aria-label="Report categories">
-      {TABS.map(([key, label, Icon]) => <button type="button" className={activeTab === key ? 'active' : ''} aria-current={activeTab === key ? 'page' : undefined} key={key} onClick={() => setActiveTab(key)}><Icon size={16}/>{label}</button>)}
-    </nav>
-
-    <div className="provider-reports-stats">
-      <Stat icon={ShoppingCart} label="Total Revenue" value={loading ? 'Loading…' : financialError ? 'Unavailable' : money(financial?.netEarnings, currency)} note={financialError || 'Verified paid transactions, less confirmed refunds'} change={revenueChange} tone="blue"/>
-      <Stat icon={CalendarDays} label="Total Bookings" value={loading ? 'Loading…' : bookingTotal.toLocaleString()} note="Bookings in selected event-date range" change={bookingChange} tone="green"/>
-      <Stat icon={BarChart3} label="Average Order Value" value={loading ? 'Loading…' : financialError ? 'Unavailable' : money(averageOrder, currency)} note={financialError || 'Average net amount per paid transaction'} change={averageChange} tone="purple"/>
-      <Stat icon={FileText} label="Platform Fees" value="Not recorded" note="No commission or fee ledger is configured" tone="orange" subdued/>
-    </div>
-
-    {activeTab === 'sales' && <div className="provider-reports-content">
-      <div className="provider-reports-charts">
-        <section className="provider-reports-panel provider-reports-revenue-panel">
-          <div className="provider-reports-panel-heading provider-reports-sales-heading"><h2><BarChart3 size={17}/> Revenue Trend</h2><div className="provider-reports-legend"><span><i className="current"/>This Period</span>{compare && <span><i className="previous"/>Previous Period</span>}</div></div>
-          {loading ? <LoadingPanel rows={6}/> : financialError ? <EmptyPanel>Revenue trend is unavailable because financial analytics could not be loaded.</EmptyPanel> : trend.some((item) => item.revenue || item.previousRevenue)
-            ? <div className="provider-reports-chart"><ResponsiveContainer width="100%" height="100%">
-              <LineChart data={trend} margin={{ top: 10, right: 12, left: 3, bottom: 3 }}>
-                <CartesianGrid stroke="#e9eef6" vertical={false}/>
-                <XAxis dataKey="label" minTickGap={28} tick={{ fontSize: 10, fill: '#77859a' }}/>
-                <YAxis width={47} tick={{ fontSize: 10, fill: '#77859a' }}/>
-                <Tooltip content={<ReportTooltip currency={currency}/>}/>
-                <Line type="monotone" dataKey="revenue" name="This Period" stroke="#1472e8" strokeWidth={2.6} dot={false}/>
-                {compare && <Line type="monotone" dataKey="previousRevenue" name="Previous Period" stroke="#a8c8f7" strokeWidth={2} strokeDasharray="5 4" dot={false}/>}
-              </LineChart>
-            </ResponsiveContainer></div>
-            : <EmptyPanel>No paid revenue in the selected date range.</EmptyPanel>}
-        </section>
-
-        <section className="provider-reports-panel provider-reports-service-panel">
-          <div className="provider-reports-panel-heading"><h2><Star size={17}/> Revenue by Service</h2></div>
-          {loading ? <LoadingPanel rows={5}/> : financialError ? <EmptyPanel>Service revenue is unavailable because financial analytics could not be loaded.</EmptyPanel> : serviceChartData.length
-            ? <div className="provider-reports-donut-area">
-              <div className="provider-reports-donut">
-                <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={serviceChartData} dataKey="amount" nameKey="service" innerRadius="60%" outerRadius="88%" paddingAngle={2}>
-                  {serviceChartData.map((item, index) => <Cell key={`${item.service}-${index}`} fill={COLORS[index % COLORS.length]}/>)}
-                </Pie><Tooltip formatter={(value) => money(value, currency)}/></PieChart></ResponsiveContainer>
-                <span><b>{money(financial?.netEarnings, currency)}</b><small>Total</small></span>
-              </div>
-              <ul>{serviceChartData.slice(0, 5).map((item, index) => <li key={`${item.service}-${index}`}><i style={{ backgroundColor: COLORS[index % COLORS.length] }}/><span>{item.service}</span><b>{money(item.amount, currency)}</b></li>)}</ul>
-            </div>
-            : <EmptyPanel>No service revenue for this range.</EmptyPanel>}
-        </section>
+    <div className="provider-reports-toolbar">
+      <div className="provider-reports-date-filters">
+        <label>From<input type="date" aria-label="Report start date" value={dateFrom} max={dateTo} onChange={(event) => { setRange('custom'); setDateFrom(event.target.value); setPage(1); }} disabled={exporting}/></label>
+        <label>To<input type="date" aria-label="Report end date" value={dateTo} min={dateFrom} onChange={(event) => { setRange('custom'); setDateTo(event.target.value); setPage(1); }} disabled={exporting}/></label>
+        <label className="provider-reports-compare"><input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} disabled={exporting}/><span>Compare previous period</span></label>
       </div>
+      <div className="provider-reports-export-actions">
+        <button type="button" onClick={exportCsv} disabled={loading || exporting || !report}><Download size={15}/>{exporting ? 'Preparing…' : 'Export CSV'}</button>
+        <button type="button" onClick={exportExcel} disabled={loading || exporting || !report}><FileSpreadsheet size={15}/>{exporting ? 'Preparing…' : 'Export Excel'}</button>
+        <button type="button" onClick={exportPdf} disabled={loading || exporting || !report}><FileText size={15}/>{exporting ? 'Preparing…' : 'Export PDF'}</button>
+        <button type="button" onClick={exportPdf} disabled={loading || exporting || !report}><Printer size={15}/>{exporting ? 'Preparing…' : 'Print Report'}</button>
+      </div>
+    </div>
 
-      <div className="provider-reports-lower-grid">
-        <section className="provider-reports-panel provider-reports-sales-table">
-          <div className="provider-reports-panel-heading"><h2><FileText size={17}/> Recent Sales Details</h2><button type="button" onClick={() => onNavigate?.('payments')}>View all →</button></div>
-          {loading ? <LoadingPanel rows={5}/> : transactionError ? <div className="provider-reports-error" role="alert">{transactionError}<button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div> : transactions.length
-            ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Date</th><th>Booking Reference</th><th>Service</th><th>Customer</th><th>Amount</th><th>Status</th></tr></thead><tbody>
-              {transactions.slice(0, 5).map((item) => <tr key={item.id}><td data-label="Date">{dateLabel(item.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td data-label="Booking Reference"><strong>{item.bookingReference}</strong></td><td data-label="Service">{item.service}</td><td data-label="Customer">{item.customer || '—'}</td><td data-label="Amount">{money(item.amount, item.currency)}</td><td data-label="Status"><span className="provider-reports-status paid">{item.status}</span></td></tr>)}
-            </tbody></table></div>
-            : <EmptyPanel>No paid transactions in this date range.</EmptyPanel>}
-        </section>
-        <section className="provider-reports-panel provider-reports-insights">
-          <div className="provider-reports-panel-heading"><h2><Star size={17}/> Key Insights</h2></div>
-          <ul>
-            <li><span className="insight-icon green">↗</span><p>{revenueChange === null ? 'No previous paid revenue is available for a percentage comparison.' : `Revenue ${revenueChange >= 0 ? 'increased' : 'decreased'} by ${Math.abs(revenueChange)}% compared with the previous period.`}</p></li>
-            <li><span className="insight-icon blue"><CalendarDays size={16}/></span><p>{transactionError ? 'Sales date insight is unavailable.' : weekdayCounts ? `Most recorded sales in this sample were on ${weekdayCounts[0]} (${weekdayCounts[1]}).` : 'No sales dates are available for this period.'}</p></li>
-            <li><span className="insight-icon purple"><Star size={16}/></span><p>{reviewLoading ? 'Loading review summary…' : reviewError ? 'Rating insight is unavailable.' : reviewCount ? `Average rating is ${averageRating.toFixed(1)} / 5 from ${reviewCount} reviews.` : 'No customer reviews have been recorded yet.'}</p></li>
-          </ul>
-          <p className="provider-reports-insight-note">Insights use the currently loaded records; no forecast or estimated fee values are shown.</p>
-        </section>
+    <details className="provider-reports-advanced-filters">
+      <summary>Advanced filters</summary>
+      <div className="provider-reports-filter-grid">
+        {access.events && <>
+          <label>Event category<select value={filters.eventCategory} onChange={(event) => updateFilter('eventCategory', event.target.value)} disabled={exporting}><option value="">All categories</option>{(report?.filters?.eventCategories || []).map((value) => <option value={value} key={value}>{value}</option>)}</select></label>
+          <label>Event status<select value={filters.eventStatus} onChange={(event) => updateFilter('eventStatus', event.target.value)} disabled={exporting}><option value="">All statuses</option>{EVENT_STATUSES.map((value) => <option value={value} key={value}>{value.replaceAll('_', ' ')}</option>)}</select></label>
+          <label>Vendor<select value={filters.vendorId} onChange={(event) => updateFilter('vendorId', event.target.value)} disabled={exporting}><option value="">All vendors</option>{(report?.filters?.vendors || []).map((vendor) => <option value={vendor.id} key={vendor.id}>{vendor.name}</option>)}</select></label>
+        </>}
+        {access.services && <label>Service category<select value={filters.serviceCategoryId} onChange={(event) => updateFilter('serviceCategoryId', event.target.value)} disabled={exporting}><option value="">All categories</option>{(report?.filters?.serviceCategories || []).map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>}
+        {access.bookings && <label>Booking status<select value={filters.bookingStatus} onChange={(event) => updateFilter('bookingStatus', event.target.value)} disabled={exporting}><option value="">All statuses</option>{BOOKING_STATUSES.map((value) => <option value={value} key={value}>{value.replaceAll('_', ' ')}</option>)}</select></label>}
+        {access.finance && <label>Payment status<select value={filters.paymentStatus} onChange={(event) => updateFilter('paymentStatus', event.target.value)} disabled={exporting}><option value="">All statuses</option>{PAYMENT_STATUSES.map((value) => <option value={value} key={value}>{value.replaceAll('_', ' ')}</option>)}</select></label>}
+        {access.customers && <label>Customer<select value={filters.customerId} onChange={(event) => updateFilter('customerId', event.target.value)} disabled={exporting}><option value="">All customers</option>{(report?.filters?.customers || []).map((customer) => <option value={customer.id} key={customer.id}>{customer.label}</option>)}</select></label>}
+        {access.products && <label>Product<select value={filters.productId} onChange={(event) => updateFilter('productId', event.target.value)} disabled={exporting}><option value="">All products</option>{(report?.filters?.products || []).map((product) => <option value={product.id} key={product.id}>{product.name}</option>)}</select></label>}
+        <button type="button" className="provider-reports-clear-filters" onClick={clearFilters} disabled={exporting}>Clear filters</button>
+      </div>
+    </details>
+
+    {notice && <p className="provider-reports-notice" role="status">{notice}</p>}
+    {error && <div className="provider-reports-error" role="alert">{error}<button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div>}
+    {comparisonError && compare && <div className="provider-reports-comparison-note" role="status">Comparison unavailable: {comparisonError}</div>}
+
+    <section className="provider-reports-summary" aria-label="Report summary">
+      <SummaryCard icon={CalendarDays} label="Total Events" value={loading ? '…' : error ? '—' : access.events ? number(summary.totalEvents) : 'Restricted'} note={error ? 'Unavailable' : access.events ? `${number(summary.publishedEvents)} published` : 'Not authorized'}/>
+      <SummaryCard icon={CheckCircle2} label="Total Services" value={loading ? '…' : error ? '—' : access.services ? number(summary.totalServices) : 'Restricted'} note={error ? 'Unavailable' : access.services ? `${number(summary.activeServices)} active` : 'Not authorized'}/>
+      <SummaryCard icon={BarChart3} label="Total Bookings" value={loading ? '…' : error ? '—' : access.bookings ? number(summary.totalBookings) : 'Restricted'} note={error ? 'Unavailable' : access.bookings ? `${number(summary.confirmedBookings)} confirmed` : 'Not authorized'}/>
+      <SummaryCard icon={UsersRound} label="Total Customers" value={loading ? '…' : error ? '—' : access.customers ? number(summary.totalCustomers) : 'Restricted'} note={error ? 'Unavailable' : access.customers ? `${number(summary.newCustomers)} new in range` : 'Not authorized'}/>
+      <SummaryCard icon={TrendingUp} label="Net Revenue" value={loading ? '…' : error ? '—' : totalRevenue} note={error ? 'Unavailable' : access.finance ? 'Paid transactions, less successful refunds' : 'Not authorized'}/>
+      <SummaryCard icon={CheckCircle2} label="Completed Bookings" value={loading ? '…' : error ? '—' : access.bookings ? number(summary.completedBookings) : 'Restricted'} note={error ? 'Unavailable' : 'Recorded completion status'}/>
+      <SummaryCard icon={ShoppingBag} label="Pending Bookings" value={loading ? '…' : error ? '—' : access.bookings ? number(summary.pendingBookings) : 'Restricted'} note={error ? 'Unavailable' : 'Requested, under review, or quoted'}/>
+      <SummaryCard icon={TrendingUp} label="Booking Success Rate" value={loading ? '…' : error ? '—' : access.bookings ? `${Number(summary.bookingSuccessRate || 0).toFixed(1)}%` : 'Restricted'} note={error ? 'Unavailable' : 'Accepted through completed'}/>
+    </section>
+    {compare && comparison && <p className="provider-reports-comparison-note" role="status">
+      Previous period ({dateLabel(comparison.range?.from, { month: 'short', day: 'numeric' })} – {dateLabel(comparison.range?.to, { month: 'short', day: 'numeric' })}):
+      {access.bookings ? ` ${number(comparison.summary?.totalBookings)} bookings` : ''}
+      {access.events ? ` · ${number(comparison.summary?.totalEvents)} events` : ''}
+    </p>}
+
+    {report && <nav className="provider-reports-tabs" aria-label="Report sections">
+      <button type="button" className={section === 'overview' ? 'active' : ''} aria-current={section === 'overview' ? 'page' : undefined} onClick={() => { setSection('overview'); setPage(1); }} disabled={exporting}><LayoutDashboard size={16}/>Overview</button>
+      {visibleSections.map(([id, label, Icon]) => <button type="button" className={section === id ? 'active' : ''} aria-current={section === id ? 'page' : undefined} key={id} onClick={() => { setSection(id); setPage(1); }} disabled={exporting}><Icon size={16}/>{label}</button>)}
+    </nav>}
+
+    {loading && <LoadingState/>}
+    {!loading && report && section === 'overview' && <div className="provider-reports-content">
+      <div className="provider-reports-overview-grid">
+        {access.events && <LinePanel title="Event performance" rows={details.eventPerformance} dataKey="events" name="Events" color={CHART_COLORS[0]}/>}
+        {access.bookings && <LinePanel title="Monthly booking trend" rows={details.bookingTrend} dataKey="bookings" name="Bookings" color={CHART_COLORS[1]}/>}
+        {access.customers && <LinePanel title="Customer growth" rows={details.customerGrowth} dataKey="customers" name="New customers" color={CHART_COLORS[2]}/>}
+        {access.finance && <section className="provider-reports-panel">
+          <div className="provider-reports-panel-heading"><h2>Revenue analytics</h2><span>{financeRows.length > 1 ? 'Values shown by currency' : ''}</span></div>
+          {revenueChart.rows.length ? <div className="provider-reports-chart"><ResponsiveContainer width="100%" height="100%">
+            <LineChart data={revenueChart.rows} margin={{ top: 10, right: 10, left: 0, bottom: 4 }}>
+              <CartesianGrid stroke="#e9eaf1" vertical={false}/><XAxis dataKey="period" tickFormatter={dateLabel} minTickGap={24} tick={{ fontSize: 10, fill: '#788094' }}/><YAxis width={48} tick={{ fontSize: 10, fill: '#788094' }}/>
+              <Tooltip labelFormatter={dateLabel} formatter={(value, currency) => [money(value, currency), currency]}/>
+              {revenueChart.currencies.map((currency, index) => <Line key={currency} type="monotone" dataKey={currency} name={currency} stroke={CHART_COLORS[index % CHART_COLORS.length]} strokeWidth={2.5} dot={false}/>)}
+            </LineChart>
+          </ResponsiveContainer></div> : <EmptyState>No paid revenue in this date range.</EmptyState>}
+        </section>}
+        {access.services && <section className="provider-reports-panel">
+          <div className="provider-reports-panel-heading"><h2>Service performance</h2></div>
+          {details.servicePerformance?.length ? <div className="provider-reports-chart"><ResponsiveContainer width="100%" height="100%">
+            <BarChart data={details.servicePerformance} margin={{ top: 10, right: 10, left: 0, bottom: 4 }}>
+              <CartesianGrid stroke="#e9eaf1" vertical={false}/><XAxis dataKey="service" tick={{ fontSize: 10, fill: '#788094' }} interval={0} angle={-15} textAnchor="end" height={55}/><YAxis allowDecimals={false} width={34} tick={{ fontSize: 10, fill: '#788094' }}/><Tooltip/>
+              <Bar dataKey="bookings" name="Bookings" fill={CHART_COLORS[0]} radius={[5, 5, 0, 0]}/>
+            </BarChart>
+          </ResponsiveContainer></div> : <EmptyState>No service bookings in this range.</EmptyState>}
+        </section>}
+        {access.bookings && <section className="provider-reports-panel">
+          <div className="provider-reports-panel-heading"><h2>Booking status distribution</h2></div>
+          <StatusChart rows={details.bookingStatus}/>
+          {statusData.length > 0 && <ul className="provider-reports-status-list">{statusData.map((item, index) => <li key={item.status}><i style={{ backgroundColor: CHART_COLORS[index % CHART_COLORS.length] }}/><span>{item.status}</span><b>{item.count}</b></li>)}</ul>}
+        </section>}
+      </div>
+      <div className="provider-reports-panel provider-reports-activity">
+        <div className="provider-reports-panel-heading"><div><h2>Recent business activity</h2><p>Customer details are intentionally omitted from this analytics view.</p></div></div>
+        {details.recentActivity?.length ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Activity</th><th>Service or event</th><th>Status</th><th>Date</th></tr></thead><tbody>
+          {details.recentActivity.map((item, index) => <tr key={`${item.type}-${item.createdAt}-${index}`}><td>{item.type}</td><td>{item.description}</td><td><span className="provider-reports-status">{String(item.status).replaceAll('_', ' ')}</span></td><td>{dateLabel(item.createdAt, { month: 'short', day: 'numeric', year: 'numeric' })}</td></tr>)}
+        </tbody></table></div> : <EmptyState>No business activity in this date range.</EmptyState>}
       </div>
     </div>}
 
-    {activeTab === 'bookings' && <section className="provider-reports-panel provider-reports-tab-content">
-      <div className="provider-reports-panel-heading"><div><h2><CalendarDays size={17}/> Booking Outcomes</h2><p>Bookings matched to the selected date and service filters.</p></div>
-        <label className="provider-reports-filter"><span>Status</span><select aria-label="Filter booking report by status" value={bookingStatus} onChange={(event) => setBookingStatus(event.target.value)}><option value="">All statuses</option>{BOOKING_STATUSES.map((value) => <option value={value} key={value}>{value.replaceAll('_', ' ')}</option>)}</select></label>
+    {!loading && report && section === 'events' && <div className="provider-reports-content">
+      <section className="provider-reports-section-summary">
+        <article><span>Events created</span><strong>{number(summary.totalEvents)}</strong></article>
+        <article><span>Published events</span><strong>{number(summary.publishedEvents)}</strong></article>
+        <article><span>Draft events</span><strong>{number(summary.draftEvents)}</strong></article>
+        <article><span>Completed events</span><strong>{number(summary.completedEvents)}</strong></article>
+        <article><span>Registrations</span><strong>{number(summary.eventRegistrations)}</strong></article>
+        <article><span>Attendance</span><strong>{number(summary.eventAttendance)}</strong></article>
+      </section>
+      <section className="provider-reports-panel provider-reports-tab-content">
+        <div className="provider-reports-panel-heading"><div><h2>Event performance &amp; attendance</h2><p>Attendance is RSVP attendance plus checked-in ticket bookings. Capacity utilization uses recorded capacity.</p></div></div>
+        {details.rows?.length ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Event</th><th>Category</th><th>Date</th><th>Status</th><th>Registrations</th><th>Attendance</th><th>Capacity utilization</th><th>Bookings</th></tr></thead><tbody>
+          {details.rows.map((row) => <tr key={row.id}><td><strong>{row.title}</strong></td><td>{row.category || '—'}</td><td>{dateLabel(row.startDate)}</td><td>{row.status}</td><td>{number(row.registrations)}</td><td>{number(row.attendance)}</td><td>{row.capacity ? `${Math.round((row.attendance / row.capacity) * 100)}%` : 'Not set'}</td><td>{number(row.bookings)}</td></tr>)}
+        </tbody></table></div> : <EmptyState>No event records match these filters.</EmptyState>}
+        <div className="provider-reports-pagination"><span>{number(report.pagination?.total || 0)} events</span><button type="button" disabled={page <= 1 || loading || exporting} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page} of {pageCount}</span><button type="button" disabled={page >= pageCount || loading || exporting} onClick={() => setPage((value) => value + 1)}>Next</button></div>
+      </section>
+      <section className="provider-reports-panel">
+        <div className="provider-reports-panel-heading"><h2>Event categories</h2></div>
+        {details.categories?.length ? <div className="provider-reports-simple-list">{details.categories.map((row) => <article key={row.category}><span>{row.category || 'Uncategorized'}</span><strong>{number(row.events)}</strong></article>)}</div> : <EmptyState>No event category data.</EmptyState>}
+      </section>
+      <section className="provider-reports-panel">
+        <div className="provider-reports-panel-heading"><div><h2>Vendor performance</h2><p>Vendors are limited to bookings attached to your own events.</p></div></div>
+        {details.vendorPerformance?.length ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Vendor</th><th>Bookings</th><th>Confirmed / completed</th></tr></thead><tbody>
+          {details.vendorPerformance.map((row) => <tr key={row.id}><td><strong>{row.vendor}</strong></td><td>{number(row.bookings)}</td><td>{number(row.confirmedBookings)}</td></tr>)}
+          </tbody></table></div> : <EmptyState>No vendor bookings match these filters.</EmptyState>}
+      </section>
+    </div>}
+
+    {!loading && report && section === 'services' && <div className="provider-reports-content">
+      <section className="provider-reports-section-summary">
+        <article><span>Total services</span><strong>{number(summary.totalServices)}</strong></article>
+        <article><span>Active services</span><strong>{number(summary.activeServices)}</strong></article>
+        <article><span>Most requested</span><strong>{details.rows?.[0]?.service || '—'}</strong></article>
+        <article><span>Service bookings</span><strong>{number((details.rows || []).reduce((total, row) => total + row.bookings, 0))}</strong></article>
+      </section>
+      <section className="provider-reports-panel provider-reports-tab-content">
+        <div className="provider-reports-panel-heading"><div><h2>Service performance</h2><p>Quoted booking values and net paid revenue are shown separately.</p></div></div>
+        {details.rows?.length ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Service</th><th>Category</th><th>Status</th><th>Bookings</th><th>Confirmed</th><th>Quoted value by currency</th><th>Net revenue by currency</th></tr></thead><tbody>
+          {details.rows.map((row) => <tr key={row.id}><td><strong>{row.service}</strong></td><td>{row.category}</td><td>{row.status}</td><td>{number(row.bookings)}</td><td>{number(row.confirmedBookings)}</td><td>{currencyBreakdown(row.amountsByCurrency, 'quotedValue')}</td><td>{currencyBreakdown(row.amountsByCurrency, 'revenue')}</td></tr>)}
+        </tbody></table></div> : <EmptyState>No service performance records match these filters.</EmptyState>}
+        <div className="provider-reports-pagination"><span>{number(report.pagination?.total || 0)} services</span><button type="button" disabled={page <= 1 || loading || exporting} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page} of {pageCount}</span><button type="button" disabled={page >= pageCount || loading || exporting} onClick={() => setPage((value) => value + 1)}>Next</button></div>
+      </section>
+      <section className="provider-reports-panel">
+        <div className="provider-reports-panel-heading"><div><h2>Service availability</h2><p>Recorded provider availability dates in the selected range.</p></div></div>
+        {details.availability?.length ? <div className="provider-reports-simple-list">{details.availability.map((item) => <article key={item.status}><span>{item.status}</span><strong>{number(item.dates)} dates</strong></article>)}</div> : <EmptyState>No service availability dates were recorded in this range.</EmptyState>}
+      </section>
+      {reviewPermission && <section className="provider-reports-panel">
+        <div className="provider-reports-panel-heading"><div><h2>Customer reviews</h2><p>Published review summaries from your provider profile.</p></div><button type="button" onClick={() => navigateTo('services', 'reviews')} disabled={exporting}>Manage reviews</button></div>
+        {reviewError && <p className="provider-reports-error" role="alert">{reviewError}</p>}
+        {reviewLoading ? <LoadingState/> : reviewSummary ? reviewSummary.count ? <div className="provider-reports-review-summary">
+          <strong>{reviewSummary.average.toFixed(1)}<small> / 5</small></strong><span>{reviewSummary.count} published reviews</span>
+          <div>{reviewSummary.ratingCounts.map((item) => <span key={item.rating}>{item.rating} stars <b>{item.count}</b></span>)}</div>
+        </div> : <EmptyState>No published customer reviews.</EmptyState> : null}
+      </section>}
+    </div>}
+
+    {!loading && report && section === 'bookings' && <div className="provider-reports-content">
+      <section className="provider-reports-section-summary">
+        <article><span>Total bookings</span><strong>{number(summary.totalBookings)}</strong></article>
+        <article><span>Pending</span><strong>{number(summary.pendingBookings)}</strong></article>
+        <article><span>Confirmed</span><strong>{number(summary.confirmedBookings)}</strong></article>
+        <article><span>Completed</span><strong>{number(summary.completedBookings)}</strong></article>
+        <article><span>Success rate</span><strong>{Number(summary.bookingSuccessRate || 0).toFixed(1)}%</strong></article>
+      </section>
+      <div className="provider-reports-overview-grid">
+        <LinePanel title="Booking trends" rows={details.trend} dataKey="bookings" name="Bookings"/>
+        <section className="provider-reports-panel"><div className="provider-reports-panel-heading"><h2>Booking outcomes</h2></div><StatusChart rows={details.statusDistribution}/></section>
       </div>
-      {loading ? <LoadingPanel rows={6}/> : Object.keys(reports?.bookingStatus || {}).length
-        ? <div className="provider-reports-booking-chart"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={Object.entries(reports.bookingStatus).map(([status, count]) => ({ status: status.replaceAll('_', ' '), count }))} margin={{ top: 16, right: 12, left: 0, bottom: 2 }}>
-          <CartesianGrid stroke="#e9eef6" vertical={false}/><XAxis dataKey="status" tick={{ fontSize: 10, fill: '#77859a' }}/><YAxis allowDecimals={false} width={34} tick={{ fontSize: 10, fill: '#77859a' }}/><Tooltip/><Bar dataKey="count" name="Bookings" fill="#2278e8" radius={[5, 5, 0, 0]}/>
-        </ComposedChart></ResponsiveContainer></div>
-        : <EmptyPanel>No bookings match the selected filters.</EmptyPanel>}
-      <div className="provider-reports-status-grid">{BOOKING_STATUSES.map((value) => <article key={value}><span>{value.replaceAll('_', ' ')}</span><strong>{reports?.bookingStatus?.[value] || 0}</strong></article>)}</div>
-    </section>}
+      <section className="provider-reports-panel provider-reports-tab-content">
+        <div className="provider-reports-panel-heading"><div><h2>Booking activity</h2><p>Customer names and contact details are excluded.</p></div></div>
+        {details.rows?.length ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Date</th><th>Event</th><th>Service</th><th>Status</th><th>Quoted value</th><th>Currency</th></tr></thead><tbody>
+          {details.rows.map((row) => <tr key={row.id}><td>{dateLabel(row.createdAt, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>{row.event}</td><td>{row.service}</td><td>{row.status}</td><td>{money(row.amount, row.currency)}</td><td>{row.currency}</td></tr>)}
+        </tbody></table></div> : <EmptyState>No booking records match these filters.</EmptyState>}
+        <div className="provider-reports-pagination"><span>{number(report.pagination?.total || 0)} bookings</span><button type="button" disabled={page <= 1 || loading || exporting} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page} of {pageCount}</span><button type="button" disabled={page >= pageCount || loading || exporting} onClick={() => setPage((value) => value + 1)}>Next</button></div>
+      </section>
+    </div>}
 
-    {activeTab === 'services' && <section className="provider-reports-panel provider-reports-tab-content">
-      <div className="provider-reports-panel-heading"><div><h2><Star size={17}/> Services Performance</h2><p>Booking volume and quoted value, shown separately by currency.</p></div>
-        <label className="provider-reports-filter"><span>Service</span><select aria-label="Filter service performance" value={serviceId} onChange={(event) => setServiceId(event.target.value)}><option value="">All services</option>{services.map((service) => <option value={service.id} key={service.id}>{service.title}</option>)}</select></label>
+    {!loading && report && section === 'customers' && <div className="provider-reports-content">
+      <section className="provider-reports-section-summary">
+        <article><span>Total customers</span><strong>{number(details.summary?.totalCustomers)}</strong></article>
+        <article><span>New customers</span><strong>{number(details.summary?.newCustomers)}</strong></article>
+        <article><span>Active customers</span><strong>{number(details.summary?.activeCustomers)}</strong></article>
+        <article><span>Repeat customers</span><strong>{number(details.summary?.repeatCustomers)}</strong></article>
+        <article><span>Repeat customer rate</span><strong>{details.summary?.totalCustomers ? `${(100 * details.summary.repeatCustomers / details.summary.totalCustomers).toFixed(1)}%` : '0.0%'}</strong></article>
+      </section>
+      <div className="provider-reports-overview-grid">
+        <LinePanel title="Customer growth" rows={details.growth} dataKey="customers" name="Customers" color={CHART_COLORS[1]}/>
+        <section className="provider-reports-panel"><div className="provider-reports-panel-heading"><h2>Customer privacy</h2></div><div className="provider-reports-privacy-note">This report uses provider-scoped customer activity. Names, email addresses, phone numbers, and payment references are not displayed or included in exports.</div></section>
       </div>
-      {loading ? <LoadingPanel rows={5}/> : servicePerformance.length
-        ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Service</th><th>Bookings</th><th>Confirmed / completed</th><th>Quoted value</th><th>Currency</th></tr></thead><tbody>{servicePerformance.map((item, index) => <tr key={`${item.service}-${item.currency}-${index}`}><td data-label="Service"><strong>{item.service}</strong></td><td data-label="Bookings">{item.bookings}</td><td data-label="Confirmed / completed">{item.confirmedBookings}</td><td data-label="Quoted value">{money(item.quotedValue, item.currency)}</td><td data-label="Currency">{item.currency}</td></tr>)}</tbody></table></div>
-        : <EmptyPanel>No service performance records match these filters.</EmptyPanel>}
-    </section>}
+      <section className="provider-reports-panel provider-reports-tab-content">
+        <div className="provider-reports-panel-heading"><div><h2>Customer booking activity</h2><p>Repeat customer rate counts customers with more than one booking in this range.</p></div></div>
+        {details.rows?.length ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Customer</th><th>Bookings</th><th>Last booking</th></tr></thead><tbody>
+          {details.rows.map((row) => <tr key={row.label}><td>{row.label}</td><td>{number(row.bookings)}</td><td>{dateLabel(row.lastBooking, { month: 'short', day: 'numeric', year: 'numeric' })}</td></tr>)}
+        </tbody></table></div> : <EmptyState>No customer activity in this date range.</EmptyState>}
+        <div className="provider-reports-pagination"><span>{number(report.pagination?.total || 0)} customers</span><button type="button" disabled={page <= 1 || loading || exporting} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page} of {pageCount}</span><button type="button" disabled={page >= pageCount || loading || exporting} onClick={() => setPage((value) => value + 1)}>Next</button></div>
+      </section>
+    </div>}
 
-    {activeTab === 'customers' && <section className="provider-reports-panel provider-reports-tab-content">
-      <div className="provider-reports-panel-heading"><div><h2><UsersRound size={17}/> Customer Summary</h2><p>Customer totals are lifetime figures from your provider profile.</p></div></div>
-      {customerError && <div className="provider-reports-error" role="alert">{customerError}<button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div>}
-      {customerLoading ? <LoadingPanel rows={5}/> : customers
-        ? <>
-          <div className="provider-reports-customer-stats"><article><span>Total Customers</span><strong>{customers.summary?.totalCustomers || 0}</strong></article><article><span>New This Month</span><strong>{customers.summary?.newThisMonth || 0}</strong></article><article><span>Repeat Customers</span><strong>{customers.summary?.repeatCustomers || 0}</strong></article><article><span>Average Spend</span><strong>{customers.summary?.averageSpend == null ? 'Mixed currencies' : money(customers.summary.averageSpend, customers.summary.currency || currency)}</strong></article></div>
-          <div className="provider-reports-table-wrap"><table><thead><tr><th>Customer</th><th>Bookings</th><th>Booked Value</th><th>Last Booking</th><th>Rating</th></tr></thead><tbody>{customers.customers?.map((customer) => <tr key={customer.id}><td data-label="Customer"><strong>{customer.name || 'Name not provided'}</strong></td><td data-label="Bookings">{customer.totalBookings}</td><td data-label="Booked Value">{customer.totalSpend == null ? 'Mixed currencies' : money(customer.totalSpend, customer.currency || currency)}</td><td data-label="Last Booking">{dateLabel(customer.lastBooking, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td data-label="Rating">{customer.ratingCount ? `${Number(customer.averageRating).toFixed(1)} / 5` : '—'}</td></tr>)}</tbody></table></div>
-          {!customers.customers?.length && <EmptyPanel>No customer records yet.</EmptyPanel>}
-        </>
-        : <EmptyPanel>Customer report is not available.</EmptyPanel>}
-    </section>}
+    {!loading && report && section === 'finance' && <div className="provider-reports-content">
+      <div className="provider-reports-section-summary">
+        {(details.byCurrency || []).map((row) => <article key={row.currency}><span>Net revenue · {row.currency}</span><strong>{money(row.netRevenue, row.currency)}</strong><small>Gross {money(row.grossRevenue, row.currency)} · Refunds {money(row.refunds, row.currency)}</small></article>)}
+      </div>
+      {details.byCurrency?.length ? <section className="provider-reports-panel provider-reports-tab-content">
+        <div className="provider-reports-panel-heading"><div><h2>Financial summary</h2><p>Net earnings follow the existing payment rule: successful payments less succeeded refunds.</p></div></div>
+        <div className="provider-reports-table-wrap"><table><thead><tr><th>Currency</th><th>Gross revenue</th><th>Net revenue</th><th>Successful payments</th><th>Pending</th><th>Failed</th><th>Refunds</th></tr></thead><tbody>
+          {details.byCurrency.map((row) => <tr key={row.currency}><td><strong>{row.currency}</strong></td><td>{money(row.grossRevenue, row.currency)}</td><td>{money(row.netRevenue, row.currency)}</td><td>{number(row.successfulPayments)}</td><td>{number(row.pendingPayments)}</td><td>{number(row.failedPayments)}</td><td>{money(row.refunds, row.currency)}</td></tr>)}
+        </tbody></table></div>
+        {!details.byCurrency.length && <EmptyState>No payment records match these filters.</EmptyState>}
+      </section> : <EmptyState>No financial records match these filters.</EmptyState>}
+      <div className="provider-reports-overview-grid">
+        <section className="provider-reports-panel">
+          <div className="provider-reports-panel-heading"><h2>Payment status</h2></div>
+          {details.paymentStatuses?.length ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Status</th><th>Currency</th><th>Transactions</th><th>Amount</th></tr></thead><tbody>
+            {details.paymentStatuses.map((row) => <tr key={`${row.currency}-${row.status}`}><td>{row.status.replaceAll('_', ' ')}</td><td>{row.currency}</td><td>{number(row.count)}</td><td>{money(row.amount, row.currency)}</td></tr>)}
+          </tbody></table></div> : <EmptyState>No payment status records in this range.</EmptyState>}
+        </section>
+        <section className="provider-reports-panel">
+          <div className="provider-reports-panel-heading"><h2>Refund status</h2></div>
+          {details.refundStatuses?.length ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Status</th><th>Currency</th><th>Refunds</th><th>Amount</th></tr></thead><tbody>
+            {details.refundStatuses.map((row) => <tr key={`${row.currency}-${row.status}`}><td>{row.status}</td><td>{row.currency}</td><td>{number(row.count)}</td><td>{money(row.amount, row.currency)}</td></tr>)}
+          </tbody></table></div> : <EmptyState>No refund requests in this range.</EmptyState>}
+        </section>
+      </div>
+      <section className="provider-reports-finance-notes">
+        <article><strong>Commissions</strong><span>{details.commissionsConfigured ? 'Recorded in the existing ledger.' : 'No commission ledger is configured.'}</span></article>
+        <article><strong>Payouts</strong><span>{details.payoutsConfigured ? 'Payout history is available.' : 'No payout ledger is configured.'}</span></article>
+      </section>
+    </div>}
 
-    {activeTab === 'reviews' && <section className="provider-reports-panel provider-reports-tab-content">
-      <div className="provider-reports-panel-heading"><div><h2><MessageCircle size={17}/> Reviews & Ratings</h2><p>Published and moderated customer feedback.</p></div></div>
-      {reviewError && <div className="provider-reports-error" role="alert">{reviewError}<button type="button" onClick={() => setReload((value) => value + 1)}>Retry</button></div>}
-      {reviewLoading ? <LoadingPanel rows={5}/> : reviews.length
-        ? <div className="provider-reports-review-layout">
-          <div className="provider-reports-rating-summary"><strong>{averageRating.toFixed(1)}<small> / 5</small></strong><span>{'★'.repeat(Math.round(averageRating))}{'☆'.repeat(5 - Math.round(averageRating))}</span><p>{reviewCount} published reviews</p>
-            {ratingDistribution.map(({ rating, count }) => <div className="provider-reports-rating-row" key={rating}><span>{rating} stars</span><i><b style={{ width: `${reviewCount ? (count / reviewCount) * 100 : 0}%` }}/></i><small>{count}</small></div>)}
-          </div>
-          <div className="provider-reports-review-list">{reviews.slice(0, 12).map((review) => <article key={review.id}><div><strong>{review.customer || 'Customer'}</strong><span>{'★'.repeat(Number(review.rating))}{'☆'.repeat(5 - Number(review.rating))}</span></div><small>{dateLabel(review.createdAt, { month: 'short', day: 'numeric', year: 'numeric' })} · {review.status}</small><p>{review.comment || 'No written comment.'}</p></article>)}</div>
-        </div>
-        : <EmptyPanel>No customer reviews have been recorded yet.</EmptyPanel>}
-    </section>}
+    {!loading && report && section === 'products' && <div className="provider-reports-content">
+      <section className="provider-reports-section-summary">
+        <article><span>Total products</span><strong>{number(summary.totalProducts)}</strong></article>
+        <article><span>Product orders</span><strong>{number(summary.productOrders)}</strong></article>
+        <article><span>Product requests</span><strong>{number(summary.productRequests)}</strong></article>
+      </section>
+      <div className="provider-reports-overview-grid">
+        <section className="provider-reports-panel"><div className="provider-reports-panel-heading"><h2>Product order outcomes</h2></div><StatusChart rows={statusRows(details.orderStatuses || [])}/></section>
+        <section className="provider-reports-panel"><div className="provider-reports-panel-heading"><h2>Product request outcomes</h2></div><StatusChart rows={statusRows(details.requestStatuses || [])}/></section>
+      </div>
+      <section className="provider-reports-panel provider-reports-tab-content">
+        <div className="provider-reports-panel-heading"><div><h2>Product performance</h2><p>Order value uses recorded product order-line subtotals.</p></div><button type="button" onClick={() => navigateTo('services', 'products')} disabled={exporting}>Manage products</button></div>
+        {details.rows?.length ? <div className="provider-reports-table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th>Status</th><th>Orders</th><th>Quantity</th><th>Order value</th></tr></thead><tbody>
+          {details.rows.map((row) => <tr key={row.id}><td><strong>{row.product}</strong></td><td>{row.category}</td><td>{row.status}</td><td>{number(row.orders)}</td><td>{number(row.quantity)}</td><td>{money(row.orderValue)}</td></tr>)}
+        </tbody></table></div> : <EmptyState>No product records match these filters.</EmptyState>}
+        <div className="provider-reports-pagination"><span>{number(report.pagination?.total || 0)} products</span><button type="button" disabled={page <= 1 || loading || exporting} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page} of {pageCount}</span><button type="button" disabled={page >= pageCount || loading || exporting} onClick={() => setPage((value) => value + 1)}>Next</button></div>
+      </section>
+    </div>}
 
-    <p className="provider-reports-footnote">Revenue is based on verified payment records. Payouts, platform fees, and forecasts are not included because the current system does not record them.</p>
+    {report && <footer className="provider-reports-footnote">EventHub · {sectionName} · {dateRangeLabel} · Generated {new Date().toLocaleDateString()}</footer>}
   </section>;
 }

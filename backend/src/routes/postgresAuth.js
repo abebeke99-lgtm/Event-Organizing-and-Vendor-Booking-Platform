@@ -52,6 +52,7 @@ import {
   verifyAccountVerificationToken,
   verifyPasswordResetCode,
 } from '../lib/passwordResetSecurity.js';
+import { verifyOAuthRegistrationToken } from '../lib/jwt.js';
 
 const activeRegistrations = new Set();
 const registrationLimiter = createAuthRateLimiter({
@@ -135,6 +136,10 @@ function isMissingPostgresSchema(error) {
 }
 function clearSessionCookie(res) {
   res.clearCookie('platform_session', getCookieOptions());
+}
+
+function clearOAuthRegistrationCookie(res) {
+  res.clearCookie('oauth_registration', getCookieOptions({ path: '/api/platform' }));
 }
 
 function setAdminSessionCookie(res, token, rememberMe = false) {
@@ -419,6 +424,7 @@ export function createPostgresAuthRouter({
   resetOtpEmailSender = sendPasswordResetOtpEmail,
   passwordChangedEmailSender = sendPasswordChangedEmail,
   emailConfiguration = getPasswordResetEmailConfig(),
+  oauthRegistrationTokenVerifier = verifyOAuthRegistrationToken,
 }) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
@@ -568,6 +574,22 @@ export function createPostgresAuthRouter({
       });
     }
 
+    let oauthRegistration = null;
+    if (req.cookies?.oauth_registration) {
+      try {
+        oauthRegistration = await oauthRegistrationTokenVerifier(req.cookies.oauth_registration);
+      } catch {
+        clearOAuthRegistrationCookie(res);
+        return res.status(401).json({ error: 'OAuth registration has expired. Start again with your provider.' });
+      }
+      if (parsed.data.email !== oauthRegistration.email) {
+        return res.status(400).json({
+          error: 'Use the verified email address from your social sign-in.',
+          field: 'email',
+        });
+      }
+    }
+
     let registrationKey = null;
     try {
       activeStep = 'registration-settings';
@@ -645,12 +667,36 @@ export function createPostgresAuthRouter({
           `INSERT INTO users
              (full_name, email, phone, password_hash, status, email_verified,
               registration_review_status, preferred_language, terms_accepted_at)
-           VALUES ($1, $2, $3, $4, 'pending', FALSE, 'pending', $5, CURRENT_TIMESTAMP)
+           VALUES ($1, $2, $3, $4, 'pending', $5, 'pending', $6, CURRENT_TIMESTAMP)
            RETURNING id`,
-          [parsed.data.fullName, normalizedEmail, phone, passwordHash, preferredLanguage],
+          [
+            parsed.data.fullName,
+            normalizedEmail,
+            phone,
+            passwordHash,
+            oauthRegistration?.emailVerified === true,
+            preferredLanguage,
+          ],
         );
         const userId = inserted.rows[0].id;
         logRegistrationStep(req, activeStep, transactionStepStartedAt);
+
+        if (oauthRegistration) {
+          activeStep = 'oauth-identity-insert';
+          transactionStepStartedAt = performance.now();
+          await tx.query(
+            `INSERT INTO oauth_identities
+               (user_id, provider, provider_subject, provider_email, email_verified)
+             VALUES ($1, $2, $3, $4, TRUE)`,
+            [
+              userId,
+              oauthRegistration.provider,
+              oauthRegistration.subject,
+              oauthRegistration.email,
+            ],
+          );
+          logRegistrationStep(req, activeStep, transactionStepStartedAt);
+        }
 
         activeStep = 'role-and-audit';
         transactionStepStartedAt = performance.now();
@@ -662,7 +708,11 @@ export function createPostgresAuthRouter({
           actorId: userId,
           action: 'auth.register',
           entityId: userId,
-          details: { role: roleName, registrationReviewRequired: true },
+          details: {
+            role: roleName,
+            registrationReviewRequired: true,
+            ...(oauthRegistration ? { provider: oauthRegistration.provider } : {}),
+          },
           ip: req.ip,
         });
         logRegistrationStep(req, activeStep, transactionStepStartedAt);
@@ -677,6 +727,7 @@ export function createPostgresAuthRouter({
         role: roleName,
       });
       logRegistrationStep(req, 'complete', requestStartedAt);
+      if (oauthRegistration) clearOAuthRegistrationCookie(res);
       return res.status(202).json({
         data: {
           registrationPending: true,
@@ -697,6 +748,12 @@ export function createPostgresAuthRouter({
       }
       if (error.code === '23505' && /phone/i.test(error.constraint || '')) {
         return res.status(409).json({ error: 'That phone number is already in use.', field: 'phone' });
+      }
+      if (error.code === '23505' && /provider|subject/i.test(error.constraint || '')) {
+        return res.status(409).json({
+          error: 'This provider account is already linked to an account.',
+          field: 'email',
+        });
       }
       return res.status(500).json({ error: 'Registration is temporarily unavailable. Please try again.' });
     } finally {

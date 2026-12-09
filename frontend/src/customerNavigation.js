@@ -52,6 +52,17 @@ export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
     ]),
   }),
   Object.freeze({
+    id: 'products',
+    mainItemId: 'products',
+    labelKey: 'nav.customer.groupProducts',
+    items: Object.freeze([
+      navigationItem('products', 'nav.customer.products'),
+      navigationItem('product-requests', 'nav.customer.productRequests'),
+      navigationItem('product-orders', 'nav.customer.productOrders'),
+      navigationItem('product-payments', 'nav.customer.productPayments'),
+    ]),
+  }),
+  Object.freeze({
     id: 'engagement',
     mainItemId: 'favorites',
     labelKey: 'nav.customer.groupEngagement',

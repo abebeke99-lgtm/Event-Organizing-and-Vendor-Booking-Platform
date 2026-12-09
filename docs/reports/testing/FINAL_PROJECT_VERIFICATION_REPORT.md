@@ -34,11 +34,11 @@ No files were staged, committed, or pushed.
 
 | Check | Status | Evidence |
 |---|---|---|
-| [PROJECT_STRUCTURE.md](../architecture/PROJECT_STRUCTURE.md) | PASS | Matches existing flat colocated frontend/backend architecture and dashboard barrels |
-| [CLEANUP_REPORT.md](cleanup/CLEANUP_REPORT.md) | PASS | Matches cleanup actions and preserved source |
-| [DATABASE_STRUCTURE.md](../database/DATABASE_STRUCTURE.md) | PASS | Documents PostgreSQL runtime and migration locations |
-| [API_STRUCTURE.md](../api/API_STRUCTURE.md) | PASS | Documents mounted Express route areas |
-| [DEPLOYMENT_STATUS.md](deployment/DEPLOYMENT_STATUS.md) | PASS | Documents Render, Netlify, and Neon configuration |
+| [PROJECT_STRUCTURE.md](../../architecture/PROJECT_STRUCTURE.md) | PASS | Matches existing flat colocated frontend/backend architecture |
+| [CLEANUP_REPORT.md](../cleanup/CLEANUP_REPORT.md) | PASS | Matches cleanup actions and preserved source |
+| [DATABASE_STRUCTURE.md](../../database/DATABASE_STRUCTURE.md) | PASS | Documents PostgreSQL runtime and migration locations |
+| [API_STRUCTURE.md](../../api/API_STRUCTURE.md) | PASS | Documents mounted Express route areas |
+| [DEPLOYMENT_STATUS.md](../deployment/DEPLOYMENT_STATUS.md) | PASS | Documents Render, Netlify, and PostgreSQL configuration |
 | docs/deployment/DEPLOYMENT.md | PASS | Matches Render and Netlify deployment conventions |
 | Frontend | PASS | React/Vite workspace, 235 frontend tests, API client, dashboards, i18n |
 | Backend | PASS | Express routes, middleware, PostgreSQL adapters, and local services |

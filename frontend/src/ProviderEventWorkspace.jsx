@@ -34,6 +34,7 @@ function EmptyState({ children }) {
 function CalendarWorkspace({ events, onNavigate }) {
   const [mode, setMode] = useState('month');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
+  const [statusFilter, setStatusFilter] = useState('all');
   const firstDay = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
   const offset = (firstDay.getDay() + 6) % 7;
   const gridStart = new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate() - offset);
@@ -42,13 +43,6 @@ function CalendarWorkspace({ events, onNavigate }) {
     : new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate());
   const dayCount = mode === 'month' ? 42 : mode === 'week' ? 7 : 1;
   const days = Array.from({ length: dayCount }, (_, index) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
-  const eventsByDay = new Map();
-  for (const event of events) {
-    const date = new Date(String(eventStart(event) || '').replace(' ', 'T'));
-    if (Number.isNaN(date.getTime())) continue;
-    const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-    eventsByDay.set(key, [...(eventsByDay.get(key) || []), event]);
-  }
   function move(direction) {
     const unit = mode === 'month' ? 'month' : mode === 'week' ? 'date' : 'date';
     const amount = mode === 'week' ? direction * 7 : direction;
@@ -61,31 +55,46 @@ function CalendarWorkspace({ events, onNavigate }) {
   const heading = mode === 'day'
     ? new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(anchorDate)
     : new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(anchorDate);
+  const visibleEvents = events.filter((event) => {
+    if (statusFilter === 'all') return true;
+    if (statusFilter === 'published') return ['active', 'published', 'upcoming', 'open', 'booked', 'in_progress'].includes(event.status);
+    if (statusFilter === 'drafts') return ['draft', 'pending_approval', 'rejected'].includes(event.status);
+    return event.status === statusFilter;
+  });
+  const visibleEventsByDay = new Map();
+  for (const event of visibleEvents) {
+    const date = new Date(String(eventStart(event) || '').replace(' ', 'T'));
+    if (Number.isNaN(date.getTime())) continue;
+    const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+    visibleEventsByDay.set(key, [...(visibleEventsByDay.get(key) || []), event]);
+  }
 
   return <section className="organizer-workspace">
     <PageHeading eyebrow="SCHEDULE" title="Event calendar" description="Review event dates and jump to event management." action={<button className="button" type="button" onClick={() => onNavigate('events')}>Schedule an event</button>} />
     <div className="organizer-calendar-toolbar">
       <div className="organizer-calendar-nav"><button className="icon-button" type="button" aria-label="Previous period" onClick={() => move(-1)}><ArrowLeft size={17}/></button><strong>{heading}</strong><button className="icon-button" type="button" aria-label="Next period" onClick={() => move(1)}><ArrowRight size={17}/></button></div>
       <label className="organizer-compact-field"><span>View</span><select value={mode} onChange={(event) => setMode(event.target.value)}><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></select></label>
+      <label className="organizer-compact-field"><span>Status</span><select aria-label="Filter events by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All events</option><option value="published">Published</option><option value="drafts">Drafts</option><option value="cancelled">Cancelled</option><option value="completed">Completed</option></select></label>
       <button className="button secondary small" type="button" onClick={() => setAnchorDate(new Date())}>Today</button>
     </div>
     <div className={`organizer-calendar-grid ${mode}`}>
       {days.map((day) => {
         const key = `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`;
-        const dayEvents = eventsByDay.get(key) || [];
+        const dayEvents = visibleEventsByDay.get(key) || [];
         return <article className={`organizer-calendar-day ${day.getMonth() !== anchorDate.getMonth() && mode === 'month' ? 'outside-month' : ''}`} key={key}>
           <strong>{mode === 'month' ? day.getDate() : new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric' }).format(day)}</strong>
-          {dayEvents.map((event) => <button className="organizer-calendar-event" type="button" key={event.id} onClick={() => onNavigate('events')}>
+          {dayEvents.map((event) => <button className="organizer-calendar-event" type="button" key={event.id} onClick={() => onNavigate('events', event.id)}>
             <span>{event.title}</span><small>{event.status}</small>
           </button>)}
         </article>;
       })}
     </div>
     {!events.length && <EmptyState>No events scheduled yet.</EmptyState>}
+    {events.length > 0 && !visibleEvents.length && <EmptyState>No events match this status.</EmptyState>}
   </section>;
 }
 
-export default function ProviderEventWorkspace({ view, api, user, onNavigate, onUserChange }) {
+export default function ProviderEventWorkspace({ view, api, user, onNavigate, onUserChange, initialEventId }) {
   const [resource, setResource] = useState(null);
   const [events, setEvents] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -129,10 +138,9 @@ export default function ProviderEventWorkspace({ view, api, user, onNavigate, on
           setBookings(rowsFrom(bookingsResponse));
           nextResource = overviewResponse.data || {};
         } else if (view === 'calendar') {
-          const [eventsResponse, bookingsResponse] = await Promise.all([api('/platform/events/mine'), api('/platform/bookings')]);
+          const eventsResponse = await api('/provider/events?status=all&page=1&pageSize=100');
           if (!active) return;
           setEvents(rowsFrom(eventsResponse));
-          setBookings(rowsFrom(bookingsResponse));
           nextResource = {};
         } else if (view === 'vendors' || view === 'services') {
           const response = await api(`/platform/${view}?page=1&limit=100&sort=recommended`);
@@ -226,7 +234,12 @@ export default function ProviderEventWorkspace({ view, api, user, onNavigate, on
     });
   }, [categoryFilter, locationFilter, maxPrice, query, resource]);
 
-  if (view === 'events') return <ProviderEventManagement api={api} onRefresh={() => setRefreshKey((current) => current + 1)}/>;
+  if (view === 'events' || view === 'create-event') return <ProviderEventManagement
+    api={api}
+    onRefresh={() => setRefreshKey((current) => current + 1)}
+    initialEventId={initialEventId}
+    createOnOpen={view === 'create-event'}
+  />;
   if (loading) return <div className="loading"><span className="spinner"/>Loading Organizer workspace...</div>;
   if (view === 'calendar') return <CalendarWorkspace events={events} onNavigate={onNavigate}/>;
 

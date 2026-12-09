@@ -10,6 +10,10 @@ import {
 } from '../lib/sessionCookie.js';
 import { createAuthRateLimiter } from '../middleware/authRateLimit.js';
 import { OAuthProviderError, createOAuthProviderService } from '../lib/oauthProviders.js';
+import {
+  signOAuthRegistrationToken,
+  verifyOAuthRegistrationToken,
+} from '../lib/jwt.js';
 import { normalizeDatabaseAdapter } from '../db.js';
 import { getMainRoleName } from '../lib/rbac.js';
 import { getPostgresErrorDiagnostics } from '../postgresDb.js';
@@ -92,10 +96,24 @@ function clearPendingAdminCookie(res) {
   }));
 }
 
+function setOAuthRegistrationCookie(res, token) {
+  res.cookie('oauth_registration', token, getCookieOptions({
+    maxAge: 10 * 60 * 1000,
+    path: '/api/platform',
+  }));
+}
+
+function clearOAuthRegistrationCookie(res) {
+  res.clearCookie('oauth_registration', getCookieOptions({
+    path: '/api/platform',
+  }));
+}
+
 function oauthErrorRedirect(providerService, intent, code, provider) {
   const path = code === 'admin_login_required' ? '/admin/login'
     : intent === 'link' ? '/account/connections'
-    : intent === 'admin-login' ? '/admin/login' : '/login';
+    : intent === 'admin-login' ? '/admin/login'
+      : intent === 'register' ? '/register' : '/login';
   const query = {
     oauth: 'error',
     reason: code,
@@ -235,13 +253,7 @@ async function completeLogin(database, req, identity, state, oauthService) {
         };
       }
 
-      return {
-        redirect: oauthService.getFrontendUrl('/register', {
-          oauth: 'registration_required',
-          name: identity.name || identity.email.split('@')[0],
-          email: identity.email,
-        }),
-      };
+      return { registrationRequired: true };
     }
 
     await tx.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
@@ -391,6 +403,8 @@ async function completeLink(database, req, state, identity) {
 export function createPostgresOAuthRouter({
   database,
   oauthService = providerService,
+  registrationTokenSigner = signOAuthRegistrationToken,
+  registrationTokenVerifier = verifyOAuthRegistrationToken,
 } = {}) {
   const normalizedDatabase = normalizeDatabaseAdapter(database);
   if (!normalizedDatabase || typeof normalizedDatabase.query !== 'function') {
@@ -424,11 +438,31 @@ export function createPostgresOAuthRouter({
     }
   });
 
+  router.get('/registration', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const token = req.cookies?.oauth_registration;
+    if (!token) return res.status(401).json({ error: 'OAuth registration is not available.' });
+    try {
+      const identity = await registrationTokenVerifier(token);
+      return res.json({
+        identity: {
+          provider: identity.provider,
+          email: identity.email,
+          name: identity.name,
+        },
+      });
+    } catch {
+      clearOAuthRegistrationCookie(res);
+      return res.status(401).json({ error: 'OAuth registration has expired. Start again with your provider.' });
+    }
+  });
+
   router.get('/:provider/start', oauthLimiter, async (req, res, next) => {
     const { provider } = req.params;
     if (!supportedProviders.has(provider)) return res.status(404).json({ error: 'Provider not found.' });
+    if (req.cookies?.oauth_registration) clearOAuthRegistrationCookie(res);
     const requestedIntent = req.query.intent;
-    const intent = ['link', 'admin-login'].includes(requestedIntent)
+    const intent = ['link', 'admin-login', 'register'].includes(requestedIntent)
       ? requestedIntent : 'login';
     if (intent === 'admin-login' && !adminProviders.has(provider)) {
       return res.status(404).json({ error: 'Provider not found.' });
@@ -473,7 +507,7 @@ export function createPostgresOAuthRouter({
           nonce,
           codeVerifier,
           rememberMe,
-          null,
+          intent === 'register' ? 'customer' : null,
           new Date(Date.now() + stateLifetimeMs),
         ],
       );
@@ -545,6 +579,13 @@ export function createPostgresOAuthRouter({
       }
 
       const result = await completeLogin(database, req, identity, state, oauthService);
+      if (result.registrationRequired) {
+        const registrationToken = await registrationTokenSigner(identity);
+        setOAuthRegistrationCookie(res, registrationToken);
+        return res.redirect(302, oauthService.getFrontendUrl('/register', {
+          oauth: 'registration_required',
+        }));
+      }
       if (result.linkToken) setPendingAdminCookie(res, result.linkToken);
       if (result.sessionToken) setSessionCookie(res, result.sessionToken, state.remember_me === true);
       return res.redirect(302, result.redirect);

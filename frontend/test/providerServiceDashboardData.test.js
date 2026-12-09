@@ -25,6 +25,9 @@ test('provider service dashboard loads only the active section data', () => {
   assert.deepEqual(getProviderServiceDashboardEndpoints('overview'), [
     'overview', 'booking-requests', 'services', 'notifications',
   ]);
+  assert.deepEqual(getProviderServiceDashboardEndpoints('services'), [
+    'services', 'categories', 'packages', 'media', 'availability',
+  ]);
   assert.deepEqual(getProviderServiceDashboardEndpoints('availability'), ['availability', 'bookings']);
   assert.deepEqual(getProviderServiceDashboardEndpoints('messages'), [
     'messages', 'booking-requests', 'bookings',
@@ -63,11 +66,16 @@ test('provider dashboard tabs open the existing actionable booking requests work
 
 test('provider service management supports filtering, grid/table views, service actions, and a setup stepper', () => {
   assert.match(workspaceSource, /<h1>Service Management<\/h1>/);
-  assert.match(workspaceSource, /const \[serviceFormOpen, setServiceFormOpen\] = useState\(true\)/);
+  assert.match(workspaceSource, /const \[serviceFormOpen, setServiceFormOpen\] = useState\(false\)/);
   assert.match(workspaceSource, /Add your first service/);
   assert.match(workspaceSource, /aria-label="Service view"/);
   assert.match(workspaceSource, /aria-label="Minimum price"/);
   assert.match(workspaceSource, /aria-label="Maximum price"/);
+  assert.match(workspaceSource, /aria-label="Availability"/);
+  assert.match(workspaceSource, /Customer Requests/);
+  assert.match(workspaceSource, /View Details/);
+  assert.match(workspaceSource, /Publish Service/);
+  assert.match(workspaceSource, /onClick=\{onRefresh\}/);
   assert.match(workspaceSource, /aria-current=\{serviceFormStep === index \? 'step' : undefined\}/);
   assert.match(workspaceSource, /Pending approval/);
   assert.match(workspaceSource, /startNewService\(service\)/);
@@ -80,8 +88,21 @@ test('provider customer management uses the customer directory API and responsiv
   assert.match(appSource, /<ProviderCustomerManagement/);
   assert.match(customerManagementSource, /\/vendor\/customers\?/);
   assert.match(customerManagementSource, /\/vendor\/customers\/\$\{selectedId\}\/notes/);
+  assert.match(customerManagementSource, /\/vendor\/customers\/\$\{selectedId\}\/payments/);
+  assert.match(customerManagementSource, /bookingsPagination/);
+  assert.match(customerManagementSource, /payments\.pagination\.totalPages/);
+  assert.match(customerManagementSource, /payments\?page=\$\{paymentPage\}&pageSize=10/);
   assert.match(customerManagementSource, /Export CSV/);
+  assert.match(customerManagementSource, /className="provider-customer-hero-icon"/);
+  assert.match(customerManagementSource, /className="provider-customer-directory-heading"/);
   assert.match(customerManagementSource, /aria-label="Customer directory"/);
+  assert.match(customerManagementSource, /Pending Verification/);
+  assert.match(customerManagementSource, /Registration: Newest/);
+  assert.match(customerManagementSource, /Recent Customer Activity/);
+  assert.match(customerManagementSource, /type="date"/);
+  assert.match(customerManagementSource, /activeBookings > 0/);
   assert.match(customerManagementSource, /No customers found/);
   assert.match(customerManagementSource, /Provider Notes/);
+  assert.match(appSource, /canMessage=\{availableProviderItems\.some/);
+  assert.match(appSource, /canViewPayments=\{availableProviderItems\.some/);
 });

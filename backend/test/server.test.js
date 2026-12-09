@@ -336,7 +336,7 @@ test('cookie options use Secure and SameSite=None in production and insecure Lax
 
 let healthQueryCount = 0;
 const healthMigrationNames = (await readdir(new URL('../src/database/migrations/', import.meta.url)))
-  .filter((name) => /^\d+_.+\.sql$/i.test(name))
+  .filter((name) => /^\d+_.+\.sql$/i.test(name) && !/\.down\.sql$/i.test(name))
   .sort();
 const healthSchemaColumns = Object.entries(REQUIRED_HEALTH_SCHEMA)
   .flatMap(([table_name, columns]) => columns.map((column_name) => ({ table_name, column_name })));

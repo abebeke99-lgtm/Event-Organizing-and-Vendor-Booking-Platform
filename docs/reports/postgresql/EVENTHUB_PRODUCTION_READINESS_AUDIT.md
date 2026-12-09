@@ -24,7 +24,7 @@ The generated inventory covers JavaScript `query`/`execute` calls under `backend
 
 The static markers do not prove every call site is reachable or independently defective. Conversely, PostgreSQL-looking SQL is not proof of correct semantics. No application query call site is reported as fixed in this audit. The route and call-site evidence review is incomplete, so the 582 markers have not been treated as 582 confirmed runtime defects, nor have untested calls been promoted to certified.
 
-The full inventory is available at [POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv](../../POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv), with the summary at [QUERY_INVENTORY_REPORT.md](./QUERY_INVENTORY_REPORT.md).
+The full inventory is available at [POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv](./POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv), with the summary at [QUERY_INVENTORY_REPORT.md](./QUERY_INVENTORY_REPORT.md).
 
 ## 2. Issues fixed and remaining
 

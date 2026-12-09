@@ -59,7 +59,6 @@ function DashboardHeader({ user, onNavigate, onLogout, onToggleSidebar, roleTitl
       </summary>
       <div className="public-account-menu">
         {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { menuRef.current.open = false; onNavigate('/ai-chat'); }}>{translate('aiChatAssistant', language)}</button>}
-        {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { menuRef.current.open = false; onNavigate('/account/connections'); }}>{translate('oauthConnectedAccounts', language)}</button>}
         <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(dashboardPath); }}>{translate('goToDashboard', language)}</button>
         <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(accountSettingsPath); }}>{translate('accountSettings', language)}</button>
         <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(profilePath); }}>{translate('profile', language)}</button>

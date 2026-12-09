@@ -9,7 +9,7 @@ import {
   getEmailDeliveryStatus,
   getNotificationStatusLabel,
 } from './notificationChannelStatus.js';
-import { Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Home, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Package, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
 import {
   GENERAL_SETTINGS_SECTIONS,
   getGeneralSettingsSectionDirty,
@@ -97,13 +97,13 @@ import { getEventCategoryTranslationKey, getListingFiltersFromPath, validateCate
 const PostsFeed = React.lazy(() => import('./PostsFeed.jsx'));
 const PostDetailPage = React.lazy(() => import('./PostsFeed.jsx').then(({ PostDetailPage: Component }) => ({ default: Component })));
 const MapSection = React.lazy(() => import('./components/MapSection.jsx'));
-const CompareVendorsPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ CompareVendorsPage }) => ({ default: CompareVendorsPage })));
+const CompareProvidersPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ CompareProvidersPage }) => ({ default: CompareProvidersPage })));
 const EventCalendarPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ EventCalendarPage }) => ({ default: EventCalendarPage })));
 const MyFavoritesPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ MyFavoritesPage }) => ({ default: MyFavoritesPage })));
 const PopularVenuesPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ PopularVenuesPage }) => ({ default: PopularVenuesPage })));
 const RecentlyViewedPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ RecentlyViewedPage }) => ({ default: RecentlyViewedPage })));
 const RecommendationsPage = React.lazy(() => import('./NavigationFeatures.jsx').then(({ RecommendationsPage }) => ({ default: RecommendationsPage })));
-import { getComparedServiceIds, getComparedVendorIds, toggleComparedService, toggleComparedVendor } from './navigationFeatureUtils.js';
+import { getComparedServiceIds, getComparedProviderIds, toggleComparedService, toggleComparedProvider } from './navigationFeatureUtils.js';
 import { clearDemoSession, isValidDemoPassword, normalizeDemoProfile, readDemoProfile, readDemoSession, saveDemoAccount, saveDemoProfile, saveDemoSession } from './utils/demoAuth.js';
 import { readDemoProfilePhoto, removeDemoProfilePhoto, saveDemoProfilePhoto } from './utils/demoProfileStorage.js';
 import { buildOAuthStartUrl, getConfiguredOAuthProviders } from './oauthProviders.js';
@@ -115,10 +115,11 @@ const pageModules = () => import('./pages/index.jsx');
 const EventCountdown = React.lazy(() => pageModules().then(({ EventCountdown }) => ({ default: EventCountdown })));
 const EventDetailsPage = React.lazy(() => pageModules().then(({ EventDetailsPage }) => ({ default: EventDetailsPage })));
 const MyEventBookingsPage = React.lazy(() => pageModules().then(({ MyEventBookingsPage }) => ({ default: MyEventBookingsPage })));
-const ProviderEventsManager = React.lazy(() => pageModules().then(({ ProviderEventsManager }) => ({ default: ProviderEventsManager })));
 const ProviderEventWorkspace = React.lazy(() => import('./ProviderEventWorkspace.jsx'));
 const ProviderServiceWorkspace = React.lazy(() => import('./ProviderServiceWorkspace.jsx'));
+const ProviderProductMarketplace = React.lazy(() => import('./MarketplaceProductWorkspaces.jsx').then(({ ProviderProductMarketplace: Component }) => ({ default: Component })));
 const ProviderDashboardOverview = React.lazy(() => import('./components/dashboard/provider/ProviderDashboardOverview.jsx'));
+const ProviderReports = React.lazy(() => import('./ProviderReports.jsx'));
 const ProviderBookingManagement = React.lazy(() => import('./components/dashboard/provider/ProviderBookingManagement.jsx'));
 const ProviderBusinessManagement = React.lazy(() => import('./components/dashboard/provider/ProviderBusinessManagement.jsx'));
 const ProviderCustomerManagement = React.lazy(() => import('./ProviderCustomerManagement.jsx'));
@@ -143,8 +144,8 @@ const CustomerEngagement = React.lazy(() => import('./CustomerEngagement.jsx'));
 const AdminUserManagement = React.lazy(() => import('./AdminUserManagement.jsx'));
 const AdminRoleManagement = React.lazy(() => import('./AdminRoleManagement.jsx'));
 const AdminServiceManagement = React.lazy(() => import('./AdminServiceManagement.jsx'));
-const AdminVendorVerification = React.lazy(() => import('./AdminVendorVerification.jsx'));
-const AdminVendorManagement = React.lazy(() => import('./AdminVendorManagement.jsx'));
+const AdminProviderVerification = React.lazy(() => import('./AdminVendorVerification.jsx'));
+const AdminProviderManagement = React.lazy(() => import('./AdminVendorManagement.jsx'));
 const AdminEventManagement = React.lazy(() => import('./AdminEventManagement.jsx'));
 const AdminBookingManagement = React.lazy(() => import('./AdminBookingManagement.jsx'));
 const AdminReviewsComplaints = React.lazy(() => import('./AdminReviewsComplaints.jsx'));
@@ -289,9 +290,9 @@ const adminSidebarParentByRoute = {
 const modules = {
   users:{title:'User Management', endpoint:'users', columns:['id','full_name','email','phone','roles','status','created_at'], fields:[['full_name','Full name','text'],['email','Email','email'],['phone','Phone','text']], create:true, actions:['role','status']},
   roles:{title:'Role and Permission Management', endpoint:'roles', columns:['id','name','description','is_active','created_at'], fields:[['name','Role name','text'],['description','Description','text']], create:true, actions:['permissions']},
-  vendors:{title:'Vendor Verification', endpoint:'vendors', columns:['id','business_name','user_id','category_id','city','verification_status','verification_reason','verified_at'], actions:['verify','reject']},
+  vendors:{title:'Provider Verification', endpoint:'vendors', columns:['id','business_name','user_id','category_id','city','verification_status','verification_reason','verified_at'], actions:['verify','reject']},
   categories:{title:'Categories', endpoint:'categories', columns:['id','name','description','is_active','created_at'], fields:[['name','Category name','text'],['description','Description','text']], create:true, actions:['edit','deactivate']},
-  events:{title:'Event Management', endpoint:'events', columns:['id','title','event_type','organizer_id','city','venue','start_date','capacity','status'], fields:[['organizer_id','Organizer user ID','number'],['title','Title','text'],['event_type','Event type','text'],['description','Description (optional)','textarea'],['city','City (optional)','text'],['venue','Venue (optional)','text'],['cover_image_url','Cover image URL (optional)','url'],['start_date','Start date','datetime-local'],['end_date','End date (optional)','datetime-local'],['budget','Budget (optional)','number'],['capacity','Capacity (optional)','number'],['status','Status','select','draft,active,booked,in_progress,completed,cancelled'],['notes','Notes (optional)','textarea']], create:true, actions:['edit','deactivate']},
+  events:{title:'Event Management', endpoint:'events', columns:['id','title','event_type','organizer_id','city','venue','start_date','capacity','status'], fields:[['organizer_id','Provider user ID','number'],['title','Title','text'],['event_type','Event type','text'],['description','Description (optional)','textarea'],['city','City (optional)','text'],['venue','Venue (optional)','text'],['cover_image_url','Cover image URL (optional)','url'],['start_date','Start date','datetime-local'],['end_date','End date (optional)','datetime-local'],['budget','Budget (optional)','number'],['capacity','Capacity (optional)','number'],['status','Status','select','draft,active,booked,in_progress,completed,cancelled'],['notes','Notes (optional)','textarea']], create:true, actions:['edit','deactivate']},
   bookings:{title:'Booking Management', endpoint:'bookings', columns:['id','event_id','vendor_id','service_description','quoted_amount','currency','status','moderation_reason','created_at'], actions:['moderate']},
   'package-requests':{title:'Event Package Requests', endpoint:'event-package-requests', columns:['id','event_id','event_title','event_type','requested_date','requested_location','requester_name','requester_email','service_category','guest_count','budget','notes','status','created_at'], actions:['package-status'], statuses:['new','reviewed','replied','closed']},
   reviews:{title:'Reviews and Complaints', endpoint:'reviews', columns:['id','booking_id','rating','comment','status','created_at'], actions:['review']},
@@ -374,9 +375,9 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
   const activeGroupId = groups.find((group) => group.items.some(([itemId]) => itemId === activePage))?.id;
   const hasCustomerLogoutMenuItem = groups.some((group) => group.items.some(([itemId]) => itemId === 'logout'));
   const [expandedGroups, setExpandedGroups] = useState(() => Object.fromEntries(groups.map((group) => [group.id, group.id === activeGroupId])));
-  const [pendingVendorCount, setPendingVendorCount] = useState(null);
-  const [vendorCountError, setVendorCountError] = useState('');
-  const canViewVendorVerifications = hasAdminPermission(authSessionState.user, 'vendors.approve');
+  const [pendingProviderCount, setPendingProviderCount] = useState(null);
+  const [vendorCountError, setProviderCountError] = useState('');
+  const canViewProviderVerifications = hasAdminPermission(authSessionState.user, 'vendors.approve');
   const mobileBreakpoint = customerUser ? 800 : 760;
 
   useEffect(() => {
@@ -392,27 +393,27 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
   useEffect(() => {
     if (!/admin/i.test(roleTitle)) return undefined;
     if (authSessionState.status !== 'authenticated') return undefined;
-    if (!canViewVendorVerifications) {
-      setPendingVendorCount(null);
-      setVendorCountError('');
+    if (!canViewProviderVerifications) {
+      setPendingProviderCount(null);
+      setProviderCountError('');
       return undefined;
     }
     const controller = new AbortController();
     api('/admin/vendor-verification?status=pending&page=1&pageSize=1', { signal: controller.signal })
       .then((response) => {
         const count = response?.counts?.pending;
-        if (!Number.isFinite(Number(count))) throw new Error('Pending vendor application count is unavailable.');
-        setPendingVendorCount(Number(count));
-        setVendorCountError('');
+        if (!Number.isFinite(Number(count))) throw new Error('Pending provider application count is unavailable.');
+        setPendingProviderCount(Number(count));
+        setProviderCountError('');
       })
       .catch((issue) => {
         if (issue.name !== 'AbortError' && !controller.signal.aborted) {
-          setPendingVendorCount(null);
-          setVendorCountError(issue.message || 'Pending vendor application count is unavailable.');
+          setPendingProviderCount(null);
+          setProviderCountError(issue.message || 'Pending provider application count is unavailable.');
         }
       });
     return () => controller.abort();
-  }, [roleTitle, authSessionState.status, canViewVendorVerifications]);
+  }, [roleTitle, authSessionState.status, canViewProviderVerifications]);
 
   useEffect(() => {
     function handleKeyDown(event) {
@@ -434,14 +435,14 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
       const accessibleLabel = translate(label, language);
       const unavailableLabel = unavailable ? translate('nav.admin.unavailable', language) : '';
       const unreadCount = Number(badgeCount) || 0;
-      const verificationBadge = id === 'vendor-verification' && pendingVendorCount > 0;
+      const verificationBadge = id === 'vendor-verification' && pendingProviderCount > 0;
       const verificationStatus = id === 'vendor-verification' && vendorCountError ? vendorCountError : '';
       const isActive = activeSidebarPage === id;
-      return <button key={id} className={`nav-item ${isActive ? 'active' : ''} ${unavailable ? 'nav-item-unavailable' : ''}`} title={unavailableLabel ? `${accessibleLabel} — ${unavailableLabel}` : verificationStatus || accessibleLabel} data-tooltip={accessibleLabel} aria-label={unavailableLabel ? `${accessibleLabel}. ${unavailableLabel}` : verificationBadge ? `${accessibleLabel}, ${pendingVendorCount} pending applications` : verificationStatus ? `${accessibleLabel}, ${verificationStatus}` : unreadCount ? `${accessibleLabel}, ${unreadCount} unread` : accessibleLabel} aria-disabled={unavailable || undefined} aria-current={isActive ? 'page' : undefined} onClick={() => {
+      return <button key={id} className={`nav-item ${isActive ? 'active' : ''} ${unavailable ? 'nav-item-unavailable' : ''}`} title={unavailableLabel ? `${accessibleLabel} — ${unavailableLabel}` : verificationStatus || accessibleLabel} data-tooltip={accessibleLabel} aria-label={unavailableLabel ? `${accessibleLabel}. ${unavailableLabel}` : verificationBadge ? `${accessibleLabel}, ${pendingProviderCount} pending applications` : verificationStatus ? `${accessibleLabel}, ${verificationStatus}` : unreadCount ? `${accessibleLabel}, ${unreadCount} unread` : accessibleLabel} aria-disabled={unavailable || undefined} aria-current={isActive ? 'page' : undefined} onClick={() => {
         if (unavailable) return;
         onNavigate(id);
         if (window.matchMedia(`(max-width: ${mobileBreakpoint}px)`).matches) onCloseMobile();
-      }}><ItemIcon size={18} aria-hidden={customerUser ? 'true' : undefined} focusable={customerUser ? 'false' : undefined}/><span>{accessibleLabel}</span>{unavailable && <LockKeyhole size={13} aria-hidden="true" />}{unreadCount > 0 && <span className="nav-item-badge" aria-label={`${unreadCount} unread`}>{formatNotificationBadgeCount(unreadCount)}</span>}{verificationBadge && <span className="nav-dot" aria-label={`${pendingVendorCount} pending applications`} title={`${pendingVendorCount} pending applications`}/>}</button>;
+      }}><ItemIcon size={18} aria-hidden={customerUser ? 'true' : undefined} focusable={customerUser ? 'false' : undefined}/><span>{accessibleLabel}</span>{unavailable && <LockKeyhole size={13} aria-hidden="true" />}{unreadCount > 0 && <span className="nav-item-badge" aria-label={`${unreadCount} unread`}>{formatNotificationBadgeCount(unreadCount)}</span>}{verificationBadge && <span className="nav-dot" aria-label={`${pendingProviderCount} pending applications`} title={`${pendingProviderCount} pending applications`}/>}</button>;
     });
   }
 
@@ -612,6 +613,7 @@ function OAuthProviderIcon({ provider }) {
 function OAuthButtons({
   intent = 'login',
   allowedProviders = ['google', 'microsoft'],
+  disabledProviders = [],
   labelMode = 'continue',
   rememberMe = false,
 }) {
@@ -626,7 +628,8 @@ function OAuthButtons({
     setBusyProvider(provider);
   }
 
-  const visibleProviders = allowedProviders.filter((provider) => Object.hasOwn(oauthProviderDetails, provider));
+  const visibleProviders = [...new Set([...allowedProviders, ...disabledProviders])]
+    .filter((provider) => Object.hasOwn(oauthProviderDetails, provider));
   const buttonLabelKey = (provider) => {
     const details = oauthProviderDetails[provider];
     if (labelMode === 'provider') return details.nameKey;
@@ -637,6 +640,18 @@ function OAuthButtons({
     <div className="oauth-divider"><span>{translate('oauthOrContinue', language)}</span></div>
     {visibleProviders.map((provider) => {
       const busy = busyProvider === provider;
+      const unavailable = disabledProviders.includes(provider) || !allowedProviders.includes(provider);
+      if (unavailable) {
+        return <button
+          className="oauth-provider-button is-disabled"
+          type="button"
+          key={provider}
+          disabled
+        >
+          <OAuthProviderIcon provider={provider} />
+          {translate(buttonLabelKey(provider), language)}
+        </button>;
+      }
       return <a
         className={`oauth-provider-button${busyProvider && !busy ? ' is-disabled' : ''}`}
         href={oauthStartUrl(provider, intent, rememberMe)}
@@ -692,87 +707,6 @@ function oauthNoticeFromPath(path, language) {
   return translate(messages[params.get('reason')] || 'oauthTryAgain', language);
 }
 
-function AccountConnections({ user }) {
-  const language = useLanguage();
-  const [providers, setProviders] = useState([]);
-  const [identities, setIdentities] = useState([]);
-  const [busyProvider, setBusyProvider] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-  const notice = oauthNoticeFromPath(window.location.search, language);
-  const isFailure = new URLSearchParams(window.location.search).get('oauth') === 'error';
-
-  const loadConnections = useCallback(async (signal) => {
-    setLoading(true);
-    setError('');
-    try {
-      const [providerResponse, identityResponse] = await Promise.all([
-        api('/platform/oauth/providers', { signal }),
-        api('/platform/oauth/identities', { signal }),
-      ]);
-      setProviders(getConfiguredOAuthProviders(providerResponse));
-      setIdentities(Array.isArray(identityResponse?.identities) ? identityResponse.identities : []);
-    } catch (issue) {
-      if (issue.name !== 'AbortError') setError(translateText(issue.message, language));
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [language]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadConnections(controller.signal);
-    return () => controller.abort();
-  }, [loadConnections]);
-
-  async function unlink(provider) {
-    setBusyProvider(provider);
-    setError('');
-    try {
-      await api(`/platform/oauth/identities/${encodeURIComponent(provider)}`, { method: 'DELETE' });
-      setIdentities((current) => current.filter((identity) => identity.provider !== provider));
-    } catch (issue) {
-      setError(translateText(issue.message, language));
-    } finally {
-      setBusyProvider('');
-    }
-  }
-
-  return <main className="page-shell">
-    <section className="content-stack account-connections">
-      <header className="page-heading"><div>
-        <p className="eyebrow">{translate('oauthAccountSecurity', language)}</p>
-        <h1>{translate('oauthConnectedAccounts', language)}</h1>
-        <p className="muted">{translate('oauthConnectionsDescription', language)}</p>
-      </div></header>
-      {notice && <div className={`alert ${isFailure ? 'error' : 'success'}`} role={isFailure ? 'alert' : 'status'}>{notice}</div>}
-      {error && <div className="alert error" role="alert">{error}</div>}
-      {loading ? <p role="status">{translate('loading', language)}</p> : <div className="panel oauth-connection-list">
-        <p className="muted">{translate('oauthSignedInAs', language)} {user.email}</p>
-        {providers.map((provider) => {
-          const identity = identities.find((item) => item.provider === provider);
-          const detail = oauthProviderDetails[provider];
-          return <div className="oauth-connection-row" key={provider}>
-            <div><strong>{translate(detail.nameKey, language)}</strong><small>{identity
-              ? identity.provider_email || translate('oauthConnected', language)
-              : translate('oauthNotConnected', language)}</small></div>
-            {identity
-              ? <button className="button secondary" type="button" disabled={Boolean(busyProvider)}
-                  onClick={() => unlink(provider)}>{busyProvider === provider
-                  ? translate('oauthDisconnecting', language)
-                  : translate('oauthDisconnect', language)}</button>
-              : <a className="button secondary" href={oauthStartUrl(provider, 'link')}>
-                  {translate('oauthConnect', language)}
-                </a>}
-          </div>;
-        })}
-        {!providers.length && <p className="muted">{translate('oauthNoProviders', language)}</p>}
-        <p className="oauth-unlink-note">{translate('oauthKeepOneConnection', language)}</p>
-      </div>}
-    </section>
-  </main>;
-}
-
 function Modal({title,children,onClose,onSubmit,busy,submitLabel='Save',cancelLabel='Cancel',closeLabel='Close',danger=false}) {
   return <div className="overlay" onMouseDown={(event)=>event.target===event.currentTarget && !busy && onClose()}><form className="modal" onSubmit={onSubmit}><div className="modal-head"><h2>{title}</h2><button className="icon-button" type="button" onClick={onClose} aria-label={closeLabel}><X size={18}/></button></div><div className="modal-body">{children}</div><div className="modal-foot"><button className="button secondary" type="button" onClick={onClose} disabled={busy}>{cancelLabel}</button><button className={`button ${danger?'danger':''}`} disabled={busy}>{busy?'Saving…':submitLabel}</button></div></form></div>;
 }
@@ -791,7 +725,7 @@ function isUnreadNotification(item) {
 const ROUTE_LABELS = {
   '/': 'Home',
   '/events': 'Events',
-  '/vendors': 'Find Vendors',
+  '/vendors': 'Find Providers',
   '/services': 'Services',
   '/categories': 'Categories',
   '/about': 'About',
@@ -902,7 +836,6 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
       </summary>
       <div className="public-account-menu">
         {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { menuRef.current.open = false; onNavigate('/ai-chat'); }}>{translate('aiChatAssistant', language)}</button>}
-        {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { menuRef.current.open = false; onNavigate('/account/connections'); }}>{translate('oauthConnectedAccounts', language)}</button>}
         <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(dashboardPath); }}>{translate('goToDashboard', language)}</button>
         <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(accountSettingsPath); }}>{translate('accountSettings', language)}</button>
         <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(profilePath); }}>{translate('profile', language)}</button>
@@ -1261,6 +1194,7 @@ function Navbar({
   onUserChange,
   onNavigate,
   onCustomerSearch,
+  onProviderSearch,
   sidebarExpanded,
   isAdmin = false,
   isProvider = false,
@@ -1272,6 +1206,7 @@ function Navbar({
   const authSessionState = useAuthSessionSnapshot();
   const [activePanel, setActivePanel] = useState('');
   const [globalSearch, setGlobalSearch] = useState('');
+  const [globalSearchStatus, setGlobalSearchStatus] = useState('');
   const [viewingPhoto, setViewingPhoto] = useState(false);
   const [avatar, setAvatar] = useState('');
   const [selectedPhoto, setSelectedPhoto] = useState(null);
@@ -1589,6 +1524,20 @@ function Navbar({
       setGlobalSearch('');
       return;
     }
+    if (isProvider) {
+      const query = globalSearch.trim();
+      if (!query) {
+        setGlobalSearchStatus('Enter a provider module to search.');
+        return;
+      }
+      if (!onProviderSearch?.(query)) {
+        setGlobalSearchStatus('No matching modules are available to your account.');
+        return;
+      }
+      setGlobalSearch('');
+      setGlobalSearchStatus('');
+      return;
+    }
     if (isCustomer && onCustomerSearch) {
       onCustomerSearch(globalSearch.trim());
       setGlobalSearch('');
@@ -1607,10 +1556,11 @@ function Navbar({
     <div className={`dashboard-header-start${isCustomer ? ' customer-header-start' : ''}`}>
       <button className="icon-button dashboard-sidebar-toggle" type="button" onClick={onToggleSidebar} aria-label={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)} aria-expanded={sidebarExpanded} title={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)}>{sidebarExpanded ? <PanelLeftClose size={19}/> : <PanelLeftOpen size={19}/>}</button>
     </div>
-    {(isCustomer || (isAdmin && showGlobalSearch)) && <form className="dashboard-global-search" role="search" onSubmit={submitGlobalSearch}>
+    {(isProvider || isCustomer || (isAdmin && showGlobalSearch)) && <form className={`dashboard-global-search${isProvider ? ' provider-module-search' : ''}`} role="search" onSubmit={submitGlobalSearch}>
       <Search size={16} aria-hidden="true"/>
-      <input type="search" maxLength="120" value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} aria-label={isAdmin ? 'Search dashboard' : 'Search events, vendors, or services'} placeholder={isAdmin ? 'Search users, providers, or events' : 'Search events, vendors, or services'}/>
+      <input type="search" maxLength="120" value={globalSearch} onChange={(event) => { setGlobalSearch(event.target.value); setGlobalSearchStatus(''); }} aria-label={isProvider ? 'Search provider modules' : isAdmin ? 'Search dashboard' : 'Search events, vendors, or services'} placeholder={isProvider ? 'Search your modules' : isAdmin ? 'Search users, providers, or events' : 'Search events, vendors, or services'}/>
       <button type="submit" aria-label="Submit search"><ArrowRight size={16}/></button>
+      {isProvider && globalSearchStatus && <span className="dashboard-search-feedback" role="status">{globalSearchStatus}</span>}
     </form>}
     <div className="dashboard-header-actions">
       {!isAdmin && !isCustomer && <LanguageSelector user={user}/>}
@@ -1878,7 +1828,7 @@ function SearchResultsPage({ initialQuery, initialCategory = '', initialLocation
 
   const sections = [
     { key: 'events', title: 'Events', getTitle: (item) => item.title, getPath: (item) => `/events/${encodeURIComponent(item.id)}` },
-    { key: 'vendors', title: 'Vendors', getTitle: (item) => item.business_name || item.name, getPath: (item) => `/vendors/${encodeURIComponent(item.id)}` },
+    { key: 'vendors', title: 'Providers', getTitle: (item) => item.business_name || item.name, getPath: (item) => `/vendors/${encodeURIComponent(item.id)}` },
     { key: 'services', title: 'Services', getTitle: (item) => item.title, getPath: (item) => `/services/${encodeURIComponent(item.id)}` },
     { key: 'categories', title: 'Categories', getTitle: (item) => item.name, getPath: (item) => `/categories/${encodeURIComponent(item.slug || item.name)}` },
   ];
@@ -1923,6 +1873,14 @@ function SearchResultsPage({ initialQuery, initialCategory = '', initialLocation
 
 function VendorApplicationPage({ user, onNavigate }) {
   const language = useLanguage();
+  if (!user) {
+    return <main className="page-shell"><div className="content-stack"><div className="empty panel"><strong>Sign in to apply as a Provider</strong><span>Provider business applications are linked to your EventHub account and reviewed before approval.</span><button className="button" type="button" onClick={() => { sessionStorage.setItem('eventhub_after_login', '/vendor-application'); onNavigate('/login'); }}>Sign in</button><button className="button secondary" type="button" onClick={() => onNavigate('/register')}>{translate('publicCreateVendorAccount', language)}</button></div></div></main>;
+  }
+  return <ProviderApplicationPage user={user} onNavigate={onNavigate} />;
+}
+
+function ProviderApplicationPage({ user, onNavigate }) {
+  const language = useLanguage();
   const [application, setApplication] = useState(null);
   const [categories, setCategories] = useState([]);
   const [documents, setDocuments] = useState([]);
@@ -1944,7 +1902,7 @@ function VendorApplicationPage({ user, onNavigate }) {
     Promise.allSettled([api('/platform/vendor-application'), api('/platform/categories'), api('/platform/vendor-application/documents')]).then(([applicationResult, categoryResult, documentResult]) => {
       if (!active) return;
       if (applicationResult.status === 'rejected') {
-        setError(applicationResult.reason?.message || 'Unable to load vendor application details.');
+        setError(applicationResult.reason?.message || 'Unable to load provider application details.');
         return;
       }
       const applicationResponse = applicationResult.value;
@@ -2001,7 +1959,7 @@ function VendorApplicationPage({ user, onNavigate }) {
       }
       setNotice(response?.message || 'Your application was submitted for review.');
     } catch (issue) {
-      setError(issue.message || 'Unable to submit your vendor application.');
+      setError(issue.message || 'Unable to submit your provider application.');
     } finally {
       setBusy(false);
     }
@@ -2044,8 +2002,8 @@ function VendorApplicationPage({ user, onNavigate }) {
     setSelectedDocuments(files);
   }
 
-  if (!user) return <main className="page-shell"><div className="content-stack"><div className="empty panel"><strong>Sign in to apply as a Provider</strong><span>Provider business applications are linked to your EventHub account and reviewed before approval.</span><button className="button" type="button" onClick={() => { sessionStorage.setItem('eventhub_after_login', '/vendor-application'); onNavigate('/login'); }}>Sign in</button><button className="button secondary" type="button" onClick={() => onNavigate('/register')}>{translate('publicCreateVendorAccount', language)}</button></div></div></main>;
-  if (user.role === 'admin') return <main className="page-shell"><div className="empty panel"><strong>Admin account</strong><span>Vendor approval and role management remain with the admin dashboard.</span><button className="button" type="button" onClick={() => onNavigate('/admin')}>Open admin dashboard</button></div></main>;
+  if (!user) return <main className="page-shell"><div className="content-stack"><div className="empty panel"><strong>Sign in to apply as a Provider</strong><span>Provider business applications are linked to your EventHub account and reviewed before approval.</span><button className="button" type="button" onClick={() => { sessionStorage.setItem('eventhub_after_login', '/vendor-application'); onNavigate('/login'); }}>Sign in</button><button className="button secondary" type="button" onClick={() => onNavigate('/register')}>{translate('publicCreateProviderAccount', language)}</button></div></div></main>;
+  if (user.role === 'admin') return <main className="page-shell"><div className="empty panel"><strong>Admin account</strong><span>Provider approval and role management remain with the admin dashboard.</span><button className="button" type="button" onClick={() => onNavigate('/admin')}>Open admin dashboard</button></div></main>;
   if (!['customer', 'provider'].includes(mainRoleForRole(user.role))) return <main className="page-shell"><div className="alert error">This account is not eligible to submit a provider business application.</div></main>;
 
   return <main className="page-shell"><div className="content-stack vendor-application-page">
@@ -2724,7 +2682,7 @@ function QuoteRequestModal({ service, services = [service], vendorId = service?.
         <label className="field"><span>Required services / scope</span><textarea name="requiredServices" rows="2" maxLength="1000" value={form.requiredServices} onChange={updateField}/></label>
         <label className="field"><span>Additional requirements</span><textarea name="additionalRequirements" rows="3" maxLength="2000" value={form.additionalRequirements} onChange={updateField}/></label>
         <label className="field"><span>Message to vendor</span><textarea name="message" rows="3" maxLength="2000" value={form.message} onChange={updateField}/></label>
-        <section className="quote-request-summary" aria-label="Review request details"><h3>Review request</h3><p><strong>Vendor and service:</strong> {selectedService?.vendorName} · {selectedService?.title}</p><p><strong>Event:</strong> {form.eventType || 'Event type'}{form.eventName ? ` · ${form.eventName}` : ''}{form.eventDate ? ` · ${form.eventDate.replace('T', ' ')}` : ''}</p><p><strong>Location:</strong> {form.eventLocation || 'Not entered'}{form.guestCount ? ` · ${form.guestCount} guests` : ''}</p><p><strong>Budget:</strong> {form.budget ? `${selectedService?.currency || 'ETB'} ${Number(form.budget).toLocaleString()}` : 'Not specified'}</p></section>
+        <section className="quote-request-summary" aria-label="Review request details"><h3>Review request</h3><p><strong>Provider and service:</strong> {selectedService?.vendorName} · {selectedService?.title}</p><p><strong>Event:</strong> {form.eventType || 'Event type'}{form.eventName ? ` · ${form.eventName}` : ''}{form.eventDate ? ` · ${form.eventDate.replace('T', ' ')}` : ''}</p><p><strong>Location:</strong> {form.eventLocation || 'Not entered'}{form.guestCount ? ` · ${form.guestCount} guests` : ''}</p><p><strong>Budget:</strong> {form.budget ? `${selectedService?.currency || 'ETB'} ${Number(form.budget).toLocaleString()}` : 'Not specified'}</p></section>
         {error && <div className="alert error" role="alert">{error}</div>}
         {success && <div className="alert success" role="status">{success}</div>}
       </div>
@@ -2733,7 +2691,7 @@ function QuoteRequestModal({ service, services = [service], vendorId = service?.
   </div>;
 }
 
-function VendorQuoteResponseForm({ quote, onResponded }) {
+function ProviderQuoteResponseForm({ quote, onResponded }) {
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
@@ -2873,8 +2831,8 @@ function ServiceDetailPage({ serviceId, user, onNavigate }) {
   return <main className="page-shell"><div className="content-stack">
     <button className="text-action" type="button" onClick={() => onNavigate('/services')}>← Back to Services</button>
     <div className="public-vendor-gallery">{service.images?.length
-      ? service.images.map((image) => <VendorMedia key={image.id} src={image.url} alt={image.name || service.title} loading="lazy" />)
-      : <VendorMedia className="public-service-image" src={null} alt={service.title || t('publicServiceImageUnavailable')} />}</div>
+      ? service.images.map((image) => <ProviderMedia key={image.id} src={image.url} alt={image.name || service.title} loading="lazy" />)
+      : <ProviderMedia className="public-service-image" src={null} alt={service.title || t('publicServiceImageUnavailable')} />}</div>
     <section className="info-card wide"><p className="eyebrow">{service.category}</p><h1>{service.title}</h1><p>{service.description}</p><div className="detail-meta-grid">
       <div><span>Provider</span><strong>{service.vendorId ? <button className="text-action" type="button" onClick={() => onNavigate(`/vendors/${service.vendorId}`)}>{service.vendorName}</button> : service.vendorName}</strong></div>
       <div><span>Location</span><strong>{service.city || t('serviceAreaRequest')}</strong></div>
@@ -2891,7 +2849,7 @@ function ServiceDetailPage({ serviceId, user, onNavigate }) {
           else setActionError(t('customerBookingCustomerOnly'));
         }}>{t('customerBookService')}</button>
         <button className="button secondary" type="button" onClick={() => setRequestOpen(true)}>{t('customerRequestQuotation')}</button>
-        {service.vendorId && <button className="button secondary" type="button" onClick={() => onNavigate(`/vendors/${service.vendorId}`)}>{t('publicContactVendor')}</button>}
+        {service.vendorId && <button className="button secondary" type="button" onClick={() => onNavigate(`/vendors/${service.vendorId}`)}>{t('publicContactProvider')}</button>}
         {user?.role === 'customer' && <button className="button secondary" type="button" aria-pressed={saved} disabled={favoriteLoading} onClick={toggleSavedService}>{saved ? t('customerSaved') : t('customerSaveService')}</button>}
         <button className="button secondary" type="button" aria-pressed={comparedServiceIds.includes(Number(service.id))} onClick={toggleServiceCompare}>{comparedServiceIds.includes(Number(service.id)) ? t('customerRemoveCompare') : t('customerCompareServices')}</button>
       </div>
@@ -2905,11 +2863,11 @@ function ServiceDetailPage({ serviceId, user, onNavigate }) {
     </section>
     {service.relatedServices?.length > 0 && <section className="panel"><div className="panel-header"><h2>{t('customerRelatedServices')}</h2></div><div className="card-grid">{service.relatedServices.map((related) => <article className="info-card" key={related.id}><h3>{related.title}</h3><p>{related.category} · {related.vendorName}</p><p>{related.description}</p><strong>{related.price == null ? t('priceOnRequest') : `${related.currency} ${Number(related.price).toLocaleString()}`}</strong><button className="button secondary small" type="button" onClick={() => onNavigate(`/services/${related.id}`)}>{t('customerViewDetails')}</button></article>)}</div></section>}
   </div>{requestOpen && <QuoteRequestModal service={service} user={user} onNavigate={onNavigate} onClose={() => setRequestOpen(false)} title={t('customerRequestQuotation')}/>}
-    {bookingOpen && <VendorBookingRequestModal service={service} onNavigate={onNavigate} onClose={() => setBookingOpen(false)} />}
+    {bookingOpen && <ProviderBookingRequestModal service={service} onNavigate={onNavigate} onClose={() => setBookingOpen(false)} />}
   </main>;
 }
 
-function VendorMedia({ src, alt, className = '', loading = 'lazy' }) {
+function ProviderMedia({ src, alt, className = '', loading = 'lazy' }) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => setFailed(false), [src]);
@@ -2926,7 +2884,7 @@ function VendorMedia({ src, alt, className = '', loading = 'lazy' }) {
   />;
 }
 
-function VendorBookingRequestModal({ service, onNavigate, onClose }) {
+function ProviderBookingRequestModal({ service, onNavigate, onClose }) {
   const [events, setEvents] = useState([]);
   const [eventId, setEventId] = useState('');
   const [notes, setNotes] = useState('');
@@ -2970,7 +2928,7 @@ function VendorBookingRequestModal({ service, onNavigate, onClose }) {
   }
 
   return <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
-    <form className="modal" onSubmit={submit} role="dialog" aria-modal="true" aria-label="Request vendor booking">
+    <form className="modal" onSubmit={submit} role="dialog" aria-modal="true" aria-label="Request provider booking">
       <div className="modal-head"><h2>Request a booking</h2><button className="icon-button" type="button" aria-label="Close" disabled={busy} onClick={onClose}>×</button></div>
       <div className="modal-body">
         {success ? <p role="status">{success} You can track it in your bookings.</p> : <>
@@ -2989,10 +2947,10 @@ function VendorBookingRequestModal({ service, onNavigate, onClose }) {
   </div>;
 }
 
-function VendorDetailPage({ vendorId, user, onNavigate }) {
+function ProviderDetailPage({ vendorId, user, onNavigate }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
-  const [vendor, setVendor] = useState(null);
+  const [vendor, setProvider] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notFound, setNotFound] = useState(false);
@@ -3003,16 +2961,16 @@ function VendorDetailPage({ vendorId, user, onNavigate }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    async function loadVendor() {
+    async function loadProvider() {
       try {
         setLoading(true);
         setError('');
         setNotFound(false);
         const response = await api(`/platform/vendors/${vendorId}`, { signal: controller.signal });
-        setVendor(response.data || null);
+        setProvider(response.data || null);
       } catch (issue) {
         if (issue.name !== 'AbortError') {
-          setVendor(null);
+          setProvider(null);
           setNotFound(issue.response?.status === 404 || issue.status === 404);
           setError(issue.message || 'Unable to load this vendor profile.');
         }
@@ -3021,16 +2979,16 @@ function VendorDetailPage({ vendorId, user, onNavigate }) {
       }
     }
 
-    loadVendor();
+    loadProvider();
     return () => controller.abort();
   }, [vendorId, reloadToken]);
 
   if (loading) {
-    return <main className="page-shell"><div className="content-stack"><div className="info-card wide"><div className="loading"><span className="spinner" />{t('loadingVendorProfile')}</div></div></div></main>;
+    return <main className="page-shell"><div className="content-stack"><div className="info-card wide"><div className="loading"><span className="spinner" />{t('loadingProviderProfile')}</div></div></div></main>;
   }
 
   if (error || !vendor) {
-    return <main className="page-shell"><div className="content-stack"><div className="info-card wide danger-card"><p className="eyebrow">{t('profileUnavailable')}</p><h2>{notFound ? t('vendorNotFound') : 'Unable to load vendor profile'}</h2><p>{error ? translateText(error, language) : t('vendorUnavailable')}</p>{!notFound && <button className="button secondary" type="button" onClick={() => setReloadToken((token) => token + 1)}>Retry</button>}<button className="button" type="button" onClick={() => onNavigate('/vendors')}>{t('browseAllVendors')}</button></div></div></main>;
+    return <main className="page-shell"><div className="content-stack"><div className="info-card wide danger-card"><p className="eyebrow">{t('profileUnavailable')}</p><h2>{notFound ? t('vendorNotFound') : 'Unable to load vendor profile'}</h2><p>{error ? translateText(error, language) : t('vendorUnavailable')}</p>{!notFound && <button className="button secondary" type="button" onClick={() => setReloadToken((token) => token + 1)}>Retry</button>}<button className="button" type="button" onClick={() => onNavigate('/vendors')}>{t('browseAllProviders')}</button></div></div></main>;
   }
 
   const reviewItems = withStableKeys(vendor.reviews || [], (review) => review.id ?? JSON.stringify([
@@ -3044,17 +3002,17 @@ function VendorDetailPage({ vendorId, user, onNavigate }) {
     (entry) => String(entry.date),
   );
 
-  return <main className="page-shell"><div className="content-stack"><div className="section-header"><div><p className="eyebrow">{t('vendorProfile')}</p><h2>{vendor.business_name || vendor.name}</h2></div><button className="button secondary small" type="button" onClick={() => onNavigate('/vendors')}>{t('browseAllVendors')}</button></div>
+  return <main className="page-shell"><div className="content-stack"><div className="section-header"><div><p className="eyebrow">{t('vendorProfile')}</p><h2>{vendor.business_name || vendor.name}</h2></div><button className="button secondary small" type="button" onClick={() => onNavigate('/vendors')}>{t('browseAllProviders')}</button></div>
     <article className="info-card wide">
       <div className="profile-panel">
-        <VendorMedia className="public-vendor-logo" src={vendor.logoUrl || vendor.coverImageUrl} alt={`${vendor.business_name || vendor.name} profile`} />
+        <ProviderMedia className="public-vendor-logo" src={vendor.logoUrl || vendor.coverImageUrl} alt={`${vendor.business_name || vendor.name} profile`} />
         <div>
           <h3>{vendor.business_name || vendor.name}</h3>
           <p className="muted">{vendor.category || 'Event services'} • {vendor.city || t('locationAvailable')}</p>
           <p>{vendor.verified && <span className="verify-badge-inline">{t('verified')}</span>} {vendor.reviewCount > 0 ? `${vendor.reviewCount} ${t('vendorReviews')} • ★ ${Number(vendor.rating).toFixed(1)}` : 'No published reviews yet'}</p>
         </div>
         <div className="vendor-compare-actions">
-          <button className="button secondary small" type="button" onClick={() => onNavigate(`/contact?vendor=${encodeURIComponent(vendor.business_name || vendor.name || 'vendor')}`)}>Contact Vendor</button>
+          <button className="button secondary small" type="button" onClick={() => onNavigate(`/contact?vendor=${encodeURIComponent(vendor.business_name || vendor.name || 'vendor')}`)}>Contact Provider</button>
           {vendor.services?.some((service) => service.published !== false && service.visibility !== 'private') && <button className="button" type="button" onClick={() => setRequestService(vendor.services.find((service) => service.published !== false && service.visibility !== 'private'))}>Request Quote</button>}
         </div>
       </div>
@@ -3065,13 +3023,13 @@ function VendorDetailPage({ vendorId, user, onNavigate }) {
       </div>
     </article>
 
-    {vendor.coverImageUrl && <VendorMedia className="public-vendor-cover" src={vendor.coverImageUrl} alt={`${vendor.business_name || vendor.name} cover`} />}
-    {vendor.portfolio?.length > 0 && <section className="panel"><div className="panel-header"><h3>Portfolio</h3></div><div className="public-vendor-gallery">{vendor.portfolio.map((image) => <button className="vendor-gallery-item" key={image.id} type="button" onClick={() => setPreviewImage(image)} aria-label={`Preview ${image.name || 'vendor portfolio image'}`}><VendorMedia src={image.url} alt={image.name || 'Vendor portfolio'} /></button>)}</div></section>}
+    {vendor.coverImageUrl && <ProviderMedia className="public-vendor-cover" src={vendor.coverImageUrl} alt={`${vendor.business_name || vendor.name} cover`} />}
+    {vendor.portfolio?.length > 0 && <section className="panel"><div className="panel-header"><h3>Portfolio</h3></div><div className="public-vendor-gallery">{vendor.portfolio.map((image) => <button className="vendor-gallery-item" key={image.id} type="button" onClick={() => setPreviewImage(image)} aria-label={`Preview ${image.name || 'vendor portfolio image'}`}><ProviderMedia src={image.url} alt={image.name || 'Provider portfolio'} /></button>)}</div></section>}
 
     <section className="content-stack">
       <div className="section-header compact-header"><div><p className="eyebrow">{t('publishedServices')}</p><h2>{t('availableServicePackages')}</h2></div></div>
       {Array.isArray(vendor.services) && vendor.services.length ? <div className="card-grid">{vendor.services.filter((service) => service && service.published !== false && service.visibility !== 'private').map((service) => <article key={service.id} className="info-card vendor-profile-service">
-        {service.images?.[0] && <VendorMedia className="vendor-service-image" src={service.images[0].url} alt={`${service.title} portfolio`} />}
+        {service.images?.[0] && <ProviderMedia className="vendor-service-image" src={service.images[0].url} alt={`${service.title} portfolio`} />}
         <p className="eyebrow">{service.category || vendor.category}</p><h3>{service.title}</h3><p className="vendor-description">{service.description || 'No service description has been provided.'}</p>
         <div className="pricing-row"><strong>{service.price !== null && service.price !== undefined ? `${service.currency} ${Number(service.price).toLocaleString()}${service.packages?.length ? ' · starting price' : ''}` : t('priceOnRequest')}</strong><div className="customer-actions"><button className="button secondary small" type="button" onClick={() => setRequestService(service)}>Request Quote</button>{user?.role === 'customer' && Number(service.price) > 0 && <button className="button small" type="button" onClick={() => setBookingService(service)}>Request booking</button>}</div></div>
         {service.packages?.length > 0 && <div className="vendor-package-list"><h4>Packages</h4>{service.packages.map((item) => <div className="vendor-package-detail" key={item.id}><strong>{item.name} · {item.currency} {Number(item.price).toLocaleString()}</strong>{item.description && <p>{item.description}</p>}{item.includedFeatures?.length > 0 && <ul>{item.includedFeatures.map((feature) => <li key={feature}>{feature}</li>)}</ul>}{item.extras?.length > 0 && <p>Extras: {item.extras.map((extra) => `${extra.name} (${item.currency} ${Number(extra.price).toLocaleString()})`).join(', ')}</p>}</div>)}</div>}
@@ -3080,15 +3038,15 @@ function VendorDetailPage({ vendorId, user, onNavigate }) {
     <section className="panel"><div className="panel-header"><div><h3>Customer reviews</h3><p>{vendor.reviewCount || 0} published reviews · {vendor.reviewCount > 0 ? `${Number(vendor.rating).toFixed(1)} / 5` : 'No rating yet'}</p></div></div><div className="vendor-rating-distribution">{[5, 4, 3, 2, 1].map((rating) => <div key={rating}><span>{rating} stars</span><meter min="0" max={Math.max(1, vendor.reviewCount || 0)} value={vendor.ratingDistribution?.[rating] || 0} /><span>{vendor.ratingDistribution?.[rating] || 0}</span></div>)}</div>{reviewItems.length > 0 ? <div className="list-stack">{reviewItems.map(({ item: review, key }) => <article className="list-card" key={key}><div><strong>{review.customerName} · {'★'.repeat(review.rating)}</strong><small>{review.comment || 'Rating submitted'}</small></div></article>)}</div> : <p>No published reviews are available yet.</p>}</section>
     <section className="panel"><div className="panel-header"><h3>Availability</h3></div>{availabilityItems.length > 0 ? <div className="list-stack">{availabilityItems.map(({ item: entry, key }) => <div className="list-card" key={key}><strong>{String(entry.date).slice(0, 10)}</strong><span>{entry.status}</span></div>)}</div> : <p>No upcoming availability dates have been published.</p>}</section>
   </div>{requestService && <QuoteRequestModal service={requestService} services={vendor.services} vendorId={vendor.id} user={user} onNavigate={onNavigate} onClose={() => setRequestService(null)}/>}
-  {bookingService && user?.role === 'customer' && <VendorBookingRequestModal service={bookingService} onNavigate={onNavigate} onClose={() => setBookingService(null)}/>}
-  {previewImage && <div className="overlay vendor-image-preview" role="dialog" aria-modal="true" aria-label="Vendor image preview" onMouseDown={(event) => event.target === event.currentTarget && setPreviewImage(null)}><button className="icon-button" type="button" onClick={() => setPreviewImage(null)} aria-label="Close image preview"><X size={18}/></button><VendorMedia src={previewImage.url} alt={previewImage.name || 'Vendor portfolio'} loading="eager" /></div>}</main>;
+  {bookingService && user?.role === 'customer' && <ProviderBookingRequestModal service={bookingService} onNavigate={onNavigate} onClose={() => setBookingService(null)}/>}
+  {previewImage && <div className="overlay vendor-image-preview" role="dialog" aria-modal="true" aria-label="Provider image preview" onMouseDown={(event) => event.target === event.currentTarget && setPreviewImage(null)}><button className="icon-button" type="button" onClick={() => setPreviewImage(null)} aria-label="Close image preview"><X size={18}/></button><ProviderMedia src={previewImage.url} alt={previewImage.name || 'Provider portfolio'} loading="eager" /></div>}</main>;
 }
 
-function VendorsPage({ onNavigate, user, currentPath }) {
+function ProvidersPage({ onNavigate, user, currentPath }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const initialParams = new URLSearchParams(String(currentPath).split('?')[1] || '');
-  const [vendors, setVendors] = useState([]);
+  const [vendors, setProviders] = useState([]);
   const [categoryOptions, setCategoryOptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const initialFilters = getListingFiltersFromPath(currentPath);
@@ -3109,13 +3067,13 @@ function VendorsPage({ onNavigate, user, currentPath }) {
   const [categoryError, setCategoryError] = useState('');
   const [categoryRetry, setCategoryRetry] = useState(0);
   const [filterError, setFilterError] = useState('');
-  const [requestVendor, setRequestVendor] = useState(null);
+  const [requestProvider, setRequestProvider] = useState(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [comparisonSelection] = useState(() => {
-    try { return { ids: getComparedVendorIds(), error: '' }; }
+    try { return { ids: getComparedProviderIds(), error: '' }; }
     catch (issue) { return { ids: [], error: issue.message || 'Saved comparison data could not be read.' }; }
   });
-  const [comparedVendorIds, setComparedVendorIds] = useState(comparisonSelection.ids);
+  const [comparedProviderIds, setComparedProviderIds] = useState(comparisonSelection.ids);
   const [compareNotice, setCompareNotice] = useState(comparisonSelection.error);
   const lastRoutePath = useRef(currentPath);
   const vendorSearchInputRef = useRef(null);
@@ -3152,7 +3110,7 @@ function VendorsPage({ onNavigate, user, currentPath }) {
     return () => cancelAnimationFrame(frame);
   }, [currentPath]);
 
-  const fetchVendors = useCallback(async (nextPage, nextFilters, signal) => {
+  const fetchProviders = useCallback(async (nextPage, nextFilters, signal) => {
     setLoading(true);
     setNotice('');
     try {
@@ -3169,7 +3127,7 @@ function VendorsPage({ onNavigate, user, currentPath }) {
       const response = await api(`/platform/vendors?${params.toString()}`, { signal });
       const payload = response.data || {};
       const vendorRows = Array.isArray(payload.data) ? payload.data : Array.isArray(payload) ? payload : [];
-      setVendors(vendorRows);
+      setProviders(vendorRows);
       setPagination({
         page: payload.pagination?.page || 1,
         totalPages: payload.pagination?.totalPages || 1,
@@ -3178,7 +3136,7 @@ function VendorsPage({ onNavigate, user, currentPath }) {
       });
     } catch (issue) {
       if (issue.name !== 'AbortError' && !signal?.aborted) {
-        setVendors([]);
+        setProviders([]);
         setPagination({ page: 1, totalPages: 1, total: 0, limit: 12 });
         setNotice(issue.message || 'Unable to load vendor listings.');
       }
@@ -3215,9 +3173,9 @@ function VendorsPage({ onNavigate, user, currentPath }) {
       return () => controller.abort();
     }
     setFilterError('');
-    fetchVendors(page, { search, category, location, minPrice, maxPrice, minRating, verifiedOnly, featuredOnly, availableOnly, sort }, controller.signal);
+    fetchProviders(page, { search, category, location, minPrice, maxPrice, minRating, verifiedOnly, featuredOnly, availableOnly, sort }, controller.signal);
     return () => controller.abort();
-  }, [fetchVendors, page, search, category, location, minPrice, maxPrice, minRating, verifiedOnly, featuredOnly, availableOnly, sort, reloadToken]);
+  }, [fetchProviders, page, search, category, location, minPrice, maxPrice, minRating, verifiedOnly, featuredOnly, availableOnly, sort, reloadToken]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -3246,24 +3204,24 @@ function VendorsPage({ onNavigate, user, currentPath }) {
 
   const handleQuoteRequest = (vendorRecord) => {
     const services = Array.isArray(vendorRecord?.services) ? vendorRecord.services.filter((service) => service && service.published !== false && service.visibility !== 'private') : [];
-    if (services.length) setRequestVendor(vendorRecord);
+    if (services.length) setRequestProvider(vendorRecord);
   };
 
-  const handleContactVendor = (vendorRecord) => {
+  const handleContactProvider = (vendorRecord) => {
     const vendorName = vendorRecord?.business_name || vendorRecord?.name || 'vendor';
     onNavigate(`/contact?vendor=${encodeURIComponent(vendorName)}`);
   };
 
-  const listingTitle = featuredOnly ? 'Featured Vendors'
-    : verifiedOnly ? 'Verified Vendors'
-      : sort === 'popular' ? 'Popular Vendors'
-        : sort === 'recently-added' ? 'Newly Registered Vendors'
-          : t('browseVendorsHeading');
+  const listingTitle = featuredOnly ? 'Featured Providers'
+    : verifiedOnly ? 'Verified Providers'
+      : sort === 'popular' ? 'Popular Providers'
+        : sort === 'recently-added' ? 'Newly Registered Providers'
+          : t('browseProvidersHeading');
 
   const toggleComparison = (vendorId) => {
     try {
-      const result = toggleComparedVendor(vendorId);
-      setComparedVendorIds(result.ids);
+      const result = toggleComparedProvider(vendorId);
+      setComparedProviderIds(result.ids);
       setCompareNotice(result.limitReached ? t('navigationCompareLimit') : '');
     } catch (issue) {
       setCompareNotice(issue.message || t('navigationCompareLoadFailed'));
@@ -3271,20 +3229,20 @@ function VendorsPage({ onNavigate, user, currentPath }) {
   };
 
   return <main className="page-shell vendor-directory-page"><div className="content-stack"><div className="section-header"><div><p className="eyebrow">{t('vendorsEyebrow')}</p><h2>{listingTitle}</h2></div>
-    <div className="vendor-compare-actions">{comparedVendorIds.length > 0 && <span>{t('navigationCompareSelected').replace('{count}', String(comparedVendorIds.length))}</span>}
-      <button className="button secondary small" type="button" disabled={comparedVendorIds.length < 2} onClick={() => onNavigate('/compare')}>{t('navigationCompareSelectedAction')}</button>
+    <div className="vendor-compare-actions">{comparedProviderIds.length > 0 && <span>{t('navigationCompareSelected').replace('{count}', String(comparedProviderIds.length))}</span>}
+      <button className="button secondary small" type="button" disabled={comparedProviderIds.length < 2} onClick={() => onNavigate('/compare')}>{t('navigationCompareSelectedAction')}</button>
     </div></div>
     {compareNotice && <p className="alert" role="status">{compareNotice}</p>}
     {categoryError && <div className="alert error" role="alert"><span>{categoryError}</span><button className="button secondary small" type="button" onClick={() => setCategoryRetry((value) => value + 1)}>Retry</button></div>}
     {filterError && <div className="alert error" role="alert">{filterError}</div>}
     <div className="panel" style={{ padding: '18px 20px' }}>
       <div className="toolbar vendor-directory-toolbar">
-        <div className="search-box"><Search size={16}/><input ref={vendorSearchInputRef} id="vendor-directory-search" aria-label={t('searchVendors')} value={searchInput} onChange={(event) => { setPage(1); setSearchInput(event.target.value); }} placeholder={t('searchVendors')} /></div>
+        <div className="search-box"><Search size={16}/><input ref={vendorSearchInputRef} id="vendor-directory-search" aria-label={t('searchProviders')} value={searchInput} onChange={(event) => { setPage(1); setSearchInput(event.target.value); }} placeholder={t('searchProviders')} /></div>
         <select className="filter-select" aria-label={t('allCategories')} value={category} onChange={(event) => { setPage(1); setCategory(event.target.value); }}>
           <option value="all">{t('allCategories')}</option>
           {categoryOptions.map((item) => <option key={item.id} value={item.slug || item.name}>{item.name}</option>)}
         </select>
-        <input className="filter-select" aria-label="Vendor city or location" value={location} onChange={(event) => { setPage(1); setLocation(event.target.value); }} placeholder={t('allLocations')} />
+        <input className="filter-select" aria-label="Provider city or location" value={location} onChange={(event) => { setPage(1); setLocation(event.target.value); }} placeholder={t('allLocations')} />
         <input className="filter-select" aria-label="Minimum vendor price" type="number" min="0" value={minPrice} onChange={(event) => { setPage(1); setMinPrice(event.target.value); }} placeholder="Min price" />
         <input className="filter-select" aria-label="Maximum vendor price" type="number" min="0" value={maxPrice} onChange={(event) => { setPage(1); setMaxPrice(event.target.value); }} placeholder="Max price" />
         <select className="filter-select" aria-label="Minimum vendor rating" value={minRating} onChange={(event) => { setPage(1); setMinRating(event.target.value); }}><option value="">Any rating</option><option value="3">3+ stars</option><option value="4">4+ stars</option><option value="4.5">4.5+ stars</option></select>
@@ -3317,11 +3275,11 @@ function VendorsPage({ onNavigate, user, currentPath }) {
       </div>
     </div>
 
-    {loading ? <div className="content-stack" role="status" aria-label="Loading vendor listings"><p className="loading"><span className="spinner" />{t('loadingVendorDirectory')}</p><div className="card-grid">{Array.from({ length: 6 }, (_, index) => <article className="vendor-card vendor-card-skeleton" key={index} aria-hidden="true"><div className="card-image-wrap vendor-skeleton-shimmer" /><div className="card-body"><div className="vendor-skeleton-line short vendor-skeleton-shimmer" /><div className="vendor-skeleton-line vendor-skeleton-shimmer" /><div className="vendor-skeleton-line long vendor-skeleton-shimmer" /></div></article>)}</div></div> : notice ? <div className="info-card wide danger-card" role="alert"><p>{notice}</p><button className="button secondary" type="button" onClick={() => setReloadToken((token) => token + 1)}>Retry</button></div> : vendors.length ? <>
+    {loading ? <div className="content-stack" role="status" aria-label="Loading vendor listings"><p className="loading"><span className="spinner" />{t('loadingProviderDirectory')}</p><div className="card-grid">{Array.from({ length: 6 }, (_, index) => <article className="vendor-card vendor-card-skeleton" key={index} aria-hidden="true"><div className="card-image-wrap vendor-skeleton-shimmer" /><div className="card-body"><div className="vendor-skeleton-line short vendor-skeleton-shimmer" /><div className="vendor-skeleton-line vendor-skeleton-shimmer" /><div className="vendor-skeleton-line long vendor-skeleton-shimmer" /></div></article>)}</div></div> : notice ? <div className="info-card wide danger-card" role="alert"><p>{notice}</p><button className="button secondary" type="button" onClick={() => setReloadToken((token) => token + 1)}>Retry</button></div> : vendors.length ? <>
       <div className="card-grid">
         {vendors.map((vendor) => <article key={vendor.id} className="vendor-card">
           <div className="card-image-wrap">
-            <VendorMedia src={vendor.coverImageUrl || vendor.logoUrl} alt={vendor.business_name || vendor.name} />
+            <ProviderMedia src={vendor.coverImageUrl || vendor.logoUrl} alt={vendor.business_name || vendor.name} />
             {vendor.verified && <span className="verify-badge">{t('verified')}</span>}
           </div>
           <div className="card-body">
@@ -3333,10 +3291,10 @@ function VendorsPage({ onNavigate, user, currentPath }) {
             {vendor.available && <p className="vendor-availability-status">Available for new bookings</p>}
             <div className="card-actions">
               <button className="button secondary small" type="button" onClick={() => onNavigate(`/vendors/${vendor.id}`)}>{t('viewProfile')}</button>
-              <button className="button secondary small" type="button" aria-pressed={comparedVendorIds.includes(Number(vendor.id))} onClick={() => toggleComparison(vendor.id)}>
-                {t(comparedVendorIds.includes(Number(vendor.id)) ? 'navigationRemoveFromCompare' : 'navigationAddToCompare')}
+              <button className="button secondary small" type="button" aria-pressed={comparedProviderIds.includes(Number(vendor.id))} onClick={() => toggleComparison(vendor.id)}>
+                {t(comparedProviderIds.includes(Number(vendor.id)) ? 'navigationRemoveFromCompare' : 'navigationAddToCompare')}
               </button>
-              <button className="button secondary small" type="button" onClick={() => handleContactVendor(vendor)}>Contact Vendor</button>
+              <button className="button secondary small" type="button" onClick={() => handleContactProvider(vendor)}>Contact Provider</button>
               <button className="button small" type="button" disabled={!vendor.services?.some((service) => service && service.published !== false && service.visibility !== 'private')} onClick={() => handleQuoteRequest(vendor)}>Request Quote</button>
             </div>
           </div>
@@ -3350,10 +3308,10 @@ function VendorsPage({ onNavigate, user, currentPath }) {
       </div></div>
     </> : <div className="vendor-directory-empty" role="status">
       <span className="vendor-directory-empty-icon"><Search size={20} aria-hidden="true" /></span>
-      <h3>{t('noVendorMatches')}</h3>
+      <h3>{t('noProviderMatches')}</h3>
       <p>{t('tryDifferentFilters')}</p>
     </div>}
-  </div>{requestVendor && <QuoteRequestModal service={requestVendor.services?.find((service) => service && service.published !== false && service.visibility !== 'private')} services={requestVendor.services} vendorId={requestVendor.id} user={user} onNavigate={onNavigate} onClose={() => setRequestVendor(null)}/>}</main>;
+  </div>{requestProvider && <QuoteRequestModal service={requestProvider.services?.find((service) => service && service.published !== false && service.visibility !== 'private')} services={requestProvider.services} vendorId={requestProvider.id} user={user} onNavigate={onNavigate} onClose={() => setRequestProvider(null)}/>}</main>;
 }
 
 function readServicePage(path = '') {
@@ -3501,7 +3459,7 @@ function ServicesPage({ onNavigate, user, currentPath }) {
       : error ? <div className="alert error" role="alert">{error}<button type="button" className="button secondary small" onClick={() => loadServices(pagination.page || page)}>{t('retry')}</button></div>
         : services.length ? <>
           <div className="card-grid">{services.map((service) => <article key={service.id} className="info-card">
-            <VendorMedia className="public-service-image" src={service.images?.[0]?.url} alt={service.images?.[0]?.name || service.title || t('publicServiceImageUnavailable')} />
+            <ProviderMedia className="public-service-image" src={service.images?.[0]?.url} alt={service.images?.[0]?.name || service.title || t('publicServiceImageUnavailable')} />
             {service.category && <p className="eyebrow">{service.category}</p>}<h3>{service.title}</h3><p>{service.description || ''}</p>
             <p>{[service.vendorName, service.city].filter(Boolean).join(' · ')}</p>
             <div className="pricing-row compact-row"><strong>{service.price !== null && service.price !== undefined ? `${service.currency} ${Number(service.price).toLocaleString()}` : t('requestQuote')}</strong>{service.reviewCount > 0 && <span>{Number(service.rating).toFixed(1)}★ ({service.reviewCount})</span>}</div>
@@ -3635,10 +3593,10 @@ function CategoryDetailPage({ slug, onNavigate }) {
 
   return <main className="page-shell"><div className="content-stack">
     <div className="section-header"><div><p className="eyebrow">CATEGORY</p><h2>{category.name}</h2></div><button className="button secondary small" type="button" onClick={() => onNavigate('/categories')}>Back to categories</button></div>
-    <div className="info-card wide">{category.image ? <img src={resolveApiAssetUrl(category.image)} alt="" className="category-detail-image" /> : <div className="media-placeholder category-detail-image" role="img" aria-label="Category image unavailable" />}<div className="category-detail-copy"><p>{category.description || t('availableServiceCategory')}</p><div className="meta-row compact-row"><span>{category.eventCount || 0} events</span><span>{category.vendorCount || 0} active vendors</span><span>{category.serviceCount || 0} available services</span></div><button className="button" type="button" onClick={() => onNavigate(`/vendors?category=${encodeURIComponent(category.slug || category.name)}`)}>{t('viewVendors')}</button></div></div>
+    <div className="info-card wide">{category.image ? <img src={resolveApiAssetUrl(category.image)} alt="" className="category-detail-image" /> : <div className="media-placeholder category-detail-image" role="img" aria-label="Category image unavailable" />}<div className="category-detail-copy"><p>{category.description || t('availableServiceCategory')}</p><div className="meta-row compact-row"><span>{category.eventCount || 0} events</span><span>{category.vendorCount || 0} active providers</span><span>{category.serviceCount || 0} available services</span></div><button className="button" type="button" onClick={() => onNavigate(`/vendors?category=${encodeURIComponent(category.slug || category.name)}`)}>{t('viewProviders')}</button></div></div>
     <div className="panel"><label className="field"><span>Search related listings</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search events, vendors, and services"/></label></div>
     <section className="content-stack"><div className="section-header compact-header"><div><p className="eyebrow">EVENTS</p><h3>Related events</h3></div></div>{events.length ? <div className="card-grid">{events.map((event) => <article className="info-card" key={event.id}><h3>{event.title}</h3><p>{event.location || t('locationAvailable')}</p><p>{formatEventDate(event.startDate, language)}</p><button className="button secondary small" type="button" onClick={() => onNavigate(`/events/${event.id}`)}>View event</button></article>)}</div> : <EmptyState title="No related events" message="There are no public events in this category right now."/>}</section>
-    <section className="content-stack"><div className="section-header compact-header"><div><p className="eyebrow">VENDORS</p><h3>Relevant vendors</h3></div></div>{vendors.length ? <div className="card-grid">{vendors.map((vendor) => <article key={vendor.id} className="vendor-card"><div className="card-image-wrap"><img src={vendor.image || 'https://images.unsplash.com/photo-1556761175-5973dc0f32e7?auto=format&fit=crop&w=900&q=80'} alt={vendor.business_name || vendor.name} loading="lazy" />{vendor.verified && <span className="verify-badge">Verified</span>}</div><div className="card-body"><div className="meta-row"><span>{vendor.category || 'Event services'}</span>{vendor.reviewCount > 0 && <span>★ {Number(vendor.rating).toFixed(1)}</span>}</div><h3>{vendor.business_name || vendor.name}</h3><p>{vendor.description || vendor.city || t('locationAvailable')}</p><div className="pricing-row"><strong>{vendor.priceFrom ? `ETB ${Number(vendor.priceFrom).toLocaleString()}` : t('requestQuote')}</strong><span>{vendor.reviewCount || 0} reviews</span></div><button className="button secondary small" type="button" onClick={() => onNavigate(`/vendors/${vendor.id}`)}>{t('viewProfile')}</button></div></article>)}</div> : <EmptyState title="No vendors currently available" message="This category has no eligible vendors right now." />}</section>
+    <section className="content-stack"><div className="section-header compact-header"><div><p className="eyebrow">VENDORS</p><h3>Relevant providers</h3></div></div>{vendors.length ? <div className="card-grid">{vendors.map((vendor) => <article key={vendor.id} className="vendor-card"><div className="card-image-wrap"><img src={vendor.image || 'https://images.unsplash.com/photo-1556761175-5973dc0f32e7?auto=format&fit=crop&w=900&q=80'} alt={vendor.business_name || vendor.name} loading="lazy" />{vendor.verified && <span className="verify-badge">Verified</span>}</div><div className="card-body"><div className="meta-row"><span>{vendor.category || 'Event services'}</span>{vendor.reviewCount > 0 && <span>★ {Number(vendor.rating).toFixed(1)}</span>}</div><h3>{vendor.business_name || vendor.name}</h3><p>{vendor.description || vendor.city || t('locationAvailable')}</p><div className="pricing-row"><strong>{vendor.priceFrom ? `ETB ${Number(vendor.priceFrom).toLocaleString()}` : t('requestQuote')}</strong><span>{vendor.reviewCount || 0} reviews</span></div><button className="button secondary small" type="button" onClick={() => onNavigate(`/vendors/${vendor.id}`)}>{t('viewProfile')}</button></div></article>)}</div> : <EmptyState title="No providers currently available" message="This category has no eligible vendors right now." />}</section>
     <section className="content-stack"><div className="section-header compact-header"><div><p className="eyebrow">SERVICES</p><h3>Available services</h3></div></div>{services.length ? <div className="card-grid">{services.map((service) => <article key={service.id} className="info-card"><h3>{service.title}</h3><p>{service.vendorName} · {service.city}</p><div className="pricing-row compact-row"><strong>{service.price ? `ETB ${Number(service.price).toLocaleString()}` : t('requestQuote')}</strong>{service.reviewCount > 0 && <span>{Number(service.rating).toFixed(1)}★</span>}</div><p>{service.description}</p><button className="button secondary small" type="button" onClick={() => onNavigate(`/services/${service.id}`)}>View details</button></article>)}</div> : <EmptyState title="No services listed" message="This category does not currently have published services available." />}</section>
   </div></main>;
 }
@@ -3656,8 +3614,8 @@ function AboutPage({ onNavigate, currentPath }) {
   const faqs = [
     ['aboutFaqQuestionEventHub', 'aboutFaqAnswerEventHub'],
     ['aboutFaqQuestionBook', 'aboutFaqAnswerBook'],
-    ['aboutFaqQuestionVendors', 'aboutFaqAnswerVendors'],
-    ['aboutFaqQuestionRegisterVendor', 'aboutFaqAnswerRegisterVendor'],
+    ['aboutFaqQuestionProviders', 'aboutFaqAnswerProviders'],
+    ['aboutFaqQuestionRegisterProvider', 'aboutFaqAnswerRegisterProvider'],
     ['aboutFaqQuestionPublishService', 'aboutFaqAnswerPublishService'],
     ['aboutFaqQuestionManageBookings', 'aboutFaqAnswerManageBookings'],
     ['aboutFaqQuestionSupport', 'aboutFaqAnswerSupport'],
@@ -3732,8 +3690,8 @@ function AboutPage({ onNavigate, currentPath }) {
   ];
   const coreServices = [
     { title: 'aboutServiceEventManagementTitle', description: 'aboutServiceEventManagementCopy', icon: CalendarDays },
-    { title: 'aboutServiceVendorDiscoveryTitle', description: 'aboutServiceVendorDiscoveryCopy', icon: Search },
-    { title: 'aboutServiceVendorBookingTitle', description: 'aboutServiceVendorBookingCopy', icon: ClipboardList },
+      { title: 'aboutServiceVendorDiscoveryTitle', description: 'aboutServiceVendorDiscoveryCopy', icon: Search },
+      { title: 'aboutServiceVendorBookingTitle', description: 'aboutServiceVendorBookingCopy', icon: ClipboardList },
     { title: 'aboutServiceEventRegistrationTitle', description: 'aboutServiceEventRegistrationCopy', icon: UserPlus },
     { title: 'aboutServicePaymentsTitle', description: 'aboutServicePaymentsCopy', icon: CreditCard },
     { title: 'aboutServiceNotificationsTitle', description: 'aboutServiceNotificationsCopy', icon: Bell },
@@ -3750,7 +3708,7 @@ function AboutPage({ onNavigate, currentPath }) {
   ];
   const audiences = [
     { title: 'aboutAudienceCustomersTitle', description: 'aboutWorkflowCustomersCopy', action: 'aboutAudienceCustomersAction', destination: '/events', icon: UserRound },
-    { title: 'aboutAudienceOrganizersTitle', description: 'aboutWorkflowOrganizersCopy', action: 'aboutAudienceOrganizersAction', destination: '/register', icon: CalendarDays },
+      { title: 'aboutAudienceOrganizersTitle', description: 'aboutWorkflowOrganizersCopy', action: 'aboutAudienceOrganizersAction', destination: '/register', icon: CalendarDays },
   ];
   const partners = Array.isArray(aboutData?.partners) ? aboutData.partners : [];
   const team = Array.isArray(aboutData?.team) ? aboutData.team : [];
@@ -3821,6 +3779,17 @@ function AboutPage({ onNavigate, currentPath }) {
       <div className="about-value-grid">{displayValues.map(({ title, description, icon: Icon }) => <article className="about-value-card" key={title}>
         <div className="about-card-icon"><Icon size={21} aria-hidden="true"/></div><h3>{title}</h3><p>{description}</p>
       </article>)}</div>
+    </section>
+
+    <section className="about-join-section">
+      <div>
+        <p>{t('aboutJoinEyebrow')}</p>
+        <h2>{t('aboutJoinTitle')}</h2>
+        <span>{t('aboutJoinCopy')}</span>
+      </div>
+      <button type="button" className="about-join-button" onClick={() => onNavigate('/register')}>
+        {t('aboutCreateAccount')}<ArrowRight size={17} aria-hidden="true"/>
+      </button>
     </section>
     </>}
 
@@ -4292,7 +4261,11 @@ function LoginPage({
   const [loginSuccessful, setLoginSuccessful] = useState(false);
   const [loginRole, setLoginRole] = useState('');
   const [loginContinuation, setLoginContinuation] = useState('');
-  const [oauthAvailability, setOAuthAvailability] = useState({ status: 'loading', providers: [] });
+  const [oauthAvailability, setOAuthAvailability] = useState({
+    status: 'loading',
+    providers: [],
+    disabledProviders: ['google', 'microsoft'],
+  });
   const [oauthAvailabilityAttempt, setOAuthAvailabilityAttempt] = useState(0);
   const isPendingApproval = errorCode === 'REGISTRATION_PENDING_APPROVAL';
   const isEmailVerificationRequired = errorCode === 'EMAIL_VERIFICATION_REQUIRED';
@@ -4300,13 +4273,18 @@ function LoginPage({
   useEffect(() => {
     if (!showSocialLogin) return undefined;
     const controller = new AbortController();
-    setOAuthAvailability({ status: 'loading', providers: [] });
-    api(administrator ? '/platform/oauth/providers' : '/auth/providers', { signal: controller.signal })
+    setOAuthAvailability({
+      status: 'loading',
+      providers: [],
+      disabledProviders: ['google', 'microsoft'],
+    });
+    api('/platform/oauth/providers', { signal: controller.signal })
       .then((response) => {
         const providers = getConfiguredOAuthProviders(response);
         setOAuthAvailability({
           status: providers.length ? 'available' : 'unconfigured',
           providers,
+          disabledProviders: ['google', 'microsoft'].filter((provider) => !providers.includes(provider)),
         });
       })
       .catch((issue) => {
@@ -4314,7 +4292,11 @@ function LoginPage({
         const status = issue?.code === 'INVALID_OAUTH_PROVIDER_RESPONSE'
           ? 'invalid'
           : issue?.response ? 'discovery_failed' : 'unreachable';
-        setOAuthAvailability({ status, providers: [] });
+        setOAuthAvailability({
+          status,
+          providers: [],
+          disabledProviders: ['google', 'microsoft'],
+        });
       });
     return () => controller.abort();
   }, [showSocialLogin, oauthAvailabilityAttempt, administrator]);
@@ -4417,14 +4399,23 @@ function LoginPage({
     className={administrator ? 'admin-login-auth-layout' : 'login-auth-layout'}
     languageSelector={administrator ? <LanguageSelector/> : undefined}
     showBrandingContent
-  ><AuthCard className="modern-login-card">
+    heroTitle={administrator ? undefined : t('loginWelcomeTitle')}
+    heroSubtitle={administrator ? undefined : t('loginBrandSubtitle')}
+    heroDescription={administrator ? undefined : t('loginSubtitle')}
+    heroFeatures={administrator ? undefined : [
+      { label: t('loginFeatureEvents'), icon: CalendarDays },
+      { label: t('loginFeatureCustomers'), icon: Users },
+      { label: t('loginFeatureBusiness'), icon: ChartNoAxesCombined },
+    ]}
+    trustText={administrator ? undefined : t('loginTagline')}
+  >
+    <AuthCard className="modern-login-card">
     {administrator ? <>
       <h1>{t('loginHeading')}</h1>
       <p className="muted">{t('useAdminAccount')}</p>
     </> : <header className="login-page-heading">
-      <div className="login-security-badge"><ShieldCheck size={15} aria-hidden="true"/>{t('signInSecurely')}</div>
-      <h1>{t('loginHeading')}</h1>
-      <p>{t('loginSubtitle')}</p>
+      <h1>{t('signIn')}</h1>
+      <p>{t('loginEntrySubtitle')}</p>
     </header>}
     {!callbackError && !callbackErrorDismissed && oauthNotice
       && <div className={`alert ${queryParams.get('oauth') === 'link_required' ? 'error' : 'success'}`} role={queryParams.get('oauth') === 'link_required' ? 'alert' : 'status'}>{oauthNotice}</div>}
@@ -4462,18 +4453,18 @@ function LoginPage({
     {verificationNotice && <div className="alert success" role="status">{verificationNotice}</div>}
     <form className="login-form" noValidate onSubmit={submit}>
       <label className="auth-field" htmlFor="login-email">
-        <span>{t('emailAddress')}</span>
+        <span className="sr-only">{t('emailAddress')}</span>
         <span className="auth-input-wrap">
           <Mail className="auth-input-icon" size={18} aria-hidden="true" />
-          <input id="login-email" type="email" name="email" autoComplete={administrator || pendingLink ? 'username' : 'email'} autoCapitalize="none" maxLength="254" placeholder={t('loginEmailPlaceholder')} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'login-email-error' : undefined} required value={email} onChange={(event) => { setEmail(event.target.value); setFieldErrors((current) => ({ ...current, email: '' })); }} />
+          <input id="login-email" type="email" name="email" autoComplete={administrator || pendingLink ? 'username' : 'email'} autoCapitalize="none" maxLength="254" placeholder={administrator ? t('loginEmailPlaceholder') : t('emailAddress')} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'login-email-error' : undefined} required value={email} onChange={(event) => { setEmail(event.target.value); setFieldErrors((current) => ({ ...current, email: '' })); }} />
         </span>
         {fieldErrors.email && <small className="field-error" id="login-email-error" role="alert">{fieldErrors.email}</small>}
       </label>
       <label className="auth-field" htmlFor="login-password">
-        <span id="login-password-label">{t('password')}</span>
+        <span className="sr-only" id="login-password-label">{t('password')}</span>
         <div className="password-input-wrap auth-input-wrap auth-password-wrap">
           <LockKeyhole className="auth-input-icon" size={18} aria-hidden="true" />
-          <input id="login-password" aria-labelledby="login-password-label" aria-invalid={Boolean(fieldErrors.password)} aria-describedby={fieldErrors.password ? 'login-password-error' : undefined} name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder={t('passwordPlaceholder')} required value={password} onChange={(event) => { setPassword(event.target.value); setFieldErrors((current) => ({ ...current, password: '' })); }} />
+          <input id="login-password" aria-labelledby="login-password-label" aria-invalid={Boolean(fieldErrors.password)} aria-describedby={fieldErrors.password ? 'login-password-error' : undefined} name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder={t('password')} required value={password} onChange={(event) => { setPassword(event.target.value); setFieldErrors((current) => ({ ...current, password: '' })); }} />
           <button className="password-visibility" type="button" aria-label={t(showPassword ? 'hidePassword' : 'showPassword')} aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button>
         </div>
         {fieldErrors.password && <small className="field-error" id="login-password-error" role="alert">{fieldErrors.password}</small>}
@@ -4501,8 +4492,9 @@ function LoginPage({
           <X size={16} aria-hidden="true" />
         </button>
       </div>}
-      {oauthAvailability.status === 'available' && <OAuthButtons
+      {(!administrator || oauthAvailability.status === 'available') && <OAuthButtons
         allowedProviders={oauthAvailability.providers}
+        disabledProviders={administrator ? [] : oauthAvailability.disabledProviders}
         intent={administrator ? 'admin-login' : 'login'}
         labelMode={administrator ? 'provider' : 'continue'}
         rememberMe={rememberMe}
@@ -4520,13 +4512,18 @@ function LoginPage({
     </>}
     {!administrator && <div className="login-account-links">
       <span>{t('noAccount')}</span>
-      <button type="button" className="text-link" onClick={() => navigateBrowserPath('/register')}>{t('createOne')}</button>
+      <button type="button" className="text-link" onClick={() => navigateBrowserPath('/register')}>{t('registerHere')}</button>
     </div>}
     {administrator && <div className="login-account-links">
       <span>{t('noAccount')}</span>
       <button type="button" className="text-link" onClick={() => navigateBrowserPath('/register')}>{t('createAccountAction')}</button>
     </div>}
-    <div className="auth-home-footer"><AuthHomeLink /></div>
+    {!administrator && <div className="login-back-home-footer">
+      <a className="login-back-home" href="/" onClick={(event) => {
+        event.preventDefault();
+        onNavigate('/');
+      }}><Home size={17} aria-hidden="true"/><span>{t('backToHome')}</span></a>
+    </div>}
   </AuthCard></AuthLayout>;
 }
 
@@ -4673,6 +4670,7 @@ function RegisterPage({
     email: searchParams.get('email') || '',
     phone: '',
     password: '',
+    confirmPassword: '',
     acceptedTerms: false,
   });
   const [busy, setBusy] = useState(false);
@@ -4681,6 +4679,7 @@ function RegisterPage({
   const [touchedFields, setTouchedFields] = useState({});
   const [registrationComplete, setRegistrationComplete] = useState(false);
   const [validationAttempted, setValidationAttempted] = useState(false);
+  const [oauthAvailability, setOAuthAvailability] = useState({ status: 'loading', providers: [] });
   const [callbackError, setCallbackError] = useState(() => searchParams.get('oauth') === 'error'
     ? { reason: searchParams.get('reason') || '', provider: searchParams.get('provider') || '' }
     : null);
@@ -4697,6 +4696,41 @@ function RegisterPage({
     );
     return undefined;
   }, [callbackError]);
+  const [oauthRegistration, setOAuthRegistration] = useState({ status: 'loading', identity: null });
+  useEffect(() => {
+    const controller = new AbortController();
+    api('/platform/oauth/registration', { signal: controller.signal })
+      .then((response) => {
+        const identity = response?.identity || null;
+        setOAuthRegistration({ status: identity ? 'ready' : 'none', identity });
+        if (identity) {
+          setForm((current) => ({
+            ...current,
+            fullName: identity.name || current.fullName,
+            email: identity.email || current.email,
+          }));
+        }
+      })
+      .catch((issue) => {
+        if (issue?.name === 'AbortError') return;
+        setOAuthRegistration({ status: 'none', identity: null });
+      });
+    return () => controller.abort();
+  }, []);
+  const oauthRegistrationIdentity = oauthRegistration.identity;
+  useEffect(() => {
+    const controller = new AbortController();
+    api('/platform/oauth/providers', { signal: controller.signal })
+      .then((response) => {
+        const providers = getConfiguredOAuthProviders(response);
+        setOAuthAvailability({ status: providers.length ? 'available' : 'unconfigured', providers });
+      })
+      .catch((issue) => {
+        if (issue?.name === 'AbortError') return;
+        setOAuthAvailability({ status: issue?.response ? 'discovery_failed' : 'unreachable', providers: [] });
+      });
+    return () => controller.abort();
+  }, []);
   const registrationValid = !passwordPolicy.loading
     && Boolean(passwordPolicy.rules)
     && Object.values(validateRegistrationForm(form, passwordPolicy.rules)).every((errorKey) => !errorKey);
@@ -4746,6 +4780,7 @@ function RegisterPage({
         phone: form.phone.trim(),
         accountType: 'customer',
         password: form.password,
+        confirmPassword: form.confirmPassword,
         acceptedTerms: form.acceptedTerms,
       });
       if (!result?.data?.registrationPending
@@ -4758,7 +4793,7 @@ function RegisterPage({
       const duplicateField = issue.field
         || (issue.status === 409 && /email/i.test(issue.message || '') ? 'email' : '')
         || (issue.status === 409 && /phone/i.test(issue.message || '') ? 'phone' : '');
-      if (['fullName', 'email', 'phone', 'acceptedTerms', 'password'].includes(duplicateField)) {
+      if (['fullName', 'email', 'phone', 'acceptedTerms', 'password', 'confirmPassword'].includes(duplicateField)) {
         setFieldErrors((current) => ({ ...current, [duplicateField]: issue.message }));
       } else {
         setServerError(issue.status >= 500 || !issue.status
@@ -4774,15 +4809,27 @@ function RegisterPage({
     event.preventDefault();
     await submitRegistration();
   }
-  return <AuthLayout className="registration-auth-layout min-h-screen overflow-y-auto px-4 py-8 pb-28 dark:!bg-slate-950 sm:px-6 sm:py-12 sm:pb-16" languageSelector={<LanguageSelector/>} showBrandingContent={false}><AuthCard className="registration-card dark:!border-slate-700 dark:!bg-slate-900 dark:!text-slate-100">
+  return <AuthLayout
+    className="registration-auth-layout min-h-screen overflow-y-auto dark:!bg-slate-950"
+    languageSelector={<LanguageSelector/>}
+    showBrandingContent
+    heroTitle={language === 'am'
+      ? 'ኢቨንትሀብን ይቀላቀሉ'
+      : <>Join <span className="registration-brand-accent">EventHub</span></>}
+    heroSubtitle={t('registrationHeroSubtitle')}
+    heroFeatures={[
+      { label: t('registrationHeroFeatureEvents'), icon: CalendarDays },
+      { label: t('registrationHeroFeatureBooking'), icon: Ticket },
+      { label: t('registrationHeroFeatureUpdates'), icon: Star },
+    ]}
+    trustText={t('registrationHeroTrust')}
+  ><AuthCard className="registration-card dark:!border-slate-700 dark:!bg-slate-900 dark:!text-slate-100">
     <header className="registration-heading">
-      <p className="registration-eyebrow"><Sparkles size={14} aria-hidden="true"/>{t('registrationEyebrow')}</p>
-      <h1 className="dark:!text-slate-100">{t('createAccountHeading')}</h1>
+      <Users className="registration-heading-icon" size={54} fill="currentColor" aria-hidden="true"/>
+      <h1 className="dark:!text-slate-100">{t('customerRegistrationHeading')}</h1>
       <p className="dark:!text-slate-300">{t('registrationIntro')}</p>
     </header>
     {!registrationEnabled && <div className="alert warning" role="status">{t('publicRegistrationDisabled')}</div>}
-    {emailVerificationConfigured === false
-      && <div className="alert warning" role="status">{t('emailVerificationAdminWarning')}</div>}
     {callbackError && <div className="oauth-callback-notice" role="alert">
       <span>{oauthNoticeFromPath(
         `?oauth=error&reason=${encodeURIComponent(callbackError.reason)}&provider=${encodeURIComponent(callbackError.provider)}`,
@@ -4801,7 +4848,9 @@ function RegisterPage({
         <div><dt>{t('registrationAccountStatus')}</dt><dd>{t('registrationPendingStatus')}</dd></div>
         <div><dt>{t('accountType')}</dt><dd>{t('customerRole')}</dd></div>
       </dl>
-    </section> : <form onSubmit={submit} noValidate className="registration-form grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {emailVerificationConfigured === false
+        && <div className="alert warning" role="status">{t('emailVerificationAdminWarning')}</div>}
+    </section> : <form onSubmit={submit} noValidate className="registration-form grid grid-cols-1 gap-3">
       <FormField
         id="registration-full-name"
         label={t('registrationFullName')}
@@ -4814,11 +4863,12 @@ function RegisterPage({
           name="fullName"
           type="text"
           Icon={UserRound}
-          placeholder={t('registrationNamePlaceholder')}
+          placeholder={t('registrationFullName')}
           autoComplete="name"
           minLength={2}
           maxLength={160}
           value={form.fullName}
+          readOnly={Boolean(oauthRegistrationIdentity)}
           onChange={(event) => updateFormField('fullName', event.target.value)}
           onBlur={() => validateField('fullName')}
           required
@@ -4837,10 +4887,11 @@ function RegisterPage({
           name="email"
           type="email"
           Icon={Mail}
-          placeholder={t('registrationEmailPlaceholder')}
+          placeholder={t('registrationEmailAddress')}
           autoComplete="email"
           maxLength={254}
           value={form.email}
+          readOnly={Boolean(oauthRegistrationIdentity)}
           onChange={(event) => updateFormField('email', event.target.value)}
           onBlur={() => validateField('email')}
           required
@@ -4852,7 +4903,7 @@ function RegisterPage({
         label={t('registrationPhoneLabel')}
         required
         error={fieldErrors.phone}
-        className="registration-field sm:col-span-2"
+        className="registration-field"
       >
         <RegistrationInput
           id="registration-phone"
@@ -4862,7 +4913,7 @@ function RegisterPage({
           autoComplete="tel"
           inputMode="tel"
           maxLength={24}
-          placeholder={t('registrationPhonePlaceholder')}
+          placeholder={t('registrationPhoneLabel')}
           value={form.phone}
           onChange={(event) => updateFormField('phone', event.target.value)}
           onBlur={() => validateField('phone')}
@@ -4883,21 +4934,42 @@ function RegisterPage({
           value={form.password}
           Icon={LockKeyhole}
           autoComplete="new-password"
-          placeholder={t('passwordPlaceholder')}
+          placeholder={t('password')}
           error={fieldErrors.password}
           showLabel={t('showPassword')}
           hideLabel={t('hidePassword')}
           onChange={(event) => updateFormField('password', event.target.value)}
           onBlur={() => validateField('password')}
         />
-        <PasswordPolicyChecklist
+        {form.password && <PasswordPolicyChecklist
           password={form.password}
           rules={passwordPolicy.rules}
           loading={passwordPolicy.loading}
           error={passwordPolicy.error}
+        />}
+      </FormField>
+      <FormField
+        id="registration-confirm-password"
+        label={t('confirmPassword')}
+        required
+        error={fieldErrors.confirmPassword}
+        className="registration-field registration-confirm-field"
+      >
+        <PasswordInput
+          id="registration-confirm-password"
+          name="confirmPassword"
+          value={form.confirmPassword}
+          Icon={LockKeyhole}
+          autoComplete="new-password"
+          placeholder={t('confirmPassword')}
+          error={fieldErrors.confirmPassword}
+          showLabel={t('showPassword')}
+          hideLabel={t('hidePassword')}
+          onChange={(event) => updateFormField('confirmPassword', event.target.value)}
+          onBlur={() => validateField('confirmPassword')}
         />
       </FormField>
-      <div className="registration-terms sm:col-span-2">
+      <div className="registration-terms">
         <label htmlFor="registration-terms" className="flex min-h-11 items-start gap-3 text-sm leading-6 text-slate-700 dark:text-slate-200">
           <input
             id="registration-terms"
@@ -4921,19 +4993,28 @@ function RegisterPage({
         </label>
         {fieldErrors.acceptedTerms && <p id="registration-terms-error" className="mt-1 text-sm text-red-600 dark:text-red-400" role="alert">{fieldErrors.acceptedTerms}</p>}
       </div>
-      {serverError && <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between" role="alert">
+      {serverError && <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200 sm:flex-row sm:items-center sm:justify-between" role="alert">
         <span>{serverError}</span>
         <button type="button" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-current px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" onClick={() => void submitRegistration()} disabled={busy}>
           {t('tryAgain')}
         </button>
       </div>}
-      <button className="button login-button registration-submit-button min-h-12 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:col-span-2" type="submit" disabled={busy || !registrationEnabled || !registrationValid} aria-busy={busy}>
+      <button className="button login-button registration-submit-button min-h-12 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="submit" disabled={busy || !registrationEnabled || !registrationValid} aria-busy={busy}>
         {busy && <span className="registration-spinner" aria-hidden="true" />}
-        {busy ? t('creatingAccount') : t('registerNow')}
+        {!busy && <UserPlus size={19} aria-hidden="true"/>}
+        {busy ? t('creatingAccount') : t('register')}
       </button>
     </form>}
-    <div className="registration-login-link"><span>{t('alreadyHaveAccount')}</span><button className="inline-flex min-h-11 items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="button" onClick={() => navigateBrowserPath('/login')}>{t('loginHere')}</button></div>
-    <div className="auth-home-footer"><AuthHomeLink /></div>
+    {oauthAvailability.status === 'available' && <OAuthButtons
+      allowedProviders={oauthAvailability.providers}
+      intent="register"
+      labelMode="continue"
+    />}
+    {oauthRegistrationIdentity && <p className="oauth-status-note" role="status">{t('oauthRegistrationRequired')}</p>}
+    {oauthAvailability.status === 'unconfigured' && <p className="oauth-status-note" role="status">{t('oauthNotConfigured')}</p>}
+    {['discovery_failed', 'unreachable', 'invalid'].includes(oauthAvailability.status)
+      && <p className="oauth-status-note" role="status">{t('oauthServiceUnreachable')}</p>}
+    <div className="registration-login-link"><span>{t('alreadyHaveAccount')}</span><button className="inline-flex min-h-11 items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" type="button" onClick={() => navigateBrowserPath('/login')}>{t('signIn')}<ArrowRight size={16} aria-hidden="true"/></button></div>
   </AuthCard></AuthLayout>;
 }
 
@@ -5316,7 +5397,7 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
   const [documentBusy, setDocumentBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  async function uploadVendorVerificationDocuments(event) {
+  async function uploadProviderVerificationDocuments(event) {
     const files = Array.from(event.target.files || []);
     const invalid = files.find((file) => !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024);
     if (invalid) {
@@ -5345,7 +5426,7 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
     }
   }
 
-  async function downloadVendorVerificationDocument(document) {
+  async function downloadProviderVerificationDocument(document) {
     try {
       const file = await api(`/vendor/verification/documents/${document.id}`, { responseType: 'blob' });
       if (!file?.size) throw new Error('The verification document is empty or unavailable.');
@@ -5426,7 +5507,7 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
       case 'profile':
         return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">BUSINESS PROFILE</p><h2>Business information</h2><p className="muted">Manage your public-facing vendor identity and service coverage.</p></div><button className="button secondary">Preview public profile</button></div><div className="panel profile-panel"><div className="profile-avatar">{data.profile?.businessName?.slice(0,1) || 'G'}</div><div><h3>{data.profile?.businessName}</h3><p className="muted">{data.profile?.businessType}</p><p>{data.profile?.serviceLocation}</p></div></div><div className="panel" style={{padding:'20px'}}><div className="field"><span>Business name</span><input value={data.profile?.businessName || ''} readOnly /></div><div className="field"><span>Business description</span><textarea rows="4" value={data.profile?.description || ''} readOnly /></div><div className="field"><span>Website</span><input value={data.profile?.website || ''} readOnly /></div></div></div>;
       case 'verification':
-        return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">VENDOR VERIFICATION</p><h2>Verification status</h2><p className="muted">Track your vendor application, submitted documents, and review updates.</p></div></div><div className="metric-grid"><article className="metric-card"><p>Status</p><strong>{data.verification?.status || 'Pending'}</strong><span>{data.verification?.reasons?.[0] || data.verification?.reviewProgress || 'Under review'}</span></article><article className="metric-card"><p>Submitted</p><strong>{data.verification?.submittedAt ? new Date(data.verification.submittedAt).toLocaleDateString() : '—'}</strong><span>Application date</span></article></div><div className="panel" style={{padding:'20px'}}><h3>Verification documents</h3>{['pending','under_review','information_requested'].includes(data.verification?.status) && <label className="field"><span>{documentBusy ? 'Uploading…' : 'Add documents (PDF, JPEG, or PNG; up to 5 MB each)'}</span><input type="file" accept="application/pdf,image/jpeg,image/png" multiple disabled={documentBusy} onChange={uploadVendorVerificationDocuments}/></label>}<div className="list-stack">{(data.verification?.documents || []).map((doc) => <div key={doc.id} className="list-card"><div><strong>{doc.original_name}</strong><small>{doc.content_type} · {Math.ceil(doc.file_size / 1024)} KB · Private document</small></div><button className="button secondary small" type="button" onClick={() => downloadVendorVerificationDocument(doc)}>Download</button></div>)}</div>{(data.verification?.history || []).length > 0 && <><h3>Verification history</h3><div className="list-stack">{data.verification.history.map((entry, index) => <div key={`${entry.created_at}-${index}`} className="list-card"><div><strong>{entry.from_status ? `${entry.from_status.replaceAll('_', ' ')} → ` : ''}{entry.to_status.replaceAll('_', ' ')}</strong><small>{entry.reason} · {new Date(entry.created_at).toLocaleString()}</small></div></div>)}</div></>}</div></div>;
+        return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">PROVIDER VERIFICATION</p><h2>Verification status</h2><p className="muted">Track your provider application, submitted documents, and review updates.</p></div></div><div className="metric-grid"><article className="metric-card"><p>Status</p><strong>{data.verification?.status || 'Pending'}</strong><span>{data.verification?.reasons?.[0] || data.verification?.reviewProgress || 'Under review'}</span></article><article className="metric-card"><p>Submitted</p><strong>{data.verification?.submittedAt ? new Date(data.verification.submittedAt).toLocaleDateString() : '—'}</strong><span>Application date</span></article></div><div className="panel" style={{padding:'20px'}}><h3>Verification documents</h3>{['pending','under_review','information_requested'].includes(data.verification?.status) && <label className="field"><span>{documentBusy ? 'Uploading…' : 'Add documents (PDF, JPEG, or PNG; up to 5 MB each)'}</span><input type="file" accept="application/pdf,image/jpeg,image/png" multiple disabled={documentBusy} onChange={uploadProviderVerificationDocuments}/></label>}<div className="list-stack">{(data.verification?.documents || []).map((doc) => <div key={doc.id} className="list-card"><div><strong>{doc.original_name}</strong><small>{doc.content_type} · {Math.ceil(doc.file_size / 1024)} KB · Private document</small></div><button className="button secondary small" type="button" onClick={() => downloadProviderVerificationDocument(doc)}>Download</button></div>)}</div>{(data.verification?.history || []).length > 0 && <><h3>Verification history</h3><div className="list-stack">{data.verification.history.map((entry, index) => <div key={`${entry.created_at}-${index}`} className="list-card"><div><strong>{entry.from_status ? `${entry.from_status.replaceAll('_', ' ')} → ` : ''}{entry.to_status.replaceAll('_', ' ')}</strong><small>{entry.reason} · {new Date(entry.created_at).toLocaleString()}</small></div></div>)}</div></>}</div></div>;
       case 'services':
         return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">MY SERVICES</p><h2>Service portfolio</h2><p className="muted">Search, filter, view, and manage all services owned by your business.</p></div><button className="button">+ Add service</button></div><div className="table-wrap"><table><thead><tr><th>Name</th><th>Category</th><th>Status</th><th>Price</th><th>Bookings</th></tr></thead><tbody>{(data.services || []).map((service) => <tr key={service.id}><td>{service.name}</td><td>{service.category}</td><td><span className="pill active">{service.status}</span></td><td>{new Intl.NumberFormat('en-ET', { style:'currency', currency:'ETB', maximumFractionDigits:0 }).format(service.price)}</td><td>{service.bookings}</td></tr>)}</tbody></table></div></div>;
       case 'add-edit-services':
@@ -5444,7 +5525,7 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
       case 'history':
         return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">BOOKING HISTORY</p><h2>Historical records</h2><p className="muted">Review completed, rejected, and cancelled bookings while preserving service history.</p></div></div><div className="panel" style={{padding:'20px'}}><div className="list-stack">{(data.history || []).map((entry) => <div key={entry.id} className="list-card"><div><strong>{entry.service}</strong><small>{entry.status}</small></div><span>{new Intl.NumberFormat('en-ET', { style:'currency', currency:'ETB', maximumFractionDigits:0 }).format(entry.amount)}</span></div>)}</div></div></div>;
       case 'quotations':
-        return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">QUOTATIONS</p><h2>Service quotations</h2><p className="muted">Review customer requests and respond with a quote or decline them.</p></div></div><div className="panel" style={{padding:'20px'}}><div className="list-stack">{(data.quotations || []).map((quote) => <article key={quote.id} className="list-card"><div><strong>{quote.customer} · {quote.service}</strong><small>{quote.event || 'Event not specified'} {quote.validUntil ? `· Valid through ${quote.validUntil}` : ''}</small>{quote.status === 'Draft' ? <VendorQuoteResponseForm quote={quote} onResponded={(result) => setData((current) => ({ ...current, quotations: current.quotations.map((item) => item.id === result.id ? { ...item, status: result.status === 'sent' ? 'Sent' : 'Declined', amount: result.amount ?? item.amount, validUntil: result.validUntil ?? item.validUntil } : item) }))}/> : <><small>{quote.currency} {Number(quote.amount).toLocaleString()}</small>{quote.notes && <small>{quote.notes}</small>}</>}</div><span className={`pill ${quote.status === 'Draft' ? 'pending' : 'active'}`}>{quote.status}</span></article>)}</div></div></div>;
+        return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">QUOTATIONS</p><h2>Service quotations</h2><p className="muted">Review customer requests and respond with a quote or decline them.</p></div></div><div className="panel" style={{padding:'20px'}}><div className="list-stack">{(data.quotations || []).map((quote) => <article key={quote.id} className="list-card"><div><strong>{quote.customer} · {quote.service}</strong><small>{quote.event || 'Event not specified'} {quote.validUntil ? `· Valid through ${quote.validUntil}` : ''}</small>{quote.status === 'Draft' ? <ProviderQuoteResponseForm quote={quote} onResponded={(result) => setData((current) => ({ ...current, quotations: current.quotations.map((item) => item.id === result.id ? { ...item, status: result.status === 'sent' ? 'Sent' : 'Declined', amount: result.amount ?? item.amount, validUntil: result.validUntil ?? item.validUntil } : item) }))}/> : <><small>{quote.currency} {Number(quote.amount).toLocaleString()}</small>{quote.notes && <small>{quote.notes}</small>}</>}</div><span className={`pill ${quote.status === 'Draft' ? 'pending' : 'active'}`}>{quote.status}</span></article>)}</div></div></div>;
       case 'payments':
         return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">PAYMENTS AND EARNINGS</p><h2>Financial overview</h2><p className="muted">Track payout progress, fees, and earnings by transaction.</p></div></div><div className="metric-grid"><article className="metric-card"><p>Gross earnings</p><strong>{new Intl.NumberFormat('en-ET', { style:'currency', currency:'ETB', maximumFractionDigits:0 }).format(data.payments?.earnings ?? 0)}</strong><span>Platform accounting total</span></article><article className="metric-card"><p>Pending payouts</p><strong>{new Intl.NumberFormat('en-ET', { style:'currency', currency:'ETB', maximumFractionDigits:0 }).format(data.payments?.pendingPayouts ?? 0)}</strong><span>Awaiting processing</span></article><article className="metric-card"><p>Platform fees</p><strong>{new Intl.NumberFormat('en-ET', { style:'currency', currency:'ETB', maximumFractionDigits:0 }).format(data.payments?.fees ?? 0)}</strong><span>Commission and service fees</span></article></div></div>;
       case 'messages':
@@ -5673,9 +5754,9 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
 
     switch (slug) {
       case 'overview':
-        return <section className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('customerDashboard')}</p><h2>{t('customerWelcome')}, {user.name || user.full_name || t('customerArea')}</h2><p className="muted">{t('trackBookings')}</p></div><div className="header-actions"><LanguageSelector user={user}/><button className="button secondary" onClick={onLogout}>{t('logout')}</button></div></div><div className="metric-grid"><article className="metric-card"><p>{t('totalBookings')}</p><strong>{data.overview?.totalBookings ?? 0}</strong><span>{data.overview?.pendingBookings ?? 0} {t('pendingLabel')}</span></article><article className="metric-card"><p>{t('confirmedLabel')}</p><strong>{data.overview?.confirmedBookings ?? 0}</strong><span>{data.overview?.upcomingEvents ?? 0} {t('upcomingEvents')}</span></article><article className="metric-card"><p>{t('outstandingPayments')}</p><strong>{data.overview?.outstandingPayments ?? 0}</strong><span>{data.overview?.pendingQuotations ?? 0} {t('openQuotations')}</span></article><article className="metric-card"><p>{t('unreadMessages')}</p><strong>{data.overview?.unreadMessages ?? 0}</strong><span>{data.overview?.unreadNotifications ?? 0} {t('notificationsLabel')}</span></article></div><div className="two-column-layout"><article className="panel"><div className="panel-header"><h3>{t('recentBookings')}</h3><button className="button secondary small">{t('openBookings')}</button></div><div className="list-stack">{(data.bookings || []).slice(0,4).map((booking) => <div key={booking.id} className="list-card"><div><strong>{booking.serviceTitle}</strong><small>{booking.reference} • {translateText(booking.status, language)}</small></div><span>{formatCustomerMoney(booking.quotedAmount, booking.currency)}</span></div>)}</div></article><article className="panel"><div className="panel-header"><h3>{t('savedVendors')}</h3></div><div className="list-stack">{(data.favorites || []).slice(0,3).map((vendor) => <div key={vendor.id} className="list-card"><div><strong>{vendor.name}</strong><small>{vendor.city}</small></div><span className="pill active">{t('savedVendors')}</span></div>)}</div></article></div></section>;
+        return <section className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('customerDashboard')}</p><h2>{t('customerWelcome')}, {user.name || user.full_name || t('customerArea')}</h2><p className="muted">{t('trackBookings')}</p></div><div className="header-actions"><LanguageSelector user={user}/><button className="button secondary" onClick={onLogout}>{t('logout')}</button></div></div><div className="metric-grid"><article className="metric-card"><p>{t('totalBookings')}</p><strong>{data.overview?.totalBookings ?? 0}</strong><span>{data.overview?.pendingBookings ?? 0} {t('pendingLabel')}</span></article><article className="metric-card"><p>{t('confirmedLabel')}</p><strong>{data.overview?.confirmedBookings ?? 0}</strong><span>{data.overview?.upcomingEvents ?? 0} {t('upcomingEvents')}</span></article><article className="metric-card"><p>{t('outstandingPayments')}</p><strong>{data.overview?.outstandingPayments ?? 0}</strong><span>{data.overview?.pendingQuotations ?? 0} {t('openQuotations')}</span></article><article className="metric-card"><p>{t('unreadMessages')}</p><strong>{data.overview?.unreadMessages ?? 0}</strong><span>{data.overview?.unreadNotifications ?? 0} {t('notificationsLabel')}</span></article></div><div className="two-column-layout"><article className="panel"><div className="panel-header"><h3>{t('recentBookings')}</h3><button className="button secondary small">{t('openBookings')}</button></div><div className="list-stack">{(data.bookings || []).slice(0,4).map((booking) => <div key={booking.id} className="list-card"><div><strong>{booking.serviceTitle}</strong><small>{booking.reference} • {translateText(booking.status, language)}</small></div><span>{formatCustomerMoney(booking.quotedAmount, booking.currency)}</span></div>)}</div></article><article className="panel"><div className="panel-header"><h3>{t('savedProviders')}</h3></div><div className="list-stack">{(data.favorites || []).slice(0,3).map((vendor) => <div key={vendor.id} className="list-card"><div><strong>{vendor.name}</strong><small>{vendor.city}</small></div><span className="pill active">{t('savedProviders')}</span></div>)}</div></article></div></section>;
       case 'vendors':
-        return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">BROWSE VENDORS</p><h2>Discover trusted event vendors</h2><p className="muted">Search by city, category, rating, and price to compare and save the right match.</p></div></div><div className="panel" style={{ padding: '20px' }}><div className="toolbar"><input className="field-input" placeholder="Search vendor name" /><select className="filter-select"><option>All categories</option>{(data.categories || []).map((category) => <option key={category.id} value={category.name}>{category.name}</option>)}</select><select className="filter-select"><option>Any rating</option><option>4.5+</option><option>4.8+</option></select></div><div className="table-wrap"><table><thead><tr><th>Vendor</th><th>Category</th><th>Location</th><th>Verified</th><th>Rating</th><th>From</th></tr></thead><tbody>{(data.vendors || []).map((vendor) => <tr key={vendor.id}><td>{vendor.name}</td><td>{vendor.category}</td><td>{vendor.city}</td><td><span className="pill active">{vendor.verified ? 'Verified' : 'Unverified'}</span></td><td>{vendor.rating?.toFixed ? vendor.rating.toFixed(1) : '—'}★</td><td>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(vendor.priceFrom || 0)}</td></tr>)}</tbody></table></div></div></section>;
+        return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">BROWSE VENDORS</p><h2>Discover trusted event service providers</h2><p className="muted">Search by city, category, rating, and price to compare and save the right match.</p></div></div><div className="panel" style={{ padding: '20px' }}><div className="toolbar"><input className="field-input" placeholder="Search vendor name" /><select className="filter-select"><option>All categories</option>{(data.categories || []).map((category) => <option key={category.id} value={category.name}>{category.name}</option>)}</select><select className="filter-select"><option>Any rating</option><option>4.5+</option><option>4.8+</option></select></div><div className="table-wrap"><table><thead><tr><th>Provider</th><th>Category</th><th>Location</th><th>Verified</th><th>Rating</th><th>From</th></tr></thead><tbody>{(data.vendors || []).map((vendor) => <tr key={vendor.id}><td>{vendor.name}</td><td>{vendor.category}</td><td>{vendor.city}</td><td><span className="pill active">{vendor.verified ? 'Verified' : 'Unverified'}</span></td><td>{vendor.rating?.toFixed ? vendor.rating.toFixed(1) : '—'}★</td><td>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(vendor.priceFrom || 0)}</td></tr>)}</tbody></table></div></div></section>;
       case 'services':
         return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">SEARCH SERVICES</p><h2>Find available service packages</h2><p className="muted">Use category, price, location, and rating filters to shortlist the right suppliers.</p></div></div><div className="panel" style={{ padding: '20px' }}><div className="toolbar"><input className="field-input" placeholder="Search services or descriptions" /><select className="filter-select"><option>Location</option><option>Addis Ababa</option><option>Bahir Dar</option></select><select className="filter-select"><option>Price range</option><option>Under 50,000 ETB</option><option>50,000“100,000 ETB</option></select></div><div className="table-wrap"><table><thead><tr><th>Service</th><th>Category</th><th>Location</th><th>Price</th><th>Rating</th></tr></thead><tbody>{(data.services || []).map((service) => <tr key={service.id}><td>{service.title}</td><td>{service.category}</td><td>{service.city}</td><td>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: service.currency || 'ETB', maximumFractionDigits: 0 }).format(service.price || 0)}</td><td>{service.rating?.toFixed ? service.rating.toFixed(1) : '—'}★</td></tr>)}</tbody></table></div></div></section>;
       case 'categories':
@@ -5689,11 +5770,11 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
       case 'favorites':
         return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">SAVED VENDORS</p><h2>Favorite providers</h2><p className="muted">Revisit shortlisted vendors and compare services before booking.</p></div></div><div className="list-stack">{(data.favorites || []).map((vendor) => <div key={vendor.id} className="list-card"><div><strong>{vendor.name}</strong><small>{vendor.city}</small></div><span className="pill active">Saved</span></div>)}</div></section>;
       case 'quotations':
-        return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">REQUEST QUOTATIONS</p><h2>Quotation tracker</h2><p className="muted">Review vendor proposals, request revisions, and accept only the terms you approve.</p></div></div><div className="table-wrap"><table><thead><tr><th>Vendor</th><th>Service</th><th>Status</th><th>Amount</th></tr></thead><tbody>{(data.quotations || []).map((quotation) => <tr key={quotation.id}><td>{quotation.vendorId}</td><td>{quotation.service}</td><td>{quotation.status}</td><td>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(quotation.amount || 0)}</td></tr>)}</tbody></table></div></section>;
+        return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">REQUEST QUOTATIONS</p><h2>Quotation tracker</h2><p className="muted">Review vendor proposals, request revisions, and accept only the terms you approve.</p></div></div><div className="table-wrap"><table><thead><tr><th>Provider</th><th>Service</th><th>Status</th><th>Amount</th></tr></thead><tbody>{(data.quotations || []).map((quotation) => <tr key={quotation.id}><td>{quotation.vendorId}</td><td>{quotation.service}</td><td>{quotation.status}</td><td>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(quotation.amount || 0)}</td></tr>)}</tbody></table></div></section>;
       case 'payments':
         return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">PAYMENTS AND TRANSACTIONS</p><h2>Financial records</h2><p className="muted">Verify payment status, reference IDs, and pending refunds or failures.</p></div></div><div className="table-wrap"><table><thead><tr><th>Reference</th><th>Provider</th><th>Status</th><th>Amount</th></tr></thead><tbody>{(data.payments || []).map((payment) => <tr key={payment.id}><td>{payment.reference}</td><td>{payment.provider}</td><td>{payment.status}</td><td>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: payment.currency || 'ETB', maximumFractionDigits: 0 }).format(payment.amount || 0)}</td></tr>)}</tbody></table></div></section>;
       case 'messages':
-        return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">MESSAGES</p><h2>Vendor conversations</h2><p className="muted">Access only the messages tied to your bookings, events, and quotations.</p></div></div><div className="list-stack">{(data.messages || []).map((message) => <div key={message.id} className="list-card"><div><strong>{message.sender}</strong><small>{message.body}</small></div><span className="pill active">{message.read ? 'Read' : 'Unread'}</span></div>)}</div></section>;
+        return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">MESSAGES</p><h2>Provider conversations</h2><p className="muted">Access only the messages tied to your bookings, events, and quotations.</p></div></div><div className="list-stack">{(data.messages || []).map((message) => <div key={message.id} className="list-card"><div><strong>{message.sender}</strong><small>{message.body}</small></div><span className="pill active">{message.read ? 'Read' : 'Unread'}</span></div>)}</div></section>;
       case 'reviews':
         return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">REVIEWS AND RATINGS</p><h2>Your feedback</h2><p className="muted">Submit and review feedback for eligible completed services.</p></div></div><div className="list-stack">{(data.reviews || []).map((review) => <div key={review.id} className="list-card"><div><strong>{review.vendorId}</strong><small>{'★'.repeat(review.rating)} {review.comment}</small></div><span className="pill active">{review.status}</span></div>)}</div></section>;
       case 'notifications':
@@ -5720,10 +5801,10 @@ function ProviderEventsWorkspace({ user, activeView, onViewChange, onUserChange 
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const dashboardView = activeView;
-  const setDashboardView = useCallback((view) => onViewChange('events', view), [onViewChange]);
+  const setDashboardView = useCallback((view, eventId) => onViewChange('events', view, eventId), [onViewChange]);
   const [overview, setOverview] = useState(null);
   const [events, setEvents] = useState([]);
-  const [vendors, setVendors] = useState([]);
+  const [vendors, setProviders] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [error, setError] = useState('');
   const [detailsError, setDetailsError] = useState('');
@@ -5747,7 +5828,7 @@ function ProviderEventsWorkspace({ user, activeView, onViewChange, onUserChange 
         setDetailsError('');
         setDetailsLoading(true);
         setEvents([]);
-        setVendors([]);
+        setProviders([]);
         setBookings([]);
         const owner = user.id == null ? null : `provider:${user.id}`;
         const overviewRequests = createProviderEventDashboardOverviewRequests(
@@ -5766,7 +5847,7 @@ function ProviderEventsWorkspace({ user, activeView, onViewChange, onUserChange 
         const failures = [];
         if (secondaryResults[0].status === 'fulfilled') setEvents(secondaryResults[0].value.data || []);
         else failures.push(secondaryResults[0].reason?.message || 'Events could not be loaded.');
-        if (secondaryResults[1].status === 'fulfilled') setVendors(secondaryResults[1].value.data || []);
+        if (secondaryResults[1].status === 'fulfilled') setProviders(secondaryResults[1].value.data || []);
         else failures.push(secondaryResults[1].reason?.message || 'Recommended vendors could not be loaded.');
         if (secondaryResults[2].status === 'fulfilled') setBookings(secondaryResults[2].value.data || []);
         else failures.push(secondaryResults[2].reason?.message || 'Bookings could not be loaded.');
@@ -5792,8 +5873,17 @@ function ProviderEventsWorkspace({ user, activeView, onViewChange, onUserChange 
   if (dashboardView === 'overview' && (loading || !overview)) return renderDashboard(<div className="loading"><span className="spinner"/>{t('loading')}</div>);
 
   const profileContent = dashboardView === 'settings' ? <DashboardSettings user={user}/> : null;
-  const eventManagerContent = dashboardView === 'events' ? <ProviderEventsManager api={api} /> : null;
-  const workspaceContent = dashboardView !== 'overview' && dashboardView !== 'events' && dashboardView !== 'settings'
+  const eventManagerContent = ['events', 'create-event'].includes(dashboardView)
+    ? <ProviderEventWorkspace
+      view={dashboardView}
+      api={api}
+      user={user}
+      onNavigate={setDashboardView}
+      onUserChange={onUserChange}
+      initialEventId={new URLSearchParams(window.location.search).get('eventId')}
+    />
+    : null;
+  const workspaceContent = dashboardView !== 'overview' && !['events', 'create-event', 'settings'].includes(dashboardView)
     ? <ProviderEventWorkspace view={dashboardView} api={api} user={user} onNavigate={setDashboardView} onUserChange={onUserChange}/>
     : null;
   if (dashboardView !== 'overview') {
@@ -5826,7 +5916,7 @@ function ProviderEventsWorkspace({ user, activeView, onViewChange, onUserChange 
         </div>
       </article>
       <article className="panel">
-        <div className="panel-header"><h3>{t('recommendedVendors')}</h3><button className="button secondary small" type="button" onClick={() => setDashboardView('vendors')}>{t('browseAll')}</button></div>
+        <div className="panel-header"><h3>{t('recommendedProviders')}</h3><button className="button secondary small" type="button" onClick={() => setDashboardView('vendors')}>{t('browseAll')}</button></div>
         <div className="list-stack">
           {detailsLoading && !vendors.length ? <div className="empty panel" role="status">{t('loading')}</div> : vendors.slice(0, 4).map((vendor) => <div key={vendor.id} className="list-card"><div><strong>{vendor.name}</strong><small>{vendor.category} • {vendor.city}</small></div><span className="pill success">{vendor.rating?.toFixed ? `${vendor.rating.toFixed(1)}★` : 'Top rated'}</span></div>)}
         </div>
@@ -5852,16 +5942,11 @@ function ProviderEventsWorkspace({ user, activeView, onViewChange, onUserChange 
   </section>);
 }
 
-function ProviderSectionNavigation({ section, activeItem, onNavigate, language }) {
-  if (!section || section.items.length < 2) return null;
-  return <nav className="dashboard-view-tabs" aria-label={translate(section.labelKey, language)}>
-    {section.items.map((item) => <button
-      key={item.key}
-      type="button"
-      aria-current={activeItem?.key === item.key ? 'page' : undefined}
-      onClick={() => onNavigate(item.workspace, item.view)}
-    >{translate(item.labelKey, language)}</button>)}
-  </nav>;
+function ProviderSectionNavigation({ section, language }) {
+  if (!section || !section.items.length) return null;
+  return <section className="provider-section-navigation" aria-label={translate(section.labelKey, language)}>
+    <h2 className="provider-section-heading">{translate(section.labelKey, language)}</h2>
+  </section>;
 }
 
 function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
@@ -5869,7 +5954,7 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const parameters = new URLSearchParams(window.location.search);
   const requestedView = parameters.get('view');
   const eventViews = useMemo(() => new Set([
-    'overview', 'events', 'calendar', 'vendors', 'services', 'favorites', 'bookings',
+    'overview', 'events', 'create-event', 'calendar', 'vendors', 'services', 'favorites', 'bookings',
     'saved-services', 'quotations', 'budget', 'coordination', 'guests', 'messages', 'notifications',
     'reports', 'profile', 'settings', 'posts', 'support',
   ]), []);
@@ -5877,7 +5962,8 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     'overview', 'profile', 'verification', 'services', 'add-edit-services', 'categories',
     'pricing', 'availability', 'requests', 'confirmed', 'history', 'coordination',
     'quotations', 'payments', 'messages', 'reviews', 'notifications', 'reports', 'settings',
-    'account', 'posts', 'customers', 'support',
+    'account', 'posts', 'customers', 'support', 'products', 'product-requests',
+    'product-orders', 'product-payments',
   ]), []);
   const hasEventCapability = Boolean(user.providerCapabilities?.events);
   const hasServiceCapability = Boolean(user.providerCapabilities?.services);
@@ -5902,7 +5988,7 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const view = selection.view;
   const iconMap = {
     LayoutDashboard, CalendarDays, CalendarRange, Search, Bookmark, Users, BookOpen,
-    Building2, BadgeCheck, BriefcaseBusiness, Tags, CalendarCheck, Inbox,
+    Building2, BadgeCheck, BriefcaseBusiness, Package, Tags, CalendarCheck, Inbox,
     CircleCheck, History, FileText, WalletCards, Calculator, MessagesSquare,
     Bell, Star, ChartNoAxesCombined, UserRound, UserRoundCog, Settings, LifeBuoy,
   };
@@ -5919,7 +6005,7 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     items: [[section.id, section.labelKey, iconMap[section.icon] || LayoutDashboard]],
   }));
 
-  const navigateProviderView = useCallback((nextWorkspace, nextView) => {
+  const navigateProviderView = useCallback((nextWorkspace, nextView, eventId = null) => {
     const targetWorkspace = nextView === 'posts'
       ? (hasServiceCapability ? 'services' : hasEventCapability ? 'events' : 'services')
       : nextWorkspace;
@@ -5932,8 +6018,32 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     const item = providerNavigationFlat().find((entry) =>
       entry.workspace === targetWorkspace && entry.view === nextView);
     const target = item?.route || `/provider/dashboard?workspace=${targetWorkspace}&view=${nextView}`;
-    window.history.replaceState({}, '', target);
+    const targetWithEvent = eventId == null
+      ? target
+      : `${target}${target.includes('?') ? '&' : '?'}eventId=${encodeURIComponent(eventId)}`;
+    window.history.pushState({}, '', targetWithEvent);
   }, [eventViews, hasEventCapability, hasServiceCapability, serviceViews]);
+
+  function syncProviderDashboardRoute() {
+    const params = new URLSearchParams(window.location.search);
+    const nextWorkspaceParam = params.get('workspace');
+    const nextView = params.get('view');
+    const nextWorkspace = nextWorkspaceParam === 'services' && hasServiceCapability
+      ? 'services'
+      : nextWorkspaceParam === 'events' && hasEventCapability
+        ? 'events'
+        : nextView === 'account' && hasServiceCapability
+          ? 'services'
+          : fallbackWorkspace;
+    const allowedViews = nextWorkspace === 'services' ? serviceViews : eventViews;
+    setUnavailableSection('');
+    setSelection({ workspace: nextWorkspace, view: allowedViews.has(nextView) ? nextView : 'overview' });
+  }
+
+  useEffect(() => {
+    window.addEventListener('popstate', syncProviderDashboardRoute);
+    return () => window.removeEventListener('popstate', syncProviderDashboardRoute);
+  }, [eventViews, fallbackWorkspace, hasEventCapability, hasServiceCapability, serviceViews]);
 
   function toggleSidebar() {
     if (window.matchMedia('(max-width: 760px)').matches) setSidebarOpen((current) => !current);
@@ -5986,6 +6096,25 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     else if (hasServiceCapability && serviceViews.has(nextView)) navigateProviderView('services', nextView);
   }
 
+  function handleProviderModuleSearch(query) {
+    const normalizedQuery = String(query || '').trim().toLocaleLowerCase();
+    const item = availableProviderItems.find((entry) => [
+      translate(entry.labelKey, language),
+      entry.key,
+      entry.workspace,
+      entry.view,
+    ].join(' ').toLocaleLowerCase().includes(normalizedQuery));
+    if (!item) return false;
+    const targetWorkspace = item.key === 'provider-overview' ? fallbackWorkspace : item.workspace;
+    navigateProviderView(targetWorkspace, item.view);
+    return true;
+  }
+
+  const activeItem = availableProviderItems.find((item) =>
+    item.workspace === workspace && item.view === view)
+    || (view === 'posts' ? availableProviderItems.find((item) => item.view === view) : null);
+  const activeProviderSection = providerSections.find((section) => section.id === unavailableSection)
+    || providerSections.find((section) => section.id === getProviderDashboardSectionId(workspace, view));
   const content = unavailableSection
     ? <div className="alert warning" role="status">{translate('providerSectionNoAccess', language)}</div>
     : view === 'posts'
@@ -6000,11 +6129,21 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
       user={user}
       hasServiceCapability={hasServiceCapability}
       hasEventCapability={hasEventCapability}
+      authorizedItemKeys={availableProviderItems.map((item) => item.key)}
+      onNavigate={navigateProviderView}
+      onNavigatePublic={onNavigatePublic}
+    />
+    : view === 'reports'
+    ? <ProviderReports
+      api={api}
+      user={user}
       onNavigate={navigateProviderView}
     />
     : workspace === 'services' && view === 'customers'
     ? <ProviderCustomerManagement
       api={api}
+      canMessage={availableProviderItems.some((item) => item.permission === 'messages.view')}
+      canViewPayments={availableProviderItems.some((item) => item.permission === 'payments.view_own')}
       onNavigate={(nextView) => navigateProviderView('services', nextView)}
     />
     : view === 'support'
@@ -6013,8 +6152,18 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     ? <ProviderBookingManagement
       onNavigate={(nextView) => navigateProviderView('services', nextView)}
     />
+    : workspace === 'services' && ['products', 'product-requests', 'product-orders', 'product-payments'].includes(view)
+    ? <ProviderProductMarketplace api={api} view={view}/>
     : !hasEventCapability && !hasServiceCapability
     ? <div className="alert warning">{translate('providerNoCapabilities', language)}</div>
+    : workspace === 'services' && ['confirmed', 'history', 'quotations'].includes(view)
+    ? <ProviderServicesWorkspace
+      user={user}
+      onLogout={onLogout}
+      onUserChange={onUserChange}
+      activeView={view}
+      onViewChange={navigateProviderView}
+    />
     : workspace === 'services'
       ? <ProviderServicesWorkspace
         user={user}
@@ -6029,11 +6178,6 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
         activeView={view}
         onViewChange={navigateProviderView}
       />;
-  const activeItem = availableProviderItems.find((item) =>
-    item.workspace === workspace && item.view === view)
-    || (view === 'posts' ? availableProviderItems.find((item) => item.view === view) : null);
-  const activeProviderSection = providerSections.find((section) => section.id === unavailableSection)
-    || providerSections.find((section) => section.id === getProviderDashboardSectionId(workspace, view));
 
   return <div className={`app-shell dashboard-role-shell provider-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
     <DashboardSidebar
@@ -6056,16 +6200,15 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
         isProvider
         providerWorkspace={workspace}
         onNavigate={handleHeaderNavigation}
+        onProviderSearch={handleProviderModuleSearch}
         onLogout={onLogout}
         onToggleSidebar={toggleSidebar}
         onUserChange={onUserChange}
         sidebarExpanded={window.matchMedia('(max-width: 760px)').matches ? sidebarOpen : !sidebarCollapsed}
       />
       <div className="content">
-        {!unavailableSection && !(workspace === 'services' && ['requests', 'profile', 'verification', 'account'].includes(view)) && <ProviderSectionNavigation
+        {!unavailableSection && !(workspace === 'services' && ['profile', 'verification', 'account', 'customers'].includes(view)) && !(workspace === 'services' && view === 'requests') && <ProviderSectionNavigation
           section={activeProviderSection}
-          activeItem={activeItem}
-          onNavigate={navigateProviderView}
           language={language}
         />}
         {content}
@@ -6843,7 +6986,7 @@ function DataPage(props) {
     : props.slug === 'categories'
     ? <AdminServiceCategories />
     : props.slug === 'vendor-verification'
-          ? <AdminVendorVerification />
+          ? <AdminProviderVerification />
       : props.slug === 'reviews'
         ? <AdminReviewsComplaints kind="reviews" />
         : props.slug === 'complaints'
@@ -6885,15 +7028,15 @@ const REPORT_SORT_OPTIONS = {
   users: [['created_at', 'Created'], ['name', 'Name'], ['status', 'Status']],
   vendors: [['created_at', 'Created'], ['name', 'Business'], ['status', 'Verification status']],
   events: [['created_at', 'Created'], ['published_at', 'Published'], ['title', 'Title'], ['status', 'Status']],
-  bookings: [['created_at', 'Created'], ['status', 'Status'], ['vendor', 'Vendor'], ['customer', 'Customer'], ['amount', 'Amount']],
+  bookings: [['created_at', 'Created'], ['status', 'Status'], ['vendor', 'Provider'], ['customer', 'Customer'], ['amount', 'Amount']],
   payments: [['created_at', 'Created'], ['status', 'Status'], ['amount', 'Amount'], ['currency', 'Currency']],
   refunds: [['created_at', 'Created'], ['status', 'Status'], ['amount', 'Amount'], ['currency', 'Currency']],
   revenue: [['period', 'Date'], ['currency', 'Currency'], ['gross', 'Gross payments'], ['refunds', 'Refunds'], ['net', 'Net revenue']],
   categories: [['category', 'Category'], ['bookings', 'Bookings'], ['completed', 'Completed']],
-  reviews: [['created_at', 'Created'], ['rating', 'Rating'], ['vendor', 'Vendor'], ['customer', 'Customer']],
+  reviews: [['created_at', 'Created'], ['rating', 'Rating'], ['vendor', 'Provider'], ['customer', 'Customer']],
   complaints: [['created_at', 'Created'], ['status', 'Status'], ['customer', 'Customer']],
-  'vendor-performance': [['vendor', 'Vendor'], ['bookings', 'Bookings'], ['completed', 'Completed'], ['rating', 'Rating']],
-  'booking-outcomes': [['outcome_at', 'Outcome date'], ['status', 'Status'], ['vendor', 'Vendor'], ['customer', 'Customer']],
+  'vendor-performance': [['vendor', 'Provider'], ['bookings', 'Bookings'], ['completed', 'Completed'], ['rating', 'Rating']],
+  'booking-outcomes': [['outcome_at', 'Outcome date'], ['status', 'Status'], ['vendor', 'Provider'], ['customer', 'Customer']],
 };
 
 const REPORT_STATUS_OPTIONS = {
@@ -6985,7 +7128,7 @@ function Reports({ initialReport = 'overview', user } = {}) {
   const [q, setQ] = useState('');
   const [currency, setCurrency] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [vendorId, setVendorId] = useState('');
+  const [vendorId, setProviderId] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [sortBy, setSortBy] = useState('');
   const [sortDirection, setSortDirection] = useState('desc');
@@ -7116,7 +7259,7 @@ function Reports({ initialReport = 'overview', user } = {}) {
     setQ('');
     setCurrency('');
     setCategoryId('');
-    setVendorId('');
+    setProviderId('');
     setCustomerId('');
     setSortBy('');
     setPage(1);
@@ -7130,7 +7273,7 @@ function Reports({ initialReport = 'overview', user } = {}) {
     setQ('');
     setCurrency('');
     setCategoryId('');
-    setVendorId('');
+    setProviderId('');
     setCustomerId('');
     setSortBy('');
     setSortDirection('desc');
@@ -7311,7 +7454,7 @@ function Reports({ initialReport = 'overview', user } = {}) {
             {['payments', 'refunds', 'revenue'].includes(report) && <label className="reports-filter-field"><span>Currency</span><input maxLength={3} pattern="[A-Za-z]{3}" value={currency} placeholder="Any" onChange={(event) => { setCurrency(event.target.value.toUpperCase()); setPage(1); }}/></label>}
             {['bookings', 'categories', 'reviews', 'complaints', 'vendor-performance', 'booking-outcomes'].includes(report) && <>
               <label className="reports-filter-field"><span>Category ID</span><input type="number" min="1" value={categoryId} onChange={(event) => { setCategoryId(event.target.value); setPage(1); }}/></label>
-              <label className="reports-filter-field"><span>Provider ID</span><input type="number" min="1" value={vendorId} onChange={(event) => { setVendorId(event.target.value); setPage(1); }}/></label>
+              <label className="reports-filter-field"><span>Provider ID</span><input type="number" min="1" value={vendorId} onChange={(event) => { setProviderId(event.target.value); setPage(1); }}/></label>
               <label className="reports-filter-field"><span>Customer ID</span><input type="number" min="1" value={customerId} onChange={(event) => { setCustomerId(event.target.value); setPage(1); }}/></label>
             </>}
             <label className="reports-filter-field"><span>Sort by</span><select value={sortBy} onChange={(event) => { setSortBy(event.target.value); setPage(1); }}>
@@ -9301,21 +9444,21 @@ function ApiSettingsPage({ user, currentPath }) {
             </article>}
             {selectedGeneralSection === 'vendors' && <article className="panel system-settings-card general-settings-accordion" id="general-section-vendors" role="tabpanel" aria-labelledby="general-section-tab-vendors">
               <div className="general-settings-section-header">
-                <Store size={16} aria-hidden="true" /><span><h3 id="general-section-heading-vendors" tabIndex={-1} ref={(element) => { generalSectionHeadingRefs.current.vendors = element; }}>Vendor Settings</h3><small>Application requirements and verification policy</small></span>
+                <Store size={16} aria-hidden="true" /><span><h3 id="general-section-heading-vendors" tabIndex={-1} ref={(element) => { generalSectionHeadingRefs.current.vendors = element; }}>Provider Settings</h3><small>Application requirements and verification policy</small></span>
                 <span className={`general-status-badge is-${setupStatuses.vendors}`}>{getGeneralSettingsStatusLabel(setupStatuses.vendors)}</span>
               </div>
               <div id="general-section-vendors-content" className="general-settings-section-content">
               <div className="system-settings-fields">
                 <label className="settings-toggle">
-                  <span><strong>{t('requireVendorCategory')}</strong><small>{t('vendorInformationHelp')}</small></span>
+                  <span><strong>{t('requireProviderCategory')}</strong><small>{t('vendorInformationHelp')}</small></span>
                   <input name="vendor_require_category" data-setting-key="vendor_require_category" type="checkbox" checked={settings.vendor_require_category} disabled={saving} onChange={(event) => changeSetting('vendor_require_category', event.target.checked)} />
                 </label>
                 <label className="settings-toggle">
-                  <span><strong>{t('requireVendorCity')}</strong></span>
+                  <span><strong>{t('requireProviderCity')}</strong></span>
                   <input name="vendor_require_city" data-setting-key="vendor_require_city" type="checkbox" checked={settings.vendor_require_city} disabled={saving} onChange={(event) => changeSetting('vendor_require_city', event.target.checked)} />
                 </label>
                 <label className="settings-toggle">
-                  <span><strong>{t('requireVendorDescription')}</strong></span>
+                  <span><strong>{t('requireProviderDescription')}</strong></span>
                   <input name="vendor_require_description" data-setting-key="vendor_require_description" type="checkbox" checked={settings.vendor_require_description} disabled={saving} onChange={(event) => changeSetting('vendor_require_description', event.target.checked)} />
                 </label>
                 <label className="field">
@@ -9344,7 +9487,7 @@ function ApiSettingsPage({ user, currentPath }) {
               <div className="system-settings-fields">
                 {[
                   ['notify_admin_user_registrations', 'notifyUserRegistrations'],
-                  ['notify_admin_vendor_applications', 'notifyVendorApplications'],
+                  ['notify_admin_vendor_applications', 'notifyProviderApplications'],
                   ['notify_admin_complaints', 'notifyComplaints'],
                 ].map(([settingKey, labelKey]) => (
                   <label className="settings-toggle" key={settingKey}>
@@ -9891,6 +10034,7 @@ export default function App(){
       email,
       phone,
       password,
+      confirmPassword,
       acceptedTerms,
     } = form;
     if (DEMO_AUTH_ENABLED) {
@@ -9901,17 +10045,30 @@ export default function App(){
       if (!isValidDemoPassword(password) || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) throw new Error('Password must be at least 8 characters and include uppercase, lowercase, and a number.');
       throw new Error('Registration requires the server to record the account for administrator review.');
     }
-    const response = await api('/platform/register', {
-      method: 'POST',
-      body: JSON.stringify({
+    let response;
+    try {
+      response = await api('/platform/register', { method: 'POST', body: JSON.stringify({
         fullName,
         email,
         phone,
         password,
         accountType: 'customer',
         acceptedTerms,
-      }),
-    });
+      }) });
+    } catch (issue) {
+      if (issue?.status === 404) {
+        response = await api('/auth/register', { method: 'POST', body: JSON.stringify({
+          fullName,
+          email,
+          phone,
+          password,
+          accountType: 'customer',
+          acceptedTerms,
+        }) });
+      } else {
+        throw issue;
+      }
+    }
     if (!response?.data?.registrationPending
       || response.data.status !== 'pending'
       || response.data.registrationReviewStatus !== 'pending'
@@ -9988,7 +10145,7 @@ export default function App(){
   const publicRoutes = {
     '/': <PublicOverview user={user} currentPath={currentPath} onNavigate={navigatePublic} onLogout={logout} />,
     '/events': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><EventsPage onNavigate={navigatePublic} user={user} currentPath={currentPath} /></PublicPageLayout>,
-    '/vendors': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><VendorsPage user={user} onNavigate={navigatePublic} currentPath={currentPath} /></PublicPageLayout>,
+    '/vendors': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ProvidersPage user={user} onNavigate={navigatePublic} currentPath={currentPath} /></PublicPageLayout>,
     '/services': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServicesPage onNavigate={navigatePublic} user={user} currentPath={currentPath} /></PublicPageLayout>,
     '/service-categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>,
     '/categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CategoriesPage onNavigate={navigatePublic} /></PublicPageLayout>,
@@ -10049,12 +10206,8 @@ export default function App(){
   }
   if (routePath === '/verify-email') return <EmailVerificationPage onNavigate={navigatePublic} />;
   if (routePath === '/account/connections') {
-    if (!user || user.isAdministrator === true) {
-return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNavigate={navigatePublic} />;
-    }
-    return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}>
-      <AccountConnections user={user} />
-    </PublicPageLayout>;
+    const target = user ? dashboardPathForRole(mainRoleForRole(user.role)) : '/login';
+    return <Navigate to={target} replace />;
   }
   if (routePath.startsWith('/admin') && (!user || user.isAdministrator !== true)) {
     return <ProtectedRoute user={user} allowedRoles={['admin']} onNavigate={navigatePublic} />;
@@ -10110,8 +10263,8 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
   }
   if (eventRoute) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><EventDetailsPage eventId={eventRoute[1]} user={user} api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   if (routePath === '/events' || routePath === '/events/upcoming') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><EventsPage onNavigate={navigatePublic} user={user} currentPath={currentPath} /></PublicPageLayout>;
-  if (routePath === '/vendors' || routePath.startsWith('/vendors?')) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><VendorsPage user={user} onNavigate={navigatePublic} currentPath={currentPath} /></PublicPageLayout>;
-  if (vendorRoute) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><VendorDetailPage vendorId={vendorRoute[1]} user={user} onNavigate={navigatePublic} /></PublicPageLayout>;
+  if (routePath === '/vendors' || routePath.startsWith('/vendors?')) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ProvidersPage user={user} onNavigate={navigatePublic} currentPath={currentPath} /></PublicPageLayout>;
+  if (vendorRoute) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ProviderDetailPage vendorId={vendorRoute[1]} user={user} onNavigate={navigatePublic} /></PublicPageLayout>;
   if (routePath === '/services') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServicesPage user={user} onNavigate={navigatePublic} currentPath={currentPath} /></PublicPageLayout>;
   if (serviceRoute) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceDetailPage serviceId={serviceRoute[1]} user={user} onNavigate={navigatePublic} /></PublicPageLayout>;
   if (routePath === '/service-categories') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
@@ -10142,7 +10295,7 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
   if (routePath === '/') return publicRoutes['/'];
   if (routePath === '/calendar') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><EventCalendarPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   if (routePath === '/venues') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><PopularVenuesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
-  if (routePath === '/compare') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CompareVendorsPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
+  if (routePath === '/compare') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CompareProvidersPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   if (routePath === '/recently-viewed') return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><RecentlyViewedPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   if (routePath === '/my-favorites' || routePath === '/recommendations') {
     if (routePath === '/my-favorites' && user?.role !== 'customer') return <ProtectedRoute user={user} allowedRoles={['customer']} onNavigate={navigatePublic} />;
@@ -10219,9 +10372,9 @@ return <ProtectedRoute user={user} allowedRoles={['customer', 'provider']} onNav
             : slug === 'overview' ? <Overview onNavigate={navigate} authSessionState={authSessionState}/>
               : slug === 'services' ? <AdminServiceManagement user={user}/>
               : ['users', 'customers', 'providers'].includes(slug) ? <AdminUserManagement key={slug} currentAdminId={user.id} canCreateUser={hasAdminPermission(user, 'users.create')}/>
-                  : ['all-providers', 'vendors'].includes(slug) ? <AdminVendorManagement/>
-                    : slug === 'vendor-verification' ? <AdminVendorVerification/>
-                      : ['verification-requests', 'approved-providers', 'rejected-providers'].includes(slug) ? <AdminVendorVerification key={slug} initialStatus={slug === 'verification-requests' ? 'pending' : slug === 'approved-providers' ? 'verified' : 'rejected'}/>
+                  : ['all-providers', 'vendors'].includes(slug) ? <AdminProviderManagement/>
+                    : slug === 'vendor-verification' ? <AdminProviderVerification/>
+                      : ['verification-requests', 'approved-providers', 'rejected-providers'].includes(slug) ? <AdminProviderVerification key={slug} initialStatus={slug === 'verification-requests' ? 'pending' : slug === 'approved-providers' ? 'verified' : 'rejected'}/>
                         : ['events', 'pending-events', 'approved-events', 'rejected-events'].includes(slug) ? <AdminEventManagement key={slug} initialStatus={slug === 'pending-events' ? 'pending_approval' : slug === 'approved-events' ? 'published' : slug === 'rejected-events' ? 'rejected' : ''} permissions={{
                           create: hasAdminPermission(user, 'events.create'),
                           edit: hasAdminPermission(user, 'events.edit'),

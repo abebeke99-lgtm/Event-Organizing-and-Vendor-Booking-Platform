@@ -50,7 +50,7 @@ function formatTime(value) {
 }
 
 function roleFor(row) {
-  if (row.inquiry_type === 'vendor_support') return 'Vendor';
+  if (row.inquiry_type === 'vendor_support') return 'Provider';
   if (row.inquiry_type === 'event_booking_support') return 'Customer';
   if (row.inquiry_type === 'general_inquiry') return 'Contact';
   if (row.user_name) return 'Customer';
@@ -58,7 +58,7 @@ function roleFor(row) {
 }
 
 function categoryFor(row) {
-  if (row.inquiry_type === 'vendor_support') return 'Vendor';
+  if (row.inquiry_type === 'vendor_support') return 'Provider';
   if (row.inquiry_type === 'event_booking_support') return 'Booking';
   if (row.inquiry_type === 'event_inquiry') return 'Events';
   if (row.inquiry_type === 'payment_support') return 'Payment';
@@ -119,7 +119,7 @@ export default function AdminCommunication({ canManage = false }) {
 
   const visibleRows = rows.filter((row) => {
     if (activeTab === 'customer' && roleFor(row) !== 'Customer') return false;
-    if (activeTab === 'vendor' && roleFor(row) !== 'Vendor') return false;
+    if (activeTab === 'vendor' && roleFor(row) !== 'Provider') return false;
     if (activeTab === 'contact' && row.inquiry_type !== 'general_inquiry') return false;
     if (activeTab === 'support' && row.inquiry_type !== 'vendor_support' && row.inquiry_type !== 'account_support') return false;
     if (activeTab === 'sent' && !row.admin_reply) return false;
@@ -235,8 +235,8 @@ export default function AdminCommunication({ canManage = false }) {
 
       <form className="admin-communication-filters" onSubmit={(event) => { event.preventDefault(); load(1); }}>
         <label className="admin-communication-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name, email, or subject..." aria-label="Search messages" /></label>
-        <select value={role} onChange={(event) => setRole(event.target.value)}><option value="">All Roles</option><option value="customer">Customer</option><option value="vendor">Vendor</option><option value="contact">Contact</option></select>
-        <select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All Categories</option><option value="booking">Booking</option><option value="vendor">Vendor</option><option value="payment">Payment</option><option value="events">Events</option><option value="general">General</option></select>
+        <select value={role} onChange={(event) => setRole(event.target.value)}><option value="">All Roles</option><option value="customer">Customer</option><option value="vendor">Provider</option><option value="contact">Contact</option></select>
+        <select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All Categories</option><option value="booking">Booking</option><option value="vendor">Provider</option><option value="payment">Payment</option><option value="events">Events</option><option value="general">General</option></select>
         <select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All Status</option><option value="new">New</option><option value="reviewed">Reviewed</option><option value="in_progress">In Progress</option><option value="replied">Replied</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select>
         <select value={priority} onChange={(event) => setPriority(event.target.value)}><option value="">All Priority</option><option value="unread">Unread</option><option value="read">Read</option></select>
         <select value={dateRange} onChange={(event) => setDateRange(event.target.value)}><option value="">Select Date Range</option><option value="today">Today</option><option value="week">This week</option></select>

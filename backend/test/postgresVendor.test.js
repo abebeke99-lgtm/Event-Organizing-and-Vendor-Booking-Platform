@@ -9,8 +9,10 @@ import { createPostgresDatabase } from '../src/postgresDb.js';
 
 const integrationEnabled = process.env.RUN_NEON_INTEGRATION === 'true';
 const vendorToken = 'postgres-vendor-route-parity-session';
+const restrictedVendorToken = 'postgres-vendor-without-payment-permission';
 const roleTokens = new Map([
-  [hashToken(vendorToken), { role: 'provider', is_vendor: true }],
+  [hashToken(vendorToken), { role: 'provider', is_vendor: true, canViewPayments: true }],
+  [hashToken(restrictedVendorToken), { role: 'provider', is_vendor: true, canViewPayments: false }],
   [hashToken('postgres-customer-session'), { role: 'customer' }],
   [hashToken('postgres-organizer-session'), { role: 'provider', is_organizer: true }],
   [hashToken('postgres-admin-session'), { role: 'admin' }],
@@ -44,6 +46,7 @@ function createDatabase() {
   ];
   let vendorProfileExists = true;
   let vendorProfileName = 'Postgres Test Vendor';
+  let vendorProfileStatus = 'verified';
   let notificationQueryFailure = null;
   return {
     statements,
@@ -86,6 +89,7 @@ function createDatabase() {
           permission_keys: [
             'services.manage_own',
             'bookings.view_own',
+            ...(identity.canViewPayments ? ['payments.view_own'] : []),
             'support.tickets.view_own',
             'support.tickets.create_own',
             'support.tickets.reply_own',
@@ -143,10 +147,44 @@ function createDatabase() {
       if (sql.includes('AS total_customers') && sql.includes('FROM customer_bookings')) {
         return { rows: [{
           total_customers: 1,
-          new_this_month: 1,
+          new_customers: 1,
+          active_customers: 1,
+          pending_verification: 0,
+          total_bookings: 1,
           repeat_customers: 0,
           average_spend: '1250.00',
           currency: 'ETB',
+        }] };
+      }
+      if (sql.includes('generate_series(0, 11)')) {
+        return { rows: [{ month: '2026-01', customers: 1 }] };
+      }
+      if (sql.includes('SELECT b.id, e.title AS event_title, b.service_description')) {
+        return { rows: [{
+          id: 81,
+          event_title: 'Provider event',
+          service_description: 'Catering',
+          status: 'accepted',
+          created_at: new Date('2026-01-02T00:00:00Z'),
+          customer_name: 'Customer Example',
+        }] };
+      }
+      if (sql.includes('GROUP BY p.status, p.currency')) {
+        return { rows: [
+          { status: 'paid', currency: 'ETB', transaction_count: 11, amount: '13750.00' },
+          { status: 'pending', currency: 'ETB', transaction_count: 1, amount: '100.00' },
+        ] };
+      }
+      if (sql.includes('SELECT p.id, p.booking_id, p.amount, p.currency, p.status')) {
+        return { rows: [{
+          id: 90,
+          booking_id: 81,
+          amount: '1250.00',
+          currency: 'ETB',
+          status: 'paid',
+          created_at: new Date('2026-01-02T00:00:00Z'),
+          service_description: 'Catering',
+          event_title: 'Provider event',
         }] };
       }
       if (sql.includes('SELECT COUNT(*)::integer AS total')
@@ -160,7 +198,13 @@ function createDatabase() {
           full_name: 'Customer Example',
           email: 'customer@example.test',
           phone: '+251900000000',
+          city: 'Addis Ababa',
+          status: 'active',
+          email_verified: true,
+          created_at: new Date('2025-12-20T00:00:00Z'),
+          profile_photo_url: 'https://images.example.test/customer.jpg',
           total_bookings: 1,
+          active_bookings: 1,
           total_spend: '1250.00',
           currency_count: 1,
           currency: 'ETB',
@@ -170,6 +214,23 @@ function createDatabase() {
         }] };
       }
       if (sql.includes('FROM vendor_customer_notes n')) return { rows: [] };
+      if (sql.includes('SELECT COUNT(*)::integer AS total')
+        && sql.includes('FROM bookings b') && sql.includes('e.organizer_id = $2')) {
+        return { rows: [{ total: 11 }] };
+      }
+      if (sql.includes('SELECT b.id, b.service_description, b.quoted_amount, b.currency, b.status')
+        && sql.includes('LIMIT $3 OFFSET $4')) {
+        return { rows: [{
+          id: 81,
+          service_description: 'Catering',
+          quoted_amount: '1250.00',
+          currency: 'ETB',
+          status: 'cancelled',
+          created_at: new Date('2026-01-02T00:00:00Z'),
+          event_title: 'Provider event',
+          start_date: new Date('2026-02-01T00:00:00Z'),
+        }] };
+      }
       if (sql.includes('SELECT 1 FROM bookings b') && sql.includes('e.organizer_id = $2')) {
         return { rows: values[0] === 10 && values[1] === 73 ? [{ exists: 1 }] : [] };
       }
@@ -194,7 +255,7 @@ function createDatabase() {
           notification_preferences: {},
           booking_preferences: {},
           description: 'Fixture profile',
-          verification_status: 'verified',
+          verification_status: vendorProfileStatus,
           verification_reason: null,
           verified_at: new Date('2026-01-01T00:00:00Z'),
           created_at: new Date('2026-01-01T00:00:00Z'),
@@ -242,6 +303,25 @@ function createDatabase() {
           unread_notifications: '4',
         }] };
       }
+      if (sql.startsWith('SELECT s.id, s.title, s.description, s.price, s.currency, s.status')
+        && sql.includes('FROM services s LEFT JOIN service_categories sc')) {
+        return { rows: [{
+          id: 23,
+          title: 'Catering',
+          description: 'Event catering',
+          price: '1250.00',
+          currency: 'ETB',
+          status: 'active',
+          approval_status: 'approved',
+          category_id: 5,
+          created_at: new Date('2026-01-03T00:00:00Z'),
+          category: 'Catering',
+          booking_count: 4,
+          request_count: 2,
+          average_rating: '5.0',
+          rating_count: 1,
+        }] };
+      }
       if (sql.includes('AS confirmed_bookings') && sql.includes('GROUP BY b.service_description, b.currency')) {
         return { rows: [{
           service: 'Catering',
@@ -258,6 +338,9 @@ function createDatabase() {
     },
     setVendorProfileExists(value) {
       vendorProfileExists = value;
+    },
+    setVendorProfileStatus(value) {
+      vendorProfileStatus = value;
     },
     setNotificationQueryFailure(error) {
       notificationQueryFailure = error;
@@ -322,6 +405,7 @@ test('PostgreSQL vendor dashboard exposes every frontend data endpoint and profi
     let overviewData;
     let customerData;
     let reportData;
+    let serviceData;
     let overviewSessionLookups;
     for (const path of paths) {
       const statementStart = database.statements.length;
@@ -335,6 +419,7 @@ test('PostgreSQL vendor dashboard exposes every frontend data endpoint and profi
         overviewSessionLookups = database.statements.slice(statementStart)
           .filter(({ sql }) => sql.includes('FROM user_sessions s')).length;
       }
+      if (path === '/api/vendor/services') serviceData = body.data;
       if (path === '/api/vendor/customers') customerData = body.data;
       if (path === '/api/vendor/reports') reportData = body.data;
     }
@@ -345,10 +430,20 @@ test('PostgreSQL vendor dashboard exposes every frontend data endpoint and profi
     assert.equal(overviewData.totalEarnings, 1250.5);
     assert.equal(overviewData.averageRating, 4.75);
     assert.equal(overviewData.unreadNotifications, 4);
+    assert.equal(serviceData[0].requestCount, 2);
+    assert.equal(serviceData[0].createdAt, '2026-01-03T00:00:00.000Z');
+    assert.ok(database.statements.some(({ sql }) => sql.includes('FROM quotations q WHERE q.service_id = s.id')));
     assert.equal(overviewSessionLookups, 1, 'vendor overview should authenticate the session only once');
     assert.equal(customerData.summary.totalCustomers, 1);
+    assert.equal(customerData.summary.activeCustomers, 1);
+    assert.equal(customerData.summary.newCustomers, 1);
+    assert.equal(customerData.summary.totalBookings, 1);
+    assert.equal(customerData.growth[0].customers, 1);
+    assert.equal(customerData.recentActivities[0].bookingId, 81);
     assert.equal(customerData.customers[0].id, 73);
     assert.equal(customerData.customers[0].email, 'customer@example.test');
+    assert.equal(customerData.customers[0].emailVerified, true);
+    assert.equal(customerData.customers[0].registeredAt, '2025-12-20T00:00:00.000Z');
     assert.equal(customerData.pagination.total, 1);
     assert.deepEqual(reportData.servicePerformance, [{
       service: 'Catering',
@@ -453,6 +548,38 @@ test('provider accounts without a business profile can finish setup without hidd
   });
 });
 
+test('vendor media and verification reads preserve profile gating and existing profile states', async () => {
+  await withServer(async (baseUrl, database) => {
+    const cookie = `platform_session=${vendorToken}`;
+    const mediaResponse = await fetch(`${baseUrl}/api/vendor/media`, { headers: { Cookie: cookie } });
+    assert.equal(mediaResponse.status, 200);
+    assert.deepEqual((await mediaResponse.json()).data, []);
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('FROM vendor_media WHERE vendor_id = $1') && values[0] === 10
+    )));
+
+    for (const status of ['pending', 'under_review', 'information_requested', 'verified', 'rejected', 'suspended']) {
+      database.setVendorProfileStatus(status);
+      const response = await fetch(`${baseUrl}/api/vendor/verification`, { headers: { Cookie: cookie } });
+      assert.equal(response.status, 200, `verification reads should work while status is ${status}`);
+      const body = await response.json();
+      assert.equal(body.data.status, status);
+      assert.deepEqual(body.data.documents, []);
+      assert.deepEqual(body.data.history, []);
+    }
+
+    database.setVendorProfileExists(false);
+    for (const path of ['/api/vendor/media', '/api/vendor/verification']) {
+      const response = await fetch(`${baseUrl}${path}`, { headers: { Cookie: cookie } });
+      assert.equal(response.status, 409);
+      assert.deepEqual(await response.json(), {
+        error: 'Complete your business profile before using this provider feature.',
+        code: 'VENDOR_PROFILE_REQUIRED',
+      });
+    }
+  });
+});
+
 test('provider support uses provider permissions and validates related bookings against the provider account', async () => {
   await withServer(async (baseUrl, database) => {
     const cookie = `platform_session=${vendorToken}`;
@@ -514,6 +641,30 @@ test('provider support uses provider permissions and validates related bookings 
 test('provider customer details and private notes are scoped to the current vendor', async () => {
   await withServer(async (baseUrl, database) => {
     const cookie = `platform_session=${vendorToken}`;
+    const directoryResponse = await fetch(
+      `${baseUrl}/api/vendor/customers?status=active&verification=verified&registeredFrom=2025-12-01&registeredTo=2026-01-03&sort=newest`,
+      { headers: { Cookie: cookie } },
+    );
+    assert.equal(directoryResponse.status, 200);
+    const directory = await directoryResponse.json();
+    assert.equal(directory.data.customers[0].status, 'active');
+    assert.equal(directory.data.customers[0].profilePhotoUrl, 'https://images.example.test/customer.jpg');
+    assert.equal(directory.data.customers[0].activeBookings, 1);
+    const countQuery = database.statements.find(({ sql }) => (
+      sql.includes('SELECT COUNT(*)::integer AS total\n') && sql.includes('FROM customer_bookings cb')
+    ));
+    assert.ok(countQuery.sql.includes('u.email_verified = TRUE'), countQuery.sql);
+    assert.ok(countQuery.values.includes('2025-12-01'));
+    assert.ok(countQuery.values.includes('2026-01-03'));
+    assert.ok(countQuery.values.includes('active'));
+    assert.ok(countQuery.values.includes('verified'));
+
+    const invalidDateResponse = await fetch(
+      `${baseUrl}/api/vendor/customers?registeredFrom=2026-02-31`,
+      { headers: { Cookie: cookie } },
+    );
+    assert.equal(invalidDateResponse.status, 400);
+
     const detailResponse = await fetch(`${baseUrl}/api/vendor/customers/73`, {
       headers: { Cookie: cookie },
     });
@@ -521,6 +672,8 @@ test('provider customer details and private notes are scoped to the current vend
     const detail = await detailResponse.json();
     assert.equal(detail.data.customer.id, 73);
     assert.deepEqual(detail.data.notes, []);
+    assert.equal(detail.data.bookingsPagination.total, 11);
+    assert.equal(detail.data.bookings[0].status, 'Cancelled');
     assert.ok(database.statements.some(({ sql, values }) => (
       sql.includes('WHERE cb.customer_id = $2') && values[0] === 10 && values[1] === 73
     )));
@@ -528,6 +681,43 @@ test('provider customer details and private notes are scoped to the current vend
       sql.includes('WHERE n.vendor_id = $1 AND n.customer_id = $2')
       && values[0] === 10 && values[1] === 73
     )));
+
+    const secondBookingPageResponse = await fetch(`${baseUrl}/api/vendor/customers/73?page=2&pageSize=10`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(secondBookingPageResponse.status, 200);
+    const secondBookingPage = await secondBookingPageResponse.json();
+    assert.equal(secondBookingPage.data.bookingsPagination.page, 2);
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('LIMIT $3 OFFSET $4') && values[0] === 10 && values[1] === 73 && values[3] === 10
+    )));
+
+    const paymentsResponse = await fetch(`${baseUrl}/api/vendor/customers/73/payments`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(paymentsResponse.status, 200);
+    const payments = await paymentsResponse.json();
+    assert.equal(payments.data.summary.totalPayments, 12);
+    assert.equal(payments.data.summary.successfulPayments, 11);
+    assert.equal(payments.data.summary.pendingPayments, 1);
+    assert.equal(payments.data.pagination.totalPages, 2);
+    assert.equal(payments.data.transactions[0].id, 90);
+    assert.equal(Object.hasOwn(payments.data.transactions[0], 'providerReference'), false);
+    const secondPaymentPageResponse = await fetch(
+      `${baseUrl}/api/vendor/customers/73/payments?page=2&pageSize=10`,
+      { headers: { Cookie: cookie } },
+    );
+    assert.equal(secondPaymentPageResponse.status, 200);
+    const secondPaymentPage = await secondPaymentPageResponse.json();
+    assert.equal(secondPaymentPage.data.pagination.page, 2);
+    assert.ok(database.statements.some(({ sql, values }) => (
+      sql.includes('LIMIT $3 OFFSET $4') && values[0] === 10 && values[1] === 73 && values[3] === 10
+    )));
+
+    const restrictedPaymentsResponse = await fetch(`${baseUrl}/api/vendor/customers/73/payments`, {
+      headers: { Cookie: `platform_session=${restrictedVendorToken}` },
+    });
+    assert.equal(restrictedPaymentsResponse.status, 403);
 
     const noteResponse = await fetch(`${baseUrl}/api/vendor/customers/73/notes`, {
       method: 'POST',

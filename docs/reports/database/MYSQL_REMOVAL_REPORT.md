@@ -29,7 +29,7 @@ The ignored local `backend/.env` retains empty/unusable PostgreSQL URL configura
 
 ## Remaining compatibility work
 
-The current static inventory covers 1,255 backend database call sites across 102 JavaScript source files: 17 `CERTIFIED`, 566 `NEEDS_FIX`, 654 `UNVERIFIED`, and 18 `EXEMPT`. See `docs/POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv`. Passing tests and inventory totals do not establish full PostgreSQL parity.
+At the time of this report, the static inventory recorded 1,255 backend database call sites across 102 JavaScript source files: 17 `CERTIFIED`, 566 `NEEDS_FIX`, 654 `UNVERIFIED`, and 18 `EXEMPT`. The current generated inventory contains 1,487 rows (17 `CERTIFIED`, 582 `NEEDS_FIX`, 870 `UNVERIFIED`, and 18 `EXEMPT`); see [`POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv`](../postgresql/POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv). The separate archived inventory snapshot contains 1,444 rows. These totals are snapshot-specific and can differ with source and scanner changes. Passing tests and inventory totals do not establish full PostgreSQL parity.
 
 The PostgreSQL adapter no longer rewrites `?` characters; a regression test verifies PostgreSQL's JSON existence operator passes through unchanged. Legacy/shared code still contains SQL markers such as `GROUP_CONCAT`, `DATE_ADD`, `DATE_FORMAT`, `CURDATE`, and `ON DUPLICATE KEY UPDATE` and compatibility placeholder branches. The current targeted scan reports 73 matches across 21 backend source files; these include inactive/unclassified branches and are not all confirmed active MySQL execution paths. They must be resolved or proven unreachable before claiming a complete PostgreSQL-only application. No blind SQL replacement was made.
 

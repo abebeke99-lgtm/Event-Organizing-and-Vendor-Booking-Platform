@@ -46,6 +46,8 @@ services:
         sync: false
       - key: GOOGLE_CALLBACK_URL
         sync: false
+      - key: GOOGLE_OAUTH_ENABLED
+        value: "false"
       - key: MICROSOFT_CLIENT_ID
         sync: false
       - key: MICROSOFT_CLIENT_SECRET
@@ -54,6 +56,8 @@ services:
         sync: false
       - key: MICROSOFT_CALLBACK_URL
         sync: false
+      - key: MICROSOFT_OAUTH_ENABLED
+        value: "false"
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

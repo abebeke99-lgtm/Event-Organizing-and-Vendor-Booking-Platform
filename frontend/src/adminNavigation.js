@@ -1,5 +1,6 @@
 export const ADMIN_DASHBOARD_SLUGS = [
   'overview',
+  'event-operations',
   'users',
   'customers',
   'providers',
@@ -57,6 +58,7 @@ export const ADMIN_UNAVAILABLE_SLUGS = [
 
 const adminPermissions = {
   overview: 'dashboard.view',
+  'event-operations': 'event-operations.view',
   users: 'users.view',
   customers: 'users.view',
   providers: 'users.view',
@@ -111,6 +113,7 @@ const adminPermissions = {
 
 const adminPathOverrides = {
   overview: '/admin/dashboard',
+  'event-operations': '/admin/event-operations',
   vendors: '/admin/vendors',
   'vendor-verification': '/admin/vendor-verification',
   'verification-requests': '/admin/verification-requests',
@@ -161,6 +164,7 @@ export function hasAdminPermission(user, permission) {
   if (permissions.includes('*') || permissions.includes('admin.*')) return true;
   if (permissions.includes(required)) return true;
   const aliases = {
+    'event-operations.view': ['events.view', 'services.view', 'bookings.view'],
     'vendors.approve': ['vendors.verify'],
     'posts.view': ['content.view'],
     'reviews.view': ['posts.view', 'reviews.moderate'],

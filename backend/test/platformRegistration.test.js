@@ -3,12 +3,14 @@ import bcrypt from 'bcryptjs';
 import { after, before, test } from 'node:test';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
+import { signOAuthRegistrationToken } from '../src/lib/jwt.js';
 
 function createDatabase() {
   const usersByEmail = new Map();
   const usersByPhone = new Map();
   const roleAssignments = [];
   const audits = [];
+  const oauthIdentities = [];
   const roleIds = { customer: 3, provider: 4 };
   const roleNames = { 3: 'customer', 4: 'provider' };
   let nextUserId = 10;
@@ -36,7 +38,7 @@ function createDatabase() {
       return { rows: [{ id: roleIds[values[0]] }] };
     }
     if (sql.startsWith('INSERT INTO users')) {
-      const [fullName, email, phone, passwordHash, preferredLanguage] = values;
+      const [fullName, email, phone, passwordHash, emailVerified, preferredLanguage] = values;
       const user = {
         id: nextUserId++,
         full_name: fullName,
@@ -45,7 +47,7 @@ function createDatabase() {
         password_hash: passwordHash,
         preferred_language: preferredLanguage,
         status: 'pending',
-        email_verified: false,
+        email_verified: emailVerified,
         registration_review_status: 'pending',
       };
       usersByEmail.set(email.toLowerCase(), user);
@@ -54,6 +56,10 @@ function createDatabase() {
     }
     if (sql.startsWith('INSERT INTO user_roles')) {
       roleAssignments.push({ userId: values[0], roleId: values[1] });
+      return { rows: [] };
+    }
+    if (sql.startsWith('INSERT INTO oauth_identities')) {
+      oauthIdentities.push(values);
       return { rows: [] };
     }
     if (sql.startsWith('INSERT INTO audit_logs')) {
@@ -82,6 +88,7 @@ function createDatabase() {
     usersByPhone,
     roleAssignments,
     audits,
+    oauthIdentities,
     query,
     async inTransaction(work) {
       return work(this);
@@ -89,6 +96,9 @@ function createDatabase() {
   };
 }
 
+const previousJwtSecret = process.env.JWT_SECRET;
+const jwtSecret = 'platform-registration-test-secret-32-characters';
+process.env.JWT_SECRET = jwtSecret;
 const database = createDatabase();
 let emailSenderCalls = 0;
 let otpGeneratorCalls = 0;
@@ -113,6 +123,8 @@ after(async () => {
     server.close((error) => error ? reject(error) : resolve());
     server.closeAllConnections();
   });
+  if (previousJwtSecret === undefined) delete process.env.JWT_SECRET;
+  else process.env.JWT_SECRET = previousJwtSecret;
 });
 
 function register(body, headers = {}) {
@@ -161,6 +173,83 @@ test('Customer registration persists pending accounts without confirmation, SMTP
   assert.equal(emailSenderCalls, 0);
   assert.equal(otpGeneratorCalls, 0);
   assert.equal(database.audits.length, 1);
+});
+
+test('OAuth registration binds the verified email and identity to a pending customer transaction', async () => {
+  const email = 'oauth-customer@example.test';
+  const ticket = await signOAuthRegistrationToken({
+    provider: 'google',
+    subject: 'verified-google-subject',
+    email,
+    emailVerified: true,
+    name: 'OAuth Customer',
+  }, { environment: { JWT_SECRET: jwtSecret } });
+
+  const mismatch = await register({
+    fullName: 'OAuth Customer',
+    email: 'different@example.test',
+    phone: '0986481832',
+    password: 'StrongPass123!',
+  }, {
+    'X-Forwarded-For': '198.51.100.41',
+    Cookie: `oauth_registration=${ticket}`,
+  });
+  assert.equal(mismatch.status, 400);
+  assert.equal((await mismatch.json()).field, 'email');
+  assert.equal(database.usersByEmail.has('different@example.test'), false);
+
+  const response = await register({
+    fullName: 'OAuth Customer',
+    email,
+    phone: '0986481833',
+    password: 'StrongPass123!',
+  }, {
+    'X-Forwarded-For': '198.51.100.42',
+    Cookie: `oauth_registration=${ticket}`,
+  });
+  const body = await response.json();
+  assert.equal(response.status, 202, JSON.stringify(body));
+  assert.equal(body.data.registrationPending, true);
+  assert.match(response.headers.get('set-cookie'), /oauth_registration=;/);
+  assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
+  const user = database.usersByEmail.get(email);
+  assert.equal(user.status, 'pending');
+  assert.equal(user.email_verified, true);
+  assert.equal(user.registration_review_status, 'pending');
+  assert.deepEqual(database.oauthIdentities.at(-1), [
+    user.id,
+    'google',
+    'verified-google-subject',
+    email,
+  ]);
+  assert.equal(database.roleAssignments.at(-1).roleId, 3);
+
+  const replay = await register({
+    fullName: 'OAuth Customer',
+    email,
+    phone: '0986481834',
+    password: 'StrongPass123!',
+  }, {
+    'X-Forwarded-For': '198.51.100.43',
+    Cookie: `oauth_registration=${ticket}`,
+  });
+  assert.equal(replay.status, 409);
+  assert.equal(database.oauthIdentities.length, 1);
+});
+
+test('expired or invalid OAuth registration tickets cannot fall back to another identity', async () => {
+  const response = await register({
+    fullName: 'Invalid OAuth Customer',
+    email: 'invalid-oauth@example.test',
+    phone: '0986481835',
+    password: 'StrongPass123!',
+  }, {
+    'X-Forwarded-For': '198.51.100.44',
+    Cookie: 'oauth_registration=invalid-ticket',
+  });
+  assert.equal(response.status, 401);
+  assert.equal(database.usersByEmail.has('invalid-oauth@example.test'), false);
+  assert.match(response.headers.get('set-cookie'), /oauth_registration=;/);
 });
 
 test('public availability exposes only whether email verification is configured', async () => {

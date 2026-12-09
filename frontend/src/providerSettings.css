@@ -48,9 +48,6 @@
 .provider-settings-current-session strong { color: #344761; font-size: 8px; }
 .provider-settings-current-session small { color: #7a879a; font-size: 7px; line-height: 1.4; }
 .provider-settings-current-session>span { padding: 4px 6px; border-radius: 99px; background: #e4f8ed; color: #16835d; font-size: 7px; font-weight: 700; }
-.provider-settings-security-options>p { margin: -4px 0 0; color: #7a879a; font-size: 8px; }
-.provider-settings-connected-link { display: inline-flex; align-items: center; gap: 5px; padding: 7px; border: 1px solid #dce7f7; border-radius: 6px; background: #f6f9ff; color: #2866b7; font-size: 8px; text-decoration: none; }
-.provider-settings-connected-link svg:last-child { margin-left: auto; }
 .provider-settings-bottom-grid>section { display: grid; align-content: start; gap: 7px; }
 .provider-settings-bottom-grid form { display: grid; align-content: start; gap: 8px; }
 .provider-settings-toggle-list { display: grid; gap: 3px; }

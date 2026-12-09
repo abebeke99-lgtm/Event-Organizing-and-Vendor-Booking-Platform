@@ -42,7 +42,8 @@ function validDateRange(from, to) {
     && !Number.isNaN(parsedTo.getTime())
     && parsedFrom.toISOString().slice(0, 10) === from
     && parsedTo.toISOString().slice(0, 10) === to
-    && from <= to;
+    && from <= to
+    && (parsedTo.getTime() - parsedFrom.getTime()) / 86400000 <= 365;
 }
 
 function amount(value) {
@@ -57,11 +58,13 @@ function paymentBaseWhere() {
 
 function paymentOwnerJoins() {
   return `FROM payments p
-          JOIN bookings b ON b.id = p.booking_id
-          JOIN vendor_profiles vp ON vp.id = b.vendor_id
-          JOIN events e ON e.id = b.event_id
-          JOIN users u ON u.id = e.organizer_id
+          LEFT JOIN bookings b ON b.id = p.booking_id
+          LEFT JOIN events e ON e.id = b.event_id
+          LEFT JOIN product_orders po ON po.id = p.order_id
+          JOIN vendor_profiles vp ON vp.id = COALESCE(b.vendor_id, po.vendor_id)
+          JOIN users u ON u.id = COALESCE(e.organizer_id, po.customer_id)
           LEFT JOIN services s ON s.id = b.service_id
+          LEFT JOIN product_order_items poi ON poi.order_id = po.id
           LEFT JOIN LATERAL (
             SELECT COALESCE(SUM(r.amount), 0) AS refunded
             FROM refund_requests r
@@ -92,7 +95,7 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
     const values = [req.user.id, from, to, currency];
     const currencyOptionsValues = [req.user.id];
     const bucket = { day: 'day', week: 'week', month: 'month' }[granularity];
-    const [summary, trend, services, currencies] = await Promise.all([
+    const [summary, trend, services, events, products, currencies, statuses, monthlyRevenue] = await Promise.all([
       database.query(
         `SELECT UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4)) AS currency,
                 COALESCE(SUM(p.amount - refunds.refunded)
@@ -126,6 +129,7 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
          ${paymentOwnerJoins()}
          WHERE ${paymentBaseWhere()}
            AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4)) = $4
+           AND b.id IS NOT NULL
            AND p.status IN ('paid', 'partially_refunded', 'refunded')
          GROUP BY COALESCE(NULLIF(BTRIM(s.title), ''), b.service_description)
          ORDER BY net_earnings DESC, service
@@ -133,28 +137,75 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
         values,
       ),
       database.query(
+        `SELECT e.title AS event, COALESCE(SUM(p.amount - refunds.refunded), 0) AS net_earnings
+         ${paymentOwnerJoins()}
+         WHERE ${paymentBaseWhere()}
+           AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4)) = $4
+           AND e.id IS NOT NULL
+           AND p.status IN ('paid', 'partially_refunded', 'refunded')
+         GROUP BY e.title ORDER BY net_earnings DESC, e.title LIMIT 8`,
+        values,
+      ),
+      database.query(
+        `SELECT poi.product_name_snapshot AS product,
+                COALESCE(SUM(p.amount - refunds.refunded), 0) AS net_earnings
+         ${paymentOwnerJoins()}
+         WHERE ${paymentBaseWhere()}
+           AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4)) = $4
+           AND po.id IS NOT NULL
+           AND p.status IN ('paid', 'partially_refunded', 'refunded')
+         GROUP BY poi.product_name_snapshot ORDER BY net_earnings DESC, product LIMIT 8`,
+        values,
+      ),
+      database.query(
         `SELECT DISTINCT UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), 'ETB')) AS currency
-         FROM payments p
-         JOIN bookings b ON b.id = p.booking_id
-         JOIN vendor_profiles vp ON vp.id = b.vendor_id
+         ${paymentOwnerJoins()}
          WHERE vp.user_id = $1
          ORDER BY currency`,
         currencyOptionsValues,
       ),
+      database.query(
+         `SELECT p.status, COUNT(*)::int AS count, COALESCE(SUM(p.amount), 0)::numeric AS amount
+          ${paymentOwnerJoins()}
+          WHERE ${paymentBaseWhere()}
+            AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4)) = $4
+          GROUP BY p.status ORDER BY p.status`,
+         values,
+      ),
+      database.query(
+         `SELECT COALESCE(SUM(p.amount - refunds.refunded)
+                   FILTER (WHERE p.status IN ('paid', 'partially_refunded', 'refunded')), 0) AS net_earnings
+          ${paymentOwnerJoins()}
+          WHERE vp.user_id = $1
+            AND p.created_at >= DATE_TRUNC('month', CURRENT_DATE)
+            AND p.created_at < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
+            AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $4)) = $4`,
+         values,
+      ),
     ]);
 
     const totals = summary.rows[0] || {};
+    const paymentStatusCounts = statuses.rows.map((row) => ({
+      status: row.status,
+      count: Number(row.count || 0),
+      amount: amount(row.amount),
+    }));
     return res.json({
       success: true,
       data: {
         currency,
         defaultCurrency,
         currencyOptions: currencies.rows.map((row) => row.currency),
+        grossRevenue: amount(totals.gross_revenue),
         netEarnings: amount(totals.net_earnings),
+        monthlyRevenue: amount(monthlyRevenue.rows[0]?.net_earnings),
         pendingPayments: amount(totals.pending_amount),
         refunded: amount(totals.refunded_amount),
         paidCount: Number(totals.paid_count || 0),
         pendingCount: Number(totals.pending_count || 0),
+        totalPayments: paymentStatusCounts.reduce((total, item) => total + item.count, 0),
+        failedCount: paymentStatusCounts.find((item) => item.status === 'failed')?.count || 0,
+        paymentStatuses: paymentStatusCounts,
         trend: trend.rows.map((row) => ({
           period: row.period,
           netEarnings: amount(row.net_earnings),
@@ -164,8 +215,157 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
           service: row.service,
           amount: amount(row.net_earnings),
         })),
+        byEvent: events.rows.map((row) => ({
+          event: row.event,
+          amount: amount(row.net_earnings),
+        })),
+        byProduct: products.rows.map((row) => ({
+          product: row.product,
+          amount: amount(row.net_earnings),
+        })),
         payoutsConfigured: false,
         feesRecorded: false,
+      },
+    });
+  }));
+
+  router.get('/transactions/:id', asyncHandler(async (req, res) => {
+    const id = z.coerce.number().int().positive().safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: 'Transaction ID is invalid.' });
+    const result = await database.query(
+      `SELECT p.id, p.booking_id, p.order_id, p.amount, p.currency, p.provider, p.provider_reference,
+              p.status, p.created_at, COALESCE(s.title, b.service_description, poi.product_name_snapshot) AS service,
+              e.title AS event, u.full_name AS customer,
+              COALESCE(refunds.refunded, 0)::numeric AS refunded
+       ${paymentOwnerJoins()}
+       WHERE p.id = $1 AND vp.user_id = $2`,
+      [id.data, req.user.id],
+    );
+    const payment = result.rows[0];
+    if (!payment) return res.status(404).json({ error: 'Transaction not found.' });
+    const [refunds, history] = await Promise.all([
+      database.query(
+        `SELECT id, amount, COALESCE(NULLIF(BTRIM(currency), ''), 'ETB') AS currency,
+                status, created_at, decided_at, processed_at
+         FROM refund_requests WHERE payment_id = $1 ORDER BY created_at DESC, id DESC`,
+        [id.data],
+      ),
+      database.query(
+        `SELECT action, from_status, to_status, created_at
+         FROM payment_history WHERE payment_id = $1 ORDER BY created_at DESC, id DESC`,
+        [id.data],
+      ),
+    ]);
+    return res.json({
+      success: true,
+      data: {
+        id: Number(payment.id),
+        bookingId: payment.booking_id === null ? null : Number(payment.booking_id),
+        productOrderId: payment.order_id === null ? null : Number(payment.order_id),
+        reference: payment.provider_reference || `TRX-${payment.id}`,
+        bookingReference: payment.booking_id
+          ? `BK-${String(payment.booking_id).padStart(6, '0')}`
+          : `PO-${payment.order_id}`,
+        event: payment.event,
+        service: payment.service,
+        customer: payment.customer,
+        amount: amount(payment.amount),
+        refunded: amount(payment.refunded),
+        currency: String(payment.currency || 'ETB').trim().toUpperCase(),
+        method: payment.provider || '',
+        status: payment.status,
+        date: payment.created_at,
+        refunds: refunds.rows.map((row) => ({
+          id: Number(row.id),
+          amount: amount(row.amount),
+          currency: row.currency,
+          status: row.status,
+          createdAt: row.created_at,
+          decidedAt: row.decided_at,
+          processedAt: row.processed_at,
+        })),
+        history: history.rows.map((row) => ({
+          action: row.action,
+          fromStatus: row.from_status,
+          toStatus: row.to_status,
+          createdAt: row.created_at,
+        })),
+      },
+    });
+  }));
+
+  router.get('/refunds', asyncHandler(async (req, res) => {
+    const parsed = z.object({
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      status: z.enum(['all', 'pending', 'processing', 'succeeded', 'failed', 'rejected']).default('all'),
+      page: z.coerce.number().int().min(1).max(10000).default(1),
+      pageSize: z.coerce.number().int().min(1).max(50).default(10),
+    }).strict().safeParse(req.query);
+    if (!parsed.success || !validDateRange(parsed.data.from, parsed.data.to)) {
+      return res.status(400).json({ error: 'Refund filters are invalid.' });
+    }
+
+    const { from, to, status, page, pageSize } = parsed.data;
+    const values = [req.user.id, from, to];
+    const conditions = [
+      'vp.user_id = $1',
+      'r.created_at >= $2::date',
+      "r.created_at < ($3::date + INTERVAL '1 day')",
+    ];
+    if (status !== 'all') {
+      values.push(status);
+      conditions.push(`r.status = $${values.length}`);
+    }
+    const where = conditions.join(' AND ');
+    const joins = `FROM refund_requests r
+       JOIN payments p ON p.id = r.payment_id
+       LEFT JOIN bookings b ON b.id = p.booking_id
+       LEFT JOIN events e ON e.id = b.event_id
+       LEFT JOIN product_orders po ON po.id = p.order_id
+       JOIN vendor_profiles vp ON vp.id = COALESCE(b.vendor_id, po.vendor_id)
+       LEFT JOIN services s ON s.id = b.service_id
+       LEFT JOIN product_order_items poi ON poi.order_id = po.id`;
+    const countResult = await database.query(
+      `SELECT COUNT(*)::int AS total ${joins} WHERE ${where}`,
+      values,
+    );
+    const total = Number(countResult.rows[0]?.total || 0);
+    const rows = await database.query(
+      `SELECT r.id, r.payment_id, r.amount, r.currency, r.status, r.created_at,
+              r.decided_at, r.processed_at, p.provider_reference, p.provider,
+              b.id AS booking_id, po.id AS order_id, e.title AS event,
+              COALESCE(s.title, b.service_description, poi.product_name_snapshot) AS service
+       ${joins}
+       WHERE ${where}
+       ORDER BY r.created_at DESC, r.id DESC
+       LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      [...values, pageSize, (page - 1) * pageSize],
+    );
+    return res.json({
+      success: true,
+      data: rows.rows.map((row) => ({
+        id: Number(row.id),
+        paymentId: Number(row.payment_id),
+        paymentReference: row.provider_reference || `TRX-${row.payment_id}`,
+        method: row.provider || '',
+        bookingReference: row.booking_id
+          ? `BK-${String(row.booking_id).padStart(6, '0')}`
+          : `PO-${row.order_id}`,
+        event: row.event,
+        service: row.service,
+        amount: amount(row.amount),
+        currency: String(row.currency || 'ETB').trim().toUpperCase(),
+        status: row.status,
+        createdAt: row.created_at,
+        decidedAt: row.decided_at,
+        processedAt: row.processed_at,
+      })),
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
       },
     });
   }));
@@ -192,8 +392,9 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
       conditions.push(`(
         COALESCE(p.provider_reference, '') ILIKE ${parameter}
         OR ('BK-' || LPAD(b.id::text, 6, '0')) ILIKE ${parameter}
+        OR ('PO-' || po.id::text) ILIKE ${parameter}
         OR e.title ILIKE ${parameter}
-        OR COALESCE(s.title, b.service_description) ILIKE ${parameter}
+        OR COALESCE(s.title, b.service_description, poi.product_name_snapshot) ILIKE ${parameter}
         OR u.full_name ILIKE ${parameter}
       )`);
     }
@@ -206,9 +407,9 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
     );
     const total = Number(countResult.rows[0]?.total || 0);
     const rows = await database.query(
-      `SELECT p.id, p.booking_id, p.amount, p.currency, p.provider, p.provider_reference,
+      `SELECT p.id, p.booking_id, p.order_id, p.amount, p.currency, p.provider, p.provider_reference,
               p.status, p.created_at, b.service_description,
-              COALESCE(s.title, b.service_description) AS service_name,
+              COALESCE(s.title, b.service_description, poi.product_name_snapshot) AS service_name,
               e.title AS event_title, u.full_name AS customer_name,
               refunds.refunded AS refunded_amount
        ${paymentOwnerJoins()}
@@ -221,9 +422,12 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
       success: true,
       data: rows.rows.map((row) => ({
         id: Number(row.id),
-        bookingId: Number(row.booking_id),
+        bookingId: row.booking_id === null ? null : Number(row.booking_id),
+        productOrderId: row.order_id === null ? null : Number(row.order_id),
         reference: row.provider_reference || `TRX-${row.id}`,
-        bookingReference: `BK-${String(row.booking_id).padStart(6, '0')}`,
+        bookingReference: row.booking_id
+          ? `BK-${String(row.booking_id).padStart(6, '0')}`
+          : `PO-${row.order_id}`,
         booking: row.event_title,
         service: row.service_name,
         customer: row.customer_name,

@@ -56,7 +56,7 @@ export default function AdminReviewsComplaints({ kind }) {
   const endpoint = isReview ? '/admin/reviews' : '/admin/complaints';
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState(pageDefaults);
-  const [vendors, setVendors] = useState([]);
+  const [vendors, setProviders] = useState([]);
   const [services, setServices] = useState([]);
   const [assignees, setAssignees] = useState([]);
   const [searchInput, setSearchInput] = useState(focusQuery);
@@ -105,7 +105,7 @@ export default function AdminReviewsComplaints({ kind }) {
         apiClient.get('/admin/reviews/services'),
       ]).then(([vendorResponse, serviceResponse]) => {
         if (!active) return;
-        setVendors(vendorResponse.data.data);
+        setProviders(vendorResponse.data.data);
         setServices(serviceResponse.data.data);
       }).catch((issue) => { if (active) setError(errorText(issue)); });
     } else {
@@ -286,9 +286,9 @@ export default function AdminReviewsComplaints({ kind }) {
               {[5, 4, 3, 2, 1].map((rating) => <option key={rating} value={rating}>{rating} stars</option>)}
             </select>
           </label>
-          <label>Vendor
+          <label>Provider
             <select value={filters.vendorId} onChange={(event) => setFilters((current) => ({ ...current, vendorId: event.target.value, serviceId: '' }))}>
-              <option value="">All vendors</option>
+              <option value="">All providers</option>
               {vendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.business_name}</option>)}
             </select>
           </label>
@@ -308,7 +308,7 @@ export default function AdminReviewsComplaints({ kind }) {
           }}>
             <option value="created_at:desc">Newest first</option>
             <option value="created_at:asc">Oldest first</option>
-            {isReview && <><option value="rating:desc">Highest rating</option><option value="rating:asc">Lowest rating</option><option value="vendor_name:asc">Vendor A–Z</option></>}
+            {isReview && <><option value="rating:desc">Highest rating</option><option value="rating:asc">Lowest rating</option><option value="vendor_name:asc">Provider A–Z</option></>}
             {!isReview && <><option value="status:asc">Status A–Z</option><option value="subject:asc">Subject A–Z</option></>}
           </select>
         </label>
@@ -320,11 +320,11 @@ export default function AdminReviewsComplaints({ kind }) {
             {isReview ? <tr>
               <th><button onClick={() => sort('created_at')}>Review</button></th>
               <th><button onClick={() => sort('rating')}>Rating</button></th>
-              <th>Customer</th><th><button onClick={() => sort('vendor_name')}>Vendor / Service</button></th>
+              <th>Customer</th><th><button onClick={() => sort('vendor_name')}>Provider / Service</button></th>
               <th>Booking / Event</th><th>Status</th><th>Actions</th>
             </tr> : <tr>
               <th><button onClick={() => sort('created_at')}>Reference / Date</button></th>
-              <th>Customer</th><th>Vendor / Booking</th><th>Complaint</th>
+              <th>Customer</th><th>Provider / Booking</th><th>Complaint</th>
               <th><button onClick={() => sort('status')}>Status</button></th>
               <th>Assigned staff</th><th>Attachments</th><th>Actions</th>
             </tr>}
@@ -381,7 +381,7 @@ export default function AdminReviewsComplaints({ kind }) {
           {!detail ? <div className="loading"><span className="spinner"/>Loading secure record…</div> : isReview ? (
             <div className="admin-rc-detail">
               <p><strong>Customer:</strong> {detail.customer_name} · {detail.customer_email}</p>
-              <p><strong>Vendor / service:</strong> {detail.vendor_name} · {detail.service_title || 'Unavailable'}</p>
+              <p><strong>Provider / service:</strong> {detail.vendor_name} · {detail.service_title || 'Unavailable'}</p>
               <p><strong>Booking:</strong> BK-{String(detail.booking_id).padStart(6, '0')} · {detail.event_title}</p>
               <p><strong>Rating:</strong> {detail.rating}/5 · <strong>Status:</strong> {detail.status}</p>
               <blockquote>{detail.comment || 'No written comment.'}</blockquote>
@@ -393,7 +393,7 @@ export default function AdminReviewsComplaints({ kind }) {
           ) : (
             <div className="admin-rc-detail">
               <p><strong>From:</strong> {detail.customer_name} · {detail.customer_email}</p>
-              <p><strong>Vendor:</strong> {detail.vendor_name || 'Not linked'}{detail.booking_id ? ` · BK-${String(detail.booking_id).padStart(6, '0')}` : ''}</p>
+              <p><strong>Provider:</strong> {detail.vendor_name || 'Not linked'}{detail.booking_id ? ` · BK-${String(detail.booking_id).padStart(6, '0')}` : ''}</p>
               <p><strong>Submitted:</strong> {displayDate(detail.created_at)}</p>
               <p><strong>Category / priority:</strong> {detail.category || 'other'} · {detail.priority || 'medium'}</p>
               <p><strong>Subject:</strong> {detail.subject}</p>

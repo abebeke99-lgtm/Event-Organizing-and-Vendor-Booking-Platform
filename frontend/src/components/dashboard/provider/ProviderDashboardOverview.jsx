@@ -8,6 +8,10 @@ import {
   Check,
   CircleDollarSign,
   Clock3,
+  FileText,
+  Inbox,
+  Megaphone,
+  Package,
   Star,
   TrendingUp,
   Users,
@@ -19,6 +23,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Cell,
+  Line,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -30,8 +35,8 @@ import apiClient from '../../../api/axios.js';
 import './ProviderDashboardOverview.css';
 
 const STATUS_COLORS = {
-  accepted: '#2f80ed',
-  confirmed: '#2f80ed',
+  accepted: '#7452e8',
+  confirmed: '#7452e8',
   requested: '#ff9c2a',
   under_review: '#ff9c2a',
   quoted: '#ff9c2a',
@@ -80,10 +85,10 @@ function DashboardSkeleton() {
   return <section className="provider-overview" aria-label="Loading provider dashboard" aria-busy="true">
     <div className="provider-overview-skeleton provider-overview-welcome-skeleton"/>
     <div className="provider-overview-stats">
-      {Array.from({ length: 4 }, (_, index) => <div className="provider-overview-skeleton provider-overview-stat-skeleton" key={index}/>)}
+      {Array.from({ length: 8 }, (_, index) => <div className="provider-overview-skeleton provider-overview-stat-skeleton" key={index}/>)}
     </div>
     <div className="provider-overview-grid">
-      {Array.from({ length: 6 }, (_, index) => <div className="provider-overview-skeleton provider-overview-panel-skeleton" key={index}/>)}
+      {Array.from({ length: 10 }, (_, index) => <div className="provider-overview-skeleton provider-overview-panel-skeleton" key={index}/>)}
     </div>
   </section>;
 }
@@ -107,7 +112,9 @@ export default function ProviderDashboardOverview({
   user,
   hasServiceCapability,
   hasEventCapability,
+  authorizedItemKeys = [],
   onNavigate,
+  onNavigatePublic,
 }) {
   const [range, setRange] = useState('7d');
   const [data, setData] = useState(null);
@@ -116,6 +123,10 @@ export default function ProviderDashboardOverview({
   const [refreshKey, setRefreshKey] = useState(0);
   const [actionId, setActionId] = useState(null);
   const [actionError, setActionError] = useState('');
+  const [announcements, setAnnouncements] = useState([]);
+  const [announcementsLoading, setAnnouncementsLoading] = useState(true);
+  const [announcementsError, setAnnouncementsError] = useState('');
+  const [announcementRetry, setAnnouncementRetry] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -127,7 +138,22 @@ export default function ProviderDashboardOverview({
           params: { range },
           signal: controller.signal,
         });
-        setData(response.data?.data || null);
+        const overview = response.data?.data;
+        const requiredStats = ['totalEvents', 'totalServices', 'totalProducts', 'pendingRequests', 'confirmedBookings'];
+        const hasValidStats = requiredStats.every((key) => Number.isFinite(overview?.stats?.[key]));
+        const hasValidCollections = [
+          'revenue',
+          'bookingsByStatus',
+          'pendingRequests',
+          'recentBookings',
+          'upcomingEvents',
+          'reviews',
+          'activity',
+        ].every((key) => Array.isArray(overview?.[key]));
+        if (!overview || typeof overview !== 'object' || !hasValidStats || !hasValidCollections) {
+          throw new Error('Dashboard data returned an invalid response.');
+        }
+        setData(overview);
       } catch (requestError) {
         if (requestError.name !== 'CanceledError' && requestError.code !== 'ERR_CANCELED') {
           setError(requestError.message || 'We could not load your dashboard. Please try again.');
@@ -139,6 +165,32 @@ export default function ProviderDashboardOverview({
     loadOverview();
     return () => controller.abort();
   }, [range, refreshKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadAnnouncements() {
+      setAnnouncementsLoading(true);
+      setAnnouncementsError('');
+      try {
+        const response = await apiClient.get('/public/posts', {
+          params: { page: 1, limit: 4, sort: 'latest' },
+          signal: controller.signal,
+        });
+        if (!Array.isArray(response.data?.data)) {
+          throw new Error('Announcements returned an invalid response.');
+        }
+        setAnnouncements(response.data.data);
+      } catch (requestError) {
+        if (requestError.name !== 'CanceledError' && requestError.code !== 'ERR_CANCELED') {
+          setAnnouncementsError(requestError.message || 'Announcements could not be loaded.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setAnnouncementsLoading(false);
+      }
+    }
+    loadAnnouncements();
+    return () => controller.abort();
+  }, [announcementRetry]);
 
   async function updateBookingStatus(bookingId, status) {
     setActionId(bookingId);
@@ -168,23 +220,38 @@ export default function ProviderDashboardOverview({
   const currency = data?.currency || 'ETB';
   const requests = data?.pendingRequests || [];
   const events = data?.upcomingEvents || [];
+  const recentServices = data?.recentServices || [];
   const reviews = data?.reviews || [];
+  const recentBookings = data?.recentBookings || [];
   const activity = data?.activity || [];
   const statusRows = data?.bookingsByStatus || [];
   const totalStatusBookings = statusRows.reduce((total, row) => total + row.count, 0);
+  const authorizedKeys = new Set(authorizedItemKeys);
+  const quickActions = [
+    { key: 'provider-create-event', label: 'Create event', icon: CalendarDays, workspace: 'events', view: 'create-event' },
+    { key: 'provider-my-services', label: 'Add service', icon: BriefcaseBusiness, workspace: 'services', view: 'add-edit-services' },
+    { key: 'provider-my-products', label: 'Add product', icon: Package, workspace: 'services', view: 'products' },
+    { key: 'provider-booking-requests', label: 'Booking requests', icon: Inbox, workspace: 'services', view: 'requests' },
+    { key: 'provider-manage-quotations', label: 'Manage quotations', icon: FileText, workspace: 'services', view: 'quotations' },
+    { key: 'provider-posts', label: 'Post announcement', icon: Megaphone, workspace: 'services', view: 'posts' },
+  ].filter((action) => authorizedKeys.has(action.key));
   const statCards = [
+    { label: 'Total Events', value: stats.totalEvents ?? 0, note: 'Events created by your account', icon: CalendarDays, color: 'purple' },
+    { label: 'Published Events', value: stats.publishedEvents ?? 0, note: 'Live and scheduled events', icon: Check, color: 'green' },
+    { label: 'Total Services', value: stats.totalServices ?? 0, note: 'Services in your provider profile', icon: BriefcaseBusiness, color: 'blue' },
+    { label: 'Active Services', value: stats.activeServices ?? 0, note: 'Services currently bookable', icon: Check, color: 'green' },
     { label: 'Total Bookings', value: stats.totalBookings ?? 0, note: 'Bookings across your services', icon: CalendarDays, color: 'blue' },
-    { label: 'Pending Requests', value: stats.pendingRequests ?? 0, note: 'Requests awaiting your response', icon: BellRing, color: 'orange' },
-    { label: 'Revenue This Month', value: formatMoney(stats.revenueThisMonth, currency), note: 'Paid bookings this month', icon: CircleDollarSign, color: 'green' },
-    { label: 'Average Rating', value: Number(stats.averageRating || 0).toFixed(1), note: 'From published customer reviews', icon: Star, color: 'purple' },
+    { label: 'Pending Bookings', value: stats.pendingRequests ?? 0, note: 'Requests awaiting your response', icon: Inbox, color: 'orange' },
+    { label: 'Confirmed Bookings', value: stats.confirmedBookings ?? 0, note: 'Accepted and in-progress bookings', icon: Check, color: 'green' },
+    { label: 'Completed Bookings', value: stats.completedBookings ?? 0, note: 'Bookings fulfilled successfully', icon: Check, color: 'purple' },
   ];
 
   return <section className="provider-overview">
     <header className="provider-overview-welcome">
       <div>
-        <p className="provider-overview-eyebrow">PROVIDER DASHBOARD</p>
+        <p className="provider-overview-eyebrow">EVENTHUB PROVIDER DASHBOARD</p>
         <h1>Welcome back, {firstName(user)}!</h1>
-        <p>Manage your services, bookings and grow your business.</p>
+        <p>Manage your events, services and bookings from one place.</p>
       </div>
     </header>
 
@@ -197,10 +264,10 @@ export default function ProviderDashboardOverview({
 
     <div className="provider-overview-grid">
       <section className="provider-overview-panel provider-overview-revenue">
-        <SectionTitle icon={TrendingUp}>Revenue Overview</SectionTitle>
+        <SectionTitle icon={TrendingUp}>Event Performance</SectionTitle>
         <div className="provider-overview-toolbar">
-          <span className="provider-overview-legend"><i className="revenue-dot"/>Revenue <i className="bookings-dot"/>Bookings</span>
-          <div className="provider-overview-range" aria-label="Revenue chart range">
+          <span className="provider-overview-legend"><i className="events-dot"/>Events <i className="bookings-dot"/>Bookings <i className="revenue-dot"/>Revenue</span>
+          <div className="provider-overview-range" aria-label="Event performance chart range">
             {['7d', '30d', '12m'].map((option) => <button
               type="button"
               key={option}
@@ -213,16 +280,17 @@ export default function ProviderDashboardOverview({
         {data?.revenue?.length ? <div className="provider-overview-chart">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={data.revenue} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="#e9eef5" strokeDasharray="3 3" vertical={false}/>
+              <CartesianGrid stroke="#e9e9f2" strokeDasharray="3 3" vertical={false}/>
               <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: '#718099', fontSize: 11 }}/>
-              <YAxis yAxisId="revenue" axisLine={false} tickLine={false} tick={{ fill: '#718099', fontSize: 10 }} tickFormatter={(value) => Number(value).toLocaleString()}/>
-              <YAxis yAxisId="bookings" orientation="right" hide allowDecimals={false}/>
+              <YAxis yAxisId="volume" axisLine={false} tickLine={false} tick={{ fill: '#718099', fontSize: 10 }} allowDecimals={false}/>
+              <YAxis yAxisId="revenue" orientation="right" axisLine={false} tickLine={false} tick={{ fill: '#718099', fontSize: 10 }} tickFormatter={(value) => Number(value).toLocaleString()}/>
               <Tooltip formatter={(value, name) => name === 'Revenue' ? formatMoney(value, currency) : [value, name]}/>
-              <Bar yAxisId="bookings" dataKey="bookings" name="Bookings" fill="#9a7cf5" radius={[4, 4, 0, 0]} maxBarSize={28}/>
-              <Area yAxisId="revenue" dataKey="revenue" name="Revenue" type="monotone" stroke="#1678f2" strokeWidth={3} fill="#1678f2" fillOpacity={0.1} dot={{ r: 3, fill: '#1678f2' }}/>
+              <Bar yAxisId="volume" dataKey="events" name="Events" fill="#7857e8" radius={[4, 4, 0, 0]} maxBarSize={24}/>
+              <Line yAxisId="volume" dataKey="bookings" name="Bookings" type="monotone" stroke="#ed8b42" strokeWidth={2} dot={{ r: 3 }}/>
+              <Area yAxisId="revenue" dataKey="revenue" name="Revenue" type="monotone" stroke="#a48cf4" strokeWidth={2} fill="#a48cf4" fillOpacity={0.14} dot={false}/>
             </ComposedChart>
           </ResponsiveContainer>
-        </div> : <EmptyState>No paid revenue is available for this period.</EmptyState>}
+        </div> : <EmptyState>No event, booking or revenue activity is available for this period.</EmptyState>}
       </section>
 
       <section className="provider-overview-panel">
@@ -284,6 +352,72 @@ export default function ProviderDashboardOverview({
             <span className="provider-overview-upcoming">Upcoming</span>
           </article>)}
         </div> : <EmptyState>No upcoming events yet.</EmptyState>}
+      </section>
+
+      <section className="provider-overview-panel">
+        <SectionTitle icon={BriefcaseBusiness} action={hasServiceCapability && <button className="provider-overview-link" type="button" onClick={() => onNavigate('services', 'services')}>View all <ArrowRight size={14}/></button>}>
+          Recent Services
+        </SectionTitle>
+        {recentServices.length ? <div className="provider-overview-event-list">
+          {recentServices.slice(0, 5).map((service) => <article className="provider-overview-event" key={service.id}>
+            <span className="provider-overview-event-icon"><BriefcaseBusiness size={17}/></span>
+            <div><strong>{service.title}</strong><small>{service.category || 'General'} · {formatMoney(service.price, service.currency || currency)}</small></div>
+            <span className={`provider-overview-upcoming provider-overview-service-status-${service.status}`}>{statusLabel(service.status)}</span>
+          </article>)}
+        </div> : <EmptyState>No services have been added yet.</EmptyState>}
+      </section>
+
+      <section className="provider-overview-panel provider-overview-bookings">
+        <SectionTitle icon={Inbox} action={hasServiceCapability && <button className="provider-overview-link" type="button" onClick={() => onNavigate('services', 'requests')}>View all <ArrowRight size={14}/></button>}>
+          Recent Bookings
+        </SectionTitle>
+        {recentBookings.length ? <div className="provider-overview-recent-bookings">
+          {recentBookings.slice(0, 5).map((booking) => <article className="provider-overview-recent-booking" key={booking.id}>
+            <span className="provider-overview-booking-status" data-status={booking.status}><CircleDollarSign size={17}/></span>
+            <div className="provider-overview-booking-copy">
+              <strong>{booking.customer || 'Customer details unavailable'}</strong>
+              <small>{booking.service || 'Service details unavailable'}{booking.event ? ` · ${booking.event}` : ''}</small>
+            </div>
+            <div className="provider-overview-booking-meta">
+              <strong>{formatMoney(booking.amount, booking.currency || currency)}</strong>
+              <small>{statusLabel(booking.status)} · {formatDate(booking.createdAt)}</small>
+            </div>
+          </article>)}
+        </div> : <EmptyState>No bookings have been recorded yet.</EmptyState>}
+      </section>
+
+      <section className="provider-overview-panel provider-overview-announcements">
+        <SectionTitle icon={Megaphone} action={<button className="provider-overview-link" type="button" onClick={() => onNavigatePublic?.('/posts')}>View all <ArrowRight size={14}/></button>}>
+          Recent Announcements
+        </SectionTitle>
+        {announcementsLoading ? <p className="provider-overview-empty" role="status">Loading announcements...</p>
+          : announcementsError ? <div className="provider-overview-announcement-error" role="alert">
+            <span>{announcementsError}</span>
+            <button type="button" onClick={() => setAnnouncementRetry((retry) => retry + 1)}>Retry</button>
+          </div>
+            : announcements.length ? <div className="provider-overview-announcement-list">
+              {announcements.map((post) => <button
+                type="button"
+                className="provider-overview-announcement"
+                key={post.id}
+                onClick={() => onNavigatePublic?.(`/posts/${post.id}`)}
+              >
+                <span><strong>{post.title}</strong><small>{post.summary || post.category || 'Announcement'} · {formatDate(post.publishedAt || post.createdAt)}</small></span>
+                <ArrowRight size={15}/>
+              </button>)}
+            </div> : <EmptyState>No recent announcements are available.</EmptyState>}
+      </section>
+
+      <section className="provider-overview-panel provider-overview-quick-actions">
+        <SectionTitle icon={ArrowRight}>Quick Actions</SectionTitle>
+        {quickActions.length ? <div className="provider-overview-quick-action-list">
+          {quickActions.map(({ key, label, icon: Icon, workspace: actionWorkspace, view: actionView }) => <button
+            type="button"
+            className="provider-overview-quick-action"
+            key={key}
+            onClick={() => onNavigate(actionWorkspace, actionView)}
+          ><Icon size={17}/><span>{label}</span><ArrowRight size={14}/></button>)}
+        </div> : <EmptyState>No management actions are available for your role.</EmptyState>}
       </section>
 
       <section className="provider-overview-panel">

@@ -1,6 +1,10 @@
 # Production deployment
 
-The production stack is a Render Node/Express API, the existing Netlify React/Vite site, and Neon PostgreSQL. The backend rejects MySQL and non-Neon PostgreSQL runtime endpoints. Do not run migrations, seeds, or other data-changing commands as part of deployment unless the migration has been reviewed and the configured target is verified.
+The production stack is a Render Node/Express API, the existing Netlify
+React/Vite site, and PostgreSQL. The backend requires PostgreSQL and rejects
+MySQL. Do not run migrations, seeds, or other data-changing commands as part of
+deployment unless the migration has been reviewed and the configured target is
+verified.
 
 ## 1. Deploy the Render API
 
@@ -26,14 +30,17 @@ These settings are **optional**:
 
 - `FRONTEND_URL`: public frontend URL used in email links and OAuth callback redirects. Set one frontend origin (for example `https://infobekele.netlify.app`). If omitted, OAuth redirects use the first origin in `WEB_ORIGIN`.
 - Google and Microsoft sign-in are optional. Configure these server-only variables after creating an OAuth/OIDC app in each provider console:
-  - Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`
-  - Microsoft Entra ID: `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID`, `MICROSOFT_CALLBACK_URL`
+  - Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, `GOOGLE_OAUTH_ENABLED`
+  - Microsoft Entra ID: `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID`, `MICROSOFT_CALLBACK_URL`, `MICROSOFT_OAUTH_ENABLED`
+  - Set `WEB_ORIGIN` to the allowed frontend origins, `CLIENT_URL` or `FRONTEND_URL` to the frontend URL used after authentication, and `JWT_SECRET` to a private random value of at least 32 characters. Keep OAuth client secrets and `JWT_SECRET` only in the backend environment. Locally, use `COOKIE_SECURE=false` and `COOKIE_SAME_SITE=lax`; production cookies are always Secure, and `SameSite=None` is needed only when the frontend and API are on different sites.
   - Local callback URLs must be exactly `http://127.0.0.1:4000/api/platform/oauth/google/callback` and `http://127.0.0.1:4000/api/platform/oauth/microsoft/callback`. Register those exact URIs in Google Cloud Console and Azure Portal; `localhost` is not interchangeable with `127.0.0.1`.
   - Production callback URLs must be `https://<api-host>/api/platform/oauth/google/callback` and `https://<api-host>/api/platform/oauth/microsoft/callback`, with `<api-host>` replaced by the deployed API host. The values in the provider consoles and backend environment must match exactly.
-  - Google Cloud Console: add the Google URI to the OAuth client’s authorized redirect URIs. Azure Portal: add the Microsoft URI as a **Web** platform redirect URI and use a single-tenant app matching `MICROSOFT_TENANT_ID`.
-  - Both providers use OIDC state, nonce, and PKCE, and credentials remain on the backend. `GET /api/platform/oauth/providers` reports configuration status; this does not prove a complete provider flow. OAuth login does not create accounts or assign roles; unlinked identities use the standard registration flow, which cannot assign Admin. Existing matching accounts must confirm their password before provider linking. Password sessions last 8 hours, or 30 days when Remember me is selected.
-  - Login buttons are shown only when the provider credentials, exact callback URL, and a valid frontend redirect origin are configured. When neither provider is configured, email/password login remains available.
+  - Google Cloud Console: configure the OAuth consent screen, add the frontend origin (for example `http://127.0.0.1:5173`) to authorized JavaScript origins, and add the API callback to authorized redirect URIs. Azure Portal: add the Microsoft callback as a **Web** platform redirect URI. Set `MICROSOFT_TENANT_ID` to `common` for organizational and personal accounts, `organizations` for work/school accounts, `consumers` for personal accounts, or a tenant GUID for one organization; configure the app's supported account types to match.
+  - Both providers use OIDC state, nonce, and PKCE, and credentials remain on the backend. `GET /api/platform/oauth/providers` reports configuration status; this does not prove a complete provider flow. OAuth does not create accounts or assign roles; unlinked identities use the standard registration flow, which cannot assign Admin. Microsoft identities without a verified email cannot be used to link or register until the existing email-verification flow succeeds. Existing matching accounts must confirm their password before provider linking. Password sessions last 8 hours, or 30 days when Remember me is selected.
+  - Keep the provider flag `false` until its credentials, callback URL, and provider-console settings are in place. Set it to `true` in a controlled test environment to run the real end-to-end sign-in; leave it `false` in production until that test succeeds. The login and registration buttons are enabled only when the server reports a complete configuration. Email/password login remains available.
+  - New provider identities continue through the existing registration form. Verified provider identity is carried in a short-lived HttpOnly cookie, bound to the verified email, and attached to the customer account in the same transaction. The account remains pending administrator approval and receives no session until existing approval rules allow it.
   - Instagram is not offered as a general consumer authentication provider.
+- Footer social profile URLs are configured through the `VITE_TELEGRAM_URL`, `VITE_FACEBOOK_URL`, `VITE_WHATSAPP_URL`, `VITE_LINKEDIN_URL`, and `VITE_YOUTUBE_URL` build variables. Keep them blank until the official EventHub profiles are confirmed; unconfigured icons remain disabled instead of linking to unofficial accounts.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURE`: configure valid SMTP delivery for password-reset and password-change emails. Keep credentials private.
 - `OTP_EMAIL_SECRET`: required private random secret of at least 32 bytes used to HMAC reset and verification codes. Set it in Render's secret environment settings and local `backend/.env`; never commit it or put it in a `VITE_*` setting. `OTP_HMAC_SECRET` is accepted only as a legacy alias and must match when both are set.
 - `OTP_EXPIRY_MINUTES=10`: OTP lifetime (the backend accepts 1–30 minutes); the reset-session token always expires after 10 minutes.
@@ -43,7 +50,15 @@ These settings are **optional**:
 
 Do not configure `SESSION_SECRET`: database-backed random session tokens are used; the variable is reserved for a future integration. Do not configure bootstrap or seed passwords for a normal deployment. Do not create demo or fake administrator accounts. Do not initialize, reset, seed, or otherwise replace the production database.
 
-The OTP flow adds the idempotent migration `backend/postgres/migrations/017_password_reset_otp_sessions.sql`. Review its SQL and apply it manually to the intended PostgreSQL database before enabling this flow; application startup does not apply it. The endpoints are `POST /api/platform/account/password/forgot`, `POST /api/platform/account/password/verify-otp`, and `POST /api/platform/account/password/reset`. SMTP is required for delivery; delivery failures are reported through sanitized backend diagnostics without logging the code or email body.
+The OTP flow adds the idempotent migration
+`backend/src/database/migrations/017_password_reset_otp_sessions.sql`. Review
+its SQL and apply it manually to the intended PostgreSQL database before
+enabling this flow; application startup does not apply it. The endpoints are
+`POST /api/platform/account/password/forgot`,
+`POST /api/platform/account/password/verify-otp`, and
+`POST /api/platform/account/password/reset`. SMTP is required for delivery;
+delivery failures are reported through sanitized backend diagnostics without
+logging the code or email body.
 
 `RENDER_GIT_COMMIT` is supplied by Render. `GIT_COMMIT` is an optional fallback for other hosts. `API_PORT` and `VITE_API_PROXY_TARGET` are local Vite development settings, while `TEST_USER_EMAIL`, `TEST_USER_NAME`, `TEST_USER_ROLE`, and `TEST_USER_PASSWORD` are local-only test-user inputs; do not set these on production services.
 

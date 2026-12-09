@@ -36,7 +36,7 @@ test('business management renders the reference sections with provider-owned pro
   ]) assert.ok(componentSource.includes(label));
 
   assert.match(appSource, /workspace === 'services' && \['profile', 'verification'\]\.includes\(view\)\s*\?\s*<ProviderBusinessManagement/);
-  assert.match(appSource, /!\(workspace === 'services' && \['requests', 'profile', 'verification', 'account'\]\.includes\(view\)\)/);
+  assert.match(appSource, /!\(workspace === 'services' && \['profile', 'verification', 'account'\]\.includes\(view\)\)/);
 });
 
 test('business management includes real document controls and responsive loading and error states', () => {
@@ -49,8 +49,17 @@ test('business management includes real document controls and responsive loading
 });
 
 test('providers without a profile can create one before profile-dependent requests run', () => {
+  assert.match(componentSource, /Object\.prototype\.hasOwnProperty\.call\(body, 'data'\)/);
   assert.match(componentSource, /apiClient\.post\('\/vendor\/profile'/);
   assert.match(componentSource, /if \(!nextProfile\)\s*\{\s*setMedia\(\[\]\);\s*return;/);
   assert.match(componentSource, /Set up your business profile/);
   assert.match(appSource, /if \(!profileResponse\.data\)\s*\{\s*changeView\('profile'\);\s*return;/);
+});
+
+test('profile and verification retries refresh only their own data', () => {
+  assert.match(componentSource, /profileRetryKey/);
+  assert.match(componentSource, /verificationRetryKey/);
+  assert.match(componentSource, /\[loadProfile, profileRetryKey\]/);
+  assert.match(componentSource, /\[businessTab, verificationRetryKey, verification\]/);
+  assert.doesNotMatch(componentSource, /retryKey, setRetryKey/);
 });

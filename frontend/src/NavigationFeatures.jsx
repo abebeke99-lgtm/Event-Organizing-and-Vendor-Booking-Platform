@@ -2,12 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Building2, Heart, MapPin, Trash2 } from 'lucide-react';
 import { translate, useLanguage } from './language.js';
 import {
-  clearComparedVendors,
+  clearComparedProviders,
   getCalendarMonthRange,
-  getComparedVendorIds,
+  getComparedProviderIds,
   getEventDateKey,
   getRecentlyViewed,
-  toggleComparedVendor,
+  toggleComparedProvider,
 } from './navigationFeatureUtils.js';
 
 function usePageText() {
@@ -205,19 +205,19 @@ export function PopularVenuesPage({ api, onNavigate }) {
   </div></main>;
 }
 
-export function CompareVendorsPage({ api, onNavigate }) {
+export function CompareProvidersPage({ api, onNavigate }) {
   const t = usePageText();
   const [initialSelection] = useState(() => {
-    try { return { ids: getComparedVendorIds(), error: '' }; }
+    try { return { ids: getComparedProviderIds(), error: '' }; }
     catch (issue) { return { ids: [], error: issue.message || 'Saved comparison data could not be read.' }; }
   });
   const [ids, setIds] = useState(initialSelection.ids);
-  const [vendors, setVendors] = useState([]);
+  const [vendors, setProviders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialSelection.error);
   const [reload, setReload] = useState(0);
   useEffect(() => {
-    if (!ids.length) { setVendors([]); return undefined; }
+    if (!ids.length) { setProviders([]); return undefined; }
     const controller = new AbortController();
     setLoading(true);
     setError('');
@@ -225,16 +225,16 @@ export function CompareVendorsPage({ api, onNavigate }) {
       .then((results) => {
         const values = results.map((result) => result?.data);
         if (values.some((vendor) => !vendor || typeof vendor !== 'object' || Array.isArray(vendor))) throw new Error(t('navigationFeatureInvalidResponse'));
-        setVendors(values);
+        setProviders(values);
       })
       .catch((issue) => { if (issue.name !== 'AbortError') setError(issue.message || t('navigationCompareLoadFailed')); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [api, ids, reload]);
 
-  function removeVendor(id) {
+  function removeProvider(id) {
     try {
-      const result = toggleComparedVendor(id);
+      const result = toggleComparedProvider(id);
       setIds(result.ids);
     } catch (issue) {
       setError(issue.message || t('navigationCompareLoadFailed'));
@@ -242,7 +242,7 @@ export function CompareVendorsPage({ api, onNavigate }) {
   }
   function clear() {
     try {
-      clearComparedVendors();
+      clearComparedProviders();
       setIds([]);
       setError('');
     } catch (issue) {
@@ -251,14 +251,14 @@ export function CompareVendorsPage({ api, onNavigate }) {
   }
 
   return <main className="page-shell navigation-feature-page"><div className="content-stack">
-    <div className="section-header"><div><p className="eyebrow">{t('navigationDiscover')}</p><h1>{t('navigationCompareVendors')}</h1></div>
+    <div className="section-header"><div><p className="eyebrow">{t('navigationDiscover')}</p><h1>{t('navigationCompareProviders')}</h1></div>
       {(ids.length > 0 || error) && <button className="button secondary small" type="button" onClick={clear}><Trash2 size={16}/>{t('navigationClearCompare')}</button>}
     </div>
     <PageStatus loading={loading} error={error} onRetry={() => setReload((value) => value + 1)} />
-    {!ids.length && !error && <div className="info-card wide"><p>{t('navigationCompareEmpty')}</p><button className="button" type="button" onClick={() => onNavigate('/vendors')}>{t('findVendorsNav')}</button></div>}
+    {!ids.length && !error && <div className="info-card wide"><p>{t('navigationCompareEmpty')}</p><button className="button" type="button" onClick={() => onNavigate('/vendors')}>{t('findProvidersNav')}</button></div>}
     {!loading && !error && vendors.length > 0 && <div className="vendor-comparison-grid" style={{ '--comparison-columns': vendors.length }}>
       {vendors.map((vendor) => <article className="info-card vendor-comparison-card" key={vendor.id}>
-        <button className="icon-button comparison-remove" type="button" onClick={() => removeVendor(vendor.id)} aria-label={`${t('navigationRemove')} ${vendor.business_name || vendor.name}`}><Trash2 size={16}/></button>
+        <button className="icon-button comparison-remove" type="button" onClick={() => removeProvider(vendor.id)} aria-label={`${t('navigationRemove')} ${vendor.business_name || vendor.name}`}><Trash2 size={16}/></button>
         {(vendor.coverImageUrl || vendor.logoUrl) && <img src={vendor.coverImageUrl || vendor.logoUrl} alt="" loading="lazy" />}
         <h2>{vendor.business_name || vendor.name}</h2>
         <dl><dt>{t('navigationCompareCategory')}</dt><dd>{vendor.category || t('navigationNotAvailable')}</dd>
@@ -273,7 +273,7 @@ export function CompareVendorsPage({ api, onNavigate }) {
 
 export function MyFavoritesPage({ api, onNavigate }) {
   const t = usePageText();
-  const [vendors, setVendors] = useState([]);
+  const [vendors, setProviders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -284,7 +284,7 @@ export function MyFavoritesPage({ api, onNavigate }) {
     api('/customer/favorites', { signal: controller.signal })
       .then((response) => {
         if (!Array.isArray(response?.data)) throw new Error(t('navigationFeatureInvalidResponse'));
-        setVendors(response.data);
+        setProviders(response.data);
       })
       .catch((issue) => { if (issue.name !== 'AbortError') setError(issue.message || t('navigationFavoritesLoadFailed')); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -294,7 +294,7 @@ export function MyFavoritesPage({ api, onNavigate }) {
   async function removeFavorite(id) {
     try {
       await api(`/customer/favorites/${id}`, { method: 'DELETE' });
-      setVendors((items) => items.filter((vendor) => vendor.id !== id));
+      setProviders((items) => items.filter((vendor) => vendor.id !== id));
     } catch (issue) {
       setError(issue.message || t('navigationFavoriteRemoveFailed'));
     }
@@ -307,7 +307,7 @@ export function MyFavoritesPage({ api, onNavigate }) {
         <div className="card-actions"><button className="button secondary small" type="button" onClick={() => onNavigate(`/vendors/${vendor.id}`)}>{t('viewProfile')}</button>
           <button className="button secondary small" type="button" onClick={() => removeFavorite(vendor.id)}><Heart size={16} fill="currentColor"/>{t('navigationRemoveFavorite')}</button></div>
       </article>)}
-    </div> : <div className="info-card wide" role="status"><p>{t('navigationFavoritesEmpty')}</p><button className="button" type="button" onClick={() => onNavigate('/vendors')}>{t('findVendorsNav')}</button></div>)}
+    </div> : <div className="info-card wide" role="status"><p>{t('navigationFavoritesEmpty')}</p><button className="button" type="button" onClick={() => onNavigate('/vendors')}>{t('findProvidersNav')}</button></div>)}
   </div></main>;
 }
 
@@ -361,7 +361,7 @@ export function RecentlyViewedPage({ api, onNavigate }) {
         const isEvent = item.type === 'event';
         const title = isEvent ? item.title : item.business_name || item.name;
         const path = isEvent ? `/events/${item.id}` : `/vendors/${item.id}`;
-        return <article className="info-card" key={`${item.type}-${item.id}`}><p className="eyebrow">{t(isEvent ? 'eventsNav' : 'findVendorsNav')}</p><h2>{title}</h2><p>{item.city || item.venue || item.category || ''}</p>
+        return <article className="info-card" key={`${item.type}-${item.id}`}><p className="eyebrow">{t(isEvent ? 'eventsNav' : 'findProvidersNav')}</p><h2>{title}</h2><p>{item.city || item.venue || item.category || ''}</p>
           <button className="button secondary small" type="button" onClick={() => onNavigate(path)}>{t(isEvent ? 'navigationViewEvent' : 'viewProfile')}</button>
         </article>;
       })}

@@ -141,9 +141,9 @@ Latest local validation:
 - Frontend production build: successful (2,671 modules transformed).
 - `git diff --check`: successful; Git reported line-ending conversion
   warnings.
-- The backend test runner is `backend/scripts/run-tests.js`. Running it
-  directly from the repository root passed; `node scripts/run-tests.js` at the
-  root is not a valid path because no root-level `scripts` directory exists.
+-   The backend test runner is `scripts/development/run-tests.js`. Run it through
+  `npm --workspace backend test` or directly from the repository root with
+  `node scripts/development/run-tests.js`.
 
 The allowlisted isolated-Neon check applied and verified migration 046 and
 the canonical OAuth registration-role constraint. It found no remaining

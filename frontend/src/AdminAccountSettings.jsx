@@ -236,7 +236,9 @@ export default function AdminAccountSettings({ user, onUserChange }) {
         if (!active) return;
         stopCamera();
         setCameraReady(false);
-        setCameraError(cameraFailureMessage(issue, { secureContext }));
+        setCameraError(issue?.name === 'AbortError'
+          ? 'The camera preview was interrupted. Try again, or use Choose Image.'
+          : cameraFailureMessage(issue, { secureContext }));
         setCameraMessage('');
       });
 
@@ -965,7 +967,6 @@ export default function AdminAccountSettings({ user, onUserChange }) {
             <video
               ref={cameraVideo}
               className="admin-settings-camera-preview admin-settings-camera-live"
-              autoPlay
               muted
               playsInline
               aria-label="Live camera preview"

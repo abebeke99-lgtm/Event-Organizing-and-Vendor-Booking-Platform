@@ -205,7 +205,7 @@ function EventDetails({ detail }) {
       <div className="admin-event-detail-grid">
         <div><span>Approval status</span><strong>{statusName(event.status)}</strong></div>
         <div><span>Category</span><strong>{event.event_type || 'Uncategorized'}</strong></div>
-        <div><span>Organizer</span><strong>{event.organizer_name} · {event.organizer_email}</strong></div>
+        <div><span>Provider</span><strong>{event.organizer_name} · {event.organizer_email}</strong></div>
         <div><span>Location</span><strong>{[event.venue, event.city].filter(Boolean).join(', ') || 'Not set'}</strong></div>
         <div><span>Starts</span><strong>{formatDate(event.start_date)}</strong></div>
         <div><span>Ends</span><strong>{formatDate(event.end_date)}</strong></div>
@@ -217,14 +217,14 @@ function EventDetails({ detail }) {
       <section><h3>Description</h3><p className="admin-event-detail-copy">{event.description || 'No description provided.'}</p></section>
       {event.rejection_reason && <section><h3>Rejection reason</h3><p>{event.rejection_reason}</p></section>}
       <section>
-        <h3>Vendor bookings ({vendorBookings.length})</h3>
+        <h3>Provider bookings ({vendorBookings.length})</h3>
         {vendorBookings.length ? <div className="admin-event-related-list">{vendorBookings.map((booking) => (
           <article key={booking.id}>
             <div><strong>{booking.vendor_name}</strong><span>{booking.service_description} · {booking.category || 'Uncategorized'}</span></div>
             <span className={`pill ${booking.status}`}>{booking.status}</span>
             <strong>{booking.currency} {booking.quoted_amount}</strong>
           </article>
-        ))}</div> : <p className="muted">No vendor bookings are associated with this event.</p>}
+        ))}</div> : <p className="muted">No provider bookings are associated with this event.</p>}
       </section>
       <section>
         <h3>Ticket bookings ({ticketBookings.length})</h3>
@@ -274,7 +274,7 @@ export default function AdminEventManagement({ initialStatus = '', permissions =
   const [events, setEvents] = useState([]);
   const [pagination, setPagination] = useState(initialPagination);
   const [summary, setSummary] = useState(null);
-  const [organizers, setOrganizers] = useState([]);
+  const [organizers, setProviders] = useState([]);
   const [eventCategories, setEventCategories] = useState([]);
   const [categories, setCategories] = useState([]);
   const [categoryPagination, setCategoryPagination] = useState({ total: 0 });
@@ -335,7 +335,7 @@ export default function AdminEventManagement({ initialStatus = '', permissions =
 
   const loadOptions = useCallback(async () => {
     const response = await apiClient.get('/admin/events/options');
-    setOrganizers(response.data.data.organizers);
+    setProviders(response.data.data.organizers);
     setEventCategories(response.data.data.categories);
   }, []);
 
@@ -375,7 +375,7 @@ export default function AdminEventManagement({ initialStatus = '', permissions =
   const eventFields = [
     ...(modal?.kind === 'create' ? [{
       name: 'organizer_id',
-      label: 'Organizer',
+      label: 'Provider',
       options: organizers.map((person) => ({
         value: String(person.id),
         label: `${person.full_name} · ${person.email}`,
@@ -811,7 +811,7 @@ export default function AdminEventManagement({ initialStatus = '', permissions =
             <table className="admin-event-table">
               <thead>
                 <tr>
-                  <th>#</th><th>Event Name</th><th>Organizer</th><th>Category</th><th>Date &amp; Time</th><th>Location</th>
+                  <th>#</th><th>Event Name</th><th>Provider</th><th>Category</th><th>Date &amp; Time</th><th>Location</th>
                   <th>Ticket price</th><th>Status</th><th>Featured</th><th>Actions</th>
                 </tr>
               </thead>

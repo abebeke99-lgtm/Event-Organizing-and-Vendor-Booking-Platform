@@ -80,7 +80,7 @@ Regenerated using `npm --workspace backend run audit`:
 | Application `.query()` sites not otherwise certified | 272 |
 | Call sites with one or more detected MySQL markers | 586 |
 
-The generated detail is in [docs/POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv](./POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv). The scanner parses JavaScript call expressions under `backend/src`; it does not prove SQL compatibility and does not scan operational scripts, tests, migration SQL, frontend code, dynamically constructed SQL behavior, or every database integration. A full query-by-query audit is still required. The marker total overlaps the invocation-method categories.
+The generated detail is in [POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv](./POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv). The scanner parses JavaScript call expressions under `backend/src`; it does not prove SQL compatibility and does not scan operational scripts, tests, migration SQL, frontend code, dynamically constructed SQL behavior, or every database integration. A full query-by-query audit is still required. The marker total overlaps the invocation-method categories.
 
 Observed incompatibility families include `?` placeholders and MySQL result handling; `ON DUPLICATE KEY UPDATE`, `VALUES(column)`, and `LAST_INSERT_ID`; `GROUP_CONCAT`; `DATE_FORMAT`, `CURDATE`, `DATE_ADD`, `DATE_SUB`, `WEEKDAY`, and `LAST_DAY`; MySQL interval syntax; `SELECT DATABASE()`; and MySQL-specific migration DDL such as `AUTO_INCREMENT`, `UNSIGNED`, `ENUM`, `ENGINE=InnoDB`, and `ON UPDATE CURRENT_TIMESTAMP`. Static text replacement would not preserve behavior for these cases.
 

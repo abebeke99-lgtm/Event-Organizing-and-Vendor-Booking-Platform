@@ -82,12 +82,17 @@ All 37 Markdown/CSV report files were recovered under categorized locations:
 - Testing and performance: `docs/reports/testing/`
 - Integration: `docs/reports/integration/`
 
-The current inventory at [POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv](postgresql/POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv) contains 1,255 rows:
+The report's 2026-11-19 inventory baseline was 1,255 rows:
 
 - 17 `CERTIFIED`
 - 566 `NEEDS_FIX`
 - 654 `UNVERIFIED`
 - 18 `EXEMPT`
+
+The current generated inventory contains 1,487 rows in
+[POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv](../postgresql/POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv).
+The separate archived inventory snapshot contains 1,444 rows at
+[POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv](../postgresql/POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv).
 
 Historical PostgreSQL and deployment reports received status notices where older findings could be mistaken for current evidence.
 
@@ -97,7 +102,9 @@ Historical PostgreSQL and deployment reports received status notices where older
 - `backend/probe_customer.js`: ad-hoc in-memory probe with no package or runtime reference.
 - Root copies of report files: intentionally replaced by categorized copies under `docs/`.
 - `docs/POSTGRESQL_MIGRATION_INVENTORY.md`: recovered under `docs/reports/postgresql/`.
-- `docs/POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv`: recovered under `docs/reports/postgresql/`.
+- `docs/POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv`: preserved as
+  `docs/reports/postgresql/POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv`;
+  a different historical inventory snapshot remains alongside it.
 - `DEPLOYMENT.md`: recovered under `docs/deployment/`.
 
 ## Source and deletion safety

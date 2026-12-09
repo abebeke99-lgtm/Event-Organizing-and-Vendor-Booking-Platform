@@ -34,7 +34,7 @@ const MANAGEMENT_TABS = [
   { id: 'revenue', label: 'Revenue Analytics', icon: TrendingUp },
   { id: 'transactions', label: 'Payment Transactions', icon: CreditCard },
   { id: 'commissions', label: 'Commission Management', icon: CircleDollarSign },
-  { id: 'payouts', label: 'Vendor Payouts', icon: WalletCards },
+  { id: 'payouts', label: 'Provider Payouts', icon: WalletCards },
   { id: 'refunds', label: 'Refund Management', icon: RefreshCw },
   { id: 'reports', label: 'Financial Reports', icon: FileText },
 ];
@@ -457,7 +457,7 @@ export default function AdminFinancialManagement({
       unavailable: true,
     },
     {
-      title: 'Vendor Payouts',
+      title: 'Provider Payouts',
       icon: WalletCards,
       detail: 'No administrator payout records or workflow are available',
       content: <span className="financial-unavailable-value">Not available</span>,
@@ -630,7 +630,7 @@ export default function AdminFinancialManagement({
                 </div>
                 <div className="financial-trend-limitations">
                   <span><CircleDollarSign size={15}/> Platform commission trend unavailable: no commission ledger is recorded.</span>
-                  <span><WalletCards size={15}/> Vendor payout trend unavailable: no administrator payout workflow exists.</span>
+                  <span><WalletCards size={15}/> Provider payout trend unavailable: no administrator payout workflow exists.</span>
                 </div>
               </>}
           </section>
@@ -654,9 +654,9 @@ export default function AdminFinancialManagement({
         {activeTab === 'payouts' && (
           <section className="panel financial-unavailable-panel">
             <ShieldAlert size={21} aria-hidden="true"/>
-            <div><h2>Vendor Payouts unavailable</h2>
+            <div><h2>Provider Payouts unavailable</h2>
               <p>The existing backend has no administrator payout records, payout states, or provider-confirmed payout API. No approve, reject, or completion actions are offered.</p>
-              <p>Vendor earnings summaries do not prove a payout was made and are not presented as payout history.</p>
+              <p>Provider earnings summaries do not prove a payout was made and are not presented as payout history.</p>
             </div>
           </section>
         )}

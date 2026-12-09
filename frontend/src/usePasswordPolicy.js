@@ -6,7 +6,7 @@ export function usePasswordPolicy() {
 
   useEffect(() => {
     const controller = new AbortController();
-    apiClient.get('/auth/password-policy', { signal: controller.signal })
+    apiClient.get('/platform/password-policy', { signal: controller.signal })
       .then(({ data }) => {
         const rules = data?.rules;
         if (!rules || !Number.isInteger(rules.minLength) || !Number.isInteger(rules.maxLength)) {

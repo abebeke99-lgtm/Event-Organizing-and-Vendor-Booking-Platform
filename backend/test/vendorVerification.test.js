@@ -363,7 +363,7 @@ test('vendor rejection is audited and cannot be approved directly from pending',
   });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).data.verification_status, 'rejected');
-  assert.equal(database.notifications.at(-1).title, 'Vendor application update');
+  assert.equal(database.notifications.at(-1).title, 'Provider application update');
   assert.equal(database.auditRecords.at(-1).action, 'vendor.rejected');
 });
 

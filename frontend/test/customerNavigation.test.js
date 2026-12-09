@@ -14,18 +14,19 @@ import { publicMarketplaceMessages } from '../src/i18n/modules/publicMarketplace
 
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 
-test('customer sidebar has exactly eight ordered main destinations', () => {
+test('customer sidebar has exactly nine ordered main destinations', () => {
   assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId), [
     'overview',
     'discover',
     'events',
     'bookings',
     'payments',
+    'products',
     'favorites',
     'support',
     'profile',
   ]);
-  assert.equal(new Set(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId)).size, 8);
+  assert.equal(new Set(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId)).size, 9);
 
   assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ labelKey }) => labelKey), [
     'nav.customer.groupDashboard',
@@ -33,6 +34,7 @@ test('customer sidebar has exactly eight ordered main destinations', () => {
     'nav.customer.groupEvents',
     'nav.customer.groupBookings',
     'nav.customer.groupPayments',
+    'nav.customer.groupProducts',
     'nav.customer.groupEngagement',
     'nav.customer.groupSupport',
     'nav.customer.settings',
@@ -43,6 +45,7 @@ test('customer sidebar has exactly eight ordered main destinations', () => {
     ['nav.customer.myEvents', 'nav.customer.guestList', 'nav.customer.myTickets'],
     ['nav.dashboard.myBookings', 'nav.customer.bookingHistory', 'nav.customer.requestQuotations'],
     ['nav.customer.payments', 'nav.customer.invoices', 'nav.customer.refunds'],
+    ['nav.customer.products', 'nav.customer.productRequests', 'nav.customer.productOrders', 'nav.customer.productPayments'],
     ['nav.customer.wishlist', 'nav.customer.reviews', 'nav.customer.messages', 'nav.dashboard.notifications'],
     ['nav.customer.support', 'nav.customer.complaints'],
     ['nav.customer.myProfile', 'nav.customer.settings', 'logout'],

@@ -10,6 +10,7 @@ const secrets = {
   smtp: 'smtp-password-that-must-not-leak',
   google: 'google-client-secret-that-must-not-leak',
   microsoft: 'microsoft-client-secret-that-must-not-leak',
+  jwt: 'jwt-secret-that-must-not-leak-and-is-at-least-32-chars',
   chapa: 'chapa-secret-that-must-not-leak',
   webhook: 'chapa-webhook-secret-that-must-not-leak',
   r2: 'r2-secret-that-must-not-leak',
@@ -27,15 +28,16 @@ function configuredEnvironment() {
     SMTP_SECURE: 'false',
     OTP_EMAIL_SECRET: randomBytes(48).toString('base64'),
     OTP_EXPIRY_MINUTES: '15',
+    JWT_SECRET: secrets.jwt,
     GOOGLE_CLIENT_ID: '123456789012-example.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: secrets.google,
-    GOOGLE_CALLBACK_URL: 'https://api.example.test/api/auth/google/callback',
-    GOOGLE_PLATFORM_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/google/callback',
+    GOOGLE_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/google/callback',
+    GOOGLE_OAUTH_ENABLED: 'true',
     MICROSOFT_CLIENT_ID: '123e4567-e89b-42d3-a456-426614174000',
     MICROSOFT_CLIENT_SECRET: secrets.microsoft,
     MICROSOFT_TENANT_ID: '123e4567-e89b-42d3-a456-426614174000',
-    MICROSOFT_CALLBACK_URL: 'https://api.example.test/api/auth/microsoft/callback',
-    MICROSOFT_PLATFORM_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/microsoft/callback',
+    MICROSOFT_CALLBACK_URL: 'https://api.example.test/api/platform/oauth/microsoft/callback',
+    MICROSOFT_OAUTH_ENABLED: 'true',
     PAYMENT_PROVIDER_ADAPTER: 'chapa',
     CHAPA_SECRET_KEY: secrets.chapa,
     CHAPA_WEBHOOK_SECRET: secrets.webhook,
@@ -69,10 +71,22 @@ test('integration status exposes only safe public configuration and secret prese
   assert.equal(statuses.find(({ id }) => id === 'r2').publicValues.bucketName, 'eventhub-test');
   assert.equal(statuses.find(({ id }) => id === 'google').publicValues.redirectUri,
     'https://api.example.test/api/platform/oauth/google/callback');
-  assert.equal(statuses.find(({ id }) => id === 'google').publicValues.authRedirectUri,
-    'https://api.example.test/api/auth/google/callback');
   assert.equal(statuses.find(({ id }) => id === 'email').variables
     .find(({ name }) => name === 'SMTP_PASSWORD').present, true);
+});
+
+test('OAuth providers remain disabled until their post-test enable flags are true', () => {
+  const environment = configuredEnvironment();
+  delete environment.GOOGLE_OAUTH_ENABLED;
+  environment.MICROSOFT_OAUTH_ENABLED = 'false';
+  const statuses = getIntegrationStatuses({ environment });
+  const google = statuses.find(({ id }) => id === 'google');
+  const microsoft = statuses.find(({ id }) => id === 'microsoft');
+
+  assert.equal(google.configured, false);
+  assert.ok(google.missingVariables.includes('GOOGLE_OAUTH_ENABLED'));
+  assert.equal(microsoft.configured, false);
+  assert.ok(microsoft.missingVariables.includes('MICROSOFT_OAUTH_ENABLED'));
 });
 
 test('missing R2 variables are reported by their actual names', () => {
@@ -103,33 +117,30 @@ test('invalid R2 account and bucket values are identified without exposing crede
   assert.equal(JSON.stringify(r2).includes(secrets.r2), false);
 });
 
-test('OAuth setup reports the platform callback when only the auth callback is configured', () => {
+test('OAuth setup rejects the retired auth callback path', () => {
   const environment = configuredEnvironment();
-  delete environment.GOOGLE_PLATFORM_CALLBACK_URL;
+  environment.GOOGLE_CALLBACK_URL = 'https://api.example.test/api/auth/google/callback';
   const google = getIntegrationStatuses({
     environment,
   }).find(({ id }) => id === 'google');
 
   assert.equal(google.configured, false);
-  assert.deepEqual(google.missingVariables, ['GOOGLE_PLATFORM_CALLBACK_URL']);
-  assert.deepEqual(google.invalidVariables, []);
-  assert.ok(google.requiredVariables.includes('GOOGLE_PLATFORM_CALLBACK_URL'));
-  assert.equal(google.variables.find(({ name }) => name === 'GOOGLE_PLATFORM_CALLBACK_URL').optional, false);
+  assert.deepEqual(google.missingVariables, []);
+  assert.deepEqual(google.invalidVariables, ['GOOGLE_CALLBACK_URL']);
 });
 
-test('OAuth setup reports the auth callback when only the platform callback is configured', () => {
+test('OAuth setup supports an explicit platform callback override', () => {
   const environment = configuredEnvironment();
-  environment.GOOGLE_CALLBACK_URL = 'https://api.example.test/api/platform/oauth/google/callback';
-  delete environment.GOOGLE_PLATFORM_CALLBACK_URL;
+  environment.GOOGLE_PLATFORM_CALLBACK_URL = 'https://api-alt.example.test/api/platform/oauth/google/callback';
   const google = getIntegrationStatuses({
     environment,
   }).find(({ id }) => id === 'google');
 
-  assert.equal(google.configured, false);
-  assert.deepEqual(google.missingVariables, ['GOOGLE_AUTH_CALLBACK_URL']);
-  assert.ok(google.requiredVariables.includes('GOOGLE_AUTH_CALLBACK_URL'));
+  assert.equal(google.configured, true);
+  assert.deepEqual(google.missingVariables, []);
+  assert.deepEqual(google.invalidVariables, []);
   assert.equal(google.publicValues.redirectUri,
-    'https://api.example.test/api/platform/oauth/google/callback');
+    'https://api-alt.example.test/api/platform/oauth/google/callback');
 });
 
 test('OAuth setup reports the frontend URL required by the sign-in flow', () => {
@@ -154,6 +165,17 @@ test('OAuth providers with malformed client IDs are not marked configured', () =
 
   assert.equal(google.configured, false);
   assert.deepEqual(google.invalidVariables, ['GOOGLE_CLIENT_ID']);
+});
+
+test('Microsoft integration accepts supported tenant policy names', () => {
+  const environment = configuredEnvironment();
+  environment.MICROSOFT_TENANT_ID = 'common';
+  const microsoft = getIntegrationStatuses({
+    environment,
+  }).find(({ id }) => id === 'microsoft');
+
+  assert.equal(microsoft.configured, true);
+  assert.deepEqual(microsoft.invalidVariables, []);
 });
 
 test('recent failed tests need attention while tests older than a day return to configured', () => {

@@ -1,5 +1,5 @@
-import AdminVendorVerification from './AdminVendorVerification.jsx';
+import AdminProviderVerification from './AdminVendorVerification.jsx';
 
-export default function AdminVendorManagement() {
-  return <AdminVendorVerification management />;
+export default function AdminProviderManagement() {
+  return <AdminProviderVerification management />;
 }

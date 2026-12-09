@@ -183,6 +183,28 @@ test('Provider authenticates, retains the session, and logs out', async ({ page,
   await page.goto('/provider/dashboard');
   expect((await directSessionPromise).ok()).toBeTruthy();
   await expect(page.locator('.provider-dashboard-shell')).toBeVisible();
+  await expect(page.locator('.provider-dashboard-shell .sidebar .nav-item')).toHaveCount(7);
+  await expect(page.locator('.provider-dashboard-shell .provider-sidebar-logout')).toBeVisible();
+  await expect(page.locator('.provider-overview-stat')).toHaveCount(5);
+  await expect(page.getByRole('heading', { name: 'Event Performance' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recent Bookings' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recent Announcements' })).toBeVisible();
+
+  const moduleSearch = page.getByRole('searchbox', { name: 'Search provider modules' });
+  await moduleSearch.fill('Overview');
+  await moduleSearch.press('Enter');
+  await expect(page).toHaveURL(/workspace=(events|services)&view=overview/);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(moduleSearch).toBeVisible();
+  const sidebarToggle = page.locator('.provider-dashboard-shell .dashboard-sidebar-toggle');
+  await sidebarToggle.click();
+  await expect(page.locator('.provider-dashboard-shell .sidebar')).toHaveClass(/open/);
+  await expect(sidebarToggle).toHaveAttribute('aria-expanded', 'true');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await sidebarToggle.click();
+  await expect(page.locator('.provider-dashboard-shell .sidebar')).not.toHaveClass(/open/);
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   const adminApiResponse = await page.request.get('/api/admin/users');
   diagnostics.apiResponses.push(`${adminApiResponse.status()} /api/admin/users`);

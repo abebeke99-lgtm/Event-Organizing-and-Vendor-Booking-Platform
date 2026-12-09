@@ -36,6 +36,10 @@ export function clearComparedVendors(storage = window.localStorage) {
   storage.removeItem(COMPARE_KEY);
 }
 
+export const getComparedProviderIds = getComparedVendorIds;
+export const toggleComparedProvider = toggleComparedVendor;
+export const clearComparedProviders = clearComparedVendors;
+
 export function getComparedServiceIds(storage = window.localStorage) {
   return [...new Set(readList(storage, SERVICE_COMPARE_KEY).map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))]
     .slice(0, MAX_COMPARE);

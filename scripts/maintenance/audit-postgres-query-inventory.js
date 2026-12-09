@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+﻿import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
@@ -6,7 +6,7 @@ import { parse } from '@babel/parser';
 const backendDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'backend');
 const sourceDirectory = resolve(backendDirectory, 'src');
 const scriptsDirectory = resolve(backendDirectory, '..', 'scripts');
-const outputPath = resolve(backendDirectory, '..', 'docs', 'POSTGRESQL_QUERY_CONVERSION_INVENTORY.csv');
+const outputPath = resolve(backendDirectory, '..', 'docs', 'reports', 'postgresql', 'POSTGRESQL_QUERY_CONVERSION_INVENTORY_CURRENT.csv');
 const mysqlPatterns = [
   ['ON DUPLICATE KEY UPDATE', /ON\s+DUPLICATE\s+KEY\s+UPDATE/i],
   ['INSERT IGNORE', /INSERT\s+IGNORE/i],

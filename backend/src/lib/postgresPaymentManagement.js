@@ -129,10 +129,12 @@ export async function createPostgresRefundRequest(database, {
       }
 
       const paymentResult = await transaction.query(
-        `SELECT p.id, p.amount, p.currency, p.status, p.created_at, e.organizer_id AS customer_id
+        `SELECT p.id, p.amount, p.currency, p.status, p.created_at,
+                COALESCE(e.organizer_id, o.customer_id) AS customer_id
          FROM payments p
-         JOIN bookings b ON b.id = p.booking_id
-         JOIN events e ON e.id = b.event_id
+         LEFT JOIN bookings b ON b.id = p.booking_id
+         LEFT JOIN events e ON e.id = b.event_id
+         LEFT JOIN product_orders o ON o.id = p.order_id
          WHERE p.id = $1 FOR UPDATE OF p`,
         [paymentId],
       );
@@ -214,7 +216,7 @@ async function finalizePostgresRefund(database, refundId, {
   return database.inTransaction(async (transaction) => {
     const currentResult = await transaction.query(
       `SELECT r.id, r.payment_id, r.amount, r.currency, r.status, p.status AS payment_status,
-              p.amount AS payment_amount
+              p.amount AS payment_amount, p.order_id
        FROM refund_requests r JOIN payments p ON p.id = r.payment_id
        WHERE r.id = $1 FOR UPDATE OF r, p`,
       [refundId],
@@ -270,6 +272,13 @@ async function finalizePostgresRefund(database, refundId, {
 
     if (status === 'succeeded' || current.payment_status === 'refund_pending') {
       await transaction.query('UPDATE payments SET status = $1 WHERE id = $2', [paymentStatus, current.payment_id]);
+      if (current.order_id !== null && paymentStatus === 'refunded') {
+        await transaction.query(
+          `UPDATE product_orders SET status = 'refunded', updated_at = NOW()
+           WHERE id = $1 AND status <> 'cancelled'`,
+          [current.order_id],
+        );
+      }
       await appendHistory(transaction, {
         paymentId: current.payment_id,
         refundId,
@@ -435,12 +444,12 @@ export async function decidePostgresRefundRequest(database, {
 async function findPayment(transaction, providerName, transactionReference, paymentId) {
   const result = paymentId === undefined
     ? await transaction.query(
-      `SELECT id, booking_id, amount, currency, status FROM payments
+      `SELECT id, booking_id, order_id, amount, currency, status FROM payments
        WHERE provider = $1 AND provider_reference = $2 FOR UPDATE`,
       [providerName, transactionReference],
     )
     : await transaction.query(
-      `SELECT id, booking_id, amount, currency, status FROM payments
+      `SELECT id, booking_id, order_id, amount, currency, status FROM payments
        WHERE id = $1 AND provider = $2 AND provider_reference = $3 FOR UPDATE`,
       [paymentId, providerName, transactionReference],
     );
@@ -495,41 +504,122 @@ export async function processVerifiedPostgresProviderEvent(database, provider, u
              WHERE id = $3`,
             [nextStatus, normalized.providerTransactionId || null, payment.id],
           );
-          const booking = await transaction.query(
-            'SELECT id, quoted_amount FROM bookings WHERE id = $1 FOR UPDATE',
-            [payment.booking_id],
-          );
-          const bookingTotalCents = toCents(booking.rows[0]?.quoted_amount);
-          const settledTotals = await transaction.query(
-            `SELECT COALESCE(SUM(p.amount - COALESCE(r.refunded, 0)), 0) AS settled
-             FROM payments p
-             LEFT JOIN LATERAL (
-               SELECT SUM(amount) AS refunded FROM refund_requests
-               WHERE payment_id = p.id AND status = 'succeeded'
-             ) r ON TRUE
-             WHERE p.booking_id = $1 AND p.status IN ('paid', 'partially_refunded')`,
-            [payment.booking_id],
-          );
-          const settledCents = toCents(settledTotals.rows[0]?.settled);
-          const bookingResult = bookingTotalCents !== null && settledCents !== null
-            && settledCents >= bookingTotalCents
-            ? await transaction.query(
-              `UPDATE bookings SET status = 'confirmed'
-               WHERE id = $1 AND status = 'accepted'
-               RETURNING id`,
+          if (payment.booking_id !== null) {
+            const booking = await transaction.query(
+              'SELECT id, quoted_amount FROM bookings WHERE id = $1 FOR UPDATE',
               [payment.booking_id],
-            )
-            : { rowCount: 0 };
-          if (bookingResult.rowCount) {
-            await transaction.query(
-              `INSERT INTO booking_history (booking_id, actor_id, action, from_status, to_status, details)
-               VALUES ($1, NULL, 'payment_confirmed', 'accepted', 'confirmed', $2::jsonb)`,
-              [payment.booking_id, JSON.stringify({
-                paymentId: Number(payment.id),
-                provider: providerName,
-                eventId: normalized.eventId,
-              })],
             );
+            const bookingTotalCents = toCents(booking.rows[0]?.quoted_amount);
+            const settledTotals = await transaction.query(
+              `SELECT COALESCE(SUM(p.amount - COALESCE(r.refunded, 0)), 0) AS settled
+               FROM payments p
+               LEFT JOIN LATERAL (
+                 SELECT SUM(amount) AS refunded FROM refund_requests
+                 WHERE payment_id = p.id AND status = 'succeeded'
+               ) r ON TRUE
+               WHERE p.booking_id = $1 AND p.status IN ('paid', 'partially_refunded')`,
+              [payment.booking_id],
+            );
+            const settledCents = toCents(settledTotals.rows[0]?.settled);
+            const bookingResult = bookingTotalCents !== null && settledCents !== null
+              && settledCents >= bookingTotalCents
+              ? await transaction.query(
+                `UPDATE bookings SET status = 'confirmed'
+                 WHERE id = $1 AND status = 'accepted'
+                 RETURNING id`,
+                [payment.booking_id],
+              )
+              : { rowCount: 0 };
+            if (bookingResult.rowCount) {
+              await transaction.query(
+                `INSERT INTO booking_history (booking_id, actor_id, action, from_status, to_status, details)
+                 VALUES ($1, NULL, 'payment_confirmed', 'accepted', 'confirmed', $2::jsonb)`,
+                [payment.booking_id, JSON.stringify({
+                  paymentId: Number(payment.id),
+                  provider: providerName,
+                  eventId: normalized.eventId,
+                })],
+              );
+            }
+          } else if (payment.order_id !== null) {
+            const orderResult = await transaction.query(
+              `SELECT o.id, o.status, o.vendor_id, o.customer_id, i.variant_id, i.quantity,
+                      i.inventory_status, vp.user_id AS provider_user_id
+               FROM product_orders o
+               JOIN product_order_items i ON i.order_id = o.id
+               JOIN vendor_profiles vp ON vp.id = o.vendor_id
+               WHERE o.id = $1
+               FOR UPDATE OF o, i`,
+              [payment.order_id],
+            );
+            const order = orderResult.rows[0];
+            if (!order) throw httpError(404, 'The product order for this payment was not found.');
+
+            let inventoryCommitted = false;
+            if (order.inventory_status === 'reserved') {
+              const stock = await transaction.query(
+                `UPDATE product_variants
+                 SET stock_quantity = stock_quantity - $1,
+                     reserved_quantity = reserved_quantity - $1,
+                     updated_at = NOW()
+                 WHERE id = $2 AND stock_quantity >= $1 AND reserved_quantity >= $1
+                 RETURNING id`,
+                [order.quantity, order.variant_id],
+              );
+              inventoryCommitted = stock.rowCount === 1;
+            } else {
+              const stock = await transaction.query(
+                `UPDATE product_variants
+                 SET stock_quantity = stock_quantity - $1, updated_at = NOW()
+                 WHERE id = $2 AND stock_quantity - reserved_quantity >= $1
+                 RETURNING id`,
+                [order.quantity, order.variant_id],
+              );
+              inventoryCommitted = stock.rowCount === 1;
+            }
+
+            if (inventoryCommitted) {
+              await transaction.query(
+                `UPDATE product_order_items SET inventory_status = 'committed' WHERE order_id = $1`,
+                [order.id],
+              );
+              await transaction.query(
+                `INSERT INTO product_stock_movements
+                   (variant_id, order_id, actor_id, movement_type, quantity, note)
+                 VALUES ($1, $2, NULL, 'committed', $3, 'Verified product order payment')`,
+                [order.variant_id, order.id, order.quantity],
+              );
+            }
+            const nextOrderStatus = inventoryCommitted ? 'confirmed' : 'refund_pending';
+            await transaction.query(
+              `UPDATE product_orders SET status = $1, reservation_expires_at = NULL, updated_at = NOW()
+               WHERE id = $2`,
+              [nextOrderStatus, order.id],
+            );
+            if (inventoryCommitted) {
+              await transaction.query(
+                `INSERT INTO notifications
+                   (user_id, title, message, notification_type, related_entity_type,
+                    related_entity_id, idempotency_key, actor_id)
+                 VALUES ($1, 'Product order paid', $2, 'marketplace', 'product_order',
+                         $3, $4, NULL)
+                 ON CONFLICT (idempotency_key) DO NOTHING`,
+                [order.provider_user_id, `Payment verified for product order #${order.id}.`,
+                  String(order.id), `product-order-paid-provider:${order.id}`],
+              );
+            } else {
+              await transaction.query(
+                `INSERT INTO notifications
+                   (user_id, title, message, notification_type, related_entity_type,
+                    related_entity_id, idempotency_key, actor_id)
+                 VALUES ($1, 'Order requires attention', $2, 'marketplace', 'product_order',
+                         $3, $4, NULL)
+                 ON CONFLICT (idempotency_key) DO NOTHING`,
+                [order.customer_id,
+                  `Payment for product order #${order.id} was verified, but inventory needs resolution. Contact support.`,
+                  String(order.id), `product-order-inventory-review:${order.id}`],
+              );
+            }
           }
         } else {
           await transaction.query(
@@ -538,6 +628,38 @@ export async function processVerifiedPostgresProviderEvent(database, provider, u
              WHERE id = $3`,
             [nextStatus, normalized.providerTransactionId || null, payment.id],
           );
+          if (payment.order_id !== null) {
+            const itemResult = await transaction.query(
+              `SELECT i.variant_id, i.quantity, i.inventory_status
+               FROM product_order_items i
+               WHERE i.order_id = $1 FOR UPDATE`,
+              [payment.order_id],
+            );
+            const item = itemResult.rows[0];
+            if (item?.inventory_status === 'reserved') {
+              await transaction.query(
+                `UPDATE product_variants
+                 SET reserved_quantity = reserved_quantity - $1, updated_at = NOW()
+                 WHERE id = $2 AND reserved_quantity >= $1`,
+                [item.quantity, item.variant_id],
+              );
+              await transaction.query(
+                `UPDATE product_order_items SET inventory_status = 'released' WHERE order_id = $1`,
+                [payment.order_id],
+              );
+              await transaction.query(
+                `INSERT INTO product_stock_movements
+                   (variant_id, order_id, actor_id, movement_type, quantity, note)
+                 VALUES ($1, $2, NULL, 'released', $3, 'Payment failed or was cancelled')`,
+                [item.variant_id, payment.order_id, item.quantity],
+              );
+            }
+            await transaction.query(
+              `UPDATE product_orders SET reservation_expires_at = CURRENT_TIMESTAMP, updated_at = NOW()
+               WHERE id = $1 AND status = 'awaiting_payment'`,
+              [payment.order_id],
+            );
+          }
         }
         await appendHistory(transaction, {
           paymentId: payment.id,
@@ -617,6 +739,13 @@ export async function processVerifiedPostgresProviderEvent(database, provider, u
       }
       const paymentStatus = refundedCents === paymentAmountCents ? 'refunded' : 'partially_refunded';
       await transaction.query('UPDATE payments SET status = $1 WHERE id = $2', [paymentStatus, payment.id]);
+      if (payment.order_id !== null && paymentStatus === 'refunded') {
+        await transaction.query(
+          `UPDATE product_orders SET status = 'refunded', updated_at = NOW()
+           WHERE id = $1 AND status <> 'cancelled'`,
+          [payment.order_id],
+        );
+      }
       await appendHistory(transaction, {
         paymentId: payment.id,
         refundId: refund.id,

@@ -178,6 +178,50 @@ test('initial PostgreSQL schema uses PostgreSQL types, constraints, and identity
   assert.doesNotMatch(sql, /AUTO_INCREMENT|UNSIGNED|ENGINE\s*=\s*InnoDB|ON DUPLICATE KEY|INSERT IGNORE|MEDIUMBLOB|LONGBLOB/i);
 });
 
+test('provider event attendance migration is additive and has a narrowly scoped rollback', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/087_provider_event_attendance.sql', import.meta.url), 'utf8');
+  const rollback = await readFile(new URL('../src/database/migrations/087_provider_event_attendance.down.sql', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS event_ticket_attendance/i);
+  assert.match(migration, /booking_id BIGINT PRIMARY KEY REFERENCES event_ticket_bookings\(id\) ON DELETE RESTRICT/i);
+  assert.match(migration, /checked_in_by BIGINT REFERENCES users\(id\) ON DELETE SET NULL/i);
+  assert.match(migration, /checked_out_by BIGINT REFERENCES users\(id\) ON DELETE SET NULL/i);
+  assert.match(migration, /CHECK \(checked_out_at IS NULL OR checked_in_at IS NOT NULL\)/i);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+  assert.match(rollback, /^DROP TABLE IF EXISTS event_ticket_attendance;/i);
+  assert.doesNotMatch('087_provider_event_attendance.down.sql', /^\d{3}_[a-z0-9_]+\.sql$/i);
+});
+
+test('product marketplace migration is additive and preserves payment, quote, order, and inventory relationships', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/088_product_marketplace.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS products/i);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS product_variants/i);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS product_requests/i);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS product_quotations/i);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS product_orders/i);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS product_order_items/i);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS product_stock_movements/i);
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS order_id BIGINT REFERENCES product_orders/i);
+  assert.match(migration, /payments_exactly_one_purchasable_target/i);
+  assert.match(migrationScript, /'088_product_marketplace\.sql'/);
+  assert.match(databaseChecker, /'088_product_marketplace\.sql'/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
+test('provider event archival migration preserves event and dependent records', async () => {
+  const migration = await readFile(new URL('../src/database/migrations/089_provider_event_archival.sql', import.meta.url), 'utf8');
+  const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');
+  const databaseChecker = await readFile(new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url), 'utf8');
+
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ/i);
+  assert.match(migrationScript, /'089_provider_event_archival\.sql'/);
+  assert.match(databaseChecker, /'089_provider_event_archival\.sql'/);
+  assert.doesNotMatch(migration, /\bDROP\b|\bTRUNCATE\b|\bDELETE\b/i);
+});
+
 test('homepage content migration is additive and stores durable image metadata', async () => {
   const sql = await readFile(new URL('../src/database/migrations/026_homepage_content.sql', import.meta.url), 'utf8');
 
@@ -806,7 +850,7 @@ test('provider event pricing migration is additive and included in isolated Neon
   assert.doesNotMatch(migration, /\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
   assert.match(migrationScript, /'084_provider_event_management\.sql'/);
   assert.match(migrationScript, /!recordedNames\.includes\('084_provider_event_management\.sql'\)/);
-  assert.match(app, /events:\s*\['ticket_price', 'currency'\]/);
+  assert.match(app, /events:\s*\['ticket_price', 'currency', 'archived_at'\]/);
 });
 
 test('provider customer notes migration is scoped to the owning vendor and allowlisted for Neon tests', async () => {

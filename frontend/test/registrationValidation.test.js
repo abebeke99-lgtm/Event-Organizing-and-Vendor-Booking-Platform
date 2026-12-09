@@ -7,6 +7,7 @@ const validForm = {
   email: 'hana@example.test',
   phone: '0986481821',
   password: 'StrongPass123',
+  confirmPassword: 'StrongPass123',
   acceptedTerms: true,
 };
 
@@ -20,17 +21,18 @@ test('registration password validation matches the backend policy without requir
   assert.equal(getRegistrationPasswordValidation('Aaa1é'.repeat(15)).errorKey, 'registrationPasswordTooLong');
 });
 
-test('public Customer registration requires no role selector or password confirmation', () => {
+test('public Customer registration requires no role selector and a matching password confirmation', () => {
   const errors = validateRegistrationForm(validForm);
   assert.deepEqual(errors, {
     fullName: '',
     email: '',
     phone: '',
     password: '',
+    confirmPassword: '',
     acceptedTerms: '',
   });
   assert.equal(Object.hasOwn(errors, 'accountType'), false);
-  assert.equal(Object.hasOwn(errors, 'confirmPassword'), false);
+  assert.equal(validateRegistrationForm({ ...validForm, confirmPassword: 'DifferentPass123' }).confirmPassword, 'registrationConfirmPasswordMismatch');
   assert.equal(validateRegistrationForm({ ...validForm, acceptedTerms: false }).acceptedTerms, 'termsAcceptanceRequired');
 });
 

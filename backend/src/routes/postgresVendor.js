@@ -60,26 +60,60 @@ const serviceSchema = z.object({
   currency: z.string().trim().regex(/^[A-Za-z]{3}$/).transform((value) => value.toUpperCase()).optional(),
   status: z.enum(['draft', 'active']).optional().default('draft'),
 }).strict();
+const customerDateSchema = z.union([
+  z.literal(''),
+  z.string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine((value) => {
+      const date = new Date(`${value}T00:00:00.000Z`);
+      return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    }, 'Enter a valid calendar date.'),
+]);
 const customerQuerySchema = z.object({
   q: z.string().trim().max(120).optional().default(''),
   segment: z.enum(['all', 'repeat', 'new']).optional().default('all'),
   lastBooking: z.enum(['all', '30', '90']).optional().default('all'),
-  sort: z.enum(['name', 'spend', 'last_booking']).optional().default('name'),
+  status: z.enum(['all', 'active', 'pending', 'suspended']).optional().default('all'),
+  verification: z.enum(['all', 'verified', 'unverified']).optional().default('all'),
+  registeredFrom: customerDateSchema.optional().default(''),
+  registeredTo: customerDateSchema.optional().default(''),
+  sort: z.enum(['name', 'spend', 'last_booking', 'newest', 'oldest']).optional().default('name'),
   page: z.coerce.number().int().min(1).max(100000).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(50).optional().default(5),
+}).strict().superRefine((query, context) => {
+  if (query.registeredFrom && query.registeredTo && query.registeredFrom > query.registeredTo) {
+    context.addIssue({
+      code: 'custom',
+      path: ['registeredTo'],
+      message: 'The end date must not be earlier than the start date.',
+    });
+  }
+});
+const customerBookingsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(100000).optional().default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).optional().default(10),
 }).strict();
 const customerRollupCte = `
   WITH customer_bookings AS (
     SELECT e.organizer_id AS customer_id,
            COUNT(DISTINCT b.id)::integer AS total_bookings,
-           COALESCE(SUM(b.quoted_amount), 0)::numeric AS total_spend,
+           COUNT(DISTINCT b.id) FILTER (
+             WHERE b.status NOT IN ('cancelled', 'rejected')
+           )::integer AS active_bookings,
+           COALESCE(SUM(b.quoted_amount) FILTER (
+             WHERE b.status NOT IN ('cancelled', 'rejected')
+           ), 0)::numeric AS total_spend,
            MIN(b.created_at) AS first_booking,
            MAX(b.created_at) AS last_booking,
-           COUNT(DISTINCT b.currency)::integer AS currency_count,
-           (ARRAY_AGG(b.currency ORDER BY b.created_at DESC))[1] AS currency
+           COUNT(DISTINCT b.currency) FILTER (
+             WHERE b.status NOT IN ('cancelled', 'rejected')
+           )::integer AS currency_count,
+           (ARRAY_AGG(b.currency ORDER BY b.created_at DESC) FILTER (
+             WHERE b.status NOT IN ('cancelled', 'rejected')
+           ))[1] AS currency
     FROM bookings b
     JOIN events e ON e.id = b.event_id
-    WHERE b.vendor_id = $1 AND b.status NOT IN ('cancelled', 'rejected')
+    WHERE b.vendor_id = $1
     GROUP BY e.organizer_id
   ),
   customer_ratings AS (
@@ -99,15 +133,23 @@ const customerFilterSql = `
                   OR COALESCE(u.phone, '') ILIKE '%' || $2 || '%')
     AND ($3 = 'all'
          OR ($3 = 'repeat' AND cb.total_bookings > 1)
-         OR ($3 = 'new' AND cb.first_booking >= date_trunc('month', CURRENT_TIMESTAMP)))
+         OR ($3 = 'new' AND u.created_at >= date_trunc('month', CURRENT_TIMESTAMP)))
     AND ($4 = 'all'
          OR cb.last_booking >= CURRENT_TIMESTAMP
             - (NULLIF($4, 'all')::integer * INTERVAL '1 day'))
+    AND ($5 = 'all' OR u.status = $5)
+    AND ($6 = 'all'
+         OR ($6 = 'verified' AND u.email_verified = TRUE)
+         OR ($6 = 'unverified' AND u.email_verified = FALSE))
+    AND ($7 = '' OR u.created_at >= $7::date)
+    AND ($8 = '' OR u.created_at < ($8::date + INTERVAL '1 day'))
 `;
 const customerSortSql = Object.freeze({
   name: 'LOWER(COALESCE(u.full_name, \'\')), u.id',
   spend: 'cb.total_spend DESC, LOWER(COALESCE(u.full_name, \'\')), u.id',
   last_booking: 'cb.last_booking DESC, LOWER(COALESCE(u.full_name, \'\')), u.id',
+  newest: 'u.created_at DESC, u.id DESC',
+  oldest: 'u.created_at ASC, u.id ASC',
 });
 const packageSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -230,28 +272,67 @@ function registerProviderCustomerRoutes(router, database) {
   router.get('/customers', requirePermission('bookings.view_own'), async (req, res) => {
     const parsed = customerQuerySchema.safeParse(req.query || {});
     if (!parsed.success) return validationError(res, parsed.error);
-    const { q, segment, lastBooking, sort, pageSize } = parsed.data;
+    const { q, segment, lastBooking, status, verification, registeredFrom, registeredTo, sort, pageSize } = parsed.data;
     const summaryResult = await database.query(
       `${customerRollupCte}
        SELECT COUNT(*)::integer AS total_customers,
               COUNT(*) FILTER (
-                WHERE first_booking >= date_trunc('month', CURRENT_TIMESTAMP)
-              )::integer AS new_this_month,
+                WHERE u.created_at >= date_trunc('month', CURRENT_TIMESTAMP)
+              )::integer AS new_customers,
+              COUNT(*) FILTER (WHERE u.status = 'active')::integer AS active_customers,
+              COUNT(*) FILTER (WHERE u.email_verified = FALSE)::integer AS pending_verification,
+              COALESCE(SUM(cb.total_bookings), 0)::integer AS total_bookings,
               COUNT(*) FILTER (WHERE total_bookings > 1)::integer AS repeat_customers,
               CASE
-                WHEN COUNT(*) FILTER (WHERE currency_count <> 1) > 0
-                  OR COUNT(DISTINCT currency) > 1 THEN NULL
-                ELSE ROUND(AVG(total_spend)::numeric, 2)
+                WHEN COUNT(*) FILTER (WHERE cb.currency_count > 1) > 0
+                  OR COUNT(DISTINCT cb.currency) > 1 THEN NULL
+                ELSE ROUND(AVG(cb.total_spend) FILTER (WHERE cb.currency_count = 1)::numeric, 2)
               END AS average_spend,
-              CASE WHEN COUNT(DISTINCT currency) = 1
-                         AND COUNT(*) FILTER (WHERE currency_count <> 1) = 0
-                   THEN MIN(currency)
+              CASE WHEN COUNT(DISTINCT cb.currency) = 1
+                         AND COUNT(*) FILTER (WHERE cb.currency_count > 1) = 0
+                   THEN MIN(cb.currency)
                    ELSE NULL
               END AS currency
-       FROM customer_bookings`,
+       FROM customer_bookings cb
+       JOIN users u ON u.id = cb.customer_id`,
       [req.vendor.id],
     );
-    const filterValues = [req.vendor.id, q, segment, lastBooking];
+    const [growthResult, activityResult] = await Promise.all([
+      database.query(
+        `${customerRollupCte},
+         months AS (
+           SELECT date_trunc('month', CURRENT_TIMESTAMP) - (month_offset * INTERVAL '1 month') AS month_start
+           FROM generate_series(0, 11) AS month_series(month_offset)
+         ),
+         customer_growth AS (
+           SELECT date_trunc('month', u.created_at) AS month_start,
+                  COUNT(*)::integer AS customers
+           FROM customer_bookings cb
+           JOIN users u ON u.id = cb.customer_id
+           WHERE u.created_at >= date_trunc('month', CURRENT_TIMESTAMP) - INTERVAL '11 months'
+             AND u.created_at < date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month'
+           GROUP BY date_trunc('month', u.created_at)
+         )
+         SELECT to_char(months.month_start, 'YYYY-MM') AS month,
+                COALESCE(customer_growth.customers, 0)::integer AS customers
+         FROM months
+         LEFT JOIN customer_growth USING (month_start)
+         ORDER BY months.month_start`,
+        [req.vendor.id],
+      ),
+      database.query(
+        `SELECT b.id, e.title AS event_title, b.service_description,
+                b.status, b.created_at, u.full_name AS customer_name
+         FROM bookings b
+         JOIN events e ON e.id = b.event_id
+         JOIN users u ON u.id = e.organizer_id
+         WHERE b.vendor_id = $1
+         ORDER BY b.created_at DESC, b.id DESC
+         LIMIT 6`,
+        [req.vendor.id],
+      ),
+    ]);
+    const filterValues = [req.vendor.id, q, segment, lastBooking, status, verification, registeredFrom, registeredTo];
     const countResult = await database.query(
       `${customerRollupCte}
        SELECT COUNT(*)::integer AS total
@@ -265,8 +346,9 @@ function registerProviderCustomerRoutes(router, database) {
     const page = Math.min(parsed.data.page, totalPages);
     const rowsResult = await database.query(
       `${customerRollupCte}
-       SELECT u.id, u.full_name, u.email, u.phone,
-              cb.total_bookings, cb.total_spend, cb.currency_count, cb.currency,
+       SELECT u.id, u.full_name, u.email, u.phone, u.city, u.status, u.email_verified,
+              u.created_at, COALESCE(u.profile_photo_url, u.avatar_url) AS profile_photo_url,
+              cb.total_bookings, cb.active_bookings, cb.total_spend, cb.currency_count, cb.currency,
               cb.last_booking,
               COALESCE(cr.average_rating, 0) AS average_rating,
               COALESCE(cr.rating_count, 0) AS rating_count
@@ -275,7 +357,7 @@ function registerProviderCustomerRoutes(router, database) {
        LEFT JOIN customer_ratings cr ON cr.customer_id = cb.customer_id
        ${customerFilterSql}
        ORDER BY ${customerSortSql[sort]}
-       LIMIT $5 OFFSET $6`,
+       LIMIT $9 OFFSET $10`,
       [...filterValues, pageSize, (page - 1) * pageSize],
     );
     const summary = summaryResult.rows[0] || {};
@@ -285,7 +367,13 @@ function registerProviderCustomerRoutes(router, database) {
         name: row.full_name || '',
         email: row.email || '',
         phone: row.phone || '',
+        city: row.city || '',
+        status: row.status || 'pending',
+        emailVerified: row.email_verified === true,
+        registeredAt: row.created_at,
+        profilePhotoUrl: row.profile_photo_url || null,
         totalBookings: Number(row.total_bookings || 0),
+        activeBookings: Number(row.active_bookings || 0),
         totalSpend: Number(row.currency_count) === 1 ? Number(row.total_spend || 0) : null,
         currency: Number(row.currency_count) === 1 ? String(row.currency || '').trim() : null,
         lastBooking: row.last_booking,
@@ -294,13 +382,28 @@ function registerProviderCustomerRoutes(router, database) {
       })),
       summary: {
         totalCustomers: Number(summary.total_customers || 0),
-        newThisMonth: Number(summary.new_this_month || 0),
+        activeCustomers: Number(summary.active_customers || 0),
+        newCustomers: Number(summary.new_customers || 0),
+        pendingVerification: Number(summary.pending_verification || 0),
+        totalBookings: Number(summary.total_bookings || 0),
         repeatCustomers: Number(summary.repeat_customers || 0),
         averageSpend: summary.average_spend === null || summary.average_spend === undefined
           ? null
           : Number(summary.average_spend),
         currency: summary.currency ? String(summary.currency).trim() : null,
       },
+      growth: growthResult.rows.map((row) => ({
+        month: row.month,
+        customers: Number(row.customers || 0),
+      })),
+      recentActivities: activityResult.rows.map((row) => ({
+        bookingId: Number(row.id),
+        customer: row.customer_name || '',
+        event: row.event_title || '',
+        service: row.service_description || '',
+        status: labelStatus(row.status),
+        createdAt: row.created_at,
+      })),
       pagination: { page, pageSize, total, totalPages },
     });
   });
@@ -308,10 +411,13 @@ function registerProviderCustomerRoutes(router, database) {
   router.get('/customers/:customerId', requirePermission('bookings.view_own'), async (req, res) => {
     const customerId = parseId(req.params.customerId);
     if (!customerId.success) return res.status(400).json({ error: 'Customer ID is invalid.' });
+    const parsedBookingQuery = customerBookingsQuerySchema.safeParse(req.query || {});
+    if (!parsedBookingQuery.success) return validationError(res, parsedBookingQuery.error);
     const customerResult = await database.query(
       `${customerRollupCte}
-       SELECT u.id, u.full_name, u.email, u.phone,
-              cb.total_bookings, cb.total_spend, cb.currency_count, cb.currency,
+       SELECT u.id, u.full_name, u.email, u.phone, u.city, u.status, u.email_verified,
+              u.created_at, COALESCE(u.profile_photo_url, u.avatar_url) AS profile_photo_url,
+              cb.total_bookings, cb.active_bookings, cb.total_spend, cb.currency_count, cb.currency,
               cb.last_booking,
               COALESCE(cr.average_rating, 0) AS average_rating,
               COALESCE(cr.rating_count, 0) AS rating_count
@@ -323,15 +429,12 @@ function registerProviderCustomerRoutes(router, database) {
     );
     const row = customerResult.rows[0];
     if (!row) return res.status(404).json({ error: 'Customer not found.' });
-    const [bookingsResult, notesResult] = await Promise.all([
+    const [bookingCountResult, notesResult] = await Promise.all([
       database.query(
-        `SELECT b.id, b.service_description, b.quoted_amount, b.currency, b.status,
-                b.created_at, e.title AS event_title, e.start_date
+        `SELECT COUNT(*)::integer AS total
          FROM bookings b
          JOIN events e ON e.id = b.event_id
-         WHERE b.vendor_id = $1 AND e.organizer_id = $2
-         ORDER BY b.created_at DESC, b.id DESC
-         LIMIT 10`,
+         WHERE b.vendor_id = $1 AND e.organizer_id = $2`,
         [req.vendor.id, customerId.data],
       ),
       database.query(
@@ -343,13 +446,33 @@ function registerProviderCustomerRoutes(router, database) {
         [req.vendor.id, customerId.data],
       ),
     ]);
+    const bookingTotal = Number(bookingCountResult.rows[0]?.total || 0);
+    const bookingTotalPages = Math.max(1, Math.ceil(bookingTotal / parsedBookingQuery.data.pageSize));
+    const bookingPage = Math.min(parsedBookingQuery.data.page, bookingTotalPages);
+    const bookingsResult = await database.query(
+      `SELECT b.id, b.service_description, b.quoted_amount, b.currency, b.status,
+              b.created_at, e.title AS event_title, e.start_date
+       FROM bookings b
+       JOIN events e ON e.id = b.event_id
+       WHERE b.vendor_id = $1 AND e.organizer_id = $2
+       ORDER BY b.created_at DESC, b.id DESC
+       LIMIT $3 OFFSET $4`,
+      [req.vendor.id, customerId.data, parsedBookingQuery.data.pageSize,
+        (bookingPage - 1) * parsedBookingQuery.data.pageSize],
+    );
     return respond(res, {
       customer: {
         id: Number(row.id),
         name: row.full_name || '',
         email: row.email || '',
         phone: row.phone || '',
+        city: row.city || '',
+        status: row.status || 'pending',
+        emailVerified: row.email_verified === true,
+        registeredAt: row.created_at,
+        profilePhotoUrl: row.profile_photo_url || null,
         totalBookings: Number(row.total_bookings || 0),
+        activeBookings: Number(row.active_bookings || 0),
         totalSpend: Number(row.currency_count) === 1 ? Number(row.total_spend || 0) : null,
         currency: Number(row.currency_count) === 1 ? String(row.currency || '').trim() : null,
         lastBooking: row.last_booking,
@@ -365,11 +488,118 @@ function registerProviderCustomerRoutes(router, database) {
         currency: String(booking.currency || '').trim(),
         date: booking.start_date || booking.created_at,
       })),
+      bookingsPagination: {
+        page: bookingPage,
+        pageSize: parsedBookingQuery.data.pageSize,
+        total: bookingTotal,
+        totalPages: bookingTotalPages,
+      },
       notes: notesResult.rows.map((note) => ({
         id: Number(note.id),
         note: note.note,
         author: note.author_name || 'Provider',
         createdAt: note.created_at,
+      })),
+    });
+  });
+
+  router.get('/customers/:customerId/payments', requirePermission('payments.view_own'), async (req, res) => {
+    const customerId = parseId(req.params.customerId);
+    if (!customerId.success) return res.status(400).json({ error: 'Customer ID is invalid.' });
+    const parsedPaymentQuery = customerBookingsQuerySchema.safeParse(req.query || {});
+    if (!parsedPaymentQuery.success) return validationError(res, parsedPaymentQuery.error);
+    const customer = await database.query(
+      `SELECT 1 FROM bookings b
+       JOIN events e ON e.id = b.event_id
+       WHERE b.vendor_id = $1 AND e.organizer_id = $2
+       LIMIT 1`,
+      [req.vendor.id, customerId.data],
+    );
+    if (!customer.rows.length) return res.status(404).json({ error: 'Customer not found.' });
+    const summaryResult = await database.query(
+      `SELECT p.status, p.currency, COUNT(*)::integer AS transaction_count,
+              COALESCE(SUM(p.amount), 0)::numeric AS amount
+       FROM payments p
+       JOIN bookings b ON b.id = p.booking_id
+       JOIN events e ON e.id = b.event_id
+       WHERE b.vendor_id = $1 AND e.organizer_id = $2
+       GROUP BY p.status, p.currency
+       ORDER BY p.currency, p.status`,
+      [req.vendor.id, customerId.data],
+    );
+    const totalPayments = summaryResult.rows.reduce(
+      (total, row) => total + Number(row.transaction_count || 0),
+      0,
+    );
+    const pageSize = parsedPaymentQuery.data.pageSize;
+    const totalPages = Math.max(1, Math.ceil(totalPayments / pageSize));
+    const page = Math.min(parsedPaymentQuery.data.page, totalPages);
+    const transactionsResult = await database.query(
+      `SELECT p.id, p.booking_id, p.amount, p.currency, p.status, p.created_at,
+              b.service_description, e.title AS event_title
+       FROM payments p
+       JOIN bookings b ON b.id = p.booking_id
+       JOIN events e ON e.id = b.event_id
+       WHERE b.vendor_id = $1 AND e.organizer_id = $2
+       ORDER BY p.created_at DESC, p.id DESC
+       LIMIT $3 OFFSET $4`,
+      [req.vendor.id, customerId.data, pageSize, (page - 1) * pageSize],
+    );
+    const summary = {
+      totalPayments,
+      successfulPayments: 0,
+      pendingPayments: 0,
+      failedPayments: 0,
+      refundedPayments: 0,
+      totalsByCurrency: new Map(),
+    };
+    for (const row of summaryResult.rows) {
+      const count = Number(row.transaction_count || 0);
+      const amount = Number(row.amount || 0);
+      const currency = String(row.currency || '').trim();
+      const currencySummary = summary.totalsByCurrency.get(currency) || {
+        currency,
+        total: 0,
+        successful: 0,
+        pending: 0,
+        failed: 0,
+        refunded: 0,
+      };
+      currencySummary.total += amount;
+      if (row.status === 'paid') {
+        summary.successfulPayments += count;
+        currencySummary.successful += amount;
+      } else if (['pending', 'authorized', 'refund_pending'].includes(row.status)) {
+        summary.pendingPayments += count;
+        currencySummary.pending += amount;
+      } else if (row.status === 'failed') {
+        summary.failedPayments += count;
+        currencySummary.failed += amount;
+      } else if (row.status === 'refunded') {
+        summary.refundedPayments += count;
+        currencySummary.refunded += amount;
+      }
+      summary.totalsByCurrency.set(currency, currencySummary);
+    }
+    return respond(res, {
+      summary: {
+        totalPayments: summary.totalPayments,
+        successfulPayments: summary.successfulPayments,
+        pendingPayments: summary.pendingPayments,
+        failedPayments: summary.failedPayments,
+        refundedPayments: summary.refundedPayments,
+        totalsByCurrency: Array.from(summary.totalsByCurrency.values()),
+      },
+      pagination: { page, pageSize, total: totalPayments, totalPages },
+      transactions: transactionsResult.rows.map((row) => ({
+        id: Number(row.id),
+        bookingId: Number(row.booking_id),
+        event: row.event_title || '',
+        service: row.service_description || '',
+        date: row.created_at,
+        amount: Number(row.amount || 0),
+        currency: String(row.currency || '').trim(),
+        status: labelStatus(row.status),
       })),
     });
   });
@@ -536,7 +766,8 @@ export function createPostgresVendorRouter({ database, storage = null }) {
         const canUploadVerification = req.path === '/verification/documents' && req.method === 'POST'
           && ['pending', 'under_review', 'information_requested'].includes(vendor.verification_status);
         const canUploadBusinessMedia = req.path === '/media' && req.method === 'POST'
-          && !req.query.serviceId && ['logo', 'cover', 'portfolio'].includes(req.query.type)
+          && ((!req.query.serviceId && !req.query.productId && ['logo', 'cover', 'portfolio'].includes(req.query.type))
+            || (req.query.type === 'product' && Boolean(req.query.productId)))
           && vendor.verification_status !== 'suspended';
         if (!canUpdateProfile && !canUpdateAccount && !canChangePassword
           && !canUploadVerification && !canUploadBusinessMedia) {
@@ -907,6 +1138,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
               s.approval_status, s.category_id, s.created_at,
               COALESCE(sc.name, 'General') AS category,
               (SELECT COUNT(*)::integer FROM bookings b WHERE b.service_id = s.id) AS booking_count,
+              (SELECT COUNT(*)::integer FROM quotations q WHERE q.service_id = s.id) AS request_count,
               COALESCE(rating_summary.average_rating, 0) AS average_rating,
               COALESCE(rating_summary.rating_count, 0) AS rating_count
        FROM services s LEFT JOIN service_categories sc ON sc.id = s.category_id
@@ -923,6 +1155,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       category: row.category, status: labelStatus(row.status), price: Number(row.price || 0),
       categoryId: row.category_id === null ? null : Number(row.category_id),
       currency: row.currency, bookings: Number(row.booking_count || 0),
+      requestCount: Number(row.request_count || 0), createdAt: row.created_at,
       averageRating: Number(row.average_rating || 0), ratingCount: Number(row.rating_count || 0),
       approvalStatus: row.approval_status || 'pending',
     })));
@@ -936,6 +1169,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
               s.approval_status, s.category_id, s.created_at,
               COALESCE(sc.name, 'General') AS category,
               (SELECT COUNT(*)::integer FROM bookings b WHERE b.service_id = s.id) AS booking_count,
+              (SELECT COUNT(*)::integer FROM quotations q WHERE q.service_id = s.id) AS request_count,
               COALESCE(rating_summary.average_rating, 0) AS average_rating,
               COALESCE(rating_summary.rating_count, 0) AS rating_count
        FROM services s LEFT JOIN service_categories sc ON sc.id = s.category_id
@@ -954,7 +1188,8 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       category: row.category, categoryId: row.category_id === null ? null : Number(row.category_id),
       status: labelStatus(row.status), approvalStatus: row.approval_status,
       price: Number(row.price || 0), currency: row.currency,
-      bookings: Number(row.booking_count || 0), averageRating: Number(row.average_rating || 0),
+      bookings: Number(row.booking_count || 0), requestCount: Number(row.request_count || 0),
+      createdAt: row.created_at, averageRating: Number(row.average_rating || 0),
       ratingCount: Number(row.rating_count || 0),
     });
   });
@@ -1206,17 +1441,22 @@ export function createPostgresVendorRouter({ database, storage = null }) {
 
   router.get('/media', async (req, res) => {
     const serviceId = req.query.serviceId ? parseId(req.query.serviceId) : null;
-    if (serviceId && !serviceId.success) return res.status(400).json({ error: 'Service ID is invalid.' });
+    const productId = req.query.productId ? parseId(req.query.productId) : null;
+    if ((serviceId && !serviceId.success) || (productId && !productId.success)
+      || (serviceId && productId)) return res.status(400).json({ error: 'Media listing filter is invalid.' });
     const values = [req.vendor.id];
-    const filter = serviceId ? ' AND service_id = $2' : '';
+    const filter = serviceId ? ' AND service_id = $2'
+      : productId ? ' AND product_id = $2' : '';
     if (serviceId) values.push(serviceId.data);
+    if (productId) values.push(productId.data);
     const result = await database.query(
-      `SELECT id, service_id, media_type, original_name, content_type, file_size, created_at
+      `SELECT id, service_id, product_id, media_type, original_name, content_type, file_size, created_at
        FROM vendor_media WHERE vendor_id = $1${filter} ORDER BY created_at DESC, id DESC`,
       values,
     );
     return respond(res, result.rows.map((row) => ({
       id: Number(row.id), serviceId: row.service_id === null ? null : Number(row.service_id),
+      productId: row.product_id === null ? null : Number(row.product_id),
       type: row.media_type, name: row.original_name, contentType: row.content_type,
       fileSize: Number(row.file_size), createdAt: row.created_at,
     })));
@@ -1224,13 +1464,18 @@ export function createPostgresVendorRouter({ database, storage = null }) {
 
   router.post('/media', mediaUpload, async (req, res) => {
     const parsed = z.object({
-      type: z.enum(['logo', 'cover', 'portfolio', 'service']),
+      type: z.enum(['logo', 'cover', 'portfolio', 'service', 'product']),
       serviceId: z.coerce.number().int().positive().optional(),
+      productId: z.coerce.number().int().positive().optional(),
       filename: z.string().trim().min(1).max(180).optional(),
     }).strict().safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Image upload details are invalid.' });
-    if ((parsed.data.type === 'service') !== Boolean(parsed.data.serviceId)) {
-      return res.status(400).json({ error: 'Select a service for service images only.' });
+    const isServiceImage = parsed.data.type === 'service';
+    const isProductImage = parsed.data.type === 'product';
+    if ((isServiceImage !== Boolean(parsed.data.serviceId))
+      || (isProductImage !== Boolean(parsed.data.productId))
+      || (parsed.data.serviceId && parsed.data.productId)) {
+      return res.status(400).json({ error: 'Select exactly one service or product for listing images.' });
     }
     const mimeType = String(req.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
     const validation = validateProfilePhoto(mimeType, req.body);
@@ -1238,6 +1483,13 @@ export function createPostgresVendorRouter({ database, storage = null }) {
     if (parsed.data.serviceId) {
       const service = await database.query('SELECT id FROM services WHERE id = $1 AND vendor_id = $2', [parsed.data.serviceId, req.vendor.id]);
       if (!service.rows.length) return res.status(404).json({ error: 'Service not found.' });
+    }
+    if (parsed.data.productId) {
+      const product = await database.query(
+        'SELECT id FROM products WHERE id = $1 AND vendor_id = $2 AND status <> $3',
+        [parsed.data.productId, req.vendor.id, 'archived'],
+      );
+      if (!product.rows.length) return res.status(404).json({ error: 'Product not found.' });
     }
     const name = (parsed.data.filename || `${parsed.data.type}-image`).replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 180);
     const objectKey = storage ? createR2ObjectKey('vendor-media', req.vendor.id, mimeType) : null;
@@ -1247,11 +1499,13 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       mediaId = await database.inTransaction(async (tx) => {
         const result = await tx.query(
           `INSERT INTO vendor_media
-             (vendor_id, service_id, media_type, original_name, content_type, file_size, content, object_key, sha256)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+             (vendor_id, service_id, product_id, media_type, original_name, content_type,
+              file_size, content, object_key, sha256)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
           [
             req.vendor.id,
             parsed.data.serviceId || null,
+            parsed.data.productId || null,
             parsed.data.type,
             name,
             mimeType,
@@ -1265,8 +1519,8 @@ export function createPostgresVendorRouter({ database, storage = null }) {
         await writeAudit(tx, req, {
           actorId: req.platformUser.id,
           action: 'vendor.media_uploaded',
-          entityType: parsed.data.serviceId ? 'service' : 'vendor',
-          entityId: parsed.data.serviceId || req.vendor.id,
+          entityType: parsed.data.serviceId ? 'service' : parsed.data.productId ? 'product' : 'vendor',
+          entityId: parsed.data.serviceId || parsed.data.productId || req.vendor.id,
           details: {
             mediaId: id,
             type: parsed.data.type,
@@ -1287,7 +1541,7 @@ export function createPostgresVendorRouter({ database, storage = null }) {
       throw error;
     }
     return res.status(201).json({ data: {
-      id: mediaId, serviceId: parsed.data.serviceId || null,
+      id: mediaId, serviceId: parsed.data.serviceId || null, productId: parsed.data.productId || null,
       type: parsed.data.type, name, contentType: mimeType, fileSize: req.body.length,
     } });
   });

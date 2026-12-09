@@ -8,9 +8,8 @@ import {
   CheckCircle2,
   Clock3,
   Copy,
-  ExternalLink,
+  Eye,
   FileText,
-  Globe,
   Grid2X2,
   History,
   ImagePlus,
@@ -21,6 +20,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -143,9 +143,12 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
   const [serviceForm, setServiceForm] = useState(initialService);
   const [serviceImages, setServiceImages] = useState([]);
   const [serviceImageError, setServiceImageError] = useState('');
-  const [serviceFormOpen, setServiceFormOpen] = useState(true);
+  const [serviceFormOpen, setServiceFormOpen] = useState(false);
   const [serviceFormStep, setServiceFormStep] = useState(0);
   const [serviceDisplayMode, setServiceDisplayMode] = useState('grid');
+  const [availabilityFilter, setAvailabilityFilter] = useState('');
+  const [selectedService, setSelectedService] = useState(null);
+  const [servicePreviewOpen, setServicePreviewOpen] = useState(false);
   const [minServicePrice, setMinServicePrice] = useState('');
   const [maxServicePrice, setMaxServicePrice] = useState('');
   const [serviceToDelete, setServiceToDelete] = useState(null);
@@ -250,34 +253,72 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
   const feedback = <>{error && <div className="alert error" role="alert">{error}</div>}{notice && <div className="alert success" role="status">{notice}</div>}</>;
   const services = data.services || [];
   const categories = data.categories || [];
-  const serviceCounts = useMemo(() => services.reduce((counts, service) => {
-    const active = ['active', 'published'].includes(statusKey(service.status));
-    counts.total += 1;
-    if (active) counts.active += 1;
-    else counts.inactive += 1;
-    return counts;
-  }, { total: 0, active: 0, inactive: 0 }), [services]);
-  const serviceAverageRating = services.length
-    ? services.reduce((total, service) => total + Number(service.averageRating || 0), 0) / services.length
-    : Number(data.overview?.averageRating || 0);
+  const serviceSummary = useMemo(() => services.reduce((summary, service) => {
+    const status = statusKey(service.status);
+    const approvalStatus = statusKey(service.approvalStatus);
+    const active = ['active', 'published'].includes(status);
+    const published = active && !['pending', 'rejected'].includes(approvalStatus);
+    summary.total += 1;
+    if (published) summary.published += 1;
+    if (status === 'draft') summary.drafts += 1;
+    if (active && approvalStatus === 'pending') summary.pendingApproval += 1;
+    if (['inactive', 'archived'].includes(status) || approvalStatus === 'rejected') summary.unpublished += 1;
+    summary.bookings += Number(service.bookings || 0);
+    summary.requests += Number(service.requestCount || 0);
+    summary.ratingTotal += Number(service.averageRating || 0) * Number(service.ratingCount || 0);
+    summary.ratingCount += Number(service.ratingCount || 0);
+    return summary;
+  }, {
+    total: 0,
+    published: 0,
+    drafts: 0,
+    pendingApproval: 0,
+    unpublished: 0,
+    bookings: 0,
+    requests: 0,
+    ratingTotal: 0,
+    ratingCount: 0,
+  }), [services]);
+  const serviceAverageRating = serviceSummary.ratingCount
+    ? serviceSummary.ratingTotal / serviceSummary.ratingCount
+    : 0;
+  const availabilitySchedule = data.availability?.schedule || [];
+  const hasUpcomingAvailability = availabilitySchedule.some((entry) => (
+    entry.date && String(entry.date).slice(0, 10) >= new Date().toISOString().slice(0, 10)
+      && statusKey(entry.status) === 'available'
+  ));
   const matchingServices = useMemo(() => services.filter((service) => {
     const text = `${service.name} ${service.title} ${service.category} ${service.description}`.toLowerCase();
     const price = Number(service.price || 0);
-    const isActive = ['active', 'published'].includes(statusKey(service.status));
+    const status = statusKey(service.status);
+    const approvalStatus = statusKey(service.approvalStatus);
+    const isActive = ['active', 'published'].includes(status);
+    const isPublished = isActive && !['pending', 'rejected'].includes(approvalStatus);
+    const isPendingApproval = isActive && approvalStatus === 'pending';
+    const isUnavailable = ['inactive', 'archived'].includes(status) || approvalStatus === 'rejected';
     return (!query || text.includes(query.trim().toLowerCase()))
-      && (!statusFilter || (statusFilter === 'active' ? isActive : statusFilter === 'inactive' ? !isActive : statusKey(service.status) === statusFilter))
+      && (!statusFilter
+        || (statusFilter === 'published' && isPublished)
+        || (statusFilter === 'pending' && isPendingApproval)
+        || (statusFilter === 'unpublished' && isUnavailable)
+        || (statusFilter === 'draft' && status === 'draft'))
       && (!categoryFilter || String(service.categoryId || '') === categoryFilter)
       && (minServicePrice === '' || price >= Number(minServicePrice))
-      && (maxServicePrice === '' || price <= Number(maxServicePrice));
+      && (maxServicePrice === '' || price <= Number(maxServicePrice))
+      && (!availabilityFilter || (availabilityFilter === 'available' ? hasUpcomingAvailability : !hasUpcomingAvailability));
   }).sort((left, right) => serviceSort === 'price'
     ? Number(left.price || 0) - Number(right.price || 0)
-    : serviceSort === 'status' ? String(left.status).localeCompare(String(right.status))
-      : String(left.name || left.title).localeCompare(String(right.name || right.title))),
-  [categoryFilter, maxServicePrice, minServicePrice, query, serviceSort, services, statusFilter]);
+    : serviceSort === 'rating'
+      ? Number(right.averageRating || 0) - Number(left.averageRating || 0)
+      : serviceSort === 'newest'
+        ? new Date(right.createdAt || 0) - new Date(left.createdAt || 0)
+        : serviceSort === 'status' ? String(left.status).localeCompare(String(right.status))
+          : String(left.name || left.title).localeCompare(String(right.name || right.title))),
+  [availabilityFilter, categoryFilter, hasUpcomingAvailability, maxServicePrice, minServicePrice, query, serviceSort, services, statusFilter]);
   const servicePageCount = Math.max(1, Math.ceil(matchingServices.length / pageSize));
   const filteredServices = matchingServices.slice((servicePage - 1) * pageSize, servicePage * pageSize);
 
-  useEffect(() => { setServicePage(1); }, [categoryFilter, maxServicePrice, minServicePrice, query, serviceSort, statusFilter]);
+  useEffect(() => { setServicePage(1); }, [availabilityFilter, categoryFilter, maxServicePrice, minServicePrice, query, serviceSort, statusFilter]);
   useEffect(() => { setServicePage((current) => Math.min(current, servicePageCount)); }, [servicePageCount]);
   useEffect(() => { setBookingPage(1); }, [query, statusFilter, view]);
 
@@ -301,8 +342,10 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
       setError('Choose a category for this service.');
       return;
     }
+    const submittedStatus = event.nativeEvent?.submitter?.value;
     const body = {
       ...serviceForm,
+      status: ['draft', 'active'].includes(submittedStatus) ? submittedStatus : serviceForm.status,
       title: serviceForm.title.trim(),
       categoryId: serviceForm.categoryId ? Number(serviceForm.categoryId) : null,
       price: serviceForm.price === '' ? null : Number(serviceForm.price),
@@ -328,6 +371,8 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
   }
 
   function editService(service) {
+    setSelectedService(null);
+    setServicePreviewOpen(false);
     setEditingServiceId(service.id);
     setServiceFormOpen(true);
     setServiceFormStep(0);
@@ -344,6 +389,8 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
   }
 
   function startNewService(service = null) {
+    setSelectedService(null);
+    setServicePreviewOpen(false);
     setEditingServiceId(null);
     setServiceForm({
       ...initialService,
@@ -451,22 +498,27 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
     {feedback}
     <header className="service-management-hero">
       <div><p className="eyebrow">PROVIDER WORKSPACE</p><h1>Service Management</h1><p>Manage the services you offer to your customers.</p></div>
-      <button className="button" type="button" onClick={() => startNewService()}><Plus size={17}/>Add Service</button>
+      <div className="service-management-hero-actions"><button className="button secondary" type="button" onClick={onRefresh}><RefreshCw size={15}/>Refresh</button><button className="button" type="button" onClick={() => startNewService()}><Plus size={17}/>Create Service</button></div>
     </header>
     <div className="service-summary-grid" aria-label="Service summary">
-      <article className="service-summary-card"><span className="service-summary-icon blue"><BriefcaseBusiness size={19}/></span><div><span>Total Services</span><strong>{serviceCounts.total}</strong></div></article>
-      <article className="service-summary-card"><span className="service-summary-icon green"><Check size={19}/></span><div><span>Active</span><strong>{serviceCounts.active}</strong></div></article>
-      <article className="service-summary-card"><span className="service-summary-icon red"><X size={19}/></span><div><span>Inactive</span><strong>{serviceCounts.inactive}</strong></div></article>
+      <article className="service-summary-card"><span className="service-summary-icon blue"><BriefcaseBusiness size={19}/></span><div><span>Total Services</span><strong>{serviceSummary.total}</strong></div></article>
+      <article className="service-summary-card"><span className="service-summary-icon green"><Check size={19}/></span><div><span>Published</span><strong>{serviceSummary.published}</strong></div></article>
+      <article className="service-summary-card"><span className="service-summary-icon red"><FileText size={19}/></span><div><span>Draft</span><strong>{serviceSummary.drafts}</strong></div></article>
       <article className="service-summary-card"><span className="service-summary-icon amber"><Star size={19}/></span><div><span>Average Rating</span><strong>{serviceAverageRating ? serviceAverageRating.toFixed(1) : '—'}</strong></div></article>
+      <article className="service-summary-card"><span className="service-summary-icon amber"><Clock3 size={19}/></span><div><span>Pending Approval</span><strong>{serviceSummary.pendingApproval}</strong></div></article>
+      <article className="service-summary-card"><span className="service-summary-icon red"><X size={19}/></span><div><span>Unpublished</span><strong>{serviceSummary.unpublished}</strong></div></article>
+      <article className="service-summary-card"><span className="service-summary-icon blue"><CalendarDays size={19}/></span><div><span>Service Bookings</span><strong>{serviceSummary.bookings}</strong></div></article>
+      <article className="service-summary-card"><span className="service-summary-icon green"><Mail size={19}/></span><div><span>Customer Requests</span><strong>{serviceSummary.requests}</strong></div></article>
     </div>
     <div className={`service-management-body ${serviceFormOpen ? 'with-editor' : ''}`}>
       <div className="service-catalog-column">
         <div className="panel service-filters">
           <label className="service-search-field"><Search size={16} aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search services" placeholder="Search services..."/></label>
           <label className="service-filter-select"><span className="visually-hidden">Category</span><select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="">All Categories</option>{categories.map((category) => <option value={String(category.id)} key={category.id}>{category.name}</option>)}</select></label>
-          <label className="service-filter-select"><span className="visually-hidden">Status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">All Status</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="draft">Draft</option></select></label>
+          <label className="service-filter-select"><span className="visually-hidden">Status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">All Status</option><option value="published">Published</option><option value="pending">Pending Approval</option><option value="draft">Draft</option><option value="unpublished">Unpublished</option></select></label>
+          <label className="service-filter-select"><span className="visually-hidden">Availability</span><select aria-label="Availability" value={availabilityFilter} onChange={(event) => setAvailabilityFilter(event.target.value)}><option value="">Any Availability</option><option value="available">Available dates</option><option value="unavailable">No available dates</option></select></label>
           <div className="service-price-range"><label><span className="visually-hidden">Minimum price</span><input aria-label="Minimum price" type="number" min="0" value={minServicePrice} onChange={(event) => setMinServicePrice(event.target.value)} placeholder="Min price"/></label><span aria-hidden="true">–</span><label><span className="visually-hidden">Maximum price</span><input aria-label="Maximum price" type="number" min="0" value={maxServicePrice} onChange={(event) => setMaxServicePrice(event.target.value)} placeholder="Max price"/></label></div>
-          <label className="service-filter-select service-sort"><span className="visually-hidden">Sort services</span><select value={serviceSort} onChange={(event) => setServiceSort(event.target.value)}><option value="name">Name A–Z</option><option value="price">Price low-high</option><option value="status">Status</option></select></label>
+          <label className="service-filter-select service-sort"><span className="visually-hidden">Sort services</span><select value={serviceSort} onChange={(event) => setServiceSort(event.target.value)}><option value="name">Name A–Z</option><option value="price">Price low-high</option><option value="rating">Rating</option><option value="newest">Newest</option><option value="status">Status</option></select></label>
           <div className="service-view-toggle" role="group" aria-label="Service view">
             <button type="button" className={serviceDisplayMode === 'grid' ? 'selected' : ''} aria-pressed={serviceDisplayMode === 'grid'} onClick={() => setServiceDisplayMode('grid')}><Grid2X2 size={15}/>Card View</button>
             <button type="button" className={serviceDisplayMode === 'table' ? 'selected' : ''} aria-pressed={serviceDisplayMode === 'table'} onClick={() => setServiceDisplayMode('table')}><List size={15}/>Table View</button>
@@ -480,34 +532,41 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
         {serviceDisplayMode === 'grid' ? <div className="service-card-grid">
           {filteredServices.map((service) => {
             const media = (data.media || []).filter((item) => Number(item.serviceId) === Number(service.id));
-            const active = ['active', 'published'].includes(statusKey(service.status));
-            const pendingApproval = active && statusKey(service.approvalStatus) === 'pending';
+            const rawStatus = statusKey(service.status);
+            const active = ['active', 'published'].includes(rawStatus);
+            const approvalStatus = statusKey(service.approvalStatus);
+            const pendingApproval = active && approvalStatus === 'pending';
+            const rejected = approvalStatus === 'rejected';
             const image = media[0];
             return <article className="service-management-card" key={service.id}>
               {image ? <VendorMediaImage api={api} media={image} alt={`${service.title || service.name} service`} className="service-card-cover"/> : <div className="service-card-cover service-cover-placeholder"><ImagePlus size={27}/></div>}
               <div className="service-card-status">
-                {pendingApproval ? <span className="service-approval-badge">Pending approval</span> : <span className={`service-status-label ${active ? 'active' : 'inactive'}`}>{active ? 'Active' : 'Inactive'}</span>}
+                {pendingApproval ? <span className="service-approval-badge">Pending approval</span> : rejected ? <span className="service-approval-badge rejected">Rejected</span> : <span className={`service-status-label ${active ? 'active' : 'inactive'}`}>{active ? 'Published' : rawStatus === 'draft' ? 'Draft' : 'Unpublished'}</span>}
                 <button className="service-status-switch" type="button" role="switch" aria-checked={active} aria-label={`${active ? 'Deactivate' : 'Activate'} ${service.title || service.name}`} disabled={busy || (pendingApproval && !active)} onClick={() => toggleServiceStatus(service)}><span/></button>
               </div>
               <div className="service-card-content">
                 <h3>{service.title || service.name}</h3>
                 <span className="service-category-chip">{service.category || 'General'}</span>
+                <p className="service-card-description">{service.description || 'No description provided.'}</p>
                 <p className="service-card-stats"><span><Star size={14} fill="currentColor"/>{service.averageRating ? Number(service.averageRating).toFixed(1) : '—'}{service.ratingCount ? ` (${service.ratingCount})` : ''}</span><span>{service.bookings || 0} bookings</span></p>
                 <strong className="service-card-price">{money(service.price, service.currency)} <small>/ service</small></strong>
                 <div className="service-card-actions">
+                  <button type="button" onClick={() => { setServicePreviewOpen(false); setSelectedService(service); }}><Eye size={14}/>View Details</button>
                   <button type="button" onClick={() => editService(service)}><Pencil size={14}/>Edit</button>
-                  <button type="button" onClick={() => startNewService(service)}><Copy size={14}/>Duplicate</button>
                   <button type="button" className="delete" onClick={() => setServiceToDelete(service)}><Trash2 size={14}/>Delete</button>
                 </div>
                 <div className="service-card-secondary-actions">
                   <button type="button" onClick={() => { setPackageServiceId(String(service.id)); setPackageId(null); setPackageForm({ ...initialPackage, currency: service.currency || 'ETB' }); }}>Packages</button>
+                  <button type="button" onClick={() => onNavigate('availability')}><CalendarDays size={13}/>Availability</button>
+                  <button type="button" onClick={() => { setQuery(service.title || service.name); onNavigate('requests'); }}><Mail size={13}/>Requests</button>
+                  <button type="button" onClick={() => startNewService(service)}><Copy size={13}/>Duplicate</button>
                   <button type="button" aria-expanded={serviceHistoryId === Number(service.id)} onClick={() => { setError(''); setServiceHistory([]); setServiceHistoryId((current) => current === Number(service.id) ? null : Number(service.id)); }}><History size={13}/>History</button>
                 </div>
                 {serviceHistoryId === Number(service.id) && <section className="service-history-list" aria-label="Service history">{serviceHistoryLoading ? <span role="status">Loading history...</span> : serviceHistory.length ? serviceHistory.map((entry) => <p key={entry.id}><strong>{entry.action.replace(/^service\\./, '').replaceAll('_', ' ')}</strong><small>{formatDate(entry.createdAt)}</small></p>) : <p>No service history yet.</p>}</section>}
               </div>
             </article>;
           })}
-          {!filteredServices.length && <div className="service-empty-state"><BriefcaseBusiness size={27}/><h3>{services.length ? 'No services match these filters' : 'Add your first service'}</h3><p>{services.length ? 'Adjust or clear your filters to see your services.' : 'Create a listing to start offering your services to customers.'}</p>{!services.length && <button className="button" type="button" onClick={() => startNewService()}><Plus size={16}/>Add Service</button>}{services.length > 0 && <button className="button secondary" type="button" onClick={() => { setQuery(''); setCategoryFilter(''); setStatusFilter(''); setMinServicePrice(''); setMaxServicePrice(''); }}>Clear filters</button>}</div>}
+          {!filteredServices.length && <div className="service-empty-state"><BriefcaseBusiness size={27}/><h3>{services.length ? 'No services match these filters' : 'Add your first service'}</h3><p>{services.length ? 'Adjust or clear your filters to see your services.' : 'Create a listing to start offering your services to customers.'}</p>{!services.length && <button className="button" type="button" onClick={() => startNewService()}><Plus size={16}/>Add Service</button>}          {services.length > 0 && <button className="button secondary" type="button" onClick={() => { setQuery(''); setCategoryFilter(''); setStatusFilter(''); setMinServicePrice(''); setMaxServicePrice(''); setAvailabilityFilter(''); }}>Clear filters</button>}</div>}
         </div> : <div className="table-wrap service-table-wrap"><table className="service-management-table"><thead><tr><th>Service</th><th>Category</th><th>Price</th><th>Rating</th><th>Bookings</th><th>Status</th><th>Actions</th></tr></thead><tbody>
           {filteredServices.map((service) => {
             const active = ['active', 'published'].includes(statusKey(service.status));
@@ -533,10 +592,24 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
           }}/></label>{serviceImages.length > 0 && <ul className="service-selected-images">{serviceImages.map((image) => <li key={`${image.name}-${image.lastModified}`}>{image.name}<small>{Math.ceil(image.size / 1024)} KB</small></li>)}</ul>}{serviceImageError && <p className="alert error" role="alert">{serviceImageError}</p>}<p className="service-editor-help">Images are uploaded when you save the service.</p></section>}
           {serviceFormStep === 4 && <section aria-labelledby="service-step-location"><h3 id="service-step-location">Service Area</h3><p>Service areas and business location are managed in your business profile.</p><button className="button secondary" type="button" onClick={() => onNavigate('profile')}><MapPin size={15}/>Edit business location</button></section>}
         </div>
-        <div className="service-editor-actions"><button className="button secondary" type="button" onClick={() => serviceFormStep > 0 ? setServiceFormStep((step) => step - 1) : setServiceFormOpen(false)}>{serviceFormStep > 0 ? 'Previous' : 'Cancel'}</button>{serviceFormStep < SERVICE_EDITOR_STEPS.length - 1 && <button className="button secondary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save service'}</button>}{serviceFormStep < SERVICE_EDITOR_STEPS.length - 1 ? <button className="button" type="button" onClick={() => setServiceFormStep((step) => step + 1)}>Next Step</button> : <button className="button" type="submit" disabled={busy}>{busy ? 'Saving…' : editingServiceId ? 'Save Service' : 'Create Service'}</button>}</div>
+        <div className="service-editor-actions"><button className="button secondary" type="button" onClick={() => serviceFormStep > 0 ? setServiceFormStep((step) => step - 1) : setServiceFormOpen(false)}>{serviceFormStep > 0 ? 'Previous' : 'Cancel'}</button><button className="button secondary" type="button" onClick={() => { setSelectedService(null); setServicePreviewOpen(true); }}>Preview</button><button className="button secondary" type="submit" value="draft" disabled={busy}>{busy ? 'Saving…' : 'Save Draft'}</button>{serviceFormStep < SERVICE_EDITOR_STEPS.length - 1 ? <button className="button" type="button" onClick={() => setServiceFormStep((step) => step + 1)}>Next Step</button> : <><button className="button" type="submit" disabled={busy}>{busy ? 'Saving…' : editingServiceId ? 'Save Changes' : 'Create Service'}</button><button className="button" type="submit" value="active" disabled={busy}>{busy ? 'Publishing…' : 'Publish Service'}</button></>}</div>
       </form>}
     </div>
     {serviceToDelete && <div className="service-delete-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setServiceToDelete(null); }}><section className="service-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="service-delete-title" aria-describedby="service-delete-description"><h2 id="service-delete-title">Delete service?</h2><p id="service-delete-description">Delete “{serviceToDelete.title || serviceToDelete.name}”? Services with upcoming bookings cannot be deleted; deactivate them instead.</p>{error && <p className="alert error" role="alert">{error}</p>}<div><button className="button secondary" type="button" disabled={busy} onClick={() => setServiceToDelete(null)}>Cancel</button><button className="button danger" type="button" disabled={busy} onClick={deleteService}>{busy ? 'Deleting…' : 'Delete Service'}</button></div></section></div>}
+    {(selectedService || servicePreviewOpen) && (() => {
+      const currentService = selectedService || {
+        title: serviceForm.title,
+        description: serviceForm.description,
+        category: categories.find((category) => String(category.id) === String(serviceForm.categoryId))?.name,
+        price: serviceForm.price === '' ? null : Number(serviceForm.price),
+        currency: serviceForm.currency,
+        status: serviceForm.status,
+        id: editingServiceId,
+      };
+      const serviceImagesForPreview = (data.media || []).filter((item) => Number(item.serviceId) === Number(currentService.id));
+      const servicePackages = (data.packages || []).filter((item) => Number(item.serviceId) === Number(currentService.id));
+      return <div className="service-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setSelectedService(null); setServicePreviewOpen(false); } }}><section className="service-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="service-detail-title"><header><div><p className="eyebrow">{servicePreviewOpen ? 'SERVICE PREVIEW' : 'SERVICE DETAILS'}</p><h2 id="service-detail-title">{currentService.title || 'Untitled service'}</h2></div><button className="icon-button" type="button" aria-label="Close service details" onClick={() => { setSelectedService(null); setServicePreviewOpen(false); }}><X size={18}/></button></header>{selectedService && serviceImagesForPreview[0] && <VendorMediaImage api={api} media={serviceImagesForPreview[0]} alt={`${currentService.title} service`} className="service-detail-cover"/>}<div className="service-detail-meta"><span className="service-category-chip">{currentService.category || 'Category not selected'}</span><span className={`pill ${statusKey(currentService.status)}`}>{currentService.status || 'Draft'}</span><strong>{currentService.price == null ? 'Price on request' : money(currentService.price, currentService.currency)}<small> per service</small></strong></div><p>{currentService.description || 'No description provided.'}</p>{servicePackages.length > 0 && <section><h3>Packages</h3>{servicePackages.map((item) => <article className="service-detail-package" key={item.id}><strong>{item.name} · {money(item.price, item.currency)}</strong><p>{item.description}</p><small>{item.includedFeatures.join(', ') || 'No included features listed'}</small></article>)}</section>}<footer>{selectedService && <><button className="button secondary" type="button" onClick={() => { setSelectedService(null); setQuery(currentService.title || currentService.name); onNavigate('requests'); }}>View Requests</button><button className="button secondary" type="button" onClick={() => { setSelectedService(null); onNavigate('availability'); }}>Manage Availability</button><button className="button" type="button" onClick={() => editService(selectedService)}>Edit Service</button></>}{servicePreviewOpen && <button className="button secondary" type="button" onClick={() => { setSelectedService(null); setServicePreviewOpen(false); }}>Back to editor</button>}<button className="button secondary" type="button" onClick={() => { setSelectedService(null); setServicePreviewOpen(false); }}>Close</button></footer></section></div>;
+    })()}
     {packageServiceId && <form className="panel vendor-workspace-form" onSubmit={submitServicePackage}><h3>{packageId ? 'Edit service package' : 'New service package'}</h3><div className="vendor-form-grid"><label className="field"><span>Package name</span><input required minLength="2" maxLength="120" value={packageForm.name} onChange={(event) => setPackageForm((current) => ({ ...current, name: event.target.value }))} /></label><label className="field"><span>Price</span><input type="number" min="0" max="100000000" step="0.01" required value={packageForm.price} onChange={(event) => setPackageForm((current) => ({ ...current, price: event.target.value }))} /></label><label className="field"><span>Minimum booking quantity</span><input type="number" min="1" max="100000" required value={packageForm.minimumBooking} onChange={(event) => setPackageForm((current) => ({ ...current, minimumBooking: event.target.value }))} /></label><label className="field"><span>Included features (one per line)</span><textarea value={packageForm.includedFeatures} onChange={(event) => setPackageForm((current) => ({ ...current, includedFeatures: event.target.value }))} /></label><label className="field"><span>Optional extras (name | price | description per line)</span><textarea value={packageForm.extras} onChange={(event) => setPackageForm((current) => ({ ...current, extras: event.target.value }))} /></label><label className="field vendor-form-wide"><span>Description</span><textarea maxLength="1000" value={packageForm.description} onChange={(event) => setPackageForm((current) => ({ ...current, description: event.target.value }))} /></label></div><div className="vendor-actions"><button className="button" disabled={busy}>{busy ? 'Saving...' : packageId ? 'Update package' : 'Create package'}</button><button className="button secondary" type="button" onClick={() => setPackageServiceId('')}>Close</button></div><div className="vendor-package-list">{(data.packages || []).filter((item) => Number(item.serviceId) === Number(packageServiceId)).map((item) => <article className="vendor-package-row" key={item.id}><div><strong>{item.name}</strong><small>{item.serviceTitle} · {money(item.price, item.currency)} · minimum {item.minimumBooking}</small><small>{item.includedFeatures.join(', ')}</small></div><div className="vendor-actions"><button className="button secondary small" type="button" onClick={() => { setPackageId(item.id); setPackageForm({ name: item.name, description: item.description || '', price: String(item.price), currency: item.currency, minimumBooking: String(item.minimumBooking), includedFeatures: item.includedFeatures.join('\n'), extras: item.extras.map((extra) => `${extra.name} | ${extra.price} | ${extra.description || ''}`).join('\n'), isActive: item.isActive }); }}>Edit</button><button className="button danger small" type="button" disabled={busy} onClick={() => mutate(() => api(`/vendor/services/${packageServiceId}/packages/${item.id}`, { method: 'DELETE' }), 'Package removed.')}>Remove</button></div></article>)}</div></form>}
   </section>;
 
@@ -562,7 +635,7 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
     const bookingPageCount = Math.max(1, Math.ceil(matchingBookings.length / pageSize));
     const filtered = matchingBookings.slice((bookingPage - 1) * pageSize, bookingPage * pageSize);
     const title = view === 'requests' ? 'Booking requests' : view === 'confirmed' ? 'Confirmed bookings' : 'Booking history';
-    return <section className="vendor-workspace">{feedback}{view === 'requests' && <ProviderDashboardTabs view={view} onNavigate={onNavigate}/>}<PageHeading eyebrow="BOOKING MANAGEMENT" title={title} description="Review event context, customer requirements, status, and agreed pricing." />
+    return <section className="vendor-workspace">{feedback}<PageHeading eyebrow="BOOKING MANAGEMENT" title={title} description="Review event context, customer requirements, status, and agreed pricing." />
       <div className="panel vendor-workspace-filters"><label className="field"><span>Search</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Customer, event, service, date" /></label><label className="field"><span>Status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">All statuses</option>{[...new Set(bookings.map((item) => statusKey(item.status)))].map((status) => <option value={status} key={status}>{status.replaceAll('_', ' ')}</option>)}</select></label></div>
       <div className="vendor-list-pagination"><span>{matchingBookings.length} bookings · page {bookingPage} of {bookingPageCount}</span><div><button className="button secondary small" type="button" disabled={bookingPage <= 1} onClick={() => setBookingPage((current) => current - 1)}>Previous</button><button className="button secondary small" type="button" disabled={bookingPage >= bookingPageCount} onClick={() => setBookingPage((current) => current + 1)}>Next</button></div></div>
       {view === 'requests' ? <div className="table-wrap vendor-request-table-wrap"><table className="vendor-request-table">
@@ -603,7 +676,7 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
     </article>)}{!data.quotations?.length && <EmptyState>No quotation requests yet.</EmptyState>}
   </section>;
 
-  if (view === 'payments') return <ProviderFinancialManagement api={api}/>;
+  if (view === 'payments') return <ProviderFinancialManagement api={api} onNavigate={onNavigate}/>;
 
   if (view === 'messages') return <section className="vendor-workspace">{feedback}<PageHeading eyebrow="CONVERSATIONS" title="Organizer messages" description="Reply inside the booking conversation so event context and delivery history stay together." />
     <form className="panel vendor-workspace-form" onSubmit={(event) => { event.preventDefault(); mutate(() => api('/vendor/messages', { method: 'POST', body: JSON.stringify({ bookingId: Number(messageForm.bookingId), body: messageForm.body }) }), 'Message sent.'); setMessageForm({ bookingId: '', body: '' }); }}><label className="field"><span>Booking</span><select required value={messageForm.bookingId} onChange={(event) => setMessageForm((current) => ({ ...current, bookingId: event.target.value }))}><option value="">Choose booking</option>{[...(data['booking-requests'] || []), ...(data.bookings || [])].map((booking) => <option value={booking.id} key={booking.id}>{booking.event || booking.eventTitle || `Booking #${booking.id}`} · {booking.customer}</option>)}</select></label><label className="field"><span>Message</span><textarea required maxLength="4000" value={messageForm.body} onChange={(event) => setMessageForm((current) => ({ ...current, body: event.target.value }))} /></label><button className="button" disabled={busy || !messageForm.bookingId}>{busy ? 'Sending...' : 'Send message'}</button></form>
@@ -683,9 +756,6 @@ export default function ProviderServiceWorkspace({ view, data, api, user, onNavi
           <div className="provider-settings-security-options">
             <h3>Active Sessions</h3>
             <div className="provider-settings-current-session"><Monitor size={17}/><div><strong>Current browser session</strong><small>Other sessions are signed out after a password change.</small></div><span>Current</span></div>
-            <h3>Connected Accounts</h3>
-            <p>Manage accounts linked for sign-in.</p>
-            <a className="provider-settings-connected-link" href="/account/connections"><Globe size={16}/>Manage connected accounts<ExternalLink size={13}/></a>
           </div>
         </div>
       </section>
