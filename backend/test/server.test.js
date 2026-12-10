@@ -612,7 +612,9 @@ test('database health route returns ready only after a successful database query
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.status, 'ok');
-  assert.equal(body.database, 'connected');
+  assert.equal(body.service, 'EventHub API');
+  assert.equal(body.database, true);
+  assert.equal(body.databaseStatus, 'connected');
   assert.deepEqual(body.backend, { connected: true });
   assert.equal(body.databaseConnection.connected, true);
   assert.equal(typeof body.databaseConnection.provider, 'string');
@@ -628,7 +630,9 @@ test('database readiness route succeeds only after a successful database query',
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.status, 'ok');
-  assert.equal(body.database, 'connected');
+  assert.equal(body.service, 'EventHub API');
+  assert.equal(body.database, true);
+  assert.equal(body.databaseStatus, 'connected');
   assert.equal(body.backend.connected, true);
   assert.equal(body.databaseConnection.connected, true);
   assert.equal(typeof body.databaseConnection.latencyMs, 'number');
@@ -666,7 +670,9 @@ test('database readiness route returns unavailable and a safe failure code when 
 
     assert.equal(response.status, 503);
     assert.equal(body.status, 'error');
-    assert.equal(body.database, 'unavailable');
+    assert.equal(body.service, 'EventHub API');
+    assert.equal(body.database, false);
+    assert.equal(body.databaseStatus, 'unavailable');
     assert.deepEqual(body.backend, { connected: true });
     assert.equal(body.databaseConnection.connected, false);
     assert.equal(body.databaseConnection.provider, 'postgresql');
@@ -727,7 +733,9 @@ test('PostgreSQL health route reports the PostgreSQL response shape', async () =
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.equal(body.status, 'ok');
-    assert.equal(body.database, 'connected');
+    assert.equal(body.service, 'EventHub API');
+    assert.equal(body.database, true);
+    assert.equal(body.databaseStatus, 'connected');
     assert.equal(body.schema, 'ok');
     assert.deepEqual(body.missingMigrations, []);
     assert.deepEqual(body.backend, { connected: true });

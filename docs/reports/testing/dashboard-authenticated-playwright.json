@@ -1,16 +1,16 @@
 {
   "config": {
     "argv": [
-      "C:\\Users\\user\\AppData\\Local\\Programs\\nodejs\\node-v20.19.5-win-x64\\node.exe",
-      "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\@playwright\\test\\cli.js",
+      "C:\\Users\\user\\Pictures\\node-v26.14.0-win-x64\\node-v26.14.0-win-x64\\node.exe",
+      "C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\node_modules\\@playwright\\test\\cli.js",
       "test",
       "--config",
-      "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\playwright.config.js",
+      "C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\playwright.config.js",
       "frontend/e2e/provider-dashboard.e2e.js",
       "--reporter=json"
     ],
-    "configFile": "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\playwright.config.js",
-    "rootDir": "C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/frontend/e2e",
+    "configFile": "C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\playwright.config.js",
+    "rootDir": "C:/Users/user/Pictures/Event-Organizing-and-Vendor-Booking-Platform/frontend/e2e",
     "failOnFlakyTests": false,
     "forbidOnly": false,
     "fullyParallel": false,
@@ -34,7 +34,7 @@
         },
         "id": "",
         "name": "",
-        "testDir": "C:/Users/user/Videos/EventHub_Project/Event-Organizing-and-Vendor-Booking-Platform/frontend/e2e",
+        "testDir": "C:/Users/user/Pictures/Event-Organizing-and-Vendor-Booking-Platform/frontend/e2e",
         "testIgnore": [],
         "testMatch": [
           "**/*.e2e.js"
@@ -53,8 +53,8 @@
           "actualWorkers": 1
         },
         "name": "",
-        "testDir": "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e",
-        "snapshotDir": "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e",
+        "testDir": "C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e",
+        "snapshotDir": "C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e",
         "testIgnore": [],
         "testMatch": "**/*.e2e.js",
         "timeout": 90000,
@@ -88,7 +88,7 @@
     "version": "1.65.1",
     "workers": 12,
     "webServer": {
-      "command": "npm run dev --workspace frontend",
+      "command": "npx vite --host",
       "url": "http://127.0.0.1:5173/login",
       "reuseExistingServer": true,
       "timeout": 120000
@@ -117,22 +117,22 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 5628,
+                  "duration": 7359,
                   "errors": [],
                   "stdout": [
                     {
-                      "text": "Browser diagnostics: {\"consoleErrors\":[\"Failed to load resource: the server responded with a status of 401 (Unauthorized)\",\"Failed to load resource: the server responded with a status of 401 (Unauthorized)\",\"Failed to load resource: the server responded with a status of 401 (Unauthorized)\",\"Failed to load resource: the server responded with a status of 401 (Unauthorized)\",\"Failed to load resource: the server responded with a status of 401 (Unauthorized)\",\"Failed to load resource: the server responded with a status of 401 (Unauthorized)\"],\"pageErrors\":[],\"requestFailures\":[],\"abortedRequests\":[],\"serverErrors\":[],\"apiResponses\":[\"401 /api/auth/me\",\"401 /api/platform/me\",\"200 /api/platform/availability\",\"401 /api/vendor/services\",\"401 /api/platform/organizer/events\",\"401 /api/admin/users\",\"401 /api/auth/me\",\"401 /api/platform/me\",\"401 /api/auth/me\",\"401 /api/platform/me\"]}\n"
+                      "text": "Browser diagnostics: {\"consoleErrors\":[\"Failed to load resource: the server responded with a status of 401 (Unauthorized)\"],\"pageErrors\":[],\"requestFailures\":[],\"abortedRequests\":[],\"serverErrors\":[],\"apiResponses\":[\"200 /api/platform/oauth/providers\",\"200 /api/platform/availability\",\"401 /api/platform/me\",\"200 /api/platform/availability\",\"200 /api/platform/oauth/providers\",\"401 /api/vendor/services\",\"401 /api/platform/organizer/events\",\"401 /api/admin/users\",\"200 /api/auth/me\",\"200 /api/platform/oauth/providers\"]}\n"
                     }
                   ],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-30T06:34:05.561Z",
+                  "startTime": "2026-12-10T17:23:46.981Z",
                   "annotations": [],
                   "attachments": [
                     {
                       "name": "browser-diagnostics.json",
                       "contentType": "application/json",
-                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiB0aGUgc2VydmVyIHJlc3BvbmRlZCB3aXRoIGEgc3RhdHVzIG9mIDQwMSAoVW5hdXRob3JpemVkKSIsCiAgICAiRmFpbGVkIHRvIGxvYWQgcmVzb3VyY2U6IHRoZSBzZXJ2ZXIgcmVzcG9uZGVkIHdpdGggYSBzdGF0dXMgb2YgNDAxIChVbmF1dGhvcml6ZWQpIiwKICAgICJGYWlsZWQgdG8gbG9hZCByZXNvdXJjZTogdGhlIHNlcnZlciByZXNwb25kZWQgd2l0aCBhIHN0YXR1cyBvZiA0MDEgKFVuYXV0aG9yaXplZCkiLAogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiB0aGUgc2VydmVyIHJlc3BvbmRlZCB3aXRoIGEgc3RhdHVzIG9mIDQwMSAoVW5hdXRob3JpemVkKSIsCiAgICAiRmFpbGVkIHRvIGxvYWQgcmVzb3VyY2U6IHRoZSBzZXJ2ZXIgcmVzcG9uZGVkIHdpdGggYSBzdGF0dXMgb2YgNDAxIChVbmF1dGhvcml6ZWQpIiwKICAgICJGYWlsZWQgdG8gbG9hZCByZXNvdXJjZTogdGhlIHNlcnZlciByZXNwb25kZWQgd2l0aCBhIHN0YXR1cyBvZiA0MDEgKFVuYXV0aG9yaXplZCkiCiAgXSwKICAicGFnZUVycm9ycyI6IFtdLAogICJyZXF1ZXN0RmFpbHVyZXMiOiBbXSwKICAiYWJvcnRlZFJlcXVlc3RzIjogW10sCiAgInNlcnZlckVycm9ycyI6IFtdLAogICJhcGlSZXNwb25zZXMiOiBbCiAgICAiNDAxIC9hcGkvYXV0aC9tZSIsCiAgICAiNDAxIC9hcGkvcGxhdGZvcm0vbWUiLAogICAgIjIwMCAvYXBpL3BsYXRmb3JtL2F2YWlsYWJpbGl0eSIsCiAgICAiNDAxIC9hcGkvdmVuZG9yL3NlcnZpY2VzIiwKICAgICI0MDEgL2FwaS9wbGF0Zm9ybS9vcmdhbml6ZXIvZXZlbnRzIiwKICAgICI0MDEgL2FwaS9hZG1pbi91c2VycyIsCiAgICAiNDAxIC9hcGkvYXV0aC9tZSIsCiAgICAiNDAxIC9hcGkvcGxhdGZvcm0vbWUiLAogICAgIjQwMSAvYXBpL2F1dGgvbWUiLAogICAgIjQwMSAvYXBpL3BsYXRmb3JtL21lIgogIF0KfQ=="
+                      "body": "ewogICJjb25zb2xlRXJyb3JzIjogWwogICAgIkZhaWxlZCB0byBsb2FkIHJlc291cmNlOiB0aGUgc2VydmVyIHJlc3BvbmRlZCB3aXRoIGEgc3RhdHVzIG9mIDQwMSAoVW5hdXRob3JpemVkKSIKICBdLAogICJwYWdlRXJyb3JzIjogW10sCiAgInJlcXVlc3RGYWlsdXJlcyI6IFtdLAogICJhYm9ydGVkUmVxdWVzdHMiOiBbXSwKICAic2VydmVyRXJyb3JzIjogW10sCiAgImFwaVJlc3BvbnNlcyI6IFsKICAgICIyMDAgL2FwaS9wbGF0Zm9ybS9vYXV0aC9wcm92aWRlcnMiLAogICAgIjIwMCAvYXBpL3BsYXRmb3JtL2F2YWlsYWJpbGl0eSIsCiAgICAiNDAxIC9hcGkvcGxhdGZvcm0vbWUiLAogICAgIjIwMCAvYXBpL3BsYXRmb3JtL2F2YWlsYWJpbGl0eSIsCiAgICAiMjAwIC9hcGkvcGxhdGZvcm0vb2F1dGgvcHJvdmlkZXJzIiwKICAgICI0MDEgL2FwaS92ZW5kb3Ivc2VydmljZXMiLAogICAgIjQwMSAvYXBpL3BsYXRmb3JtL29yZ2FuaXplci9ldmVudHMiLAogICAgIjQwMSAvYXBpL2FkbWluL3VzZXJzIiwKICAgICIyMDAgL2FwaS9hdXRoL21lIiwKICAgICIyMDAgL2FwaS9wbGF0Zm9ybS9vYXV0aC9wcm92aWRlcnMiCiAgXQp9"
                     }
                   ]
                 }
@@ -147,164 +147,200 @@
         },
         {
           "title": "Provider authenticates, retains the session, and logs out",
-          "ok": true,
+          "ok": false,
           "tags": [],
           "tests": [
             {
               "timeout": 90000,
-              "annotations": [
-                {
-                  "type": "skip",
-                  "description": "Configure dedicated test-only variables: EVENTHUB_BENCHMARK_PROVIDER_EMAIL, EVENTHUB_BENCHMARK_PROVIDER_PASSWORD",
-                  "location": {
-                    "file": "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js",
-                    "line": 113,
-                    "column": 8
-                  }
-                }
-              ],
-              "expectedStatus": "skipped",
+              "annotations": [],
+              "expectedStatus": "passed",
               "projectId": "",
               "projectName": "",
               "results": [
                 {
                   "workerIndex": 0,
                   "parallelIndex": 0,
-                  "status": "skipped",
-                  "duration": 161,
-                  "errors": [],
+                  "status": "timedOut",
+                  "duration": 90454,
+                  "error": {
+                    "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m",
+                    "stack": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                    },
+                    {
+                      "location": {
+                        "file": "C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js",
+                        "column": 37,
+                        "line": 134
+                      },
+                      "message": "Error: page.waitForResponse: Test timeout of 90000ms exceeded.\n\n  132 |\n  133 |   await page.goto('/login');\n> 134 |   const loginResponsePromise = page.waitForResponse(\n      |                                     ^\n  135 |     (response) => isApiResponse(response, '/platform/login', 'POST'),\n  136 |   );\n  137 |\n    at C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js:134:37"
+                    }
+                  ],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-30T06:34:12.590Z",
-                  "annotations": [
+                  "startTime": "2026-12-10T17:23:54.962Z",
+                  "annotations": [],
+                  "attachments": [
                     {
-                      "type": "skip",
-                      "description": "Configure dedicated test-only variables: EVENTHUB_BENCHMARK_PROVIDER_EMAIL, EVENTHUB_BENCHMARK_PROVIDER_PASSWORD",
-                      "location": {
-                        "file": "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js",
-                        "line": 113,
-                        "column": 8
-                      }
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "C:\\Users\\user\\AppData\\Local\\Temp\\eventhub-provider-playwright-results\\provider-dashboard.e2e.js--ffd8f-ns-the-session-and-logs-out\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "C:\\Users\\user\\AppData\\Local\\Temp\\eventhub-provider-playwright-results\\provider-dashboard.e2e.js--ffd8f-ns-the-session-and-logs-out\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "C:\\Users\\user\\AppData\\Local\\Temp\\eventhub-provider-playwright-results\\provider-dashboard.e2e.js--ffd8f-ns-the-session-and-logs-out\\trace.zip"
                     }
-                  ],
-                  "attachments": []
+                  ]
                 }
               ],
-              "status": "skipped"
+              "status": "unexpected"
             }
           ],
           "id": "aaf4ee05b2e8328bd55e-24fb67b991a052ffa321",
           "file": "provider-dashboard.e2e.js",
-          "line": 112,
+          "line": 126,
           "column": 1
         },
         {
           "title": "Customer authenticates, retains the session, and cannot access Provider or Admin resources",
-          "ok": true,
+          "ok": false,
           "tags": [],
           "tests": [
             {
               "timeout": 90000,
-              "annotations": [
-                {
-                  "type": "skip",
-                  "description": "Configure dedicated test-only variables: EVENTHUB_BENCHMARK_CUSTOMER_EMAIL, EVENTHUB_BENCHMARK_CUSTOMER_PASSWORD",
-                  "location": {
-                    "file": "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js",
-                    "line": 204,
-                    "column": 8
-                  }
-                }
-              ],
-              "expectedStatus": "skipped",
+              "annotations": [],
+              "expectedStatus": "passed",
               "projectId": "",
               "projectName": "",
               "results": [
                 {
-                  "workerIndex": 0,
+                  "workerIndex": 1,
                   "parallelIndex": 0,
-                  "status": "skipped",
-                  "duration": 135,
-                  "errors": [],
+                  "status": "timedOut",
+                  "duration": 90709,
+                  "error": {
+                    "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m",
+                    "stack": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                    },
+                    {
+                      "location": {
+                        "file": "C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js",
+                        "column": 37,
+                        "line": 248
+                      },
+                      "message": "Error: page.waitForResponse: Test timeout of 90000ms exceeded.\n\n  246 |\n  247 |   await page.goto('/login');\n> 248 |   const loginResponsePromise = page.waitForResponse(\n      |                                     ^\n  249 |     (response) => isApiResponse(response, '/platform/login', 'POST'),\n  250 |   );\n  251 |   await page.locator('#login-email').fill(customerEmail);\n    at C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js:248:37"
+                    }
+                  ],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-30T06:34:12.758Z",
-                  "annotations": [
+                  "startTime": "2026-12-10T17:25:26.811Z",
+                  "annotations": [],
+                  "attachments": [
                     {
-                      "type": "skip",
-                      "description": "Configure dedicated test-only variables: EVENTHUB_BENCHMARK_CUSTOMER_EMAIL, EVENTHUB_BENCHMARK_CUSTOMER_PASSWORD",
-                      "location": {
-                        "file": "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js",
-                        "line": 204,
-                        "column": 8
-                      }
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "C:\\Users\\user\\AppData\\Local\\Temp\\eventhub-provider-playwright-results\\provider-dashboard.e2e.js--c0421-Provider-or-Admin-resources\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "C:\\Users\\user\\AppData\\Local\\Temp\\eventhub-provider-playwright-results\\provider-dashboard.e2e.js--c0421-Provider-or-Admin-resources\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "C:\\Users\\user\\AppData\\Local\\Temp\\eventhub-provider-playwright-results\\provider-dashboard.e2e.js--c0421-Provider-or-Admin-resources\\trace.zip"
                     }
-                  ],
-                  "attachments": []
+                  ]
                 }
               ],
-              "status": "skipped"
+              "status": "unexpected"
             }
           ],
           "id": "aaf4ee05b2e8328bd55e-c8d5f282ae6042c7f7a2",
           "file": "provider-dashboard.e2e.js",
-          "line": 203,
+          "line": 240,
           "column": 1
         },
         {
           "title": "Admin authenticates, retains the session, and logs out",
-          "ok": true,
+          "ok": false,
           "tags": [],
           "tests": [
             {
               "timeout": 90000,
-              "annotations": [
-                {
-                  "type": "skip",
-                  "description": "Configure dedicated test-only variables: EVENTHUB_BENCHMARK_ADMIN_EMAIL, EVENTHUB_BENCHMARK_ADMIN_PASSWORD",
-                  "location": {
-                    "file": "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js",
-                    "line": 269,
-                    "column": 8
-                  }
-                }
-              ],
-              "expectedStatus": "skipped",
+              "annotations": [],
+              "expectedStatus": "passed",
               "projectId": "",
               "projectName": "",
               "results": [
                 {
-                  "workerIndex": 0,
+                  "workerIndex": 2,
                   "parallelIndex": 0,
-                  "status": "skipped",
-                  "duration": 142,
-                  "errors": [],
+                  "status": "timedOut",
+                  "duration": 93238,
+                  "error": {
+                    "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m",
+                    "stack": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                    },
+                    {
+                      "location": {
+                        "file": "C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js",
+                        "column": 37,
+                        "line": 313
+                      },
+                      "message": "Error: page.waitForResponse: Test timeout of 90000ms exceeded.\n\n  311 |\n  312 |   await page.goto('/admin/login');\n> 313 |   const loginResponsePromise = page.waitForResponse(\n      |                                     ^\n  314 |     (response) => isApiResponse(response, '/auth/login', 'POST'),\n  315 |   );\n  316 |   await page.locator('#login-email').fill(adminEmail);\n    at C:\\Users\\user\\Pictures\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js:313:37"
+                    }
+                  ],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-30T06:34:12.903Z",
-                  "annotations": [
+                  "startTime": "2026-12-10T17:26:59.357Z",
+                  "annotations": [],
+                  "attachments": [
                     {
-                      "type": "skip",
-                      "description": "Configure dedicated test-only variables: EVENTHUB_BENCHMARK_ADMIN_EMAIL, EVENTHUB_BENCHMARK_ADMIN_PASSWORD",
-                      "location": {
-                        "file": "C:\\Users\\user\\Videos\\EventHub_Project\\Event-Organizing-and-Vendor-Booking-Platform\\frontend\\e2e\\provider-dashboard.e2e.js",
-                        "line": 269,
-                        "column": 8
-                      }
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "C:\\Users\\user\\AppData\\Local\\Temp\\eventhub-provider-playwright-results\\provider-dashboard.e2e.js--cefac-ns-the-session-and-logs-out\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "C:\\Users\\user\\AppData\\Local\\Temp\\eventhub-provider-playwright-results\\provider-dashboard.e2e.js--cefac-ns-the-session-and-logs-out\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "C:\\Users\\user\\AppData\\Local\\Temp\\eventhub-provider-playwright-results\\provider-dashboard.e2e.js--cefac-ns-the-session-and-logs-out\\trace.zip"
                     }
-                  ],
-                  "attachments": []
+                  ]
                 }
               ],
-              "status": "skipped"
+              "status": "unexpected"
             }
           ],
           "id": "aaf4ee05b2e8328bd55e-3ea044d2d68f8c67c425",
           "file": "provider-dashboard.e2e.js",
-          "line": 268,
+          "line": 305,
           "column": 1
         }
       ]
@@ -312,11 +348,11 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-11-30T06:34:04.829Z",
-    "duration": 8486.984999999999,
+    "startTime": "2026-12-10T17:23:46.649Z",
+    "duration": 290119.238,
     "expected": 1,
-    "skipped": 3,
-    "unexpected": 0,
+    "skipped": 0,
+    "unexpected": 3,
     "flaky": 0
   }
 }

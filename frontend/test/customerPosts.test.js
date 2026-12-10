@@ -19,15 +19,49 @@ test('Customer Updates loads newest posts through the customer-only feed and ret
   assert.match(app, /get\('from'\) === 'customer-updates'[\s\S]*?\/customer\/dashboard\?view=updates/);
 });
 
-test('provider post management submits for review without a publish control', async () => {
+test('provider dashboard uses the dedicated post editor and keeps publishing approval-gated', async () => {
   const app = await source('../src/App.jsx');
-  assert.match(app, /<AdminPosts apiBasePath="\/provider\/posts" canFeature=\{false\} canPublish=\{false\}/);
+  assert.match(app, /<ProviderPostsManagement[\s\S]*providerName=\{user\?\.full_name/);
+  assert.match(app, /onNavigate=\{\(\) => navigateProviderView\(fallbackWorkspace, 'overview'\)\}/);
+  assert.match(app, /routePath === '\/provider\/new-post'/);
 
+  const providerPosts = await source('../src/ProviderPosts.jsx');
+  assert.match(providerPosts, /apiClient\.post\('\/provider\/posts', data/);
+  assert.match(providerPosts, /apiClient\.post\(`\/provider\/posts\/\$\{savedPost\.id\}\/submit`/);
+  assert.match(providerPosts, /t\('publishPost'\)/);
+  assert.match(providerPosts, /promotionDisclosure/);
+  assert.match(providerPosts, /retainedImageIndexes/);
+  assert.match(providerPosts, /maximumImages = 5/);
+  assert.match(providerPosts, /imageOrder/);
+  assert.match(providerPosts, /onUploadProgress/);
+  assert.match(providerPosts, /draggedImageRef/);
+  assert.match(providerPosts, /previewModes\.map/);
+  assert.match(providerPosts, /setPrimaryImage/);
+  assert.match(providerPosts, /providerName/);
   const adminPosts = await source('../src/AdminPosts.jsx');
-  assert.match(adminPosts, /if \(canPublish\) payload\.append\('status', nextStatus\)/);
+  assert.match(adminPosts, /apiClient\.patch\(`\$\{apiBasePath\}\/\$\{encodeURIComponent\(post\.id\)\}\/reject`/);
   assert.match(adminPosts, /canPublish && <button[^>]*>[\s\S]*?Publish/);
-  assert.match(adminPosts, /Submit for Review/);
-  assert.match(adminPosts, /Pending review/);
+});
+
+test('provider post editor has collapsible sections, camera uploads, live preview, and discard protection', async () => {
+  const providerPosts = await source('../src/ProviderPosts.jsx');
+  assert.match(providerPosts, /useState\(\[1, 2\]\)/);
+  assert.match(providerPosts, /aria-expanded=\{open\}/);
+  assert.match(providerPosts, /onClear=\{\(\) => clearSection\([1-4]\)\}/);
+  assert.match(providerPosts, /capture="environment"/);
+  assert.match(providerPosts, /accept="image\/jpeg,image\/png,image\/webp" multiple/);
+  assert.match(providerPosts, /setExpandedSections\(\(current\) => current\.includes\(section\)/);
+  assert.match(providerPosts, /beforeunload/);
+  assert.match(providerPosts, /confirmDiscard/);
+  assert.match(providerPosts, /provider-post-live-preview/);
+  assert.doesNotMatch(providerPosts, /provider-post-empty-upload|t\('noImages'\)/);
+
+  const styles = await source('../src/providerPosts.css');
+  assert.match(styles, /--provider-primary: var\(--theme-primary\)/);
+  assert.match(styles, /grid-template-columns: minmax\(0, 1\.5fr\) minmax\(320px, 1fr\)/);
+  assert.match(styles, /@media \(max-width: 1023px\)/);
+  assert.match(styles, /@media \(max-width: 639px\)/);
+  assert.match(styles, /position: sticky;/);
 });
 
 test('posts feed and detail remain responsive with loading, empty, retry, and image states', async () => {
@@ -37,7 +71,7 @@ test('posts feed and detail remain responsive with loading, empty, retry, and im
   assert.match(feed, /setError\(issue\.message \|\| 'Updates could not be loaded\.'/);
   assert.match(feed, /!homepageSections && !loading && error && <div className="homepage-content-state homepage-content-error" role="alert"/);
   assert.match(feed, /Try again/);
-  assert.match(feed, /HomepageImage className="posts-detail-image"/);
+  assert.match(feed, /className="posts-detail-image"/);
   assert.match(feed, /Published by \{postPublisher\(post\)\}/);
 
   const styles = await source('../src/posts.css');

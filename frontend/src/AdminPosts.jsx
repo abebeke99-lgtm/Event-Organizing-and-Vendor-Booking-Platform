@@ -5,7 +5,21 @@ import HomepageImage from './HomepageImage.jsx';
 import './homepageContent.css';
 import './posts.css';
 
-const blankForm = { title: '', description: '', summary: '', category: '', status: 'draft', is_featured: false };
+const blankForm = {
+  title: '',
+  description: '',
+  summary: '',
+  category: '',
+  status: 'draft',
+  is_featured: false,
+  postType: 'product',
+  price: '',
+  currency: 'ETB',
+  availability: 'Available',
+  location: '',
+  businessContact: '',
+  visibility: 'public',
+};
 const errorMessage = (error) => error?.response?.data?.error || error?.message || 'The post could not be saved.';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : '—';
 
@@ -55,7 +69,7 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
   useEffect(() => () => { if (previewRef.current) URL.revokeObjectURL(previewRef.current); }, []);
   useEffect(() => {
     let active = true;
-    apiClient.get(apiBasePath === '/provider/posts' ? '/content-categories' : '/admin/content-categories')
+    apiClient.get(apiBasePath === '/admin/posts' ? '/admin/content-categories' : '/content-categories')
       .then(({ data }) => {
         if (active) setCategories(Array.isArray(data?.data) ? data.data : []);
       })
@@ -127,7 +141,21 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
       const data = response.data.data;
       setEditingId(data.id);
       setWasArchived(canPublish && data.status === 'archived');
-      const nextForm = { title: data.title, description: data.description, summary: data.summary || '', category: data.category, status: data.status === 'published' ? 'published' : 'draft', is_featured: canFeature && data.isFeatured };
+      const nextForm = {
+        title: data.title,
+        description: data.description,
+        summary: data.summary || '',
+        category: data.category,
+        status: data.status === 'published' ? 'published' : 'draft',
+        is_featured: canFeature && data.isFeatured,
+        postType: data.postType || 'product',
+        price: data.price == null ? '' : String(data.price),
+        currency: data.currency || 'ETB',
+        availability: data.availability || 'Available',
+        location: data.location || '',
+        businessContact: data.businessContact || '',
+        visibility: data.visibility || 'public',
+      };
       initialFormRef.current = JSON.stringify(nextForm);
       setForm(nextForm);
       setExistingImage(data.imageUrl || '');
@@ -154,17 +182,31 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
     payload.append('category', form.category);
     if (canPublish) payload.append('status', nextStatus);
     if (canFeature) payload.append('is_featured', String(form.is_featured));
+    if (!canPublish) {
+      payload.append('postType', form.postType);
+      if (form.price !== '') payload.append('price', form.price);
+      payload.append('currency', 'ETB');
+      payload.append('availability', form.availability);
+      payload.append('location', form.location);
+      payload.append('businessContact', form.businessContact);
+      payload.append('visibility', form.visibility);
+    }
     if (imageFile) payload.append('image', imageFile);
     try {
-      await apiClient.request({
+      const saved = await apiClient.request({
         url: editingId ? `${apiBasePath}/${encodeURIComponent(editingId)}` : apiBasePath,
         method: editingId ? 'PUT' : 'POST',
         data: payload,
       });
+      if (!canPublish && nextStatus === 'review' && saved.data?.data?.id) {
+        await apiClient.post(`${apiBasePath}/${encodeURIComponent(saved.data.data.id)}/submit`);
+      }
       closeEditor(true);
       const notice = canPublish
         ? (nextStatus === 'published' ? 'Post published.' : 'Post saved as a draft.')
-        : 'Post saved. An Administrator must approve it before publication.';
+        : nextStatus === 'review'
+          ? 'Post submitted for Administrator review.'
+          : 'Post saved as a draft.';
       setNotice({ text: notice });
       await loadPosts();
     } catch (error) {
@@ -185,6 +227,18 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
           : (response.data.data.status === 'published' ? 'Post published.' : 'Post unpublished.');
       setNotice({ text: notice });
       if (status && response.data.data.status !== status) await loadPosts();
+    } catch (error) {
+      setNotice({ error: true, text: errorMessage(error) });
+    }
+  }
+
+  async function rejectPost(post) {
+    const reason = window.prompt('Optional note for the provider:');
+    if (reason === null) return;
+    try {
+      const response = await apiClient.patch(`${apiBasePath}/${encodeURIComponent(post.id)}/reject`, { reason });
+      setPosts((current) => current.map((item) => Number(item.id) === Number(post.id) ? response.data.data : item));
+      setNotice({ text: 'Post returned to the provider with a rejection status.' });
     } catch (error) {
       setNotice({ error: true, text: errorMessage(error) });
     }
@@ -217,12 +271,13 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
       {!loading && posts.map((post) => <tr key={post.id}>
         <td>{post.imageUrl ? <HomepageImage className="admin-posts-thumb" src={post.imageUrl} alt=""/> : <BookOpen size={20} aria-label="No image"/>}</td>
         <td className="admin-posts-row-title">{post.title}<small>{post.summary}</small></td>
-        <td>{post.category}</td><td><span className={`homepage-content-status ${post.status}`}>{!canPublish && post.status === 'draft' ? 'Pending review' : post.status}</span></td>
+        <td>{post.category}</td><td><span className={`homepage-content-status ${post.approvalStatus === 'pending' ? 'pending' : post.status}`}>{post.approvalStatus === 'pending' ? 'Pending approval' : post.approvalStatus === 'rejected' ? 'Rejected' : !canPublish && post.status === 'draft' ? 'Pending review' : post.status}</span></td>
         {canFeature && <td><span aria-label={post.isFeatured ? 'Featured' : 'Not featured'}>{post.isFeatured ? '★' : '☆'}</span></td>}<td>{dateLabel(post.publishedAt || post.createdAt)}</td>
         <td title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}>{post.viewCount == null ? '—' : new Intl.NumberFormat().format(post.viewCount)}</td>
         <td><div className="admin-posts-actions">
           <button type="button" aria-label={`Edit ${post.title}`} title="Edit" onClick={() => void openEdit(post)}><Pencil size={16}/></button>
           {canPublish && <button type="button" aria-label={post.status === 'published' ? `Unpublish ${post.title}` : `Publish ${post.title}`} title={post.status === 'published' ? 'Unpublish' : 'Publish'} onClick={() => void togglePost(post, 'publish')}><Eye size={16}/></button>}
+          {canPublish && post.authorId != null && post.status !== 'published' && post.approvalStatus !== 'rejected' && <button type="button" aria-label={`Reject ${post.title}`} title="Reject and return to provider" onClick={() => void rejectPost(post)}><X size={16}/></button>}
           {canFeature && <button type="button" aria-label={post.isFeatured ? `Unfeature ${post.title}` : `Feature ${post.title}`} title={post.isFeatured ? 'Unfeature' : 'Feature'} onClick={() => void togglePost(post, 'feature')}><Star size={16} fill={post.isFeatured ? 'currentColor' : 'none'}/></button>}
           <button type="button" disabled={capabilities == null || !capabilities.archiving} aria-label={post.status === 'archived' ? `Restore ${post.title}` : `Archive ${post.title}`} title={capabilities == null || !capabilities.archiving ? 'Archive requires the Posts database migration' : post.status === 'archived' ? 'Restore' : 'Archive'} onClick={() => void togglePost(post, 'archive')}>{post.status === 'archived' ? <ArchiveRestore size={16}/> : <Archive size={16}/>}</button>
           <button type="button" aria-label={`Delete ${post.title}`} title="Delete" onClick={() => setDeleteTarget(post)}><Trash2 size={16}/></button>
@@ -246,9 +301,16 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
           <label className="field wide"><span>Description ({form.description.length}/20,000)</span><textarea required minLength="2" maxLength="20000" rows="7" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}/></label>
           <label className="field wide"><span>Summary (optional, max 200)</span><textarea maxLength="200" rows="2" value={form.summary} onChange={(event) => setForm((current) => ({ ...current, summary: event.target.value }))}/><small>{form.summary.length}/200 characters. Leave empty to generate from the description.</small></label>
           <label className="field"><span>Category</span><select required value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}><option value="" disabled>Select a category</option>{categories.filter((item) => item.isActive !== false || item.name === form.category).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></label>
+          {!canPublish && <>
+            <label className="field"><span>Listing type</span><select value={form.postType} onChange={(event) => setForm((current) => ({ ...current, postType: event.target.value }))}><option value="product">Product</option><option value="service">Service</option><option value="business">Business</option></select></label>
+            <label className="field"><span>Price (ETB)</span><input type="number" min="0" step="0.01" placeholder="Leave blank for Contact for Price" value={form.price} onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))}/></label>
+            <label className="field"><span>Availability</span><input value={form.availability} onChange={(event) => setForm((current) => ({ ...current, availability: event.target.value }))} placeholder="In Stock or Available"/></label>
+            <label className="field"><span>Location</span><input value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))}/></label>
+            <label className="field wide"><span>Contact information</span><input value={form.businessContact} onChange={(event) => setForm((current) => ({ ...current, businessContact: event.target.value }))} placeholder="Phone, email, or messaging link"/></label>
+          </>}
           {(canPublish || canFeature) && <div className="field"><span>Publication</span><div className="posts-editor-toggles">{canPublish && <label><input type="checkbox" checked={form.status === 'published'} onChange={(event) => setForm((current) => ({ ...current, status: event.target.checked ? 'published' : 'draft' }))}/> Publish</label>}{canFeature && <label><input type="checkbox" checked={form.is_featured} onChange={(event) => setForm((current) => ({ ...current, is_featured: event.target.checked }))}/> Feature</label>}</div></div>}
         </div>
-        <div className="admin-posts-editor-actions"><button className="button secondary" type="button" disabled={saving} onClick={() => setPreviewOpen(true)}>Preview</button><button className="button secondary" type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button className="button secondary" type="button" disabled={saving} onClick={(event) => void savePost(event, 'draft')}>{saving ? 'Saving…' : canPublish ? 'Save as Draft' : 'Submit for Review'}</button>{canPublish && <button className="button" type="button" disabled={saving} onClick={(event) => void savePost(event, 'published')}>{saving ? 'Saving…' : 'Publish'}</button>}</div>
+        <div className="admin-posts-editor-actions"><button className="button secondary" type="button" disabled={saving} onClick={() => setPreviewOpen(true)}>Preview</button><button className="button secondary" type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button className="button secondary" type="button" disabled={saving} onClick={(event) => void savePost(event, 'draft')}>{saving ? 'Saving…' : 'Save as Draft'}</button>{!canPublish && <button className="button" type="button" disabled={saving} onClick={(event) => void savePost(event, 'review')}>{saving ? 'Submitting…' : 'Submit for Review'}</button>}{canPublish && <button className="button" type="button" disabled={saving} onClick={(event) => void savePost(event, 'published')}>{saving ? 'Publishing…' : 'Publish'}</button>}</div>
       </form>
     </div>}
     {previewOpen && <div className="homepage-content-overlay" onMouseDown={(event) => event.target === event.currentTarget && setPreviewOpen(false)}>

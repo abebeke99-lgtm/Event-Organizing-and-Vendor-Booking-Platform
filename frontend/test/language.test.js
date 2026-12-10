@@ -15,6 +15,13 @@ test('switches shared English and Amharic event labels', () => {
   assert.equal(translate('eventHighlight'), 'EVENT HIGHLIGHT');
 });
 
+test('login button states are concise and localized', () => {
+  assert.equal(translate('signIn', 'en'), 'Sign In');
+  assert.equal(translate('signingIn', 'en'), 'Signing in...');
+  assert.equal(translate('signedIn', 'en'), 'Signed in');
+  assert.equal(translate('signedIn', 'am'), 'ገብተዋል።');
+});
+
 test('footer social labels switch between English and Amharic', () => {
   assert.equal(translate('followUs', 'en'), 'Follow Us');
   assert.equal(translate('followUs', 'am'), 'ይከታተሉን');

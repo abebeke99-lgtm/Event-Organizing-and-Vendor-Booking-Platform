@@ -1,6 +1,6 @@
 .map-section {
   padding: var(--section-padding, 4rem 2rem);
-  background-color: var(--section-background, #f8f9fa);
+  background-color: var(--section-background, var(--theme-page-background));
   position: relative;
 }
 
@@ -17,7 +17,7 @@
 }
 
 .map-section-subtitle {
-  color: var(--muted-color, #6c757d);
+  color: var(--muted-color, var(--theme-text));
   font-size: var(--text-small-size, 0.875rem);
 }
 
@@ -27,11 +27,11 @@
 }
 
 .map-section-event {
-  background-color: var(--card-background, #ffffff);
+  background-color: var(--card-background, var(--theme-white));
   border-radius: var(--border-radius, 8px);
   overflow: hidden;
   transition: var(--transition-fast, 0.2s ease);
-  box-shadow: var(--card-shadow, 0 2px 4px rgba(0, 0, 0, 0.05));
+  box-shadow: var(--card-shadow, 0 2px 4px color-mix(in srgb, var(--theme-primary-dark) 5.00%, transparent));
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -39,13 +39,13 @@
 }
 
 .map-section-event.selected {
-  border: 2px solid var(--primary-color, #315C9C);
-  box-shadow: var(--card-selected-shadow, 0 0 0 2px rgba(0, 102, 204, 0.15));
+  border: 2px solid var(--primary-color, var(--theme-border));
+  box-shadow: var(--card-selected-shadow, 0 0 0 2px color-mix(in srgb, var(--theme-primary-dark) 15.00%, transparent));
 }
 
 .map-section-event:hover:not(.selected) {
   transform: translateY(-2px);
-  box-shadow: var(--card-hover-shadow, 0 4px 8px rgba(0, 0, 0, 0.1));
+  box-shadow: var(--card-hover-shadow, 0 4px 8px color-mix(in srgb, var(--theme-primary-dark) 10.00%, transparent));
 }
 
 .map-event-image {
@@ -71,7 +71,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--muted-color, #6c757d);
+  color: var(--muted-color, var(--theme-text));
 }
 
 .map-event-info {
@@ -93,7 +93,7 @@
   flex-direction: column;
   gap: var(--spacing-xs, 0.25rem);
   font-size: var(--text-small-size, 0.8125rem);
-  color: var(--muted-color, #6c757d);
+  color: var(--muted-color, var(--theme-text));
 }
 
 .event-meta span {
@@ -104,22 +104,22 @@
 
 .map-event-location {
   padding: var(--spacing, 1rem);
-  background-color: var(--map-location-bg, #f0f4f8);
-  border-top: 1px solid var(--border-color, #dee2e6);
+  background-color: var(--map-location-bg, var(--theme-primary-light));
+  border-top: 1px solid var(--border-color, var(--theme-border));
 }
 
 .map-event-actions {
   padding: var(--spacing, 1rem);
-  border-top: 1px solid var(--border-color, #dee2e6);
+  border-top: 1px solid var(--border-color, var(--theme-border));
   display: flex;
   justify-content: space-between;
   align-items: center;
   font-size: var(--text-small-size, 0.8125rem);
-  color: var(--muted-color, #6c757d);
+  color: var(--muted-color, var(--theme-text));
 }
 
 .map-event-actions a {
-  color: var(--primary-color, #315C9C);
+  color: var(--primary-color, var(--theme-text));
   text-decoration: none;
   transition: var(--transition-fast, 0.2s ease);
 }
@@ -130,7 +130,7 @@
 
 .map-event-separator {
   margin: 0 var(--spacing-xs, 0.25rem);
-  color: var(--muted-color, #6c757d);
+  color: var(--muted-color, var(--theme-text));
 }
 
 @media (max-width: 768px) {

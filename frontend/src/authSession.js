@@ -44,6 +44,7 @@ export function isSessionRequiredPath(path) {
     || routePath === '/ai-chat'
     || /^\/ai-chat\/\d+$/.test(routePath)
     || /^\/(customer|provider)\/dashboard(?:\/|$)/.test(routePath)
+    || routePath === '/provider/new-post'
     || /^\/customer\/bookings\/\d+$/.test(routePath);
 }
 

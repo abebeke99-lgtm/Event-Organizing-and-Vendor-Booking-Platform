@@ -35,14 +35,14 @@ import apiClient from '../../../api/axios.js';
 import './ProviderDashboardOverview.css';
 
 const STATUS_COLORS = {
-  accepted: '#315C9C',
-  confirmed: '#315C9C',
-  requested: '#ff9c2a',
-  under_review: '#ff9c2a',
-  quoted: '#ff9c2a',
-  completed: '#39c99a',
-  rejected: '#aeb9ca',
-  cancelled: '#aeb9ca',
+  accepted: 'var(--theme-primary)',
+  confirmed: 'var(--theme-primary)',
+  requested: 'var(--theme-warning-dark)',
+  under_review: 'var(--theme-warning-dark)',
+  quoted: 'var(--theme-warning-dark)',
+  completed: 'var(--theme-success)',
+  rejected: 'var(--theme-danger)',
+  cancelled: 'var(--theme-danger)',
 };
 
 function firstName(user) {
@@ -280,14 +280,14 @@ export default function ProviderDashboardOverview({
         {data?.revenue?.length ? <div className="provider-overview-chart">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={data.revenue} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="#e9e9f2" strokeDasharray="3 3" vertical={false}/>
-              <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: '#718099', fontSize: 11 }}/>
-              <YAxis yAxisId="volume" axisLine={false} tickLine={false} tick={{ fill: '#718099', fontSize: 10 }} allowDecimals={false}/>
-              <YAxis yAxisId="revenue" orientation="right" axisLine={false} tickLine={false} tick={{ fill: '#718099', fontSize: 10 }} tickFormatter={(value) => Number(value).toLocaleString()}/>
+              <CartesianGrid stroke="var(--theme-border)" strokeDasharray="3 3" vertical={false}/>
+              <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: 'var(--theme-muted)', fontSize: 11 }}/>
+              <YAxis yAxisId="volume" axisLine={false} tickLine={false} tick={{ fill: 'var(--theme-muted)', fontSize: 10 }} allowDecimals={false}/>
+              <YAxis yAxisId="revenue" orientation="right" axisLine={false} tickLine={false} tick={{ fill: 'var(--theme-muted)', fontSize: 10 }} tickFormatter={(value) => Number(value).toLocaleString()}/>
               <Tooltip formatter={(value, name) => name === 'Revenue' ? formatMoney(value, currency) : [value, name]}/>
-              <Bar yAxisId="volume" dataKey="events" name="Events" fill="#315C9C" radius={[4, 4, 0, 0]} maxBarSize={24}/>
-              <Line yAxisId="volume" dataKey="bookings" name="Bookings" type="monotone" stroke="#ed8b42" strokeWidth={2} dot={{ r: 3 }}/>
-              <Area yAxisId="revenue" dataKey="revenue" name="Revenue" type="monotone" stroke="#315C9C" strokeWidth={2} fill="#315C9C" fillOpacity={0.14} dot={false}/>
+              <Bar yAxisId="volume" dataKey="events" name="Events" fill="var(--theme-primary)" radius={[4, 4, 0, 0]} maxBarSize={24}/>
+              <Line yAxisId="volume" dataKey="bookings" name="Bookings" type="monotone" stroke="var(--theme-warning-dark)" strokeWidth={2} dot={{ r: 3 }}/>
+              <Area yAxisId="revenue" dataKey="revenue" name="Revenue" type="monotone" stroke="var(--theme-primary-hover)" strokeWidth={2} fill="var(--theme-primary-light)" fillOpacity={0.14} dot={false}/>
             </ComposedChart>
           </ResponsiveContainer>
         </div> : <EmptyState>No event, booking or revenue activity is available for this period.</EmptyState>}
@@ -300,7 +300,7 @@ export default function ProviderDashboardOverview({
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie data={statusRows} dataKey="count" nameKey="status" innerRadius="62%" outerRadius="88%" paddingAngle={2} stroke="none">
-                  {statusRows.map((row) => <Cell key={row.status} fill={STATUS_COLORS[row.status] || '#aeb9ca'}/>)}
+                  {statusRows.map((row) => <Cell key={row.status} fill={STATUS_COLORS[row.status] || 'var(--theme-muted)'}/>)}
                 </Pie>
                 <Tooltip formatter={(value, name) => [value, statusLabel(name)]}/>
               </PieChart>
@@ -309,7 +309,7 @@ export default function ProviderDashboardOverview({
           </div>
           <ul className="provider-overview-status-list">
             {statusRows.map((row) => <li key={row.status}>
-              <span><i style={{ backgroundColor: STATUS_COLORS[row.status] || '#aeb9ca' }}/>{statusLabel(row.status)}</span>
+              <span><i style={{ backgroundColor: STATUS_COLORS[row.status] || 'var(--theme-muted)' }}/>{statusLabel(row.status)}</span>
               <strong>{row.count}</strong>
             </li>)}
           </ul>

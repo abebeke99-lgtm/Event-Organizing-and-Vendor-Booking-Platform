@@ -17,7 +17,7 @@
 }
 
 .service-categories-total {
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
   font-size: 13px;
   white-space: nowrap;
 }
@@ -66,8 +66,8 @@
 .service-category-image-placeholder {
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #edf4fb, #dce9f5);
-  color: #6383a3;
+  background: linear-gradient(135deg, var(--theme-primary-light), var(--theme-primary-light));
+  color: var(--theme-primary);
 }
 
 .service-category-copy {
@@ -83,14 +83,14 @@
 }
 
 .service-category-copy h3 {
-  color: var(--ink, #17233a);
+  color: var(--ink, var(--theme-text));
   font-size: 18px;
   overflow-wrap: anywhere;
 }
 
 .service-category-copy p {
   min-height: 42px;
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
   font-size: 13px;
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -100,7 +100,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 14px;
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
   font-size: 12px;
 }
 
@@ -139,7 +139,7 @@
 }
 
 .service-category-empty span {
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
 }
 
 .service-category-pagination {
@@ -193,8 +193,8 @@
 }
 
 html[data-theme="dark"] .service-category-image-placeholder {
-  background: #1b2c42;
-  color: #b7d2ef;
+  background: var(--theme-primary-dark);
+  color: var(--theme-primary-light);
 }
 
 @media (prefers-reduced-motion: reduce) {

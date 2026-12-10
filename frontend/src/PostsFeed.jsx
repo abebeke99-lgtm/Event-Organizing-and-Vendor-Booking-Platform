@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Eye, Star } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, Heart, MapPin, Share2, Star } from 'lucide-react';
 import HomepageImage from './HomepageImage.jsx';
 import './posts.css';
 
@@ -17,25 +17,51 @@ function postPublisher(post) {
   return post.businessName || post.authorName || 'EventHub';
 }
 
+function priceLabel(post) {
+  if (post?.price == null) return 'Contact for Price';
+  return `${post.currency === 'ETB' ? 'ETB' : post.currency || 'ETB'} ${Number(post.price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+async function sharePost(post) {
+  const url = `${window.location.origin}/posts/${post.id}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: post.title, text: post.summary || post.description, url });
+      return;
+    } catch {
+      return;
+    }
+  }
+  if (navigator.clipboard) await navigator.clipboard.writeText(url);
+}
+
 function PostCard({ post, onOpen, featured = false }) {
   return <article className={`posts-card${featured ? ' posts-card-featured' : ''}`}>
-    <button className="posts-card-link" type="button" onClick={() => onOpen(post)} aria-label={`Read ${post.title}`}>
+    <div className="posts-card-link">
       <HomepageImage className="posts-card-image" src={post.imageUrl} alt={post.title} fallbackLabel="Post image unavailable"/>
       <div className="posts-card-content">
         <div className="posts-card-meta"><span className="posts-category">{post.category}</span><time dateTime={post.publishedAt || undefined}>{publishedDate(post.publishedAt)}</time></div>
         <h3>{post.title}</h3>
         <span className="posts-card-publisher">By {postPublisher(post)}</span>
+        <strong className="posts-card-price">{priceLabel(post)}</strong>
+        {post.location && <span className="posts-card-location"><MapPin size={14}/>{post.location}</span>}
+        {post.availability && <span className="posts-card-availability">{post.availability}</span>}
         <p>{post.summary || post.description}</p>
-        <span className="posts-view-count" title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}><Eye size={14}/>{viewCountLabel(post.viewCount)}</span>
-        <span className="posts-read-more">Read more <ArrowRight size={15}/></span>
+        <div className="posts-card-footer">
+          <div className="posts-card-actions">
+            <button type="button" aria-label={`Favorite ${post.title}`} title="Favorite"><Heart size={16}/></button>
+            <button type="button" aria-label={`Share ${post.title}`} title="Share" onClick={() => void sharePost(post)}><Share2 size={16}/></button>
+          </div>
+          <button type="button" className="posts-read-more" onClick={() => onOpen(post)}>View Details <ArrowRight size={15}/></button>
+        </div>
       </div>
-    </button>
+    </div>
   </article>;
 }
 
-function PostCollection({ title, posts, loading, error, onOpen }) {
+function PostCollection({ title, posts, loading, error, onOpen, onViewAll }) {
   return <section className="posts-collection" aria-label={title}>
-    <h2>{title}</h2>
+    <div className="posts-collection-heading"><h2>{title}</h2><button type="button" className="posts-view-all" onClick={onViewAll}>View All <ArrowRight size={15}/></button></div>
     {loading && <div className="posts-collection-status" role="status">Loading {title.toLowerCase()}…</div>}
     {!loading && error && <p className="posts-collection-status posts-collection-error" role="alert">{error}</p>}
     {!loading && !error && !posts.length && <p className="posts-collection-status">No posts are available yet.</p>}
@@ -216,6 +242,7 @@ export default function PostsFeed({
           loading={homepageCollectionsLoading}
           error={homepageCollections[key].error}
           onOpen={openPost}
+          onViewAll={() => onNavigate?.(`/posts?section=${encodeURIComponent(key)}`)}
         />)}
       </div>
     </>}
@@ -274,8 +301,21 @@ export function PostDetailPage({ api, postId, onNavigate, backPath = '/' }) {
     {loading && <div className="loading" role="status"><span className="spinner"/>Loading update…</div>}
     {!loading && error && <div className="posts-detail-error" role="alert"><p>{error}</p><button className="button secondary small" type="button" onClick={() => setReloadKey((value) => value + 1)}>Try again</button></div>}
     {!loading && !error && post && <>
-      <HomepageImage className="posts-detail-image" src={post.imageUrl} alt={post.title} fallbackLabel="Post image unavailable"/>
-      <div className="posts-detail-content"><div className="posts-card-meta"><span className="posts-category">{post.category}</span><time dateTime={post.publishedAt || undefined}>{publishedDate(post.publishedAt, 'long')}</time></div><p className="posts-detail-publisher">Published by {postPublisher(post)}</p><h1>{post.title}</h1><p>{post.description}</p><p className="posts-view-count" title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}><Eye size={15}/>{viewCountLabel(post.viewCount)}</p></div>
+      <div className="posts-detail-gallery">{(post.imageUrls?.length ? post.imageUrls : [post.imageUrl]).filter(Boolean).map((image, index) => <HomepageImage key={image || index} className="posts-detail-image" src={image} alt={`${post.title}${index ? ` ${index + 1}` : ''}`} fallbackLabel="Post image unavailable"/>)}</div>
+      <div className="posts-detail-content">
+        <div className="posts-card-meta"><span className="posts-category">{post.category}</span><time dateTime={post.publishedAt || undefined}>{publishedDate(post.publishedAt, 'long')}</time></div>
+        <p className="posts-detail-publisher">Published by {postPublisher(post)}</p>
+        <h1>{post.title}</h1>
+        <strong className="posts-detail-price">{priceLabel(post)}</strong>
+        <div className="posts-detail-facts">
+          {post.availability && <span>Availability: {post.availability}</span>}
+          {post.location && <span><MapPin size={14}/> {post.location}</span>}
+          {post.businessContact && <span>Contact: {post.businessContact}</span>}
+        </div>
+        <p>{post.description}</p>
+        <div className="posts-detail-actions"><button type="button" className="button" onClick={() => onNavigate?.('/contact')}>Booking / Inquiry</button><button type="button" className="button secondary" onClick={() => void sharePost(post)}><Share2 size={16}/> Share</button></div>
+        <p className="posts-view-count" title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}><Eye size={15}/>{viewCountLabel(post.viewCount)}</p>
+      </div>
     </>}
     {!loading && !error && !post && <div className="homepage-content-state" role="status"><strong>Update not found</strong><p>This post may no longer be published.</p></div>}
   </article>;

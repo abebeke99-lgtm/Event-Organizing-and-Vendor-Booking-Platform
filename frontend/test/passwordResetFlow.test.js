@@ -13,6 +13,7 @@ test('password reset is one three-step page with translated English and Amharic 
   for (const key of [
     'forgotPasswordTitle',
     'resetEmailCopy',
+    'authOr',
     'sendOtp',
     'verifyCodeTitle',
     'verifyCodeAction',
@@ -28,6 +29,7 @@ test('password reset is one three-step page with translated English and Amharic 
   assert.match(pageSource, /step === 1/);
   assert.match(pageSource, /step === 2/);
   assert.match(pageSource, /step === 3/);
+  assert.match(pageSource, /className="auth-showcase-layout reset-auth-layout"/);
   assert.match(pageSource, /placeholder="name@example\.com"/);
   assert.doesNotMatch(pageSource, /LanguageSelector/);
   assert.match(pageSource, /navigateBrowserPath\(`\/login\?passwordReset=1&email=/);

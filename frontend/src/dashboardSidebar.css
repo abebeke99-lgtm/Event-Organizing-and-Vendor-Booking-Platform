@@ -1,0 +1,210 @@
+.app-shell.dashboard-admin-shell,
+.app-shell.dashboard-role-shell {
+  --theme-page-background: var(--theme-dashboard-page);
+  --theme-border: var(--theme-dashboard-border);
+  background: var(--theme-dashboard-page);
+}
+
+.app-shell.dashboard-admin-shell .main-area,
+.app-shell.dashboard-role-shell .main-area,
+.app-shell.dashboard-admin-shell .content,
+.app-shell.dashboard-role-shell .content {
+  background: var(--theme-dashboard-page);
+}
+
+.app-shell.dashboard-admin-shell .sidebar,
+.app-shell.dashboard-role-shell .sidebar {
+  border-right: 1px solid color-mix(in srgb, var(--theme-sidebar-text) 18%, transparent);
+  background: linear-gradient(
+    to bottom,
+    var(--theme-sidebar-gradient-start),
+    var(--theme-sidebar-gradient-end)
+  );
+  color: var(--theme-sidebar-text);
+}
+
+.app-shell.dashboard-admin-shell .sidebar-brand strong,
+.app-shell.dashboard-admin-shell .sidebar-brand span,
+.app-shell.dashboard-role-shell .sidebar-brand strong,
+.app-shell.dashboard-role-shell .sidebar-brand span,
+.app-shell.dashboard-admin-shell .nav-caption,
+.app-shell.dashboard-role-shell .nav-caption,
+.app-shell.dashboard-admin-shell .nav-group-toggle,
+.app-shell.dashboard-role-shell .nav-group-toggle {
+  color: var(--theme-sidebar-text);
+}
+
+.app-shell.dashboard-admin-shell .sidebar-brand,
+.app-shell.dashboard-role-shell .sidebar-brand {
+  border-bottom-color: color-mix(in srgb, var(--theme-sidebar-text) 22%, transparent);
+}
+
+.app-shell.dashboard-admin-shell .nav-group + .nav-group,
+.app-shell.dashboard-role-shell .nav-group + .nav-group {
+  border-top-color: color-mix(in srgb, var(--theme-sidebar-text) 22%, transparent);
+}
+
+.app-shell.dashboard-admin-shell .nav-group-toggle:hover,
+.app-shell.dashboard-role-shell .nav-group-toggle:hover,
+.app-shell.dashboard-admin-shell .nav-item:hover:not(.active),
+.app-shell.dashboard-role-shell .nav-item:hover:not(.active),
+.app-shell.dashboard-admin-shell .admin-sidebar-profile:hover,
+.app-shell.dashboard-role-shell .admin-sidebar-profile:hover,
+.app-shell.dashboard-admin-shell .provider-sidebar-profile:hover,
+.app-shell.dashboard-role-shell .provider-sidebar-profile:hover,
+.app-shell.dashboard-admin-shell .provider-sidebar-logout:hover,
+.app-shell.dashboard-role-shell .provider-sidebar-logout:hover,
+.app-shell.dashboard-admin-shell .customer-sidebar-logout:hover,
+.app-shell.dashboard-role-shell .customer-sidebar-logout:hover {
+  background: var(--theme-sidebar-hover);
+  color: var(--theme-sidebar-text);
+}
+
+.app-shell.dashboard-admin-shell .nav-item,
+.app-shell.dashboard-role-shell .nav-item,
+.app-shell.dashboard-admin-shell .nav-item svg,
+.app-shell.dashboard-role-shell .nav-item svg,
+.app-shell.dashboard-admin-shell .admin-sidebar-profile,
+.app-shell.dashboard-role-shell .admin-sidebar-profile,
+.app-shell.dashboard-admin-shell .admin-sidebar-logout,
+.app-shell.dashboard-role-shell .admin-sidebar-logout,
+.app-shell.dashboard-admin-shell .provider-sidebar-profile,
+.app-shell.dashboard-role-shell .provider-sidebar-profile,
+.app-shell.dashboard-admin-shell .provider-sidebar-logout,
+.app-shell.dashboard-role-shell .provider-sidebar-logout,
+.app-shell.dashboard-admin-shell .customer-sidebar-logout,
+.app-shell.dashboard-role-shell .customer-sidebar-logout {
+  color: var(--theme-sidebar-text);
+}
+
+.app-shell.dashboard-admin-shell .nav-item.active,
+.app-shell.dashboard-role-shell .nav-item.active {
+  border-color: var(--theme-sidebar-active-background);
+  background: var(--theme-sidebar-active-background);
+  color: var(--theme-sidebar-active-text);
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--theme-primary-dark) 24%, transparent);
+}
+
+.app-shell.dashboard-admin-shell .nav-item.active svg,
+.app-shell.dashboard-role-shell .nav-item.active svg {
+  color: var(--theme-sidebar-active-text);
+}
+
+.app-shell.dashboard-admin-shell .sidebar :focus-visible,
+.app-shell.dashboard-role-shell .sidebar :focus-visible {
+  outline-color: var(--theme-sidebar-text);
+  outline-offset: 2px;
+}
+
+.app-shell.dashboard-admin-shell .sidebar .nav-item.active:focus-visible,
+.app-shell.dashboard-role-shell .sidebar .nav-item.active:focus-visible {
+  outline-color: var(--theme-sidebar-active-text);
+}
+
+.app-shell.dashboard-admin-shell .sidebar > nav,
+.app-shell.dashboard-role-shell .sidebar > nav {
+  scrollbar-color: var(--theme-sidebar-scrollbar) transparent;
+}
+
+.app-shell.dashboard-admin-shell .sidebar > nav::-webkit-scrollbar-thumb,
+.app-shell.dashboard-role-shell .sidebar > nav::-webkit-scrollbar-thumb {
+  border: 1px solid color-mix(in srgb, var(--theme-sidebar-text) 30%, transparent);
+  background: var(--theme-sidebar-scrollbar);
+}
+
+.app-shell.dashboard-admin-shell .sidebar > nav::-webkit-scrollbar-thumb:hover,
+.app-shell.dashboard-role-shell .sidebar > nav::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--theme-sidebar-text) 58%, transparent);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-header,
+.app-shell.dashboard-role-shell .dashboard-header {
+  border-bottom: 1px solid var(--theme-dashboard-border);
+  background: var(--theme-white);
+  color: var(--theme-text);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-sidebar-toggle,
+.app-shell.dashboard-admin-shell .dashboard-header .notification-toggle,
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-profile-trigger,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-sidebar-toggle,
+.app-shell.dashboard-role-shell .dashboard-header .notification-toggle,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-profile-trigger {
+  border-color: var(--theme-dashboard-border);
+  background: var(--theme-white);
+  color: var(--theme-text);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-sidebar-toggle:hover,
+.app-shell.dashboard-admin-shell .dashboard-header .notification-toggle:hover,
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-profile-trigger:hover,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-sidebar-toggle:hover,
+.app-shell.dashboard-role-shell .dashboard-header .notification-toggle:hover,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-profile-trigger:hover {
+  background: var(--theme-dashboard-page);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-header .language-picker select,
+.app-shell.dashboard-admin-shell .dashboard-header .theme-toggle,
+.app-shell.dashboard-role-shell .dashboard-header .language-picker select,
+.app-shell.dashboard-role-shell .dashboard-header .theme-toggle {
+  border-color: var(--theme-dashboard-border);
+  background: var(--theme-white);
+  color: var(--theme-text);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-global-search > svg,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-global-search > svg,
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-profile-caret,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-profile-caret {
+  color: var(--theme-text);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-global-search button,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-global-search button {
+  background: var(--theme-sidebar-active-background);
+  color: var(--theme-sidebar-active-text);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-global-search button:hover,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-global-search button:hover {
+  background: var(--theme-dashboard-page);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-profile-copy strong,
+.app-shell.dashboard-admin-shell .dashboard-header .dashboard-profile-copy small,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-profile-copy strong,
+.app-shell.dashboard-role-shell .dashboard-header .dashboard-profile-copy small {
+  color: var(--theme-text);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-global-search,
+.app-shell.dashboard-role-shell .dashboard-global-search {
+  border-color: var(--theme-dashboard-border);
+  background: var(--theme-dashboard-page);
+  color: var(--theme-text);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-global-search input,
+.app-shell.dashboard-role-shell .dashboard-global-search input {
+  color: var(--theme-text);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-global-search input::placeholder,
+.app-shell.dashboard-role-shell .dashboard-global-search input::placeholder {
+  color: var(--theme-muted);
+}
+
+.app-shell.dashboard-admin-shell .dashboard-avatar,
+.app-shell.dashboard-role-shell .dashboard-avatar {
+  border-color: var(--theme-dashboard-border);
+  background: var(--theme-dashboard-page);
+  color: var(--theme-sidebar-active-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell.dashboard-admin-shell .sidebar *,
+  .app-shell.dashboard-role-shell .sidebar * {
+    transition-duration: .01ms !important;
+  }
+}

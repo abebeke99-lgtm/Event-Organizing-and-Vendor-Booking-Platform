@@ -1,7 +1,7 @@
 .customer-payments-page {
   display: grid;
   gap: 1.15rem;
-  color: #10244f;
+  color: var(--theme-text);
 }
 
 .customer-payments-hero {
@@ -13,12 +13,12 @@
   position: relative;
   padding: 1.2rem clamp(1.2rem, 3vw, 2rem);
   border-radius: 0.9rem;
-  color: #fff;
+  color: var(--theme-white);
   background:
-    linear-gradient(100deg, rgba(5, 32, 71, 0.98) 0%, rgba(5, 44, 91, 0.89) 48%, rgba(4, 45, 93, 0.18) 100%),
+    linear-gradient(100deg, color-mix(in srgb, var(--theme-primary-dark) 98.00%, transparent) 0%, color-mix(in srgb, var(--theme-primary-dark) 89.00%, transparent) 48%, color-mix(in srgb, var(--theme-primary-dark) 18.00%, transparent) 100%),
     url('https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=1400&q=80') center 52% / cover,
-    #082957;
-  box-shadow: 0 12px 30px rgba(8, 41, 87, 0.14);
+    var(--theme-primary-dark);
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--theme-primary-dark) 14.00%, transparent);
 }
 
 .customer-payments-hero h1 {
@@ -29,12 +29,12 @@
 
 .customer-payments-hero p {
   margin: 0;
-  color: rgba(255, 255, 255, 0.9);
+  color: color-mix(in srgb, var(--theme-white) 90.00%, transparent);
   font-size: 0.92rem;
 }
 
 .customer-payments-hero-kicker {
-  color: #c9e2ff;
+  color: var(--theme-primary);
   font-size: 0.66rem;
   font-weight: 800;
   letter-spacing: 0.15em;
@@ -42,8 +42,8 @@
 
 .customer-payments-hero-icon {
   margin-right: 1rem;
-  color: rgba(255, 255, 255, 0.7);
-  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.2));
+  color: color-mix(in srgb, var(--theme-white) 70.00%, transparent);
+  filter: drop-shadow(0 6px 12px color-mix(in srgb, var(--theme-primary-dark) 20.00%, transparent));
 }
 
 .customer-payment-stat-grid {
@@ -60,10 +60,10 @@
   gap: 0.8rem;
   overflow: hidden;
   padding: 0.85rem;
-  border: 1px solid #e4ecf8;
+  border: 1px solid var(--theme-border);
   border-radius: 0.8rem;
-  background: #fff;
-  box-shadow: 0 4px 12px rgba(27, 55, 96, 0.04);
+  background: var(--theme-white);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--theme-primary-dark) 4.00%, transparent);
 }
 
 .customer-payment-stat-icon {
@@ -75,7 +75,7 @@
   place-items: center;
   border: 6px solid currentColor;
   border-radius: 50%;
-  background: #fff;
+  background: var(--theme-white);
 }
 
 .customer-payment-stat > div {
@@ -85,14 +85,14 @@
 }
 
 .customer-payment-stat > div strong {
-  color: #13254c;
+  color: var(--theme-text);
   font-size: 1.1rem;
   line-height: 1.15;
   white-space: nowrap;
 }
 
 .customer-payment-stat > div span {
-  color: #526483;
+  color: var(--theme-text);
   font-size: 0.76rem;
 }
 
@@ -107,14 +107,14 @@
     linear-gradient(35deg, transparent 55%, currentColor 56%, currentColor 58%, transparent 59%);
 }
 
-.customer-payment-stat.blue { color: #1672ea; background: linear-gradient(110deg, #fff, #f8fbff); }
-.customer-payment-stat.orange { color: #f18634; background: linear-gradient(110deg, #fff, #fffaf5); }
-.customer-payment-stat.green { color: #10ae75; background: linear-gradient(110deg, #fff, #f4fff9); }
-.customer-payment-stat.purple { color: #315C9C; background: linear-gradient(110deg, #fff, #EAF0F8); }
-.customer-payment-stat.blue .customer-payment-stat-icon { background: #f1f7ff; border-color: #e2efff; }
-.customer-payment-stat.orange .customer-payment-stat-icon { background: #fff7f0; border-color: #ffecdb; }
-.customer-payment-stat.green .customer-payment-stat-icon { background: #effcf6; border-color: #dff8eb; }
-.customer-payment-stat.purple .customer-payment-stat-icon { background: #EAF0F8; border-color: #C7D6EA; }
+.customer-payment-stat.blue { color: var(--theme-primary); background: linear-gradient(110deg, var(--theme-white), var(--theme-page-background)); }
+.customer-payment-stat.orange { color: var(--theme-warning-text); background: linear-gradient(110deg, var(--theme-white), var(--theme-page-background)); }
+.customer-payment-stat.green { color: var(--theme-success-text); background: linear-gradient(110deg, var(--theme-white), var(--theme-page-background)); }
+.customer-payment-stat.purple { color: var(--theme-text); background: linear-gradient(110deg, var(--theme-white), var(--theme-primary-light)); }
+.customer-payment-stat.blue .customer-payment-stat-icon { background: var(--theme-page-background); border-color: var(--theme-border); }
+.customer-payment-stat.orange .customer-payment-stat-icon { background: var(--theme-page-background); border-color: var(--theme-warning-border); }
+.customer-payment-stat.green .customer-payment-stat-icon { background: var(--theme-page-background); border-color: var(--theme-success-border); }
+.customer-payment-stat.purple .customer-payment-stat-icon { background: var(--theme-primary-light); border-color: var(--theme-border); }
 
 .customer-payments-layout {
   display: grid;
@@ -132,10 +132,10 @@
 
 .customer-payments-panel {
   min-width: 0;
-  border: 1px solid #e3ebf7;
+  border: 1px solid var(--theme-border);
   border-radius: 0.8rem;
-  background: #fff;
-  box-shadow: 0 5px 16px rgba(26, 54, 95, 0.045);
+  background: var(--theme-white);
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--theme-primary-dark) 4.50%, transparent);
 }
 
 .customer-payments-panel-heading {
@@ -145,7 +145,7 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.75rem 0.9rem;
-  border-bottom: 1px solid #edf1f7;
+  border-bottom: 1px solid var(--theme-border);
 }
 
 .customer-payments-panel-heading h2 {
@@ -153,16 +153,16 @@
   align-items: center;
   gap: 0.55rem;
   margin: 0;
-  color: #10244f;
+  color: var(--theme-text);
   font-size: 1rem;
 }
 
 .customer-payments-panel-heading h2 svg {
-  color: #176cea;
+  color: var(--theme-primary);
 }
 
 .customer-payments-panel-heading > span {
-  color: #687895;
+  color: var(--theme-text);
   font-size: 0.75rem;
 }
 
@@ -179,7 +179,7 @@
 }
 
 .customer-pending-item + .customer-pending-item {
-  border-top: 1px solid #edf1f7;
+  border-top: 1px solid var(--theme-border);
 }
 
 .customer-pending-icon {
@@ -188,8 +188,8 @@
   display: grid;
   place-items: center;
   border-radius: 0.65rem;
-  color: #176cea;
-  background: #eef5ff;
+  color: var(--theme-primary);
+  background: var(--theme-page-background);
 }
 
 .customer-pending-description,
@@ -200,7 +200,7 @@
 }
 
 .customer-pending-description strong {
-  color: #13254c;
+  color: var(--theme-text);
   font-size: 0.87rem;
 }
 
@@ -208,7 +208,7 @@
 .customer-pending-description small,
 .customer-pending-amount small,
 .customer-pending-action small {
-  color: #62728d;
+  color: var(--theme-text);
   font-size: 0.73rem;
 }
 
@@ -223,7 +223,7 @@
 }
 
 .customer-pending-amount strong {
-  color: #12254d;
+  color: var(--theme-text);
   font-size: 1rem;
   white-space: nowrap;
 }
@@ -241,10 +241,10 @@
   justify-content: center;
   gap: 0.38rem;
   padding: 0.45rem 0.7rem;
-  border: 1px solid #176cea;
+  border: 1px solid var(--theme-border);
   border-radius: 0.5rem;
-  color: #fff;
-  background: #176cea;
+  color: var(--theme-white);
+  background: var(--theme-primary);
   font: inherit;
   font-size: 0.75rem;
   font-weight: 700;
@@ -255,7 +255,7 @@
 
 .customer-pay-button:hover,
 .customer-payment-export:hover {
-  background: #0759ce;
+  background: var(--theme-primary);
 }
 
 .customer-pay-button:disabled,
@@ -267,13 +267,13 @@
 
 .customer-payment-export,
 .customer-payment-receipt-button {
-  color: #1163dc;
-  background: #fff;
+  color: var(--theme-primary);
+  background: var(--theme-white);
 }
 
 .customer-payment-export:hover,
 .customer-payment-receipt-button:hover {
-  background: #f3f8ff;
+  background: var(--theme-page-background);
 }
 
 .customer-payments-empty {
@@ -283,16 +283,16 @@
   justify-items: center;
   gap: 0.4rem;
   padding: 1rem;
-  color: #657591;
+  color: var(--theme-text);
   text-align: center;
 }
 
 .customer-payments-empty > svg {
-  color: #4a8ce9;
+  color: var(--theme-primary);
 }
 
 .customer-payments-empty strong {
-  color: #1b2c52;
+  color: var(--theme-text);
   font-size: 0.92rem;
 }
 
@@ -305,7 +305,7 @@
   padding: 0.3rem 0.55rem;
   border: 0;
   border-radius: 0.4rem;
-  color: #0e5bcc;
+  color: var(--theme-primary);
   background: transparent;
   font: inherit;
   font-weight: 700;
@@ -330,8 +330,8 @@
   place-items: center;
   margin-bottom: 0.15rem;
   border-radius: 50%;
-  color: #1672e8;
-  background: #edf5ff;
+  color: var(--theme-primary);
+  background: var(--theme-page-background);
 }
 
 .customer-payment-method-state > span svg:last-child {
@@ -339,21 +339,21 @@
   right: -3px;
   bottom: 2px;
   padding: 2px;
-  border: 2px solid #fff;
+  border: 2px solid var(--theme-border);
   border-radius: 50%;
-  color: #fff;
-  background: #1672e8;
+  color: var(--theme-white);
+  background: var(--theme-primary);
 }
 
 .customer-payment-method-state strong {
-  color: #14264d;
+  color: var(--theme-text);
   font-size: 0.88rem;
 }
 
 .customer-payment-method-state p {
   max-width: 240px;
   margin: 0;
-  color: #63728b;
+  color: var(--theme-text);
   font-size: 0.75rem;
   line-height: 1.5;
 }
@@ -368,7 +368,7 @@
   align-items: center;
   gap: 0.45rem;
   padding: 0.65rem;
-  border-bottom: 1px solid #e9eef6;
+  border-bottom: 1px solid var(--theme-border);
 }
 
 .customer-payment-filters label,
@@ -378,10 +378,10 @@
   align-items: center;
   gap: 0.35rem;
   padding: 0 0.5rem;
-  border: 1px solid #dce5f2;
+  border: 1px solid var(--theme-border);
   border-radius: 0.45rem;
-  color: #536687;
-  background: #fff;
+  color: var(--theme-primary);
+  background: var(--theme-white);
 }
 
 .customer-payment-filters input,
@@ -389,7 +389,7 @@
   min-width: 0;
   border: 0;
   outline: 0;
-  color: #344769;
+  color: var(--theme-text);
   background: transparent;
   font: inherit;
   font-size: 0.72rem;
@@ -417,7 +417,7 @@
 }
 
 .customer-payment-date span {
-  color: #8a97ac;
+  color: var(--theme-text);
   font-size: 0.7rem;
 }
 
@@ -429,14 +429,14 @@
 .customer-payment-table {
   width: 100%;
   border-collapse: collapse;
-  color: #1d2c4c;
+  color: var(--theme-text);
   font-size: 0.72rem;
 }
 
 .customer-payment-table th {
   padding: 0.55rem 0.52rem;
-  color: #4b5c7c;
-  background: #f5f8fd;
+  color: var(--theme-white);
+  background: var(--theme-primary);
   font-weight: 750;
   text-align: left;
   white-space: nowrap;
@@ -444,7 +444,7 @@
 
 .customer-payment-table td {
   padding: 0.52rem;
-  border-top: 1px solid #edf1f7;
+  border-top: 1px solid var(--theme-border);
   vertical-align: middle;
 }
 
@@ -455,7 +455,7 @@
 .customer-payment-table td small {
   display: block;
   margin-top: 0.18rem;
-  color: #74829a;
+  color: var(--theme-text);
   font-size: 0.68rem;
 }
 
@@ -476,10 +476,10 @@
   font-weight: 750;
 }
 
-.customer-payment-status.paid { color: #087343; background: #d9f7e8; }
-.customer-payment-status.pending { color: #a44c07; background: #fff0d9; }
-.customer-payment-status.failed { color: #b42332; background: #ffe2e5; }
-.customer-payment-status.refunded { color: #6536b5; background: #efe4ff; }
+.customer-payment-status.paid { color: var(--theme-success-text); background: var(--theme-success-soft); }
+.customer-payment-status.pending { color: var(--theme-warning-text); background: var(--theme-warning-soft); }
+.customer-payment-status.failed { color: var(--theme-danger-text); background: var(--theme-danger-soft); }
+.customer-payment-status.refunded { color: var(--theme-primary); background: var(--theme-primary-light); }
 
 .customer-payment-row-actions {
   display: flex;
@@ -489,8 +489,8 @@
 .customer-payment-receipt-button {
   min-height: 27px;
   padding: 0.3rem 0.45rem;
-  border-color: #e2edfb;
-  background: #f5f9ff;
+  border-color: var(--theme-border);
+  background: var(--theme-page-background);
   font-size: 0.67rem;
 }
 
@@ -498,7 +498,7 @@
   min-height: 27px;
   padding: 0.3rem 0.4rem;
   border: 0;
-  color: #a44c07;
+  color: var(--theme-warning-text);
   background: transparent;
   font: inherit;
   font-size: 0.67rem;
@@ -508,7 +508,7 @@
 }
 
 .customer-payment-unavailable {
-  color: #9aa5b7;
+  color: var(--theme-text);
 }
 
 .customer-payment-mobile-list {
@@ -522,8 +522,8 @@
   justify-content: space-between;
   gap: 0.6rem;
   padding: 0.45rem 0.7rem;
-  border-top: 1px solid #edf1f7;
-  color: #62728d;
+  border-top: 1px solid var(--theme-border);
+  color: var(--theme-text);
   font-size: 0.7rem;
 }
 
@@ -539,10 +539,10 @@
   height: 29px;
   display: grid;
   place-items: center;
-  border: 1px solid #dce5f2;
+  border: 1px solid var(--theme-border);
   border-radius: 0.45rem;
-  color: #285184;
-  background: #fff;
+  color: var(--theme-text);
+  background: var(--theme-white);
   cursor: pointer;
 }
 
@@ -553,7 +553,7 @@
 
 .customer-payment-receipt {
   overflow: hidden;
-  box-shadow: 0 12px 28px rgba(27, 55, 96, 0.12);
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--theme-primary-dark) 12.00%, transparent);
 }
 
 .customer-payment-receipt-heading {
@@ -561,7 +561,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0.75rem 0.85rem;
-  border-bottom: 1px solid #edf1f7;
+  border-bottom: 1px solid var(--theme-border);
 }
 
 .customer-payment-receipt-heading h2 {
@@ -584,17 +584,17 @@
 .customer-payment-receipt-brand > span {
   display: grid;
   place-items: center;
-  color: #166de8;
+  color: var(--theme-primary);
 }
 
 .customer-payment-receipt-brand strong {
   display: grid;
-  color: #14264d;
+  color: var(--theme-text);
   font-size: 1rem;
 }
 
 .customer-payment-receipt-brand small {
-  color: #677691;
+  color: var(--theme-text);
   font-size: 0.55rem;
   font-weight: 500;
 }
@@ -602,7 +602,7 @@
 .customer-payment-receipt-content h3 {
   margin: 0 0 0.55rem;
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid #edf1f7;
+  border-bottom: 1px solid var(--theme-border);
   font-size: 0.86rem;
   text-align: center;
 }
@@ -621,12 +621,12 @@
 }
 
 .customer-payment-receipt-content dt {
-  color: #52627e;
+  color: var(--theme-text);
 }
 
 .customer-payment-receipt-content dd {
   margin: 0;
-  color: #182b51;
+  color: var(--theme-text);
   font-weight: 700;
   text-align: right;
 }
@@ -637,8 +637,8 @@
   gap: 0.4rem;
   margin: 0.75rem 0;
   padding-top: 0.65rem;
-  border-top: 1px solid #edf1f7;
-  color: #18764d;
+  border-top: 1px solid var(--theme-border);
+  color: var(--theme-success-text);
   font-size: 0.74rem;
   font-weight: 700;
 }
@@ -662,7 +662,7 @@
   align-items: center;
   gap: 0.75rem;
   padding: 0.7rem 0.9rem;
-  border-top: 1px solid #edf1f7;
+  border-top: 1px solid var(--theme-border);
   font-size: 0.76rem;
 }
 
@@ -672,7 +672,7 @@
 }
 
 .customer-refund-list article small {
-  color: #70809a;
+  color: var(--theme-text);
   font-size: 0.69rem;
 }
 
@@ -683,7 +683,7 @@
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgba(8, 24, 50, 0.52);
+  background: color-mix(in srgb, var(--theme-primary-dark) 52.00%, transparent);
 }
 
 .customer-payment-refund-modal {
@@ -691,10 +691,10 @@
   display: grid;
   gap: 0.8rem;
   padding: 1.1rem;
-  border: 1px solid #e3ebf7;
+  border: 1px solid var(--theme-border);
   border-radius: 0.85rem;
-  background: #fff;
-  box-shadow: 0 24px 70px rgba(8, 24, 50, 0.24);
+  background: var(--theme-white);
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--theme-primary-dark) 24.00%, transparent);
 }
 
 .customer-payment-refund-modal-heading {
@@ -714,21 +714,21 @@
   padding: 0.3rem;
   border: 0;
   border-radius: 0.4rem;
-  color: #50617d;
+  color: var(--theme-text);
   background: transparent;
   cursor: pointer;
 }
 
 .customer-payment-refund-modal p {
   margin: 0;
-  color: #5d6e89;
+  color: var(--theme-primary);
   font-size: 0.83rem;
 }
 
 .customer-payment-refund-modal label {
   display: grid;
   gap: 0.35rem;
-  color: #263a5e;
+  color: var(--theme-text);
   font-size: 0.8rem;
   font-weight: 700;
 }
@@ -738,10 +738,10 @@
   width: 100%;
   min-height: 40px;
   padding: 0.55rem 0.65rem;
-  border: 1px solid #d8e2f0;
+  border: 1px solid var(--theme-border);
   border-radius: 0.5rem;
-  color: #192d53;
-  background: #fff;
+  color: var(--theme-text);
+  background: var(--theme-white);
   font: inherit;
   font-weight: 400;
 }
@@ -768,8 +768,8 @@
 }
 
 .customer-payments-notice {
-  color: #12663f;
-  background: #e8f8ef;
+  color: var(--theme-success-text);
+  background: var(--theme-success-soft);
 }
 
 .customer-payments-notice button {
@@ -783,8 +783,8 @@
 
 .customer-payments-error {
   justify-content: space-between;
-  color: #9e2532;
-  background: #fff0f1;
+  color: var(--theme-danger-text);
+  background: var(--theme-primary-light);
 }
 
 .customer-payment-skeletons {
@@ -804,14 +804,14 @@
   min-height: 76px;
   display: block;
   border-radius: 0.75rem;
-  background: linear-gradient(90deg, #edf2f8 25%, #f8faff 42%, #edf2f8 65%);
+  background: linear-gradient(90deg, var(--theme-primary-light) 25%, var(--theme-page-background) 42%, var(--theme-primary-light) 65%);
   background-size: 300% 100%;
   animation: customer-payment-shimmer 1.35s ease infinite;
 }
 
 .customer-payment-skeleton-block {
   min-height: 125px;
-  border: 1px solid #e7edf5;
+  border: 1px solid var(--theme-border);
 }
 
 .customer-payment-skeleton-block.tall {
@@ -996,9 +996,9 @@
     display: grid;
     gap: 0.32rem;
     padding: 0.7rem;
-    border: 1px solid #e8eef7;
+    border: 1px solid var(--theme-border);
     border-radius: 0.6rem;
-    background: #fbfcff;
+    background: var(--theme-page-background);
   }
 
   .customer-payment-mobile-card > div {
@@ -1010,17 +1010,17 @@
 
   .customer-payment-mobile-card p {
     margin: 0;
-    color: #2a3d60;
+    color: var(--theme-text);
     font-size: 0.8rem;
   }
 
   .customer-payment-mobile-card small {
-    color: #75839b;
+    color: var(--theme-text);
     font-size: 0.7rem;
   }
 
   .customer-payment-mobile-card > strong {
-    color: #14264d;
+    color: var(--theme-text);
     font-size: 0.92rem;
   }
 

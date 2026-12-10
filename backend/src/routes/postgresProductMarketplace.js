@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import express, { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { requirePlatformRole, requirePlatformUser } from '../middleware/requirePlatformUser.js';
 import { requirePermission } from '../middleware/rbac.js';
+import { profilePhotoUploadParser, validateProfilePhoto } from '../lib/profilePhoto.js';
 import {
   createPostgresRefundRequest,
   processVerifiedPostgresProviderEvent,
@@ -14,6 +15,12 @@ import {
 const idSchema = z.coerce.number().int().positive();
 const safeName = z.string().trim().min(2).max(180);
 const productStatuses = ['draft', 'published', 'unavailable'];
+const customerStatuses = ['active', 'inactive', 'pending'];
+const customerStatusSql = `CASE
+  WHEN p.approval_status = 'pending' THEN 'pending'
+  WHEN p.status = 'published' AND p.approval_status = 'approved' THEN 'active'
+  ELSE 'inactive'
+END`;
 
 function httpError(status, message) {
   return Object.assign(new Error(message), { status, expose: true });
@@ -36,6 +43,99 @@ function moneyCents(value, label, { allowZero = false } = {}) {
   }
   return amount;
 }
+
+function customerProductStatus(status) {
+  if (status === 'active') return { status: 'published', approvalStatus: 'approved' };
+  if (status === 'inactive') return { status: 'unavailable', approvalStatus: 'approved' };
+  return { status: 'draft', approvalStatus: 'pending' };
+}
+
+function mapCustomerProduct(row) {
+  return {
+    id: Number(row.id),
+    categoryId: row.category_id === null ? null : Number(row.category_id),
+    category: row.category || '',
+    name: row.name,
+    description: row.description || '',
+    price: row.price === null || row.price === undefined ? null : Number(row.price),
+    currency: String(row.currency || 'ETB').trim(),
+    availability: row.availability_status || 'unavailable',
+    status: row.customer_status || 'inactive',
+    imageUrl: row.image_url || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const customerProductSelect = `SELECT p.id, p.category_id, sc.name AS category, p.name, p.description,
+         v.price, COALESCE(v.currency, 'ETB') AS currency,
+         COALESCE(v.availability_status, 'unavailable') AS availability_status,
+         ${customerStatusSql} AS customer_status,
+         CASE WHEN image.product_id IS NULL THEN NULL
+              ELSE '/api/customer/products/' || p.id || '/image' END AS image_url,
+         p.created_at, p.updated_at
+  FROM products p
+  LEFT JOIN service_categories sc ON sc.id = p.category_id
+  LEFT JOIN LATERAL (
+    SELECT variant.price, variant.currency, variant.availability_status
+    FROM product_variants variant
+    WHERE variant.product_id = p.id
+    ORDER BY variant.id
+    LIMIT 1
+  ) v ON TRUE
+  LEFT JOIN customer_product_images image
+    ON image.product_id = p.id AND image.customer_id = p.customer_id`;
+
+async function loadCustomerProduct(database, productId, customerId) {
+  const result = await database.query(
+    `${customerProductSelect}
+     WHERE p.id = $1 AND p.customer_id = $2 AND p.status <> 'archived'`,
+    [productId, customerId],
+  );
+  return result.rows[0] ? mapCustomerProduct(result.rows[0]) : null;
+}
+
+async function requireActiveProductCategory(transaction, categoryId) {
+  const result = await transaction.query(
+    'SELECT id FROM service_categories WHERE id = $1 AND is_active = TRUE',
+    [categoryId],
+  );
+  if (!result.rowCount) throw httpError(400, 'Choose an available product category.');
+}
+
+function assertSameCustomerProduct(existing, input, priceCents) {
+  const matches = Number(existing.category_id) === input.categoryId
+    && existing.name === input.name
+    && existing.description === input.description
+    && toCents(existing.price) === priceCents
+    && existing.availability_status === input.availability
+    && existing.customer_status === input.status;
+  if (!matches) {
+    throw httpError(409, 'This request key has already been used for different product details.');
+  }
+}
+
+const customerProductFieldsSchema = z.object({
+  name: safeName,
+  description: z.string().trim().min(1).max(10000),
+  categoryId: z.coerce.number().int().positive(),
+  price: z.union([z.string().trim().max(13), z.number().finite()]),
+  availability: z.enum(['available', 'unavailable']),
+  status: z.enum(customerStatuses),
+}).strict();
+
+const customerProductCreateSchema = customerProductFieldsSchema.extend({
+  idempotencyKey: z.string().uuid(),
+}).strict();
+
+const customerProductListSchema = z.object({
+  q: z.string().trim().max(120).default(''),
+  categoryId: z.coerce.number().int().positive().optional(),
+  status: z.enum(customerStatuses).optional(),
+  sort: z.enum(['newest', 'oldest', 'name-asc', 'name-desc', 'price-asc', 'price-desc']).default('newest'),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(12),
+}).strict();
 
 function mediaUrl(productId, mediaId) {
   return `/api/platform/products/${productId}/media/${mediaId}`;
@@ -940,6 +1040,262 @@ export function createPostgresProductMarketplaceRouters({
   }));
 
   customerRouter.use(requirePlatformUser, requireCustomer);
+
+  customerRouter.get('/products', asyncHandler(async (req, res) => {
+    const parsed = customerProductListSchema.safeParse(req.query || {});
+    if (!parsed.success) throw httpError(400, 'Product list filters are invalid.');
+    const { q, categoryId, status, sort, page, pageSize } = parsed.data;
+    const orderBy = {
+      newest: 'p.created_at DESC, p.id DESC',
+      oldest: 'p.created_at ASC, p.id ASC',
+      'name-asc': 'p.name ASC, p.id DESC',
+      'name-desc': 'p.name DESC, p.id DESC',
+      'price-asc': 'v.price ASC NULLS LAST, p.id DESC',
+      'price-desc': 'v.price DESC NULLS LAST, p.id DESC',
+    }[sort];
+    const search = `%${q}%`;
+    const filters = `p.customer_id = $1 AND p.status <> 'archived'
+      AND ($2::bigint IS NULL OR p.category_id = $2)
+      AND ($3::text IS NULL OR ${customerStatusSql} = $3)
+      AND ($4 = '%%' OR p.name ILIKE $4 OR p.description ILIKE $4)`;
+    const values = [req.platformUser.id, categoryId || null, status || null, search];
+    const [products, count, summary] = await Promise.all([
+      database.query(
+        `${customerProductSelect}
+         WHERE ${filters}
+         ORDER BY ${orderBy}
+         LIMIT $5 OFFSET $6`,
+        [...values, pageSize, (page - 1) * pageSize],
+      ),
+      database.query(
+        `SELECT COUNT(*)::int AS total FROM products p WHERE ${filters}`,
+        values,
+      ),
+      database.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE p.status = 'published'
+                  AND p.approval_status = 'approved')::int AS active,
+                COUNT(*) FILTER (WHERE p.approval_status = 'pending')::int AS pending,
+                COUNT(*) FILTER (WHERE NOT (
+                  p.status = 'published' AND p.approval_status = 'approved'
+                ) AND p.approval_status <> 'pending')::int AS inactive
+         FROM products p
+         WHERE p.customer_id = $1 AND p.status <> 'archived'`,
+        [req.platformUser.id],
+      ),
+    ]);
+    const total = Number(count.rows[0]?.total || 0);
+    const summaryRow = summary.rows[0] || {};
+    return res.json({
+      success: true,
+      data: products.rows.map(mapCustomerProduct),
+      pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+      stats: {
+        total: Number(summaryRow.total || 0),
+        active: Number(summaryRow.active || 0),
+        inactive: Number(summaryRow.inactive || 0),
+        pending: Number(summaryRow.pending || 0),
+      },
+    });
+  }));
+
+  customerRouter.get('/product-categories', asyncHandler(async (req, res) => {
+    const result = await database.query(
+      `SELECT c.id, c.name, COALESCE(c.description, '') AS description,
+              COUNT(p.id)::int AS product_count
+       FROM service_categories c
+       LEFT JOIN products p ON p.category_id = c.id
+         AND p.customer_id = $1 AND p.status <> 'archived'
+       WHERE c.is_active = TRUE
+       GROUP BY c.id, c.name, c.description, c.display_order
+       ORDER BY c.display_order, c.name`,
+      [req.platformUser.id],
+    );
+    return res.json({
+      success: true,
+      data: result.rows.map((row) => ({
+        id: Number(row.id),
+        name: row.name,
+        description: row.description,
+        productCount: Number(row.product_count),
+      })),
+    });
+  }));
+
+  customerRouter.post('/products', asyncHandler(async (req, res) => {
+    const parsed = customerProductCreateSchema.safeParse(req.body || {});
+    if (!parsed.success) throw httpError(400, 'Product details are invalid.');
+    const priceCents = moneyCents(parsed.data.price, 'Product price');
+    const price = fromCents(priceCents);
+    const status = customerProductStatus(parsed.data.status);
+    const customerId = req.platformUser.id;
+    const created = await database.inTransaction(async (transaction) => {
+      const readByKey = () => transaction.query(
+        `SELECT p.id, p.category_id, p.name, p.description, v.price, v.availability_status,
+                ${customerStatusSql} AS customer_status
+         FROM products p
+         LEFT JOIN LATERAL (
+           SELECT variant.price, variant.availability_status
+           FROM product_variants variant
+           WHERE variant.product_id = p.id ORDER BY variant.id LIMIT 1
+         ) v ON TRUE
+         WHERE p.customer_id = $1 AND p.customer_create_key = $2
+         FOR UPDATE OF p`,
+        [customerId, parsed.data.idempotencyKey],
+      );
+      let existing = await readByKey();
+      if (existing.rows[0]) {
+        assertSameCustomerProduct(existing.rows[0], parsed.data, priceCents);
+        return { id: Number(existing.rows[0].id), duplicate: true };
+      }
+
+      await requireActiveProductCategory(transaction, parsed.data.categoryId);
+      const inserted = await transaction.query(
+        `INSERT INTO products
+           (vendor_id, customer_id, category_id, name, model, description, status,
+            approval_status, customer_create_key)
+         VALUES (NULL, $1, $2, $3, 'Standard', $4, $5, $6, $7)
+         ON CONFLICT (customer_id, customer_create_key)
+           WHERE customer_id IS NOT NULL AND customer_create_key IS NOT NULL
+         DO NOTHING
+         RETURNING id`,
+        [customerId, parsed.data.categoryId, parsed.data.name, parsed.data.description,
+          status.status, status.approvalStatus, parsed.data.idempotencyKey],
+      );
+      if (!inserted.rows[0]) {
+        existing = await readByKey();
+        if (!existing.rows[0]) throw httpError(409, 'The product could not be created. Please try again.');
+        assertSameCustomerProduct(existing.rows[0], parsed.data, priceCents);
+        return { id: Number(existing.rows[0].id), duplicate: true };
+      }
+
+      const productId = Number(inserted.rows[0].id);
+      await transaction.query(
+        `INSERT INTO product_variants
+           (product_id, model, sku, price, currency, stock_quantity, availability_status)
+         VALUES ($1, 'Standard', $2, $3, 'ETB', 1, $4)`,
+        [productId, `CUST-${randomUUID()}`, price, parsed.data.availability],
+      );
+      return { id: productId, duplicate: false };
+    });
+    const product = await loadCustomerProduct(database, created.id, customerId);
+    if (!product) throw httpError(500, 'The saved product could not be loaded.');
+    return res.status(created.duplicate ? 200 : 201).json({ success: true, data: product });
+  }));
+
+  customerRouter.get('/products/:id/image', asyncHandler(async (req, res) => {
+    const productId = parseId(req.params.id, 'Product ID');
+    const result = await database.query(
+      `SELECT image.content, image.content_type, image.file_size
+       FROM customer_product_images image
+       JOIN products p ON p.id = image.product_id AND p.customer_id = image.customer_id
+       WHERE image.product_id = $1 AND image.customer_id = $2 AND p.status <> 'archived'`,
+      [productId, req.platformUser.id],
+    );
+    const image = result.rows[0];
+    if (!image) throw httpError(404, 'Product image not found.');
+    res.set({
+      'Cache-Control': 'private, no-store',
+      'Content-Length': String(image.file_size),
+      'Content-Type': image.content_type,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return res.send(image.content);
+  }));
+
+  customerRouter.post(
+    '/products/:id/image',
+    profilePhotoUploadParser(express),
+    asyncHandler(async (req, res) => {
+      const productId = parseId(req.params.id, 'Product ID');
+      const owned = await database.query(
+        `SELECT id FROM products
+         WHERE id = $1 AND customer_id = $2 AND status <> 'archived'`,
+        [productId, req.platformUser.id],
+      );
+      if (!owned.rowCount) throw httpError(404, 'Product not found.');
+      const contentType = (req.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+      const validation = validateProfilePhoto(contentType, req.body);
+      if (!validation.valid) throw httpError(400, validation.error);
+      await database.query(
+        `INSERT INTO customer_product_images (product_id, customer_id, content_type, file_size, content)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (product_id) DO UPDATE
+         SET content_type = EXCLUDED.content_type, file_size = EXCLUDED.file_size,
+             content = EXCLUDED.content, updated_at = CURRENT_TIMESTAMP`,
+        [productId, req.platformUser.id, contentType, req.body.length, req.body],
+      );
+      return res.status(201).json({
+        success: true,
+        data: { imageUrl: `/api/customer/products/${productId}/image` },
+      });
+    }),
+  );
+
+  customerRouter.get('/products/:id', asyncHandler(async (req, res) => {
+    const productId = parseId(req.params.id, 'Product ID');
+    const product = await loadCustomerProduct(database, productId, req.platformUser.id);
+    if (!product) throw httpError(404, 'Product not found.');
+    return res.json({ success: true, data: product });
+  }));
+
+  customerRouter.put('/products/:id', asyncHandler(async (req, res) => {
+    const productId = parseId(req.params.id, 'Product ID');
+    const parsed = customerProductFieldsSchema.safeParse(req.body || {});
+    if (!parsed.success) throw httpError(400, 'Product details are invalid.');
+    const price = fromCents(moneyCents(parsed.data.price, 'Product price'));
+    const status = customerProductStatus(parsed.data.status);
+    const updated = await database.inTransaction(async (transaction) => {
+      await requireActiveProductCategory(transaction, parsed.data.categoryId);
+      const result = await transaction.query(
+        `UPDATE products
+         SET category_id = $1, name = $2, description = $3, status = $4,
+             approval_status = $5, rejection_reason = NULL, reviewed_by = NULL,
+             reviewed_at = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $6 AND customer_id = $7 AND status <> 'archived'
+         RETURNING id`,
+        [parsed.data.categoryId, parsed.data.name, parsed.data.description,
+          status.status, status.approvalStatus, productId, req.platformUser.id],
+      );
+      if (!result.rows[0]) throw httpError(404, 'Product not found.');
+      const variant = await transaction.query(
+        `SELECT id FROM product_variants
+         WHERE product_id = $1 ORDER BY id LIMIT 1 FOR UPDATE`,
+        [productId],
+      );
+      if (variant.rows[0]) {
+        await transaction.query(
+          `UPDATE product_variants
+           SET price = $1, availability_status = $2, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $3 AND product_id = $4`,
+          [price, parsed.data.availability, variant.rows[0].id, productId],
+        );
+      } else {
+        await transaction.query(
+          `INSERT INTO product_variants
+             (product_id, model, sku, price, currency, stock_quantity, availability_status)
+           VALUES ($1, 'Standard', $2, $3, 'ETB', 1, $4)`,
+          [productId, `CUST-${randomUUID()}`, price, parsed.data.availability],
+        );
+      }
+      return Number(result.rows[0].id);
+    });
+    const product = await loadCustomerProduct(database, updated, req.platformUser.id);
+    if (!product) throw httpError(500, 'The updated product could not be loaded.');
+    return res.json({ success: true, data: product });
+  }));
+
+  customerRouter.delete('/products/:id', asyncHandler(async (req, res) => {
+    const productId = parseId(req.params.id, 'Product ID');
+    const result = await database.query(
+      `UPDATE products SET status = 'archived', updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND customer_id = $2 AND status <> 'archived'
+       RETURNING id`,
+      [productId, req.platformUser.id],
+    );
+    if (!result.rows[0]) throw httpError(404, 'Product not found.');
+    return res.status(204).end();
+  }));
 
   customerRouter.post('/product-requests', asyncHandler(async (req, res) => {
     const parsed = customerRequestSchema.safeParse(req.body || {});

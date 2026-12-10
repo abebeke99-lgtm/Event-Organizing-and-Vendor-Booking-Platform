@@ -9,6 +9,8 @@ export default function AuthLayout({
   children,
   languageSelector,
   showBrandingContent = true,
+  showBackgroundImage = true,
+  showPanelLogo = true,
   className = '',
   heroTitle,
   heroSubtitle,
@@ -28,7 +30,7 @@ export default function AuthLayout({
         aria-label={showBrandingContent ? t('authBranding') : undefined}
         aria-hidden={!showBrandingContent}
       >
-        {!imageUnavailable && (
+        {showBackgroundImage && !imageUnavailable && (
           <img
             className="auth-layout-photo"
             src={authBackground}
@@ -38,12 +40,12 @@ export default function AuthLayout({
           />
         )}
         {showBrandingContent && <>
-          <div className="auth-panel-logo">
+          {showPanelLogo && <div className="auth-panel-logo">
             <div className="auth-panel-brand">
               <img src="/eventhub-symbol.png" alt="" aria-hidden="true"/>
               <span><strong>EventHub</strong><small>Plan. Book. Celebrate.</small></span>
             </div>
-          </div>
+          </div>}
           <div className="auth-panel-copy">
             <h2>{heroTitle || t('authHeroTitle')}</h2>
             <p>{heroSubtitle || t('authHeroSubtitle')}</p>

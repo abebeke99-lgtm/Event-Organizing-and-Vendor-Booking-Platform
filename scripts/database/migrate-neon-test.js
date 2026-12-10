@@ -135,6 +135,8 @@ try {
       '088_product_marketplace.sql',
       '089_provider_event_archival.sql',
       '090_customer_profile_address.sql',
+      '090_customer_owned_products.sql',
+      '091_provider_posts_marketplace.sql',
     ],
   });
   if (applied.length) {
@@ -181,6 +183,46 @@ try {
        WHERE table_schema = 'public' AND table_name = 'account_verification_otps'
          AND column_name = 'verification_token_hash'
      ) AS exists`,
+  );
+  const customerProductSchema = await database.runtimeAdapter.query(
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'products'
+           AND column_name = 'customer_id'
+       ) AS has_customer_owner,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'products'
+           AND column_name = 'customer_create_key'
+       ) AS has_customer_create_key,
+       to_regclass('public.customer_product_images') IS NOT NULL AS has_private_images`,
+  );
+  const providerPostSchema = await database.runtimeAdapter.query(
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'posts'
+           AND column_name = 'post_type'
+       ) AS has_post_type,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'posts'
+           AND column_name = 'approval_status'
+       ) AS has_approval_status,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'posts'
+           AND column_name = 'visibility'
+       ) AS has_visibility,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public' AND indexname = 'idx_posts_author_idempotency_key'
+       ) AS has_idempotency_index,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public' AND indexname = 'idx_posts_public_approval_visibility'
+       ) AS has_public_visibility_index`,
   );
   const mediaColumns = await database.runtimeAdapter.query(
     `SELECT table_name, column_name, is_nullable
@@ -414,6 +456,8 @@ try {
     || !recordedNames.includes('088_product_marketplace.sql')
     || !recordedNames.includes('089_provider_event_archival.sql')
     || !recordedNames.includes('090_customer_profile_address.sql')
+    || !recordedNames.includes('090_customer_owned_products.sql')
+    || !recordedNames.includes('091_provider_posts_marketplace.sql')
     || postgresApplicationTables.some((tableName) => !publicTableNames.includes(tableName))
     || !publicTableNames.includes('homepage_content')
     || !publicTableNames.includes('posts')
@@ -432,6 +476,14 @@ try {
     || verificationColumn.rows[0]?.is_nullable !== 'NO'
     || !String(verificationColumn.rows[0]?.column_default || '').includes('false')
     || !verificationTokenColumn.rows[0]?.exists
+    || !customerProductSchema.rows[0]?.has_customer_owner
+    || !customerProductSchema.rows[0]?.has_customer_create_key
+    || !customerProductSchema.rows[0]?.has_private_images
+    || !providerPostSchema.rows[0]?.has_post_type
+    || !providerPostSchema.rows[0]?.has_approval_status
+    || !providerPostSchema.rows[0]?.has_visibility
+    || !providerPostSchema.rows[0]?.has_idempotency_index
+    || !providerPostSchema.rows[0]?.has_public_visibility_index
     || mediaColumns.rows.length !== 8
     || mediaColumns.rows.some((column) => (
       ['vendor_media', 'vendor_verification_documents'].includes(column.table_name)

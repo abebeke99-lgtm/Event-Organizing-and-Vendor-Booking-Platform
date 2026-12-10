@@ -9,7 +9,7 @@ import {
   getEmailDeliveryStatus,
   getNotificationStatusLabel,
 } from './notificationChannelStatus.js';
-import { Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, Banknote, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Home, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Package, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, Banknote, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Home, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Package, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, PlusSquare, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
 import {
   GENERAL_SETTINGS_SECTIONS,
   getGeneralSettingsSectionDirty,
@@ -119,8 +119,10 @@ const ProviderEventWorkspace = React.lazy(() => import('./ProviderEventWorkspace
 const ProviderServiceWorkspace = React.lazy(() => import('./ProviderServiceWorkspace.jsx'));
 const ProviderProductMarketplace = React.lazy(() => import('./MarketplaceProductWorkspaces.jsx').then(({ ProviderProductMarketplace: Component }) => ({ default: Component })));
 const CustomerProductMarketplace = React.lazy(() => import('./MarketplaceProductWorkspaces.jsx').then(({ CustomerProductMarketplace: Component }) => ({ default: Component })));
+const CustomerProductsManagement = React.lazy(() => import('./CustomerProductsManagement.jsx'));
 const ProviderDashboardOverview = React.lazy(() => import('./components/dashboard/provider/ProviderDashboardOverview.jsx'));
 const ProviderReports = React.lazy(() => import('./ProviderReports.jsx'));
+const ProviderPostsManagement = React.lazy(() => import('./ProviderPosts.jsx'));
 const ProviderBookingManagement = React.lazy(() => import('./components/dashboard/provider/ProviderBookingManagement.jsx'));
 const ProviderBusinessManagement = React.lazy(() => import('./components/dashboard/provider/ProviderBusinessManagement.jsx'));
 const ProviderCustomerManagement = React.lazy(() => import('./ProviderCustomerManagement.jsx'));
@@ -4324,20 +4326,12 @@ function LoginPage({
   }
   useEffect(() => {
     if (!loginSuccessful) return;
-    const notification = document.createElement('div');
-    notification.className = 'alert success login-notification' ;
-    notification.role = 'status';
-    notification.setAttribute('aria-live', 'polite');
-    notification.innerHTML = `<span>${t('loginSuccess')}</span>`;
-    document.body.appendChild(notification);
     const timeout = setTimeout(() => {
-      notification.remove();
       const targetPath = loginContinuation || dashboardPathForRole(loginRole);
       onNavigate(targetPath);
     }, 3500);
     return () => {
       clearTimeout(timeout);
-      notification.remove();
     };
   }, [loginSuccessful, loginRole, loginContinuation, onNavigate]);
   useEffect(() => {
@@ -4385,7 +4379,7 @@ function LoginPage({
         }
       }
     } catch (issue) {
-      setError([500, 503].includes(issue.status)
+      setError(issue.status === 503
         ? 'The service is starting up or being updated. Please try again shortly.'
         : issue.message);
       setErrorCode(issue.response?.data?.code || issue.code || '');
@@ -4396,27 +4390,18 @@ function LoginPage({
   }
 
   return <AuthLayout
-    className={administrator ? 'admin-login-auth-layout' : 'login-auth-layout'}
+    className={administrator ? 'admin-login-auth-layout login-auth-layout auth-showcase-layout' : 'login-auth-layout auth-showcase-layout'}
+    showPanelLogo={false}
     languageSelector={administrator ? <LanguageSelector/> : undefined}
-    showBrandingContent
-    heroTitle={administrator ? undefined : t('loginWelcomeTitle')}
-    heroSubtitle={administrator ? undefined : t('loginBrandSubtitle')}
-    heroDescription={administrator ? undefined : t('loginSubtitle')}
-    heroFeatures={administrator ? undefined : [
-      { label: t('loginFeatureEvents'), icon: CalendarDays },
-      { label: t('loginFeatureCustomers'), icon: Users },
-      { label: t('loginFeatureBusiness'), icon: ChartNoAxesCombined },
-    ]}
-    trustText={administrator ? undefined : t('loginTagline')}
+    showBrandingContent={false}
+    showBackgroundImage={false}
   >
-    <AuthCard className="modern-login-card">
-    {administrator ? <>
-      <h1>{t('loginHeading')}</h1>
-      <p className="muted">{t('useAdminAccount')}</p>
-    </> : <header className="login-page-heading">
+    <AuthCard className="modern-login-card" showLogo={false}>
+    <header className="login-page-heading">
+      <span className="login-card-icon" aria-hidden="true"><LockKeyhole size={28}/></span>
       <h1>{t('signIn')}</h1>
-      <p>{t('loginEntrySubtitle')}</p>
-    </header>}
+      <p>{t('loginCardSubtitle')}</p>
+    </header>
     {!callbackError && !callbackErrorDismissed && oauthNotice
       && <div className={`alert ${queryParams.get('oauth') === 'link_required' ? 'error' : 'success'}`} role={queryParams.get('oauth') === 'link_required' ? 'alert' : 'status'}>{oauthNotice}</div>}
     {registrationSucceeded && <div className="alert success" role="status">{t('registrationSuccess')}</div>}
@@ -4476,7 +4461,15 @@ function LoginPage({
         </label>
         {showForgotPassword && <button type="button" className="text-link auth-forgot-link" onClick={() => navigateBrowserPath('/forgot-password')}>{t('forgotPassword')}</button>}
       </div>
-      <button type="submit" className="button login-button" disabled={busy}>{busy ? <><span className="login-loading-spinner" aria-hidden="true" />{pendingLink ? t('oauthLinking') : t('signingIn')}</> : pendingLink ? t('oauthLinkAndSignIn') : t('signIn')}</button>
+      <button type="submit" className="button login-button" disabled={busy || loginSuccessful} aria-busy={busy}>
+        {loginSuccessful
+          ? t('signedIn')
+          : busy
+            ? <><span className="login-loading-spinner" aria-hidden="true" />{pendingLink ? t('oauthLinking') : t('signingIn')}</>
+            : pendingLink
+              ? t('oauthLinkAndSignIn')
+              : t('signIn')}
+      </button>
     </form>
 
     {showSocialLogin && <>
@@ -4500,7 +4493,6 @@ function LoginPage({
         rememberMe={rememberMe}
       />}
       {oauthAvailability.status === 'loading' && <p className="oauth-status-note" role="status">{t('oauthCheckingAvailability')}</p>}
-      {oauthAvailability.status === 'unconfigured' && <p className="oauth-status-note" role="status">{t('oauthNotConfigured')}</p>}
       {['invalid', 'discovery_failed', 'unreachable'].includes(oauthAvailability.status) && <div className="alert warning oauth-status-note" role="status">
         <span>{t(oauthAvailability.status === 'invalid'
           ? 'oauthProviderResponseInvalid'
@@ -4630,7 +4622,7 @@ function EmailVerificationPage({ onNavigate = navigateBrowserPath }) {
     }
   }
 
-  return <AuthLayout className="login-auth-layout" showBrandingContent={false}>
+  return <AuthLayout className="login-auth-layout" showBrandingContent={false} showBackgroundImage={false}>
     <AuthCard className="modern-login-card login-email-verification">
       <header className="login-page-heading">
         <h1>{t('emailVerificationHeading')}</h1>
@@ -4810,24 +4802,15 @@ function RegisterPage({
     await submitRegistration();
   }
   return <AuthLayout
-    className="registration-auth-layout min-h-screen overflow-y-auto dark:!bg-slate-950"
+    className="registration-auth-layout auth-showcase-layout min-h-screen overflow-y-auto"
     languageSelector={<LanguageSelector/>}
-    showBrandingContent
-    heroTitle={language === 'am'
-      ? 'ኢቨንትሀብን ይቀላቀሉ'
-      : <>Join <span className="registration-brand-accent">EventHub</span></>}
-    heroSubtitle={t('registrationHeroSubtitle')}
-    heroFeatures={[
-      { label: t('registrationHeroFeatureEvents'), icon: CalendarDays },
-      { label: t('registrationHeroFeatureBooking'), icon: Ticket },
-      { label: t('registrationHeroFeatureUpdates'), icon: Star },
-    ]}
-    trustText={t('registrationHeroTrust')}
-  ><AuthCard className="registration-card dark:!border-slate-700 dark:!bg-slate-900 dark:!text-slate-100">
+    showBrandingContent={false}
+    showBackgroundImage={false}
+    showPanelLogo={false}
+  ><AuthCard className="registration-card" showLogo={false}>
     <header className="registration-heading">
-      <Users className="registration-heading-icon" size={54} fill="currentColor" aria-hidden="true"/>
-      <h1 className="dark:!text-slate-100">{t('customerRegistrationHeading')}</h1>
-      <p className="dark:!text-slate-300">{t('registrationIntro')}</p>
+      <span className="auth-page-icon" aria-hidden="true"><UserPlus size={32}/></span>
+      <h1>{t('customerRegistrationHeading')}</h1>
     </header>
     {!registrationEnabled && <div className="alert warning" role="status">{t('publicRegistrationDisabled')}</div>}
     {callbackError && <div className="oauth-callback-notice" role="alert">
@@ -4991,9 +4974,9 @@ function RegisterPage({
             {t('termsAcceptanceSuffix')}
           </span>
         </label>
-        {fieldErrors.acceptedTerms && <p id="registration-terms-error" className="mt-1 text-sm text-red-600 dark:text-red-400" role="alert">{fieldErrors.acceptedTerms}</p>}
+        {fieldErrors.acceptedTerms && <p id="registration-terms-error" className="mt-1 text-sm text-[var(--theme-danger-text)]" role="alert">{fieldErrors.acceptedTerms}</p>}
       </div>
-      {serverError && <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200 sm:flex-row sm:items-center sm:justify-between" role="alert">
+      {serverError && <div className="flex flex-col gap-3 rounded-xl border border-[var(--theme-danger-border)] bg-[var(--theme-danger-soft)] p-3 text-sm text-[var(--theme-danger-text)] sm:flex-row sm:items-center sm:justify-between" role="alert">
         <span>{serverError}</span>
         <button type="button" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-current px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-eventhub-focus" onClick={() => void submitRegistration()} disabled={busy}>
           {t('tryAgain')}
@@ -5011,7 +4994,6 @@ function RegisterPage({
       labelMode="continue"
     />}
     {oauthRegistrationIdentity && <p className="oauth-status-note" role="status">{t('oauthRegistrationRequired')}</p>}
-    {oauthAvailability.status === 'unconfigured' && <p className="oauth-status-note" role="status">{t('oauthNotConfigured')}</p>}
     {['discovery_failed', 'unreachable', 'invalid'].includes(oauthAvailability.status)
       && <p className="oauth-status-note" role="status">{t('oauthServiceUnreachable')}</p>}
     <div className="registration-login-link"><span>{t('alreadyHaveAccount')}</span><button className="inline-flex min-h-11 items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-eventhub-focus" type="button" onClick={() => navigateBrowserPath('/login')}>{t('signIn')}<ArrowRight size={16} aria-hidden="true"/></button></div>
@@ -5189,9 +5171,13 @@ function ForgotPasswordPage({ onSubmit, onVerify, onReset }) {
     return () => window.clearInterval(interval);
   }, [secondsLeft > 0]);
 
-  return <main className="login-wrap reset-screen"><AuthCard className="reset-card">
-    <h1>{step === 1 ? t('forgotPasswordTitle') : step === 2 ? t('verifyCodeTitle') : t('createNewPasswordTitle')}</h1>
-    {step !== 1 && <p className="muted">{step === 2 ? <>{t('maskedEmailIntro')} <strong>{maskedEmail}</strong>.</> : t('resetPasswordRequirements')}</p>}
+  return <AuthLayout className="auth-showcase-layout reset-auth-layout" showBrandingContent={false} showBackgroundImage={false}>
+    <AuthCard className="reset-card" showLogo={false}>
+    <header className="login-page-heading">
+      <span className="auth-page-icon" aria-hidden="true"><RefreshCw size={30}/></span>
+      <h1>{step === 1 ? t('forgotPasswordTitle') : step === 2 ? t('verifyCodeTitle') : t('createNewPasswordTitle')}</h1>
+      {step !== 1 && <p>{step === 2 ? <>{t('maskedEmailIntro')} <strong>{maskedEmail}</strong>.</> : t('resetPasswordRequirements')}</p>}
+    </header>
     {error && <div className="alert error" role="alert" aria-live="assertive">{error}</div>}
     {success && <div className="alert success" role="status" aria-live="polite">{success}</div>}
     <form onSubmit={submit} noValidate>
@@ -5237,9 +5223,9 @@ function ForgotPasswordPage({ onSubmit, onVerify, onReset }) {
       <button className="text-link otp-resend-button" type="button" onClick={resend} disabled={resending || secondsLeft > 0 || busy}>{resending ? t('sendingOtp') : secondsLeft > 0 ? `${t('otpResendWaiting')} ${secondsLeft} ${t('seconds')}` : t('resendOtp')}</button>
       <button className="text-link" type="button" onClick={() => { setStep(1); setError(''); setSuccess(''); setOtp(Array(6).fill('')); setSecondsLeft(0); }}>{t('useDifferentEmail')}</button>
     </div>}
-    <div className="reset-divider" aria-hidden="true" />
+    <div className="reset-divider"><span>{t('authOr')}</span></div>
     <div className="auth-home-footer"><a className="auth-home-link" href="/login" onClick={(event) => { event.preventDefault(); navigateBrowserPath('/login'); }}><ArrowLeft size={16} aria-hidden="true"/><span>{t('backToSignIn')}</span></a></div>
-  </AuthCard></main>;
+  </AuthCard></AuthLayout>;
 }
 
 function SetPasswordPage({ onSubmit }) {
@@ -5717,7 +5703,8 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
 
   const renderSection = () => {
     if (slug === 'discover') return <CustomerDiscover key={discoverSearchRevision} api={api} user={user} onNavigate={navigateCustomerView}/>;
-    if (['products', 'product-requests', 'product-orders', 'product-payments'].includes(slug)) {
+    if (slug === 'products') return <CustomerProductsManagement api={api} onNavigate={navigateCustomerView}/>;
+    if (['product-marketplace', 'product-requests', 'product-orders', 'product-payments'].includes(slug)) {
       return <CustomerProductMarketplace api={api} view={slug} onNavigate={navigateCustomerView}/>;
     }
     if (['favorites', 'reviews', 'messages', 'notifications'].includes(slug)) {
@@ -5804,7 +5791,7 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     else setSidebarCollapsed((current) => !current);
   }
 
-  return <div className={`app-shell dashboard-role-shell customer-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('customerDashboard').toUpperCase()} groups={customerMenu} activePage={getCustomerDashboardMainMenuItem(slug)} onNavigate={navigateCustomerView} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} user={user} onLogout={onLogout} flat/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isCustomer onCustomerSearch={searchCustomerDiscover} onNavigate={navigateCustomerView} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 800px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{renderSection()}</div><footer className="footer">{t('customerPortal')} <span>•</span> {t('personalRecordsOnly')}</footer></main></div>;
+  return <div className={`app-shell dashboard-role-shell customer-dashboard-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}><DashboardSidebar roleTitle={t('customerDashboard').toUpperCase()} groups={customerMenu} activePage={getCustomerDashboardMainMenuItem(slug)} onNavigate={navigateCustomerView} collapsed={sidebarCollapsed} mobileOpen={sidebarOpen} onCloseMobile={() => setSidebarOpen(false)} language={language} user={user} customerUser={user} onLogout={onLogout} flat/><div className={`mobile-scrim ${sidebarOpen ? 'visible' : ''}`} onClick={() => setSidebarOpen(false)}/><main className="main-area"><DashboardHeader user={user} isCustomer onCustomerSearch={searchCustomerDiscover} onNavigate={navigateCustomerView} onLogout={onLogout} onToggleSidebar={toggleSidebar} onUserChange={onUserChange} sidebarExpanded={window.matchMedia('(max-width: 800px)').matches ? sidebarOpen : !sidebarCollapsed}/><div className="content">{renderSection()}</div><footer className="footer">{t('customerPortal')} <span>•</span> {t('personalRecordsOnly')}</footer></main></div>;
 }
 
 function ProviderEventsWorkspace({ user, activeView, onViewChange, onUserChange }) {
@@ -5962,7 +5949,8 @@ function ProviderSectionNavigation({ section, language }) {
 function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const language = useLanguage();
   const parameters = new URLSearchParams(window.location.search);
-  const requestedView = parameters.get('view');
+  const isNewPostRoute = window.location.pathname === '/provider/new-post';
+  const requestedView = isNewPostRoute ? 'posts' : parameters.get('view');
   const eventViews = useMemo(() => new Set([
     'overview', 'events', 'create-event', 'calendar', 'vendors', 'services', 'favorites', 'bookings',
     'saved-services', 'quotations', 'budget', 'coordination', 'guests', 'messages', 'notifications',
@@ -5979,7 +5967,9 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const hasServiceCapability = Boolean(user.providerCapabilities?.services);
   const fallbackWorkspace = hasEventCapability ? 'events' : 'services';
   const requestedWorkspace = parameters.get('workspace');
-  const initialWorkspace = requestedWorkspace === 'services' && hasServiceCapability
+  const initialWorkspace = isNewPostRoute
+    ? fallbackWorkspace
+    : requestedWorkspace === 'services' && hasServiceCapability
     ? 'services'
     : requestedWorkspace === 'events' && hasEventCapability
       ? 'events'
@@ -5997,7 +5987,7 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const workspace = selection.workspace;
   const view = selection.view;
   const iconMap = {
-    LayoutDashboard, CalendarDays, CalendarRange, Search, Bookmark, Users, BookOpen,
+    LayoutDashboard, CalendarDays, CalendarRange, Search, Bookmark, Users, BookOpen, PlusSquare,
     Building2, BadgeCheck, BriefcaseBusiness, Package, Tags, CalendarCheck, Inbox,
     CircleCheck, History, FileText, WalletCards, Calculator, MessagesSquare,
     Bell, Star, ChartNoAxesCombined, UserRound, UserRoundCog, Settings, LifeBuoy,
@@ -6031,7 +6021,9 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
     setSelection({ workspace: targetWorkspace, view: nextView });
     const item = providerNavigationFlat().find((entry) =>
       entry.workspace === targetWorkspace && entry.view === nextView);
-    const target = item?.route || `/provider/dashboard?workspace=${targetWorkspace}&view=${nextView}`;
+    const target = nextView === 'posts'
+      ? '/provider/new-post'
+      : item?.route || `/provider/dashboard?workspace=${targetWorkspace}&view=${nextView}`;
     const targetWithEvent = eventId == null
       ? target
       : `${target}${target.includes('?') ? '&' : '?'}eventId=${encodeURIComponent(eventId)}`;
@@ -6041,8 +6033,10 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   function syncProviderDashboardRoute() {
     const params = new URLSearchParams(window.location.search);
     const nextWorkspaceParam = params.get('workspace');
-    const nextView = params.get('view');
-    const nextWorkspace = nextWorkspaceParam === 'services' && hasServiceCapability
+    const nextView = window.location.pathname === '/provider/new-post' ? 'posts' : params.get('view');
+    const nextWorkspace = window.location.pathname === '/provider/new-post'
+      ? fallbackWorkspace
+      : nextWorkspaceParam === 'services' && hasServiceCapability
       ? 'services'
       : nextWorkspaceParam === 'events' && hasEventCapability
         ? 'events'
@@ -6152,7 +6146,10 @@ function ProviderDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
   const content = unavailableSection
     ? <div className="alert warning" role="status">{translate('providerSectionNoAccess', language)}</div>
     : view === 'posts'
-    ? <AdminPosts apiBasePath="/provider/posts" canFeature={false} canPublish={false}/>
+    ? <ProviderPostsManagement
+      providerName={user?.full_name || user?.name || ''}
+      onNavigate={() => navigateProviderView(fallbackWorkspace, 'overview')}
+    />
     : workspace === 'services' && ['profile', 'verification'].includes(view)
     ? <ProviderBusinessManagement
       initialTab={view === 'verification' ? 'verification' : 'profile'}
@@ -10187,7 +10184,6 @@ export default function App(){
     '/services': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServicesPage onNavigate={navigatePublic} user={user} currentPath={currentPath} /></PublicPageLayout>,
     '/service-categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>,
     '/categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CategoriesPage onNavigate={navigatePublic} /></PublicPageLayout>,
-    '/login': <LoginPage onLogin={loginPublic} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} />,
     '/register': <RegisterPage
       onRegister={registerPublic}
       registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
@@ -10211,7 +10207,8 @@ export default function App(){
   const serviceRoute = routePath.match(/^\/services\/(\d+)$/);
   const vendorRoute = routePath.match(/^\/vendors\/(\d+)$/);
   const customerBookingRoute = routePath.match(/^\/customer\/bookings\/(\d+)$/);
-  const roleDashboardRoute = /^\/(customer|provider)\/dashboard(?:\/|$)/.test(routePath);
+  const roleDashboardRoute = /^\/(customer|provider)\/dashboard(?:\/|$)/.test(routePath)
+    || routePath === '/provider/new-post';
   const requiresSession = isSessionRequiredPath(routePath);
   const oldProviderRedirects = {
     '/organizer/dashboard': '/provider/dashboard?workspace=events&view=overview',
@@ -10276,6 +10273,13 @@ export default function App(){
   }
   if (platformAvailability?.maintenanceMode && !(user && portal === 'admin') && routePath !== '/login' && !routePath.startsWith('/admin')) {
     return <MaintenancePage platformName={platformAvailability.platformName} message={platformAvailability.maintenanceMessage} onAdminSignIn={() => navigatePublic('/login')} />;
+  }
+  if (routePath === '/posts') {
+    const params = new URLSearchParams(currentPath.split('?')[1] || '');
+    const section = params.get('section') || 'latest';
+    const sort = section === 'recommended' ? 'recommended' : section === 'featured' ? 'featured' : 'latest';
+    const title = section === 'recommended' ? 'Recommended Posts' : section === 'featured' ? 'Featured Posts' : 'Latest Posts';
+    return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><main className="page-shell"><PostsFeed api={api} onNavigate={navigatePublic} title={title} limit={30} sort={sort} showHeading showFilters={false} endpoint="/public/posts"/></main></PublicPageLayout>;
   }
   if (postRoute) return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><PostDetailPage api={api} postId={postRoute[1]} onNavigate={navigatePublic} backPath={postDetailBackPath}/></PublicPageLayout>;
   const rsvpRoute = routePath.match(/^\/rsvp\/([a-f0-9]{64})$/i);

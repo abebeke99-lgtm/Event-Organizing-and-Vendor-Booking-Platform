@@ -65,7 +65,7 @@ export const providerNavigation = Object.freeze([
       { key: 'provider-vendor-verification', labelKey: 'nav.provider.vendorVerification', route: '/provider/dashboard?workspace=services&view=verification', icon: 'BadgeCheck', permission: 'vendors.view_own', workspace: 'services', view: 'verification', capability: 'services' },
       { key: 'provider-my-services', labelKey: 'nav.provider.myServices', route: '/provider/dashboard?workspace=services&view=services', icon: 'BriefcaseBusiness', permission: 'services.manage_own', workspace: 'services', view: 'services', capability: 'services' },
       { key: 'provider-my-products', labelKey: 'nav.provider.myProducts', route: '/provider/dashboard?workspace=services&view=products', icon: 'Package', permission: 'services.manage_own', workspace: 'services', view: 'products', capability: 'services' },
-      { key: 'provider-posts', labelKey: 'nav.provider.posts', route: '/provider/dashboard?workspace=services&view=posts', icon: 'BookOpen', permission: 'posts.manage_own', workspace: 'services', view: 'posts' },
+      { key: 'provider-posts', labelKey: 'nav.provider.newPost', route: '/provider/new-post', icon: 'PlusSquare', permission: 'posts.manage_own', workspace: 'services', view: 'posts' },
       { key: 'provider-pricing-packages', labelKey: 'nav.provider.pricingPackages', route: '/provider/dashboard?workspace=services&view=pricing', icon: 'Tags', permission: 'services.manage_own', workspace: 'services', view: 'pricing', capability: 'services' },
       { key: 'provider-availability-calendar', labelKey: 'nav.provider.availabilityCalendar', route: '/provider/dashboard?workspace=services&view=availability', icon: 'CalendarCheck', permission: 'services.manage_own', workspace: 'services', view: 'availability', capability: 'services' },
     ],
@@ -150,7 +150,7 @@ export const PROVIDER_DASHBOARD_SECTIONS = Object.freeze([
     defaultItemKey: 'provider-my-events',
     itemKeys: [
       'provider-my-events', 'provider-create-event', 'provider-event-calendar', 'provider-find-services', 'provider-saved-services',
-      'provider-guest-management', 'provider-my-services', 'provider-my-products', 'provider-posts',
+      'provider-guest-management', 'provider-my-services', 'provider-my-products',
       'provider-pricing-packages', 'provider-availability-calendar', 'provider-event-bookings',
       'provider-booking-requests', 'provider-confirmed-bookings', 'provider-booking-history',
       'provider-product-requests', 'provider-product-orders', 'provider-manage-quotations',
@@ -162,7 +162,7 @@ export const PROVIDER_DASHBOARD_SECTIONS = Object.freeze([
       'events:quotations',
       'events:messages', 'events:notifications',
       'services:services', 'services:products', 'services:add-edit-services', 'services:categories',
-      'services:pricing', 'services:availability', 'services:posts', 'services:requests',
+      'services:pricing', 'services:availability', 'services:requests',
       'services:confirmed', 'services:history', 'services:product-requests', 'services:product-orders',
       'services:quotations',
     ],
@@ -194,6 +194,14 @@ export const PROVIDER_DASHBOARD_SECTIONS = Object.freeze([
       'services:profile',
       'services:verification',
     ],
+  },
+  {
+    id: 'provider-section-new-post',
+    labelKey: 'nav.provider.newPost',
+    icon: 'PlusSquare',
+    defaultItemKey: 'provider-posts',
+    itemKeys: ['provider-posts'],
+    views: ['services:posts', 'events:posts'],
   },
   {
     id: 'provider-section-reports',
@@ -248,6 +256,7 @@ const PROVIDER_SECTION_DEFAULT_DESTINATIONS = Object.freeze({
   'provider-section-event-operations': { workspace: 'events', view: 'events' },
   'provider-section-customers': { workspace: 'services', view: 'customers' },
   'provider-section-finance-business': { workspace: 'services', view: 'payments' },
+  'provider-section-new-post': { workspace: 'services', view: 'posts' },
   'provider-section-reports': { workspace: 'events', view: 'reports' },
   'provider-section-support': { workspace: 'services', view: 'support' },
   'provider-section-account': { workspace: 'services', view: 'account' },
@@ -281,7 +290,14 @@ export function getProviderSectionDefaultDestination(sectionId, authorizedItems,
 }
 
 export function resolveProviderDashboardSelection(search, capabilities = {}) {
-  const params = new URLSearchParams(search || '');
+  const rawSearch = String(search || '');
+  if (rawSearch.split(/[?#]/, 1)[0] === '/provider/new-post') {
+    return {
+      workspace: capabilities.hasServiceCapability ? 'services' : 'events',
+      view: 'posts',
+    };
+  }
+  const params = new URLSearchParams(rawSearch);
   const requestedWorkspace = params.get('workspace');
   const requestedView = params.get('view');
   const hasEventCapability = Boolean(capabilities.hasEventCapability);

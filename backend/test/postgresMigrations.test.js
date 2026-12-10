@@ -736,6 +736,30 @@ test('posts archive and view-count migration is allowed and verified on isolated
   assert.match(databaseChecker, /idx_posts_recommended/);
 });
 
+test('provider post marketplace migration is allowlisted and verified on isolated Neon only', async () => {
+  const migration = await readFile(
+    new URL('../src/database/migrations/091_provider_posts_marketplace.sql', import.meta.url),
+    'utf8',
+  );
+  const migrationScript = await readFile(
+    new URL('../../scripts/database/migrate-neon-test.js', import.meta.url),
+    'utf8',
+  );
+  const databaseChecker = await readFile(
+    new URL('../../scripts/maintenance/check-neon-test-db.js', import.meta.url),
+    'utf8',
+  );
+
+  assert.match(migration, /ADD COLUMN post_type VARCHAR\(16\)/);
+  assert.match(migration, /ADD COLUMN approval_status VARCHAR\(16\)/);
+  assert.match(migration, /CREATE UNIQUE INDEX idx_posts_author_idempotency_key/);
+  assert.match(migrationScript, /'091_provider_posts_marketplace\.sql'/);
+  assert.match(migrationScript, /has_idempotency_index/);
+  assert.match(databaseChecker, /'091_provider_posts_marketplace\.sql'/);
+  assert.match(databaseChecker, /has_public_visibility_index/);
+  assert.doesNotMatch(migration, /\bDROP\s+(?:TABLE|SCHEMA)\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i);
+});
+
 test('customer dashboard task migration is additive and included in isolated Neon verification', async () => {
   const migration = await readFile(new URL('../src/database/migrations/052_customer_dashboard_tasks.sql', import.meta.url), 'utf8');
   const migrationScript = await readFile(new URL('../../scripts/database/migrate-neon-test.js', import.meta.url), 'utf8');

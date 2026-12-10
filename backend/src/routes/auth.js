@@ -7,6 +7,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { hashToken, writeAudit } from '../lib/security.js';
 import { getCookieOptions } from '../lib/cookieOptions.js';
 import { isStrongPassword } from '../lib/authFlow.js';
+import { emailSchema } from '../lib/accountValidation.js';
 import { getPasswordResetEmailConfig, getSmtpDiagnostic, sendPasswordResetOtpEmail } from '../lib/passwordResetEmail.js';
 import {
   createPasswordResetOtp,
@@ -31,10 +32,8 @@ const resetCookieName = 'password_reset_authorization';
 const OTP_EXPIRY_MINUTES = 5;
 const RESET_AUTHORIZATION_MINUTES = 10;
 const RESEND_COOLDOWN_SECONDS = 60;
-const emailSchema = z.object({
-  email: z.string().trim().email().max(254).transform((email) => email.toLowerCase()),
-}).strict();
-const verifyOtpSchema = emailSchema.extend({
+const verifyOtpSchema = z.object({
+  email: emailSchema,
   otp: z.string().regex(/^[0-9]{6}$/),
 }).strict();
 const resetPasswordSchema = z.object({
@@ -112,10 +111,8 @@ export function createAuthRouter({
 
       await connection.execute(
         `INSERT INTO password_reset_otp_challenges
-          (user_id, otp_hash, otp_salt, expires_at, failed_attempts, consumed_at,
-           reset_token_hash, reset_token_expires_at, reset_token_used_at, last_sent_at)
-         VALUES (?, ?, ?, NOW() + INTERVAL '${OTP_EXPIRY_MINUTES} minutes', 0, NULL,
-           NULL, NULL, NULL, NOW())
+          (user_id, otp_hash, otp_salt, expires_at, failed_attempts, consumed_at, reset_token_hash, reset_token_expires_at, reset_token_used_at, last_sent_at)
+         VALUES (?, ?, ?, NOW() + INTERVAL '${OTP_EXPIRY_MINUTES} minutes', 0, NULL, NULL, NULL, NULL, NOW())
          ON CONFLICT (user_id) DO UPDATE SET otp_hash = EXCLUDED.otp_hash, otp_salt = EXCLUDED.otp_salt,
             expires_at = EXCLUDED.expires_at, failed_attempts = 0, consumed_at = NULL,
             reset_token_hash = NULL, reset_token_expires_at = NULL, reset_token_used_at = NULL,
@@ -130,7 +127,6 @@ export function createAuthRouter({
     } finally {
       connection.release();
     }
-
     res.status(202).json({ message: genericResetMessage });
     setImmediate(() => {
       Promise.resolve().then(() => emailSender({ email: user.email, name: user.full_name, otp })).catch(async (error) => {
@@ -198,7 +194,6 @@ export function createAuthRouter({
     } finally {
       connection.release();
     }
-
     res.cookie(resetCookieName, authorizationToken, {
       ...cookieOptions(),
       path: '/api/auth',
@@ -294,5 +289,4 @@ export function createAuthRouter({
   });
   return router;
 }
-
 export default createAuthRouter();

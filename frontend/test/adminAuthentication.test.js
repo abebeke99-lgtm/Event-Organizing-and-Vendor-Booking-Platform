@@ -51,6 +51,14 @@ test('administrator login verifies the shared-auth session before returning an a
   assert.equal(calls[1][0], '/auth/me');
 });
 
+test('login reports startup downtime only for service-unavailable responses', () => {
+  assert.match(
+    loginSource,
+    /issue\.status === 503\s*\?\s*'The service is starting up or being updated\. Please try again shortly\.'/,
+  );
+  assert.doesNotMatch(loginSource, /\[500,\s*503\]/);
+});
+
 test('administrator login accepts the wrapped user response shape while verifying the cookie session', async () => {
   const loginUser = { id: 12, email: 'admin@example.test', role: 'admin', isAdministrator: true };
   const sessionUser = { ...loginUser, status: 'active', roles: ['Admin'] };
@@ -255,6 +263,13 @@ test('expired administrator sessions route to the localized admin sign-in notice
   assert.equal(translate('runtimeSessionExpired', 'am'), 'የግባት ጊዜዎ አልቋል። እባክዎ እንደገና ይግቡ።');
 });
 
+test('login button shows one label, one spinner, and the localized success state', () => {
+  assert.match(loginSource, /disabled=\{busy \|\| loginSuccessful\} aria-busy=\{busy\}/);
+  assert.match(loginSource, /loginSuccessful\s*\?\s*t\('signedIn'\)/);
+  assert.equal((loginSource.match(/className="login-loading-spinner"/g) || []).length, 1);
+  assert.doesNotMatch(loginSource, /login-notification|notification\.innerHTML/);
+});
+
 test('unified login includes localization without quick logins or developer credit', () => {
   assert.match(loginSource, /type=\{showPassword \? 'text' : 'password'\}/);
   assert.match(loginSource, /aria-label=\{t\(showPassword \? 'hidePassword' : 'showPassword'\)\}/);
@@ -277,21 +292,17 @@ test('unified login includes localization without quick logins or developer cred
   assert.match(loginSource, /navigateBrowserPath\('\/forgot-password'\)/);
   assert.match(loginSource, /navigateBrowserPath\('\/register'\)/);
   assert.match(loginSource, /languageSelector=\{administrator \? <LanguageSelector\/> : undefined\}/);
-  assert.match(loginSource, /className=\{administrator \? 'admin-login-auth-layout' : 'login-auth-layout'\}/);
+  assert.match(loginSource, /className=\{administrator \? 'admin-login-auth-layout login-auth-layout auth-showcase-layout' : 'login-auth-layout auth-showcase-layout'\}/);
   assert.match(loginSource, /!administrator && <div className="login-back-home-footer">\s*<a className="login-back-home" href="\/" onClick=\{\(event\) => \{\s*event\.preventDefault\(\);\s*onNavigate\('\/'\);/);
   assert.match(loginSource, /<Home size=\{17\} aria-hidden="true"\/><span>\{t\('backToHome'\)\}<\/span>/);
   assert.ok(loginSource.indexOf('className="login-back-home-footer"') > loginSource.indexOf('className="login-account-links"'));
   assert.doesNotMatch(loginSource, /className="auth-home-footer"/);
-  assert.match(loginSource, /showBrandingContent/);
+  assert.match(loginSource, /showBrandingContent=\{false\}/);
+  assert.match(loginSource, /showBackgroundImage=\{false\}/);
   assert.match(loginSource, /className="modern-login-card"/);
-  assert.match(loginSource, /t\('loginEntrySubtitle'\)/);
-  assert.match(loginSource, /t\('loginSubtitle'\)/);
+  assert.match(loginSource, /t\('loginCardSubtitle'\)/);
   assert.match(loginSource, /className="sr-only">\{t\('emailAddress'\)\}<\/span>/);
-  assert.match(loginSource, /t\('loginHeading'\)/);
-  assert.match(loginSource, /heroTitle=\{administrator \? undefined : t\('loginWelcomeTitle'\)\}/);
-  assert.match(loginSource, /loginFeatureEvents/);
-  assert.match(loginSource, /loginFeatureCustomers/);
-  assert.match(loginSource, /loginFeatureBusiness/);
+  assert.match(loginSource, /t\('signIn'\)/);
   assert.match(loginSource, /disabledProviders=\{administrator \? \[\] : oauthAvailability\.disabledProviders\}/);
   assert.match(loginSource, /noValidate/);
   assert.match(loginSource, /login-loading-spinner/);
@@ -304,7 +315,7 @@ test('unified login includes localization without quick logins or developer cred
   assert.match(loginSource, /onNavigate = navigateBrowserPath/);
   assert.match(loginSource, /onNavigate\(targetPath\)/);
   assert.match(loginSource, /clearTimeout\(timeout\)/);
-  assert.match(appSource, /routePath === '\/login'[\s\S]*?<AIChatWidget user=\{null\}/);
+  assert.match(appSource, /routePath === '\/login'[\s\S]*?<LoginPage onLogin=\{loginPublic\}[\s\S]*?<AIChatWidget user=\{null\}/);
   assert.doesNotMatch(loginSource, /oauth(Facebook|Apple)|Continue with Facebook|Continue with Apple/);
   assert.equal(translate('loginHeading', 'en'), 'Welcome back');
   assert.equal(translate('loginSubtitle', 'en'), 'Sign in to manage your events, guests, and bookings.');
@@ -325,8 +336,7 @@ test('unified login includes localization without quick logins or developer cred
   assert.equal(translate('emailVerificationInstructions', 'am'), 'የኢሜይል ማረጋገጫ ከአስተዳዳሪ ማጽደቅ የተለየ ነው። ኮድ ይጠይቁና ከታች ያስገቡ።');
   assert.doesNotMatch(appSource, /function AdminLogin|function Login\(/);
   assert.match(appSource, /routePath === '\/admin\/login'/);
-  assert.match(appSource, /onLogin=\{loginAdministrator\} onOAuthLink=\{linkAdministratorOAuth\} onNavigate=\{navigatePublic\} administrator/);
-  assert.match(appSource, /onOAuthLink=\{linkPublicOAuth\}/);
+  assert.match(appSource, /return <LoginPage onLogin=\{loginAdministrator\} onOAuthLink=\{linkAdministratorOAuth\} onNavigate=\{navigatePublic\} administrator \/>/);
   assert.match(appSource, /issue\?\.code === 'ADMIN_LOGIN_REQUIRED'[\s\S]*navigatePublic\('\/admin\/login'\)/);
   assert.match(oauthButtonsSource, /allowedProviders = \['google', 'microsoft'\]/);
   assert.match(oauthButtonsSource, /aria-busy=\{busy\}/);
@@ -339,8 +349,12 @@ test('unified login includes localization without quick logins or developer cred
 });
 
 test('public Customer and Provider login supports email and password with optional OAuth while Admin login remains unchanged', () => {
-  assert.match(appSource, /'\/login': <LoginPage onLogin=\{loginPublic\}[^>]*showForgotPassword/);
-  assert.match(appSource, /if \(routePath === '\/login'\) return <><LoginPage onLogin=\{loginPublic\}[^>]*showForgotPassword/);
+  assert.doesNotMatch(appSource, /'\/login': <LoginPage/);
+  assert.match(appSource, /if \(routePath === '\/login'\) return <><LoginPage onLogin=\{loginPublic\}/);
+  assert.match(appSource, /onOAuthLink=\{linkPublicOAuth\}/);
+  assert.equal((appSource.match(/function LoginPage\(/g) || []).length, 1);
+  assert.match(loginSource, /showPanelLogo=\{false\}/);
+  assert.match(loginSource, /showLogo=\{false\}/);
   assert.match(loginSource, /type="email" name="email" autoComplete=\{administrator \|\| pendingLink \? 'username' : 'email'\}/);
   assert.match(loginSource, /placeholder=\{administrator \? t\('loginEmailPlaceholder'\) : t\('emailAddress'\)\}/);
   assert.match(loginSource, /nextFieldErrors\.email = t\('validEmailRequired'\)/);
@@ -379,8 +393,9 @@ test('registration uses the shared layout for customer-only signup without passw
 
 test('forgot password omits the language picker and keeps localized email validation', () => {
   assert.doesNotMatch(forgotPasswordSource, /LanguageSelector/);
-  assert.match(forgotPasswordSource, /step !== 1 && <p className="muted">/);
   assert.doesNotMatch(forgotPasswordSource, /step === 1 \? t\('resetEmailCopy'\)/);
+  assert.match(forgotPasswordSource, /className="auth-showcase-layout reset-auth-layout"/);
+  assert.match(forgotPasswordSource, /<AuthCard className="reset-card" showLogo=\{false\}>/);
   assert.match(forgotPasswordSource, /t\('registrationEmailRequired'\)/);
   assert.match(forgotPasswordSource, /t\('validEmailRequired'\)/);
   assert.match(forgotPasswordSource, /placeholder="name@example\.com"/);

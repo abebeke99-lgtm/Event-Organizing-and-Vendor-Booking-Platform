@@ -18,7 +18,7 @@ import {
   validateEmailVerificationConfiguration,
 } from '../lib/passwordResetEmail.js';
 import { hashToken, newSessionToken } from '../lib/security.js';
-import { phoneSchema } from '../lib/accountValidation.js';
+import { emailSchema, phoneSchema } from '../lib/accountValidation.js';
 import {
   createAccountVerificationToken,
   createPasswordResetCode,
@@ -49,7 +49,6 @@ import {
 } from '../lib/rbac.js';
 
 const userIdSchema = z.coerce.number().int().positive();
-const emailSchema = z.string().trim().email().max(254).transform((email) => email.toLowerCase());
 const createUserLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 10,

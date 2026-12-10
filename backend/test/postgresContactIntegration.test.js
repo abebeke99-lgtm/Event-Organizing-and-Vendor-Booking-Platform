@@ -31,7 +31,8 @@ test('Neon public contact endpoints read settings and persist submitted messages
     assert.equal(healthResponse.status, 200);
     const health = await healthResponse.json();
     assert.equal(health.status, 'ok');
-    assert.equal(health.database, 'connected');
+    assert.equal(health.service, 'EventHub API');
+    assert.equal(health.database, true);
     assert.equal(health.backend.connected, true);
     assert.equal(health.databaseConnection.connected, true);
     assert.equal(health.databaseConnection.provider, 'postgresql');

@@ -77,7 +77,7 @@ test('homepage content management has an administrator route and the public home
   assert.match(adminPosts, /disabled=\{capabilities == null \|\| !capabilities\.archiving\}/);
   assert.match(adminPosts, /togglePost\(post, 'archive'\)/);
   assert.match(adminPosts, /View tracking requires the posts database migration/);
-  assert.match(app, /view === 'posts'\s*\?\s*<AdminPosts apiBasePath="\/provider\/posts" canFeature=\{false\}/);
+  assert.match(app, /view === 'posts'\s*\?\s*<ProviderPostsManagement[\s\S]*providerName=\{user\?\.full_name/);
 
   const feed = await readFile(new URL('../src/HomepageContentFeed.jsx', import.meta.url), 'utf8');
   assert.match(feed, /api\(`\/homepage-content\?page=\$\{page\}&limit=\$\{limit\}`/);

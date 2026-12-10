@@ -21,7 +21,7 @@ export default defineConfig({
     timeout: 15_000,
   },
   webServer: {
-    command: 'npm run dev --workspace frontend',
+    command: 'npx vite --host',
     url: 'http://127.0.0.1:5173/login',
     reuseExistingServer: true,
     timeout: 120_000,

@@ -617,13 +617,13 @@ export default function AdminFinancialManagement({
                     : chartData.length
                       ? <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={chartData} margin={{ top: 12, right: 12, left: 4, bottom: 4 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
-                          <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
-                          <YAxis tick={{ fill: '#7d8798', fontSize: 10 }}/>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--theme-border)"/>
+                          <XAxis dataKey="period" minTickGap={24} tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
+                          <YAxis tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
                           <Tooltip formatter={(value, name) => [selectedCurrency ? formatAmount(safeNumber(value), selectedCurrency) : value, formatStatus(name)]}/>
-                          <Line type="monotone" dataKey="grossPayments" name="Captured payments" stroke="#315C9C" strokeWidth={2.5} dot={false}/>
-                          <Line type="monotone" dataKey="refunds" name="Confirmed refunds" stroke="#c27a26" strokeWidth={2} dot={false}/>
-                          <Line type="monotone" dataKey="netRevenue" name="Net revenue" stroke="#24865d" strokeWidth={2.5} dot={false}/>
+                          <Line type="monotone" dataKey="grossPayments" name="Captured payments" stroke="var(--theme-primary)" strokeWidth={2.5} dot={false}/>
+                          <Line type="monotone" dataKey="refunds" name="Confirmed refunds" stroke="var(--theme-warning-dark)" strokeWidth={2} dot={false}/>
+                          <Line type="monotone" dataKey="netRevenue" name="Net revenue" stroke="var(--theme-success)" strokeWidth={2.5} dot={false}/>
                         </LineChart>
                       </ResponsiveContainer>
                       : <div className="financial-chart-empty">{revenue ? 'No recognized-currency revenue exists for this range.' : 'Revenue data is unavailable.'}</div>}

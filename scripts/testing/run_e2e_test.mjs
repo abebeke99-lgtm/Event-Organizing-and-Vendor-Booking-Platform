@@ -1,0 +1,2 @@
+import { execSync } from 'child_process';
+execSync('cd C:\Users\user\Pictures\Event-Organizing-and-Vendor-Booking-Platform\frontend && npx playwright test --grep "Provider authenticates"', { stdio: 'inherit' });

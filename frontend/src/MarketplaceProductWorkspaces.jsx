@@ -61,14 +61,14 @@ export function HomepageProductShelf({ api, onNavigate }) {
   return <section className="market-product-shelf" aria-labelledby="market-product-shelf-title">
     <div className="market-product-shelf-heading">
       <div><p className="eyebrow">PROVIDER MARKETPLACE</p><h2 id="market-product-shelf-title">Products from trusted providers</h2><p>Browse real listings, current prices, and available stock.</p></div>
-      <button className="button secondary" type="button" onClick={() => onNavigate('/customer/dashboard?view=products')}>Browse products <ArrowUpRight size={16}/></button>
+      <button className="button secondary" type="button" onClick={() => onNavigate('/customer/dashboard?view=product-marketplace')}>Browse products <ArrowUpRight size={16}/></button>
     </div>
     {error && <p className="market-product-error" role="status">{error}</p>}
     {products.length > 0
       ? <div className="market-product-grid">{products.map((product) => <ProductCard
         key={product.id}
         product={product}
-        onSelect={(selected) => onNavigate(`/customer/dashboard?view=products&productId=${encodeURIComponent(selected.id)}`)}
+        onSelect={(selected) => onNavigate(`/customer/dashboard?view=product-marketplace&productId=${encodeURIComponent(selected.id)}`)}
       />)}</div>
       : !error && <p className="market-product-empty">No published products are available right now.</p>}
   </section>;
@@ -164,7 +164,7 @@ function ProductDetails({ product, api, onClose, onRequestsChanged }) {
   </div>;
 }
 
-export function CustomerProductMarketplace({ api, view = 'products', onNavigate }) {
+export function CustomerProductMarketplace({ api, view = 'product-marketplace', onNavigate }) {
   const [products, setProducts] = useState([]);
   const [selected, setSelected] = useState(null);
   const [records, setRecords] = useState([]);
@@ -182,6 +182,7 @@ export function CustomerProductMarketplace({ api, view = 'products', onNavigate 
   const [providerByOrder, setProviderByOrder] = useState({});
   const [refundForms, setRefundForms] = useState({});
   const [refreshKey, setRefreshKey] = useState(0);
+  const marketplaceView = view === 'products' || view === 'product-marketplace';
   const queryString = useMemo(() => new URLSearchParams({
     ...(query.trim() ? { q: query.trim() } : {}),
     ...(category ? { categoryId: category } : {}),
@@ -214,7 +215,7 @@ export function CustomerProductMarketplace({ api, view = 'products', onNavigate 
   }, [api, view]);
 
   useEffect(() => {
-    if (view !== 'products') return undefined;
+    if (!marketplaceView) return undefined;
     let active = true;
     const controller = new AbortController();
     setLoading(true);
@@ -228,22 +229,22 @@ export function CustomerProductMarketplace({ api, view = 'products', onNavigate 
       .catch((issue) => { if (active && issue?.name !== 'AbortError') setError(messageFor(issue)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [api, queryString, refreshKey, view]);
+  }, [api, marketplaceView, queryString, refreshKey]);
 
   useEffect(() => {
-    if (view === 'products') return;
+    if (marketplaceView) return;
     void loadRecords();
-  }, [loadRecords, refreshKey, view]);
+  }, [loadRecords, marketplaceView, refreshKey]);
 
   useEffect(() => {
     const productId = new URLSearchParams(window.location.search).get('productId');
-    if (view !== 'products' || !productId) return undefined;
+    if (!marketplaceView || !productId) return undefined;
     let active = true;
     api(`/platform/products/${encodeURIComponent(productId)}`)
       .then((result) => { if (active && result?.data) setSelected(result.data); })
       .catch((issue) => { if (active) setError(messageFor(issue)); });
     return () => { active = false; };
-  }, [api, view]);
+  }, [api, marketplaceView]);
 
   async function openProduct(product) {
     setError('');
@@ -252,7 +253,7 @@ export function CustomerProductMarketplace({ api, view = 'products', onNavigate 
       if (!result?.data) throw new Error('Product details were not returned.');
       setSelected(result.data);
       const params = new URLSearchParams(window.location.search);
-      params.set('view', 'products');
+      params.set('view', 'product-marketplace');
       params.set('productId', String(product.id));
       window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}`);
     } catch (issue) {
@@ -356,6 +357,7 @@ export function CustomerProductMarketplace({ api, view = 'products', onNavigate 
   const categories = [...new Set(products.map((product) => product.category).filter(Boolean))];
   const heading = {
     products: ['MARKETPLACE', 'Products', 'Browse approved provider products, compare models, and send a purchase request.'],
+    'product-marketplace': ['MARKETPLACE', 'Products', 'Browse approved provider products, compare models, and send a purchase request.'],
     'product-requests': ['YOUR MARKETPLACE', 'My product requests', 'Track provider responses and review quotations for your requests.'],
     'product-orders': ['YOUR MARKETPLACE', 'Product orders', 'Pay for accepted quotations and track fulfillment.'],
     'product-payments': ['YOUR MARKETPLACE', 'Product payment history', 'Review verified product transactions and request refunds.'],
@@ -365,7 +367,7 @@ export function CustomerProductMarketplace({ api, view = 'products', onNavigate 
     <header className="market-product-workspace-heading"><p className="eyebrow">{heading[0]}</p><h1>{heading[1]}</h1><p>{heading[2]}</p></header>
     {error && <p className="market-product-error" role="alert">{error}</p>}
     {notice && <p className="market-product-success" role="status">{notice}</p>}
-    {view === 'products' && <>
+    {marketplaceView && <>
       <form className="market-product-filters" onSubmit={(event) => { event.preventDefault(); setPage(1); }}>
         <label><Search size={16}/><span className="visually-hidden">Search products</span><input value={query} maxLength="120" onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Search products or providers"/></label>
         <label>Category<select value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }}><option value="">All categories</option>{categories.map((name) => <option key={name}>{name}</option>)}</select></label>
@@ -428,7 +430,7 @@ export function CustomerProductMarketplace({ api, view = 'products', onNavigate 
       </article>)}
       {!loading && !records.length && <p className="market-product-empty">No product payments recorded.</p>}
     </div>}
-    {selected && view === 'products' && <ProductDetails
+    {selected && marketplaceView && <ProductDetails
       key={selected.id}
       product={selected}
       api={api}

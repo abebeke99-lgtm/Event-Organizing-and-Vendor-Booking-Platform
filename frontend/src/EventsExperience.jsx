@@ -212,11 +212,11 @@ export function EventDetailsPage({ eventId, user, api, onNavigate }) {
   const mapQuery = [event.venue, event.location].filter(Boolean).join(', ');
   const minimumPrice = tickets.length ? Math.min(...tickets.map((ticket) => Number(ticket.price))) : null;
   const galleryImages = withStableKeys(event.galleryImages, (image) => image);
-  const defaultCover = 'linear-gradient(120deg, #10243d, #276b92 58%, #79b6c4)';
+  const defaultCover = 'linear-gradient(120deg, var(--theme-primary-dark), var(--theme-primary) 58%, var(--theme-primary-light))';
 
   return <main className="page-shell event-details-page">
     <button className="event-back-link" type="button" onClick={() => onNavigate('/events')}><ArrowLeft size={16} /> Back to Events</button>
-    <section className="event-hero" style={event.coverImage ? { backgroundImage: `linear-gradient(90deg, rgba(10,23,41,.82), rgba(10,23,41,.15)), url("${event.coverImage}")` } : { background: defaultCover }}>
+    <section className="event-hero" style={event.coverImage ? { backgroundImage: `linear-gradient(90deg, color-mix(in srgb, var(--theme-primary-dark) 82%, transparent), color-mix(in srgb, var(--theme-primary-dark) 15%, transparent)), url("${event.coverImage}")` } : { background: defaultCover }}>
       <div className="event-hero-content">
         <span className="event-category">{event.type || 'Event'}</span>
         <EventStatus event={event} available={event.availableQuantity} />

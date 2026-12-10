@@ -27,7 +27,7 @@ import { getPublicVendorById, listPublicVendors } from '../lib/vendorCatalog.js'
 import { createEventSchema, dateTimeSchema, toMysqlDateTime } from '../lib/eventInput.js';
 import { partialEventSchema } from '../lib/eventInput.js';
 import { isEventOpenForBookings } from '../lib/adminEvents.js';
-import { parseLoginIdentifier, parseLoginPhoneIdentifier } from '../lib/accountValidation.js';
+import { emailSchema, parseLoginIdentifier, parseLoginPhoneIdentifier } from '../lib/accountValidation.js';
 import {
   checkBookingDateAvailability,
   lockBookingVendor,
@@ -91,7 +91,6 @@ async function notifyBookingParties(database, booking, actorId, status, reason =
     }
   }
 }
-const emailSchema = z.string().trim().email().max(254).transform((email) => email.toLowerCase());
 const sessionCheckLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 60,

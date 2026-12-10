@@ -53,12 +53,7 @@ export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
     id: 'products',
     mainItemId: 'products',
     labelKey: 'nav.customer.groupProducts',
-    items: Object.freeze([
-      navigationItem('products', 'nav.customer.products'),
-      navigationItem('product-requests', 'nav.customer.productRequests'),
-      navigationItem('product-orders', 'nav.customer.productOrders'),
-      navigationItem('product-payments', 'nav.customer.productPayments'),
-    ]),
+    items: Object.freeze([navigationItem('products', 'nav.customer.groupProducts')]),
   }),
   Object.freeze({
     id: 'engagement',
@@ -93,12 +88,19 @@ export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
 ]);
 
 export function getCustomerDashboardMainMenuItem(view) {
+  if (['product-marketplace', 'product-requests', 'product-orders', 'product-payments'].includes(view)) {
+    return 'products';
+  }
   return CUSTOMER_DASHBOARD_NAVIGATION.find(({ items }) => items.some(({ id }) => id === view))
     ?.mainItemId || 'overview';
 }
 
 const CUSTOMER_DASHBOARD_VIEWS = new Set([
   ...CUSTOMER_DASHBOARD_NAVIGATION.flatMap(({ items }) => items.map(({ id }) => id).filter((id) => id !== 'logout')),
+  'product-marketplace',
+  'product-requests',
+  'product-orders',
+  'product-payments',
   'browse-events',
 ]);
 

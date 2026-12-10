@@ -16,7 +16,7 @@ test('public header uses a scroll-away utility bar and a sticky main bar', () =>
   assert.doesNotMatch(styleSource, /contact-top-bar-tagline/);
   assert.match(styleSource, /\.site-header\{[^}]*position:sticky;top:0;z-index:40/);
   assert.doesNotMatch(styleSource.match(/\.contact-top-bar\{([^}]*)\}/)?.[1] || '', /position:\s*(?:sticky|fixed)/);
-  assert.match(styleSource, /--public-utility:#315C9C/);
+  assert.match(styleSource, /--public-utility:var\(--theme-primary\)/);
 });
 
 test('standalone EventHub header keeps the top bar scrollable and sticks only the navbar', () => {

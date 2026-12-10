@@ -18,10 +18,10 @@ test('all dashboard roles share the header profile menu and retain logout/photo 
   assert.doesNotMatch(appSource, /\{isCustomer && <div className="dashboard-popover-anchor">\s*<button className="icon-button customer-profile-menu-toggle"/);
 });
 
-test('scrollable dashboard sidebars use a red scrollbar thumb', () => {
-  assert.match(stylesSource, /\.role-dashboard-sidebar>nav::-webkit-scrollbar-thumb[^}]*background:#dc4b55/);
-  assert.match(stylesSource, /\.dashboard-admin-shell \.sidebar>nav::-webkit-scrollbar-thumb[^}]*background:#dc4b55/);
-  assert.match(stylesSource, /\.provider-dashboard-shell \.sidebar>nav::-webkit-scrollbar-thumb[^}]*background:#dc4b55/);
+test('scrollable dashboard sidebars use a themed scrollbar thumb', () => {
+  assert.match(stylesSource, /\.role-dashboard-sidebar>nav::-webkit-scrollbar-thumb[^}]*background:var\(--theme-primary-dark\)/);
+  assert.match(stylesSource, /\.dashboard-admin-shell \.sidebar>nav::-webkit-scrollbar-thumb[^}]*background:var\(--theme-primary-dark\)/);
+  assert.match(stylesSource, /\.provider-dashboard-shell \.sidebar>nav::-webkit-scrollbar-thumb[^}]*background:var\(--theme-primary-dark\)/);
 });
 
 test('non-admin email updates require password confirmation and new-address OTP verification', () => {

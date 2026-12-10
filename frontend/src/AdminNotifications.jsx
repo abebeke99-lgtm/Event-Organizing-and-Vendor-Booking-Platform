@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, Archive, Bell, BellRing, CalendarDays, Check, CheckCheck, ChevronLeft,
   ChevronRight, CircleAlert, Clock3, Eye, Mail, Megaphone, Pencil, Plus, RotateCw,
   Search, Send, ShieldAlert, Trash2, Users, X,
 } from 'lucide-react';
 import apiClient from './api/axios.js';
+import { Modal as UIModal } from './components/ui/index.jsx';
 import './adminNotifications.css';
 
 const initialPagination = { page: 1, pageSize: 10, total: 0 };
@@ -71,21 +72,6 @@ function SummaryCard({ icon: Icon, label, value, tone, loading }) {
         <span className="notification-summary-caption">Current database count</span>
       </div>
     </article>
-  );
-}
-
-function Modal({ title, children, onClose, footer, className = '' }) {
-  return (
-    <div className="overlay notification-modal-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className={`modal notification-modal ${className}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="modal-head">
-          <div><h2>{title}</h2></div>
-          <button className="icon-button" type="button" onClick={onClose} aria-label="Close dialog"><X size={18}/></button>
-        </div>
-        {children}
-        {footer && <div className="modal-foot">{footer}</div>}
-      </section>
-    </div>
   );
 }
 
@@ -681,19 +667,7 @@ export default function AdminNotifications({ canManage = false }) {
       </div>
 
       {modal === 'form' && (
-        <Modal
-          title={campaignId ? 'Edit Scheduled Notification' : 'Add New Notification'}
-          onClose={closeModal}
-          className="notification-form-modal"
-          footer={(
-            <>
-              <button className="button secondary" type="button" onClick={closeModal} disabled={busy}>Cancel</button>
-              <button className="button notification-primary-button" type="submit" form="notification-campaign-form" disabled={busy}>
-                <Send size={15}/>{busy ? 'Saving…' : campaignId ? 'Save Changes' : 'Create Notification'}
-              </button>
-            </>
-          )}
-        >
+        <UIModal open={modal !== ''} title={campaignId ? 'Edit Scheduled Notification' : 'Add New Notification'} onClose={closeModal}>
           <form id="notification-campaign-form" className="notification-form" onSubmit={submitCampaign}>
             {errorMessage}
             <label><span>Notification title <b>*</b></span><input required minLength="3" maxLength="180" value={campaignForm.title} onChange={(event) => updateCampaignField('title', event.target.value)} placeholder="e.g. Scheduled maintenance"/></label>
@@ -734,12 +708,18 @@ export default function AdminNotifications({ canManage = false }) {
             </div>}
             <label className="notification-active-toggle"><input type="checkbox" checked={campaignForm.isActive} onChange={(event) => updateCampaignField('isActive', event.target.checked)}/><span>Active</span></label>
             <p className="notification-form-note">Email is offered only when configured. Scheduled campaigns are sent by the server worker; delivery status updates only after provider confirmation.</p>
+            <div>
+              <button className="button secondary" type="button" onClick={closeModal} disabled={busy}>Cancel</button>
+              <button className="button notification-primary-button" type="submit" form="notification-campaign-form" disabled={busy}>
+                <Send size={15}/>{busy ? 'Saving…' : campaignId ? 'Save Changes' : 'Create Notification'}
+              </button>
+            </div>
           </form>
-        </Modal>
+        </UIModal>
       )}
 
       {modal === 'details' && detail && (
-        <Modal title={detail.row.kind === 'campaign' ? 'Notification Details & History' : 'Notification Details'} onClose={closeModal} className="notification-details-modal">
+        <UIModal title={detail.row.kind === 'campaign' ? 'Notification Details & History' : 'Notification Details'} onClose={closeModal} className="notification-details-modal">
           <div className="notification-detail-body">
             <div className="notification-detail-title"><span className="notification-title-icon"><Bell size={19}/></span><div><h3>{detail.row.title}</h3><span>{readableType(detail.row.notification_type)}</span></div></div>
             <p className="notification-detail-message">{detail.row.message}</p>
@@ -773,20 +753,21 @@ export default function AdminNotifications({ canManage = false }) {
               </ul>}
             </> : <p>History could not be loaded.</p>}
           </div>
-          <div className="modal-foot"><button className="button secondary" type="button" onClick={closeModal}>Close</button></div>
-        </Modal>
+          <div>
+            <button className="button secondary" type="button" onClick={closeModal}>Close</button>
+          </div>
+        </UIModal>
       )}
 
       {modal === 'confirm-archive' && archiveTarget && (
-        <Modal title="Archive notification" onClose={closeModal} className="notification-confirm-modal" footer={(
-          <>
-            <button className="button secondary" type="button" onClick={closeModal} disabled={busy}>Cancel</button>
-            <button className="button notification-danger-button" type="button" onClick={() => void confirmArchive()} disabled={busy}><Archive size={15}/>{busy ? 'Archiving…' : 'Archive'}</button>
-          </>
-        )}>
+        <UIModal open={modal !== ''} title="Archive notification" onClose={closeModal}>
           <p>Archive <strong>{archiveTarget.title}</strong>? This hides it from the management list while preserving delivery records and history.</p>
           {errorMessage}
-        </Modal>
+          <div>
+            <button className="button secondary" type="button" onClick={closeModal} disabled={busy}>Cancel</button>
+            <button className="button notification-danger-button" type="button" onClick={() => void confirmArchive()} disabled={busy}><Archive size={15}/>{busy ? 'Archiving…' : 'Archive'}</button>
+          </div>
+        </UIModal>
       )}
     </section>
   );

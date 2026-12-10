@@ -1,53 +1,53 @@
 :root {
-  --topbar-bg: #315C9C;
-  --topbar-text: #ffffff;
-  --nav-bg: #ffffff;
-  --nav-text: #0b2a5b;
-  --text: #0b2a5b;
-  --dropdown-bg: #ffffff;
-  --hover-bg: #e8f0fe;
-  --active-bg: #e8f0fe;
-  --nav-hover-bg: rgba(29, 78, 216, 0.08);
-  --nav-border: #e2e8f0;
-  --primary: #315C9C;
-  --primary-hover: #264B83;
-  --accent: #f59e0b;
-  --accent-soft: #fef3c7;
-  --focus-color: #315C9C;
-  --muted-border: #cbd5e1;
-  --muted-border-hover: #94a3b8;
-  --topbar-divider: rgba(255, 255, 255, 0.35);
-  --youtube-color: #ff0000;
-  --surface: #f8fafc;
-  --border: #e2e8f0;
-  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.08);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.12);
+  --topbar-bg: var(--theme-primary-dark);
+  --topbar-text: var(--theme-white);
+  --nav-bg: var(--theme-primary-dark);
+  --nav-text: var(--theme-white);
+  --text: var(--theme-text);
+  --dropdown-bg: var(--theme-white);
+  --hover-bg: var(--theme-primary);
+  --active-bg: var(--theme-primary);
+  --nav-hover-bg: color-mix(in srgb, var(--theme-primary) 24%, var(--theme-primary-dark));
+  --nav-border: var(--theme-border);
+  --primary: var(--theme-primary);
+  --primary-hover: var(--theme-primary-hover);
+  --accent: var(--theme-primary);
+  --accent-soft: var(--theme-primary-light);
+  --focus-color: var(--theme-primary);
+  --muted-border: var(--theme-border);
+  --muted-border-hover: var(--theme-border);
+  --topbar-divider: color-mix(in srgb, var(--theme-white) 35.00%, transparent);
+  --youtube-color: var(--theme-danger);
+  --surface: var(--theme-white);
+  --border: var(--theme-border);
+  --shadow-sm: 0 2px 8px color-mix(in srgb, var(--theme-primary-dark) 8.00%, transparent);
+  --shadow-md: 0 8px 24px color-mix(in srgb, var(--theme-primary-dark) 12.00%, transparent);
   --radius: 10px;
   --transition: 0.2s ease;
 }
 
 [data-theme="dark"] {
-  --topbar-bg: #020617;
-  --nav-bg: #0b1220;
-  --nav-text: #e2e8f0;
-  --text: #e2e8f0;
-  --dropdown-bg: #1e293b;
-  --hover-bg: #334155;
-  --active-bg: #1e293b;
-  --nav-hover-bg: rgba(96, 165, 250, 0.12);
-  --nav-border: #1e293b;
-  --primary: #315C9C;
-  --primary-hover: #264B83;
-  --accent: #fbbf24;
-  --accent-soft: #422006;
-  --focus-color: #264B83;
-  --muted-border: #475569;
-  --muted-border-hover: #64748b;
-  --topbar-divider: rgba(255, 255, 255, 0.25);
-  --surface: #111827;
-  --border: #1f2937;
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --topbar-bg: var(--theme-primary-dark);
+  --nav-bg: var(--theme-primary-dark);
+  --nav-text: var(--theme-white);
+  --text: var(--theme-primary-light);
+  --dropdown-bg: var(--theme-primary);
+  --hover-bg: var(--theme-primary);
+  --active-bg: var(--theme-primary);
+  --nav-hover-bg: color-mix(in srgb, var(--theme-primary) 30%, var(--theme-primary-dark));
+  --nav-border: var(--theme-border);
+  --primary: var(--theme-primary);
+  --primary-hover: var(--theme-primary-hover);
+  --accent: var(--theme-primary);
+  --accent-soft: var(--theme-primary-light);
+  --focus-color: var(--theme-primary);
+  --muted-border: var(--theme-border);
+  --muted-border-hover: var(--theme-border);
+  --topbar-divider: color-mix(in srgb, var(--theme-white) 25.00%, transparent);
+  --surface: var(--theme-primary-dark);
+  --border: var(--theme-border);
+  --shadow-sm: 0 2px 8px color-mix(in srgb, var(--theme-primary-dark) 40.00%, transparent);
+  --shadow-md: 0 8px 24px color-mix(in srgb, var(--theme-primary-dark) 50.00%, transparent);
 }
 
 .eventhub-header,
@@ -215,6 +215,7 @@
 
 .eventhub-language-menu button:hover {
   background: var(--hover-bg);
+  color: var(--theme-white);
 }
 
 /* Navbar */
@@ -225,7 +226,7 @@
   background: var(--nav-bg);
   border-bottom: 1px solid var(--nav-border);
   box-shadow: var(--shadow-sm);
-  color: var(--text);
+  color: var(--theme-white);
 }
 
 .eventhub-navbar-inner {
@@ -261,7 +262,7 @@
 }
 
 .eventhub-brand-event {
-  color: var(--text);
+  color: var(--nav-text);
 }
 
 .eventhub-brand-hub {
@@ -308,12 +309,12 @@
 
 .eventhub-nav-link:hover {
   background: var(--nav-hover-bg);
-  color: var(--primary);
+  color: var(--theme-white);
 }
 
 .eventhub-nav-link.active {
   background: var(--active-bg);
-  color: var(--primary);
+  color: var(--theme-white);
   border-radius: 10px;
 }
 
@@ -670,7 +671,7 @@
 
 .eventhub-mobile-dropdown-items a:hover {
   background: var(--hover-bg);
-  color: var(--primary);
+  color: var(--theme-white);
 }
 
 .eventhub-vendor-menu.mobile {

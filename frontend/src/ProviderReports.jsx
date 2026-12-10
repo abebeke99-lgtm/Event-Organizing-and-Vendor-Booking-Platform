@@ -50,7 +50,7 @@ const EVENT_STATUSES = [
   'draft', 'pending_approval', 'active', 'published', 'booked', 'in_progress',
   'completed', 'rejected', 'cancelled', 'upcoming', 'open',
 ];
-const CHART_COLORS = ['#315C9C', '#23a994', '#efa343', '#e26a82', '#2c83d5', '#315C9C', '#75879d'];
+const CHART_COLORS = ['var(--theme-primary)', 'var(--theme-success)', 'var(--theme-warning-dark)', 'var(--theme-danger)', 'var(--theme-primary-hover)', 'var(--theme-primary-dark)', 'var(--theme-muted)'];
 const EXPORT_PAGE_SIZE = 500;
 const MAX_EXPORT_ROWS = 10000;
 
@@ -188,15 +188,15 @@ function StatusChart({ rows, dataKey = 'count', nameKey = 'status' }) {
   </div>;
 }
 
-function LinePanel({ title, rows, dataKey, name = title, color = '#315C9C', formatTooltip }) {
+function LinePanel({ title, rows, dataKey, name = title, color = 'var(--theme-primary)', formatTooltip }) {
   return <section className="provider-reports-panel">
     <div className="provider-reports-panel-heading"><h2>{title}</h2></div>
     {rows?.length ? <div className="provider-reports-chart">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={rows} margin={{ top: 10, right: 12, left: 0, bottom: 4 }}>
-          <CartesianGrid stroke="#e9eaf1" vertical={false}/>
-          <XAxis dataKey="period" tickFormatter={dateLabel} minTickGap={24} tick={{ fontSize: 10, fill: '#788094' }}/>
-          <YAxis allowDecimals={false} width={34} tick={{ fontSize: 10, fill: '#788094' }}/>
+          <CartesianGrid stroke="var(--theme-border)" vertical={false}/>
+          <XAxis dataKey="period" tickFormatter={dateLabel} minTickGap={24} tick={{ fontSize: 10, fill: 'var(--theme-muted)' }}/>
+          <YAxis allowDecimals={false} width={34} tick={{ fontSize: 10, fill: 'var(--theme-muted)' }}/>
           <Tooltip labelFormatter={dateLabel} formatter={formatTooltip || ((value) => number(value))}/>
           <Line type="monotone" dataKey={dataKey} name={name} stroke={color} strokeWidth={2.5} dot={false} activeDot={{ r: 4 }}/>
         </LineChart>
@@ -736,7 +736,7 @@ export default function ProviderReports({ api, user, onNavigate }) {
           <div className="provider-reports-panel-heading"><h2>Revenue analytics</h2><span>{financeRows.length > 1 ? 'Values shown by currency' : ''}</span></div>
           {revenueChart.rows.length ? <div className="provider-reports-chart"><ResponsiveContainer width="100%" height="100%">
             <LineChart data={revenueChart.rows} margin={{ top: 10, right: 10, left: 0, bottom: 4 }}>
-              <CartesianGrid stroke="#e9eaf1" vertical={false}/><XAxis dataKey="period" tickFormatter={dateLabel} minTickGap={24} tick={{ fontSize: 10, fill: '#788094' }}/><YAxis width={48} tick={{ fontSize: 10, fill: '#788094' }}/>
+              <CartesianGrid stroke="var(--theme-border)" vertical={false}/><XAxis dataKey="period" tickFormatter={dateLabel} minTickGap={24} tick={{ fontSize: 10, fill: 'var(--theme-muted)' }}/><YAxis width={48} tick={{ fontSize: 10, fill: 'var(--theme-muted)' }}/>
               <Tooltip labelFormatter={dateLabel} formatter={(value, currency) => [money(value, currency), currency]}/>
               {revenueChart.currencies.map((currency, index) => <Line key={currency} type="monotone" dataKey={currency} name={currency} stroke={CHART_COLORS[index % CHART_COLORS.length]} strokeWidth={2.5} dot={false}/>)}
             </LineChart>
@@ -746,7 +746,7 @@ export default function ProviderReports({ api, user, onNavigate }) {
           <div className="provider-reports-panel-heading"><h2>Service performance</h2></div>
           {details.servicePerformance?.length ? <div className="provider-reports-chart"><ResponsiveContainer width="100%" height="100%">
             <BarChart data={details.servicePerformance} margin={{ top: 10, right: 10, left: 0, bottom: 4 }}>
-              <CartesianGrid stroke="#e9eaf1" vertical={false}/><XAxis dataKey="service" tick={{ fontSize: 10, fill: '#788094' }} interval={0} angle={-15} textAnchor="end" height={55}/><YAxis allowDecimals={false} width={34} tick={{ fontSize: 10, fill: '#788094' }}/><Tooltip/>
+              <CartesianGrid stroke="var(--theme-border)" vertical={false}/><XAxis dataKey="service" tick={{ fontSize: 10, fill: 'var(--theme-muted)' }} interval={0} angle={-15} textAnchor="end" height={55}/><YAxis allowDecimals={false} width={34} tick={{ fontSize: 10, fill: 'var(--theme-muted)' }}/><Tooltip/>
               <Bar dataKey="bookings" name="Bookings" fill={CHART_COLORS[0]} radius={[5, 5, 0, 0]}/>
             </BarChart>
           </ResponsiveContainer></div> : <EmptyState>No service bookings in this range.</EmptyState>}

@@ -43,7 +43,8 @@ async function probe() {
     } catch {
       body = null;
     }
-    const databaseConnected = body?.database === 'connected'
+    const databaseConnected = body?.database === true
+      || body?.database === 'connected'
       || body?.databaseConnection?.connected === true;
     const healthy = response.ok && databaseConnected;
     console.log(

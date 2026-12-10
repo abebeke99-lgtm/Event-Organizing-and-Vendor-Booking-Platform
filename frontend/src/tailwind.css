@@ -3,70 +3,6 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    color-scheme: light;
-    --primary: #315C9C;
-    --primary-hover: #264B83;
-    --primary-light: #EAF0F8;
-    --primary-dark: #203F70;
-    --primary-border: #C7D6EA;
-    --brand-color: #315C9C;
-    --eh-primary: #315C9C;
-    --eh-primary-hover: #264B83;
-    --eh-primary-light: #EAF0F8;
-    --eh-primary-border: #C7D6EA;
-    --eh-primary-dark: #203F70;
-    --eh-secondary: #142B47;
-    --eh-accent: #DF4B55;
-    --eh-success: #16A34A;
-    --eh-warning: #E8A32A;
-    --eh-danger: #DC2626;
-    --eh-background: #F3F6FB;
-    --eh-surface: #FFFFFF;
-    --eh-text: #172B45;
-    --eh-muted: #687B92;
-    --eh-border: #E1E8F0;
-    --eh-focus: #315C9C;
-    --eh-font-body: 'DM Sans', 'Noto Sans Ethiopic', system-ui, sans-serif;
-    --eh-font-display: 'Manrope', 'DM Sans', 'Noto Sans Ethiopic', sans-serif;
-    --eh-radius-control: 0.7rem;
-    --eh-radius-panel: 1.1rem;
-    --eh-shadow-soft: 0 12px 30px rgba(17, 42, 70, 0.08);
-    --tw-brand-navy: #315C9C;
-    --tw-brand-gold: #C9A24B;
-    --tw-surface-page: #F8FAFC;
-    --tw-surface-card: #FFFFFF;
-    --tw-focus: #315C9C;
-  }
-  html[data-theme='dark'] {
-    color-scheme: dark;
-    --primary: #315C9C;
-    --primary-hover: #264B83;
-    --primary-light: #203F70;
-    --primary-dark: #203F70;
-    --primary-border: #315C9C;
-    --brand-color: #315C9C;
-    --eh-primary: #315C9C;
-    --eh-primary-hover: #264B83;
-    --eh-primary-light: #203F70;
-    --eh-primary-border: #315C9C;
-    --eh-primary-dark: #203F70;
-    --eh-secondary: #142B47;
-    --eh-accent: #F08087;
-    --eh-success: #4ADE80;
-    --eh-warning: #FBBF24;
-    --eh-danger: #F87171;
-    --eh-background: #0B1220;
-    --eh-surface: #121E31;
-    --eh-text: #E7EDF7;
-    --eh-muted: #A3B0C5;
-    --eh-border: #29364B;
-    --eh-focus: #315C9C;
-    --eh-shadow-soft: 0 12px 32px rgba(0, 0, 0, 0.32);
-    --tw-surface-page: #0B1220;
-    --tw-surface-card: #121E31;
-    --tw-focus: #315C9C;
-  }
   html { scroll-behavior: smooth; }
   body {
     @apply bg-surface-page text-eventhub-text antialiased;
@@ -99,12 +35,12 @@
   .ui-badge { @apply inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold; }
   .ui-badge-neutral { background: var(--eh-background); color: var(--eh-text); }
   .ui-badge-primary { background: color-mix(in srgb, var(--eh-primary) 10%, var(--eh-surface)); color: var(--eh-primary); }
-  .ui-badge-success { background: color-mix(in srgb, var(--eh-success) 10%, var(--eh-surface)); color: #166534; }
-  .ui-badge-warning { background: color-mix(in srgb, var(--eh-warning) 15%, var(--eh-surface)); color: #92400E; }
-  .ui-badge-danger { background: color-mix(in srgb, var(--eh-danger) 10%, var(--eh-surface)); color: #991B1B; }
-  html[data-theme='dark'] .ui-badge-success { color: #86EFAC; }
-  html[data-theme='dark'] .ui-badge-warning { color: #FCD34D; }
-  html[data-theme='dark'] .ui-badge-danger { color: #FCA5A5; }
+  .ui-badge-success { background: color-mix(in srgb, var(--eh-success) 10%, var(--eh-surface)); color: var(--theme-success-text); }
+  .ui-badge-warning { background: color-mix(in srgb, var(--eh-warning) 15%, var(--eh-surface)); color: var(--theme-warning-text); }
+  .ui-badge-danger { background: color-mix(in srgb, var(--eh-danger) 10%, var(--eh-surface)); color: var(--theme-danger-text); }
+  html[data-theme='dark'] .ui-badge-success { color: var(--theme-success-light); }
+  html[data-theme='dark'] .ui-badge-warning { color: var(--theme-warning-light); }
+  html[data-theme='dark'] .ui-badge-danger { color: var(--theme-danger-light); }
   .ui-public-header, .ui-dashboard-topbar { @apply sticky top-0 z-30 border-b border-eventhub-border bg-eventhub-surface backdrop-blur; }
   .ui-public-footer { @apply border-t border-eventhub-border bg-eventhub-surface text-eventhub-muted; }
   .ui-dashboard-shell { @apply min-h-screen bg-eventhub-background text-eventhub-text; }
@@ -114,7 +50,10 @@
   .ui-tabs-list { @apply flex min-w-0 gap-1 overflow-x-auto border-b border-eventhub-border; }
   .ui-tab { @apply shrink-0 border-b-2 border-transparent px-3 py-2.5 text-sm font-medium text-eventhub-muted transition hover:text-eventhub-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-eventhub-focus; }
   .ui-tab[aria-selected='true'] { @apply border-eventhub-primary text-eventhub-primary; }
-  .ui-modal-backdrop { @apply fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4; }
+  .ui-modal-backdrop {
+    @apply fixed inset-0 z-50 flex items-center justify-center p-4;
+    background-color: var(--theme-overlay);
+  }
   .ui-modal-panel { @apply max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-2xl border border-eventhub-border bg-eventhub-surface p-5 text-eventhub-text shadow-elevated sm:p-6; }
   .ui-error-state {
     @apply rounded-2xl border bg-eventhub-surface p-5 text-eventhub-text;

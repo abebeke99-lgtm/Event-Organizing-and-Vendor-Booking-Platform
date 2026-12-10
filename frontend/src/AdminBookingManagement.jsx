@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import apiClient from './api/axios.js';
+import { Modal as UIModal } from './components/ui/index.jsx';
 import './adminBookingManagement.css';
 
 const initialPagination = { page: 1, pageSize: 5, total: 0 };
@@ -94,21 +95,6 @@ function bookingTabForStatus(status) {
   if (['requested', 'under_review', 'quoted'].includes(status)) return 'pending';
   if (['accepted', 'confirmed', 'in_progress'].includes(status)) return 'confirmed';
   return ['completed', 'cancelled', 'rejected'].includes(status) ? status : 'all';
-}
-
-function Modal({ title, children, onClose, footer, wide = false }) {
-  return (
-    <div className="overlay admin-booking-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className={`modal admin-booking-modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="admin-booking-modal-head">
-          <h2>{title}</h2>
-          <button className="admin-booking-icon-button" type="button" onClick={onClose} aria-label="Close"><X size={18}/></button>
-        </div>
-        <div className="admin-booking-modal-body">{children}</div>
-        {footer && <div className="admin-booking-modal-foot">{footer}</div>}
-      </section>
-    </div>
-  );
 }
 
 function BookingAvatar({ name, src, className = '' }) {
@@ -560,84 +546,78 @@ export default function AdminBookingManagement({ initialStatus = '', permissions
       </div>
 
       {modal?.kind === 'details' && (
-        <Modal title={`Booking Details · ${modal.booking.reference}`} onClose={() => setModal(null)} wide footer={
-          <>
+        <UIModal open={modal !== null} title={`Booking Details · ${modal.booking.reference}`} onClose={() => setModal(null)}>
+          <div>
+            {error && <div className="admin-booking-alert error" role="alert">{error}</div>}
+            {!detail ? <div className="admin-booking-loading"><span className="admin-booking-spinner"/>Loading booking details…</div> : (
+              <div className="admin-booking-detail-grid">
+                <section className="admin-booking-detail-card">
+                  <h3><CalendarDays size={16}/> Booking Information</h3>
+                  <dl>
+                    <div><dt>Booking ID</dt><dd>{detail.reference}</dd></div>
+                    <div><dt>Status</dt><dd><StatusBadge value={detail.status}/></dd></div>
+                    <div><dt>Booked</dt><dd>{formatDate(detail.created_at)}</dd></div>
+                    {detail.updated_at && <div><dt>Updated</dt><dd>{formatDate(detail.updated_at)}</dd></div>}
+                  </dl>
+                </section>
+                <section className="admin-booking-detail-card">
+                  <h3><CircleCheck size={16}/> Customer Information</h3>
+                  <div className="admin-booking-detail-person"><BookingAvatar name={detail.customer_name} src={detail.customer_avatar}/><div><strong>{detail.customer_name || 'Customer'}</strong><span>{detail.customer_email || '—'}</span><span>{detail.customer_phone || 'Phone not provided'}</span></div></div>
+                </section>
+                <section className="admin-booking-detail-card">
+                  <h3><CalendarRange size={16}/> Event Information</h3>
+                  <div className="admin-booking-detail-event">
+                    {detail.event_image && <img src={detail.event_image} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }}/>}
+                    <strong>{detail.event_title || detail.service_title || 'Booking'}</strong>
+                    <span>{detail.service_title || detail.service_description || detail.category_name || '—'}</span>
+                  </div>
+                  <dl>
+                    <div><dt>Provider</dt><dd>{detail.vendor_name || '—'}</dd></div>
+                    {detail.vendor_contact_name && <div><dt>Contact</dt><dd>{detail.vendor_contact_name}</dd></div>}
+                    {detail.vendor_email && <div><dt>Email</dt><dd>{detail.vendor_email}</dd></div>}
+                    {detail.vendor_phone && <div><dt>Phone</dt><dd>{detail.vendor_phone}</dd></div>}
+                    {detail.event_type && <div><dt>Event type</dt><dd>{detail.event_type}</dd></div>}
+                    {detail.category_name && <div><dt>Category</dt><dd>{detail.category_name}</dd></div>}
+                    <div><dt>Date</dt><dd>{formatDate(detail.scheduled_date || detail.event_start_date)}</dd></div>
+                    <div><dt>Location</dt><dd><MapPin size={13}/>{[detail.event_venue, detail.event_city].filter(Boolean).join(', ') || '—'}</dd></div>
+                  </dl>
+                </section>
+                <section className="admin-booking-detail-card" id="booking-payment-information" ref={paymentSectionRef}>
+                  <h3><CircleDollarSign size={16}/> Payment Information</h3>
+                  <dl>
+                    <div><dt>Booking amount</dt><dd>{formatAmount(detail.quoted_amount, detail.currency)}</dd></div>
+                    <div><dt>Payment status</dt><dd><StatusBadge value={detail.payment_status} payment/></dd></div>
+                  </dl>
+                  {detail.payments?.length ? detail.payments.map((payment) => (
+                    <div className="admin-booking-payment-record" key={payment.id}>
+                      <strong>{formatAmount(payment.amount, payment.currency)} · {payment.status.replaceAll('_', ' ')}</strong>
+                      <span>{payment.payment_method || payment.provider || 'Payment method unavailable'}</span>
+                      {payment.provider_reference && <span>Reference: {payment.provider_reference}</span>}
+                      {payment.verified_at && <span>Paid: {formatDate(payment.verified_at)}</span>}
+                    </div>
+                  )) : <p className="admin-booking-detail-empty">No payment records.</p>}
+                  {detail.refunds?.length > 0 && <div className="admin-booking-refund-list">
+                    <strong>Refunds</strong>
+                    {detail.refunds.map((refund) => <span key={refund.id}>{formatAmount(refund.amount, refund.currency)} · {refund.status.replaceAll('_', ' ')}{refund.reason ? ` · ${refund.reason}` : ''}</span>)}
+                  </div>}
+                </section>
+                {(detail.moderation_reason || detail.history?.length > 0) && <section className="admin-booking-detail-card admin-booking-history-card">
+                  <h3><Clock3 size={16}/> Booking History</h3>
+                  {detail.moderation_reason && <p className="admin-booking-reason"><strong>Latest reason:</strong> {detail.moderation_reason}</p>}
+                  {detail.history?.map((entry) => <p key={entry.id}>{formatDate(entry.created_at)} · {entry.from_status || 'Created'} → {entry.to_status || entry.action}{entry.reason ? ` · ${entry.reason}` : ''}</p>)}
+                </section>}
+              </div>
+            )}
+          </div>
+          <div>
             <span className="admin-booking-modal-foot-note">Booking and payment history are read-only.</span>
             <button className="admin-booking-button secondary" type="button" onClick={() => setModal(null)}>Close</button>
-          </>
-        }>
-          {error && <div className="admin-booking-alert error" role="alert">{error}</div>}
-          {!detail ? <div className="admin-booking-loading"><span className="admin-booking-spinner"/>Loading booking details…</div> : (
-            <div className="admin-booking-detail-grid">
-              <section className="admin-booking-detail-card">
-                <h3><CalendarDays size={16}/> Booking Information</h3>
-                <dl>
-                  <div><dt>Booking ID</dt><dd>{detail.reference}</dd></div>
-                  <div><dt>Status</dt><dd><StatusBadge value={detail.status}/></dd></div>
-                  <div><dt>Booked</dt><dd>{formatDate(detail.created_at)}</dd></div>
-                  {detail.updated_at && <div><dt>Updated</dt><dd>{formatDate(detail.updated_at)}</dd></div>}
-                </dl>
-              </section>
-              <section className="admin-booking-detail-card">
-                <h3><CircleCheck size={16}/> Customer Information</h3>
-                <div className="admin-booking-detail-person"><BookingAvatar name={detail.customer_name} src={detail.customer_avatar}/><div><strong>{detail.customer_name || 'Customer'}</strong><span>{detail.customer_email || '—'}</span><span>{detail.customer_phone || 'Phone not provided'}</span></div></div>
-              </section>
-              <section className="admin-booking-detail-card">
-                <h3><CalendarRange size={16}/> Event Information</h3>
-                <div className="admin-booking-detail-event">
-                  {detail.event_image && <img src={detail.event_image} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }}/>}
-                  <strong>{detail.event_title || detail.service_title || 'Booking'}</strong>
-                  <span>{detail.service_title || detail.service_description || detail.category_name || '—'}</span>
-                </div>
-                <dl>
-                  <div><dt>Provider</dt><dd>{detail.vendor_name || '—'}</dd></div>
-                  {detail.vendor_contact_name && <div><dt>Contact</dt><dd>{detail.vendor_contact_name}</dd></div>}
-                  {detail.vendor_email && <div><dt>Email</dt><dd>{detail.vendor_email}</dd></div>}
-                  {detail.vendor_phone && <div><dt>Phone</dt><dd>{detail.vendor_phone}</dd></div>}
-                  {detail.event_type && <div><dt>Event type</dt><dd>{detail.event_type}</dd></div>}
-                  {detail.category_name && <div><dt>Category</dt><dd>{detail.category_name}</dd></div>}
-                  <div><dt>Date</dt><dd>{formatDate(detail.scheduled_date || detail.event_start_date)}</dd></div>
-                  <div><dt>Location</dt><dd><MapPin size={13}/>{[detail.event_venue, detail.event_city].filter(Boolean).join(', ') || '—'}</dd></div>
-                </dl>
-              </section>
-              <section className="admin-booking-detail-card" id="booking-payment-information" ref={paymentSectionRef}>
-                <h3><CircleDollarSign size={16}/> Payment Information</h3>
-                <dl>
-                  <div><dt>Booking amount</dt><dd>{formatAmount(detail.quoted_amount, detail.currency)}</dd></div>
-                  <div><dt>Payment status</dt><dd><StatusBadge value={detail.payment_status} payment/></dd></div>
-                </dl>
-                {detail.payments?.length ? detail.payments.map((payment) => (
-                  <div className="admin-booking-payment-record" key={payment.id}>
-                    <strong>{formatAmount(payment.amount, payment.currency)} · {payment.status.replaceAll('_', ' ')}</strong>
-                    <span>{payment.payment_method || payment.provider || 'Payment method unavailable'}</span>
-                    {payment.provider_reference && <span>Reference: {payment.provider_reference}</span>}
-                    {payment.verified_at && <span>Paid: {formatDate(payment.verified_at)}</span>}
-                  </div>
-                )) : <p className="admin-booking-detail-empty">No payment records.</p>}
-                {detail.refunds?.length > 0 && <div className="admin-booking-refund-list">
-                  <strong>Refunds</strong>
-                  {detail.refunds.map((refund) => <span key={refund.id}>{formatAmount(refund.amount, refund.currency)} · {refund.status.replaceAll('_', ' ')}{refund.reason ? ` · ${refund.reason}` : ''}</span>)}
-                </div>}
-              </section>
-              {(detail.moderation_reason || detail.history?.length > 0) && <section className="admin-booking-detail-card admin-booking-history-card">
-                <h3><Clock3 size={16}/> Booking History</h3>
-                {detail.moderation_reason && <p className="admin-booking-reason"><strong>Latest reason:</strong> {detail.moderation_reason}</p>}
-                {detail.history?.map((entry) => <p key={entry.id}>{formatDate(entry.created_at)} · {entry.from_status || 'Created'} → {entry.to_status || entry.action}{entry.reason ? ` · ${entry.reason}` : ''}</p>)}
-              </section>}
-            </div>
-          )}
-        </Modal>
+          </div>
+        </UIModal>
       )}
 
       {modal && modal.kind !== 'details' && (
-        <Modal title={actionTitle} onClose={() => !busy && setModal(null)} footer={
-          <>
-            <button className="admin-booking-button secondary" type="button" disabled={busy} onClick={() => setModal(null)}>Keep booking</button>
-            <button className="admin-booking-button primary" type="submit" form="admin-booking-action" disabled={busy}>
-              {busy && <span className="admin-booking-button-spinner"/>}{busy ? 'Saving…' : modal.kind === 'reschedule' ? 'Reschedule booking' : 'Confirm action'}
-            </button>
-          </>
-        }>
+        <UIModal open={modal !== null} title={actionTitle} onClose={() => setModal(null)}>
           <form id="admin-booking-action" onSubmit={submitAction}>
             <p className="admin-booking-action-summary"><strong>{modal.booking.reference}</strong> · {modal.booking.event_title}</p>
             {modal.kind === 'reschedule' && <label className="admin-booking-form-field"><span>New scheduled date and time</span><input type="datetime-local" required value={scheduledDate} onChange={(event) => setScheduledDate(event.target.value)}/></label>}
@@ -645,8 +625,14 @@ export default function AdminBookingManagement({ initialStatus = '', permissions
             {['cancelled', 'rejected'].includes(modal.kind) && <p className="admin-booking-form-hint">This preserves the booking and payment history. No refund will be issued automatically.</p>}
             <label className="admin-booking-form-field"><span>{reasonRequired ? 'Reason (required)' : 'Reason (optional)'}</span><textarea required={reasonRequired} minLength={reasonRequired ? 5 : undefined} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)}/></label>
             {error && <div className="admin-booking-alert error" role="alert">{error}</div>}
+            <div>
+              <button className="admin-booking-button secondary" type="button" disabled={busy} onClick={() => setModal(null)}>Keep booking</button>
+              <button className="admin-booking-button primary" type="submit" form="admin-booking-action" disabled={busy}>
+                {busy && <span className="admin-booking-button-spinner"/>}{busy ? 'Saving…' : modal.kind === 'reschedule' ? 'Reschedule booking' : 'Confirm action'}
+              </button>
+            </div>
           </form>
-        </Modal>
+        </UIModal>
       )}
     </section>
   );

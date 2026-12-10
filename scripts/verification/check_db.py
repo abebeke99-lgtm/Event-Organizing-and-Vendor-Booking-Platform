@@ -1,0 +1,11 @@
+import psycopg2
+conn = psycopg2.connect('postgresql://neondb_owner:npg_WTUjZlB5D7AX@ep-delicate-wave-be0gphys-pooler.c-9.us-east-2.aws.neon.tech/eventhub?sslmode=require')
+cur = conn.cursor()
+cur.execute("SELECT id, email, full_name, status, role_is_active FROM users WHERE email LIKE '%provider%' OR email LIKE '%provider-test%'")
+rows = cur.fetchall()
+print("Provider test accounts:", rows)
+cur.execute("SELECT count(*) FROM users")
+print("Total users:", cur.fetchone()[0])
+cur.execute("SELECT email, role FROM users LIMIT 5")
+print("First 5 users:", cur.fetchall())
+conn.close()

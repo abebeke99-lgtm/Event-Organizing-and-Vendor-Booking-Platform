@@ -43,7 +43,7 @@ export async function waitForApi(
         if (!health) {
           lastResult = 'invalid health response';
         } else if (health.status === 'ok'
-          && health?.database === 'connected'
+          && (health?.database === true || health?.database === 'connected')
           && health?.databaseMode === 'neon-test') {
           return;
         } else {

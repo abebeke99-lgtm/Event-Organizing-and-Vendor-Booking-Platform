@@ -46,3 +46,10 @@ test('event list filters, pagination, images, categories, and admin actions use 
   assert.match(stylesSource, /@media\(max-width:520px\)/);
   assert.match(stylesSource, /\.admin-event-table-scroll\{width:100%;overflow:auto/);
 });
+
+test('admin page modules do not call React hooks at module scope', async () => {
+  for (const file of ['AdminEventManagement.jsx', 'AdminBookingManagement.jsx', 'AdminNotifications.jsx']) {
+    const source = await readFile(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /^const\s+\[[^\]]+\]\s*=\s*use[A-Z]\w*\(/m, file);
+  }
+});

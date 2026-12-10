@@ -32,7 +32,7 @@ import {
 } from 'recharts';
 import './providerFinancialManagement.css';
 
-const COLORS = ['#315C9C', '#315C9C', '#23A36D', '#64748B', '#EAF1F9', '#D97706', '#DC2626', '#94A3B8'];
+const COLORS = ['var(--theme-primary)', 'var(--theme-primary-hover)', 'var(--theme-success)', 'var(--theme-muted)', 'var(--theme-primary-light)', 'var(--theme-warning-dark)', 'var(--theme-danger)', 'var(--theme-border)'];
 const PAYMENT_STATUSES = ['all', 'paid', 'pending', 'authorized', 'partially_refunded', 'refunded', 'refund_pending', 'failed', 'cancelled'];
 const REFUND_STATUSES = ['all', 'pending', 'processing', 'succeeded', 'failed', 'rejected'];
 const FINANCE_TABS = Object.freeze([
@@ -428,12 +428,12 @@ export default function ProviderFinancialManagement({ api, onNavigate }) {
             {summaryLoading ? <div className="provider-finance-chart-skeleton" aria-label="Loading earnings chart"/> : chartData.length
               ? <div className="provider-finance-line-chart"><ResponsiveContainer width="100%" height="100%">
                 <LineChart data={chartData} margin={{ top: 12, right: 12, left: 2, bottom: 3 }}>
-                  <CartesianGrid stroke="#e9eef6" vertical={false}/>
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#77859a' }} minTickGap={24}/>
-                  <YAxis tick={{ fontSize: 10, fill: '#77859a' }} width={48}/>
+                  <CartesianGrid stroke="var(--theme-border)" vertical={false}/>
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'var(--theme-muted)' }} minTickGap={24}/>
+                  <YAxis tick={{ fontSize: 10, fill: 'var(--theme-muted)' }} width={48}/>
                   <Tooltip content={<ChartTooltip currency={currency}/>}/>
-                  <Line type="monotone" dataKey="netEarnings" name="Net earnings" stroke="#315C9C" strokeWidth={3} dot={{ r: 3, fill: '#315C9C' }}/>
-                  <Line type="monotone" dataKey="refunded" name="Refunded" stroke="#D97706" strokeWidth={2} dot={false}/>
+                  <Line type="monotone" dataKey="netEarnings" name="Net earnings" stroke="var(--theme-primary)" strokeWidth={3} dot={{ r: 3, fill: 'var(--theme-primary)' }}/>
+                  <Line type="monotone" dataKey="refunded" name="Refunded" stroke="var(--theme-warning-dark)" strokeWidth={2} dot={false}/>
                 </LineChart>
               </ResponsiveContainer></div>
               : <div className="provider-finance-chart-empty">{summaryError ? 'Earnings are unavailable.' : 'No payment activity in this date range.'}</div>}

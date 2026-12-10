@@ -349,6 +349,7 @@ test('customer dashboard fills the viewport, scrolls independently, and toggles 
   const viewports = [
     { width: 1920, height: 1080 },
     { width: 1280, height: 800 },
+    { width: 900, height: 800 },
     { width: 768, height: 800 },
     { width: 375, height: 640 },
     { width: 375, height: 420 },
@@ -363,23 +364,33 @@ test('customer dashboard fills the viewport, scrolls independently, and toggles 
     const main = page.locator('.customer-dashboard-shell .main-area');
     const header = page.locator('.customer-dashboard-shell .dashboard-header');
     const content = page.locator('.customer-dashboard-shell .content');
-    const account = page.locator('.customer-sidebar-account');
 
     await expect(shell).toBeVisible();
     await expect(sidebar).toHaveCount(1);
-    await expect(account).toBeVisible();
-    await expect(nav.locator('.nav-item')).toHaveCount(16);
+    await expect(nav.locator('.nav-item')).toHaveText([
+      'Dashboard',
+      'Discover',
+      'My Events',
+      'Bookings',
+      'Payments',
+      'My Products',
+      'Engagement',
+      'Support',
+      'Settings',
+    ]);
+    await expect(nav.locator('.nav-item.active')).toHaveCount(1);
+    await expect(nav.locator('.nav-item[aria-current="page"]')).toContainText('Dashboard');
+    await expect(nav.locator('.nav-item').nth(5).locator('svg')).toHaveCount(1);
     await expect(header).toBeVisible();
     await expect(content).toBeVisible();
     await expect.poll(() => main.evaluate((element) => element.getBoundingClientRect().left))
-      .toBe(viewport.width > 800 ? 270 : 0);
+      .toBe(viewport.width > 800 ? Math.max(240, Math.min(260, viewport.width * 0.25)) : 0);
 
     const layout = await page.evaluate(() => {
       const sidebarElement = document.querySelector('.customer-dashboard-shell .sidebar');
       const mainElement = document.querySelector('.customer-dashboard-shell .main-area');
       const headerElement = document.querySelector('.customer-dashboard-shell .dashboard-header');
       const contentElement = document.querySelector('.customer-dashboard-shell .content');
-      const accountElement = document.querySelector('.customer-sidebar-account');
       const bounds = (element) => {
         const rect = element.getBoundingClientRect();
         return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
@@ -392,24 +403,36 @@ test('customer dashboard fills the viewport, scrolls independently, and toggles 
         main: bounds(mainElement),
         header: bounds(headerElement),
         content: bounds(contentElement),
-        account: bounds(accountElement),
         navOverflow: getComputedStyle(sidebarElement.querySelector('nav')).overflowY,
         contentOverflow: getComputedStyle(contentElement).overflowY,
+        navLabels: [...sidebarElement.querySelectorAll('.nav-item > span:first-of-type')].map((label) => ({
+          text: label.textContent,
+          whiteSpace: getComputedStyle(label).whiteSpace,
+          scrollWidth: label.scrollWidth,
+          clientWidth: label.clientWidth,
+        })),
+        activeColor: getComputedStyle(sidebarElement.querySelector('.nav-item.active')).backgroundImage,
+        activeTextColor: getComputedStyle(sidebarElement.querySelector('.nav-item.active')).color,
+        activeIconColor: getComputedStyle(sidebarElement.querySelector('.nav-item.active svg')).color,
       };
     });
 
     expect(layout.documentWidth, `horizontal overflow at ${viewport.width}px`).toBeLessThanOrEqual(layout.viewportWidth);
     expect(layout.sidebar.height).toBe(layout.viewportHeight);
-    expect(layout.account.bottom).toBeLessThanOrEqual(layout.sidebar.bottom);
-    expect(layout.sidebar.bottom - layout.account.bottom).toBeLessThan(80);
     expect(layout.navOverflow).toBe('auto');
     expect(layout.contentOverflow).toBe('auto');
     expect(layout.main.height).toBe(layout.viewportHeight);
     expect(layout.header.top).toBe(0);
     expect(layout.content.top).toBeGreaterThanOrEqual(layout.header.bottom);
+    expect(layout.navLabels).toHaveLength(9);
+    expect(layout.navLabels.every(({ whiteSpace }) => whiteSpace === 'nowrap')).toBe(true);
+    expect(layout.navLabels.every(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)).toBe(true);
+    expect(layout.activeColor).toContain('rgb(55, 106, 200)');
+    expect(layout.activeTextColor).toBe('rgb(255, 255, 255)');
+    expect(layout.activeIconColor).toBe('rgb(255, 255, 255)');
 
     if (viewport.width > 800) {
-      expect(layout.sidebar.width).toBe(270);
+      expect(layout.sidebar.width).toBe(Math.max(240, Math.min(260, viewport.width * 0.25)));
       expect(layout.main.left).toBe(layout.sidebar.right);
       expect(layout.main.width).toBe(viewport.width - layout.sidebar.width);
     } else {

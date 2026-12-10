@@ -17,11 +17,11 @@
 
 .customer-booking-history-header p:not(.eyebrow) {
   margin: 0;
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
 }
 
 .customer-booking-history-total {
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
   white-space: nowrap;
 }
 
@@ -45,7 +45,7 @@
 
 .customer-booking-history-search svg {
   flex: 0 0 auto;
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
 }
 
 .customer-booking-history-clear {
@@ -82,7 +82,7 @@
 }
 
 .customer-booking-history-title > strong {
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
   font-size: 0.85rem;
 }
 
@@ -93,12 +93,12 @@
 
 .customer-booking-history-card p {
   margin: 0;
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
 }
 
 .customer-booking-history-date,
 .customer-booking-history-financials > span {
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
   font-size: 0.88rem;
 }
 
@@ -113,7 +113,7 @@
 
 .customer-booking-history-empty {
   padding: 2.5rem 1rem;
-  border: 1px dashed var(--border, #e4e7ec);
+  border: 1px dashed var(--border, var(--theme-border));
   border-radius: 0.9rem;
   text-align: center;
 }
@@ -124,7 +124,7 @@
 }
 
 .customer-booking-history-empty p {
-  color: var(--muted, #667085);
+  color: var(--muted, var(--theme-text));
 }
 
 .customer-booking-history-pagination {

@@ -27,11 +27,11 @@ export default function AdminReportsCharts({ overview }) {
         {(overview.charts?.registrations || []).some((item) => Number(item.total) > 0)
           ? <div className="reports-chart"><ResponsiveContainer width="100%" height="100%">
             <LineChart data={overview.charts.registrations} margin={{ top: 12, right: 12, left: -16, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
-              <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
-              <YAxis allowDecimals={false} tick={{ fill: '#7d8798', fontSize: 10 }}/>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--theme-border)"/>
+              <XAxis dataKey="period" minTickGap={24} tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
+              <YAxis allowDecimals={false} tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
               <Tooltip/>
-              <Line type="monotone" dataKey="total" name="Registrations" stroke="#315C9C" strokeWidth={2.5} dot={false}/>
+              <Line type="monotone" dataKey="total" name="Registrations" stroke="var(--theme-primary)" strokeWidth={2.5} dot={false}/>
             </LineChart>
           </ResponsiveContainer></div>
           : <div className="reports-chart-empty">No registrations in this date range.</div>}
@@ -41,11 +41,11 @@ export default function AdminReportsCharts({ overview }) {
         {(overview.charts?.bookings || []).some((item) => Number(item.total) > 0)
           ? <div className="reports-chart"><ResponsiveContainer width="100%" height="100%">
             <BarChart data={overview.charts.bookings} margin={{ top: 12, right: 12, left: -16, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
-              <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
-              <YAxis allowDecimals={false} tick={{ fill: '#7d8798', fontSize: 10 }}/>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--theme-border)"/>
+              <XAxis dataKey="period" minTickGap={24} tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
+              <YAxis allowDecimals={false} tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
               <Tooltip/>
-              <Bar dataKey="total" name="Bookings" fill="#35a68a" radius={[4, 4, 0, 0]}/>
+              <Bar dataKey="total" name="Bookings" fill="var(--theme-success)" radius={[4, 4, 0, 0]}/>
             </BarChart>
           </ResponsiveContainer></div>
           : <div className="reports-chart-empty">No bookings in this date range.</div>}
@@ -55,9 +55,9 @@ export default function AdminReportsCharts({ overview }) {
         {revenueCurrencies.length
           ? <div className="reports-chart"><ResponsiveContainer width="100%" height="100%">
             <LineChart data={[...revenueByPeriod.values()]} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#edf0f5"/>
-              <XAxis dataKey="period" minTickGap={24} tick={{ fill: '#7d8798', fontSize: 10 }}/>
-              <YAxis tick={{ fill: '#7d8798', fontSize: 10 }}/>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--theme-border)"/>
+              <XAxis dataKey="period" minTickGap={24} tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
+              <YAxis tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
               <Tooltip/>
               <Legend/>
               {revenueCurrencies.map((code, index) => <Line
@@ -65,7 +65,7 @@ export default function AdminReportsCharts({ overview }) {
                 type="monotone"
                 dataKey={code}
                 name={code}
-                stroke={['#315C9C', '#32a887', '#315C9C'][index % 3]}
+                stroke={['var(--theme-primary)', 'var(--theme-success)', 'var(--theme-primary-hover)'][index % 3]}
                 strokeWidth={2.5}
                 dot={false}
                 connectNulls

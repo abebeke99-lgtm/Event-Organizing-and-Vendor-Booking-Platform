@@ -38,6 +38,7 @@ const CUSTOMER_PERMISSION_SET = Object.freeze([
   'bookings.create', 'bookings.view_own', 'bookings.cancel_own',
   'vendors.view', 'events.view_own', 'events.create_own', 'events.manage_own',
   'payments.view_own', 'favorites.manage_own', 'messages.view_own', 'notifications.view_own',
+  'posts.manage_own',
   'support.tickets.view_own', 'support.tickets.create_own', 'support.tickets.reply_own',
   'reviews.create', 'reviews.view', 'reviews.edit', 'reviews.delete'
 ]);

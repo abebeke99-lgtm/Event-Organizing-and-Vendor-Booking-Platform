@@ -35,6 +35,20 @@ let calls;
 let storedPost;
 let auditActions;
 let auditActors;
+const storedObjects = new Map();
+const postStorage = {
+  async putObject({ key, body, contentType }) {
+    storedObjects.set(key, { body: Buffer.from(body), contentType });
+  },
+  async getObject({ key }) {
+    const object = storedObjects.get(key);
+    if (!object) throw new Error('Stored test image not found.');
+    return object;
+  },
+  async deleteObject({ key }) {
+    storedObjects.delete(key);
+  },
+};
 
 before(async () => {
   calls = [];
@@ -109,6 +123,12 @@ before(async () => {
           : 1;
         return { rows: [{ total }] };
       }
+      if (sql.startsWith('SELECT * FROM posts WHERE author_id = $1 AND idempotency_key = $2')) {
+        return {
+          rows: storedPost && Number(storedPost.author_id) === Number(values[0])
+            && storedPost.idempotency_key === values[1] ? [storedPost] : [],
+        };
+      }
       if (sql.startsWith('SELECT * FROM posts WHERE author_id = $1')) {
         return { rows: storedPost && Number(storedPost.author_id) === Number(values[0]) ? [storedPost] : [] };
       }
@@ -118,8 +138,17 @@ before(async () => {
             && Number(storedPost.author_id) === Number(values[1]) ? [storedPost] : [],
         };
       }
+      if (sql.startsWith('SELECT image_object_keys FROM posts WHERE id = $1')) {
+        const ownsPost = sql.includes('author_id = $2');
+        return {
+          rows: storedPost && Number(storedPost.id) === Number(values[0])
+            && (!ownsPost || Number(storedPost.author_id) === Number(values[1]))
+            ? [{ image_object_keys: storedPost.image_object_keys || [] }]
+            : [],
+        };
+      }
       if (sql.startsWith('INSERT INTO posts')) {
-        const providerInsert = sql.includes("'draft', FALSE, $6, NULL");
+        const providerInsert = sql.includes("'draft', FALSE, $5, NULL, $6");
         storedPost = {
           ...publishedPost,
           id: 10,
@@ -127,10 +156,20 @@ before(async () => {
           description: values[1],
           summary: values[2] || values[1].slice(0, 197),
           category: values[3],
-          image_url: values[4],
+          image_url: providerInsert ? null : values[4],
           status: providerInsert ? 'draft' : values[5],
           is_featured: providerInsert ? false : values[6],
-          author_id: providerInsert ? values[5] : values[7],
+          author_id: providerInsert ? values[4] : values[7],
+          post_type: providerInsert ? values[5] : 'business',
+          price: providerInsert ? values[6] : null,
+          currency: providerInsert ? values[7] : 'ETB',
+          availability: providerInsert ? values[8] : '',
+          business_contact: providerInsert ? values[9] : '',
+          location: providerInsert ? values[10] : '',
+          visibility: providerInsert ? values[11] : 'public',
+          approval_status: providerInsert ? 'draft' : values[5] === 'published' ? 'approved' : 'draft',
+          image_object_keys: providerInsert ? JSON.parse(values[12]) : [],
+          idempotency_key: providerInsert ? values[13] : null,
           published_at: providerInsert ? null : values[5] === 'published' ? new Date().toISOString() : null,
           view_count: 0,
         };
@@ -145,6 +184,23 @@ before(async () => {
           category: storedPost.category,
           is_featured: storedPost.is_featured,
           image_url: storedPost.image_url,
+          image_object_keys: storedPost.image_object_keys || [],
+        }] : [] };
+      }
+      if (sql.startsWith('SELECT status, approval_status, promotion_status')) {
+        if (Number(storedPost?.author_id) !== Number(values[1])) return { rows: [] };
+        return { rows: storedPost ? [{
+          status: storedPost.status,
+          approval_status: storedPost.approval_status,
+          promotion_status: storedPost.promotion_status || 'none',
+          visibility: storedPost.visibility || 'public',
+        }] : [] };
+      }
+      if (sql.startsWith('SELECT status, approval_status FROM posts')) {
+        if (Number(storedPost?.author_id) !== Number(values[1])) return { rows: [] };
+        return { rows: storedPost ? [{
+          status: storedPost.status,
+          approval_status: storedPost.approval_status,
         }] : [] };
       }
       if (sql.startsWith('SELECT status FROM posts')) {
@@ -177,11 +233,28 @@ before(async () => {
         return { rows: [updated] };
       }
       if (sql.startsWith('UPDATE posts SET title')) {
-        const providerUpdate = sql.includes('AND author_id = $7');
-        if (providerUpdate && Number(storedPost?.author_id) !== Number(values[6])) {
+        const providerUpdate = sql.includes('AND author_id = $14');
+        if (providerUpdate && Number(storedPost?.author_id) !== Number(values[13])) {
           return { rows: [] };
         }
-        storedPost = {
+        storedPost = providerUpdate ? {
+          ...storedPost,
+          title: values[0],
+          description: values[1],
+          summary: values[2] || values[1].slice(0, 197),
+          category: values[3],
+          post_type: values[4],
+          price: values[5],
+          currency: values[6],
+          availability: values[7],
+          business_contact: values[8],
+          location: values[9],
+          visibility: values[10],
+          image_object_keys: JSON.parse(values[11]),
+          status: 'draft',
+          approval_status: 'draft',
+          published_at: null,
+        } : {
           ...storedPost,
           title: values[0],
           description: values[1],
@@ -195,6 +268,21 @@ before(async () => {
         };
         return { rows: [storedPost] };
       }
+      if (sql.startsWith("UPDATE posts SET approval_status = 'pending'")) {
+        if (Number(storedPost?.id) !== Number(values[0]) || Number(storedPost?.author_id) !== Number(values[1])) {
+          return { rows: [] };
+        }
+        storedPost = { ...storedPost, approval_status: 'pending', rejection_reason: null };
+        return { rows: [storedPost] };
+      }
+      if (sql.startsWith("UPDATE posts SET promotion_status = 'requested'")) {
+        storedPost = {
+          ...storedPost,
+          promotion_status: 'requested',
+          promotion_request_note: values[0],
+        };
+        return { rows: [storedPost] };
+      }
       if (sql.startsWith('UPDATE posts SET status')) {
         const ownerIndex = sql.includes('AND author_id = $3') ? 2 : null;
         if (ownerIndex !== null && Number(storedPost?.author_id) !== Number(values[ownerIndex])) {
@@ -203,6 +291,9 @@ before(async () => {
         storedPost = {
           ...storedPost,
           status: values[0],
+          approval_status: sql.includes("approval_status = CASE")
+            ? values[0] === 'published' ? 'approved' : storedPost.approval_status
+            : storedPost.approval_status,
           published_at: values[0] === 'published'
             ? storedPost.published_at || new Date().toISOString()
             : values[0] === 'archived' ? storedPost.published_at : null,
@@ -222,6 +313,7 @@ before(async () => {
         return { rows: deleted ? [{
           id: deleted.id,
           image_url: deleted.image_url,
+          image_object_keys: deleted.image_object_keys || [],
           status: deleted.status,
           category: deleted.category,
         }] : [] };
@@ -232,8 +324,9 @@ before(async () => {
       return work({ query: this.query.bind(this) });
     },
   };
-  const routers = createPostRouters({ database });
+  const routers = createPostRouters({ database, storage: postStorage });
   const app = express();
+  app.use(express.json());
   app.use(cookieParser());
   app.locals.databaseDialect = 'postgres';
   app.locals.database = database;
@@ -468,7 +561,7 @@ test('providers manage only their own posts and cannot feature them or bypass th
   assert.equal(created.status, 'draft');
   assert.equal(created.publishedAt, null);
   assert.ok(calls.some(({ sql, values }) => sql.startsWith('INSERT INTO posts')
-    && sql.includes("'draft', FALSE, $6, NULL") && values[5] === 21));
+    && sql.includes("'draft', FALSE, $5, NULL, $6") && values[4] === 21));
   assert.equal(auditActors.at(-1), 21);
 
   const listResponse = await fetch(`${origin}/api/provider/posts`, { headers: providerCookie });
@@ -530,11 +623,50 @@ test('providers manage only their own posts and cannot feature them or bypass th
   });
   assert.equal(featuredResponse.status, 403);
 
+  const submitResponse = await fetch(`${origin}/api/provider/posts/${created.id}/submit`, {
+    method: 'POST',
+    headers: providerCookie,
+  });
+  assert.equal(submitResponse.status, 202);
+  assert.equal((await submitResponse.json()).data.approvalStatus, 'pending');
+  assert.equal(storedPost.status, 'draft');
+  assert.equal(storedPost.is_featured, false);
+
+  const otherProviderSubmit = await fetch(`${origin}/api/provider/posts/${created.id}/submit`, {
+    method: 'POST',
+    headers: otherProviderCookie,
+  });
+  assert.equal(otherProviderSubmit.status, 404);
+
+  const adminPublish = await fetch(`${origin}/api/admin/posts/${created.id}/publish`, {
+    method: 'PATCH',
+    headers: { Cookie: 'admin_session=admin-session' },
+  });
+  assert.equal(adminPublish.status, 200);
+  assert.equal((await adminPublish.json()).data.approvalStatus, 'approved');
+  assert.equal(storedPost.is_featured, false);
+  const promotionRequest = await fetch(`${origin}/api/provider/posts/${created.id}/promotion-requests`, {
+    method: 'POST',
+    headers: { ...providerCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ placement: 'featured' }),
+  });
+  assert.equal(promotionRequest.status, 202);
+  const promotion = (await promotionRequest.json()).data;
+  assert.equal(promotion.promotionStatus, 'requested');
+  assert.equal(promotion.isFeatured, false, 'a promotion request must not activate placement');
+  const otherProviderPromotion = await fetch(`${origin}/api/provider/posts/${created.id}/promotion-requests`, {
+    method: 'POST',
+    headers: { ...otherProviderCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ placement: 'featured' }),
+  });
+  assert.equal(otherProviderPromotion.status, 404);
+
   const maliciousCreateResponse = await fetch(`${origin}/api/provider/posts`, {
     method: 'POST',
     headers: providerCookie,
     body: makeForm('Provider featured post', true),
   });
+
   assert.equal(maliciousCreateResponse.status, 400);
 
   const restrictedResponse = await fetch(`${origin}/api/provider/posts`, {
@@ -544,6 +676,98 @@ test('providers manage only their own posts and cannot feature them or bypass th
 
   const anonymousResponse = await fetch(`${origin}/api/provider/posts`);
   assert.equal(anonymousResponse.status, 401);
+});
+
+test('provider post uploads persist multiple images securely and idempotent retries reuse the post', async () => {
+  const providerCookie = { Cookie: 'platform_session=provider-session' };
+  const idempotencyKey = '1c153982-a946-46ba-bc00-6636bb0909c9';
+  const makeForm = () => {
+    const form = new FormData();
+    form.set('title', 'Provider image post');
+    form.set('description', 'A post with two uploaded images.');
+    form.set('category', 'Announcement');
+    form.set('postType', 'product');
+    form.set('price', '120');
+    form.set('currency', 'ETB');
+    for (const [name, bytes] of [
+      ['first.png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
+      ['second.png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
+    ]) {
+      form.append('images', new Blob([Buffer.from(bytes)], { type: 'image/png' }), name);
+    }
+    return form;
+  };
+  const create = () => fetch(`${origin}/api/provider/posts`, {
+    method: 'POST',
+    headers: { ...providerCookie, 'Idempotency-Key': idempotencyKey },
+    body: makeForm(),
+  });
+
+  const firstResponse = await create();
+  assert.equal(firstResponse.status, 201);
+  const firstPost = (await firstResponse.json()).data;
+  assert.equal(firstPost.imageUrls.length, 2);
+  assert.equal(firstPost.postType, 'product');
+  assert.equal(firstPost.price, 120);
+  assert.equal(storedObjects.size, 2);
+  const originalKeys = [...storedPost.image_object_keys];
+
+  const duplicateResponse = await create();
+  assert.equal(duplicateResponse.status, 200);
+  assert.equal((await duplicateResponse.json()).data.id, firstPost.id);
+  assert.equal(storedObjects.size, 2);
+
+  const reorderedForm = new FormData();
+  reorderedForm.set('title', 'Provider image post');
+  reorderedForm.set('description', 'A post with reordered images.');
+  reorderedForm.set('category', 'Announcement');
+  reorderedForm.set('postType', 'product');
+  reorderedForm.set('price', '120');
+  reorderedForm.set('currency', 'ETB');
+  reorderedForm.set('imageOrder', JSON.stringify(['upload:0', 'existing:1', 'existing:0']));
+  reorderedForm.append('images', new Blob([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], {
+    type: 'image/png',
+  }), 'new.png');
+  const reorderResponse = await fetch(`${origin}/api/provider/posts/${firstPost.id}`, {
+    method: 'PUT',
+    headers: providerCookie,
+    body: reorderedForm,
+  });
+  assert.equal(reorderResponse.status, 200);
+  const reorderedPost = (await reorderResponse.json()).data;
+  assert.equal(reorderedPost.imageUrls.length, 3);
+  assert.notEqual(storedPost.image_object_keys[0], originalKeys[0]);
+  assert.equal(storedPost.image_object_keys[1], originalKeys[1]);
+  assert.equal(storedPost.image_object_keys[2], originalKeys[0]);
+  assert.equal(storedObjects.size, 3);
+
+  const invalidOrderForm = new FormData();
+  invalidOrderForm.set('title', 'Provider image post');
+  invalidOrderForm.set('description', 'An invalid image ordering request.');
+  invalidOrderForm.set('category', 'Announcement');
+  invalidOrderForm.set('imageOrder', JSON.stringify(['existing:0', 'existing:0']));
+  const invalidOrderResponse = await fetch(`${origin}/api/provider/posts/${firstPost.id}`, {
+    method: 'PUT',
+    headers: providerCookie,
+    body: invalidOrderForm,
+  });
+  assert.equal(invalidOrderResponse.status, 400);
+  assert.equal(storedObjects.size, 3);
+
+  const providerImage = await fetch(`${origin}${firstPost.imageUrls[0]}`, { headers: providerCookie });
+  assert.equal(providerImage.status, 200);
+  assert.equal(providerImage.headers.get('content-type'), 'image/png');
+  const crossProviderImage = await fetch(`${origin}${firstPost.imageUrls[0]}`, {
+    headers: { Cookie: 'platform_session=other-provider-session' },
+  });
+  assert.equal(crossProviderImage.status, 404);
+
+  const deleteResponse = await fetch(`${origin}/api/provider/posts/${firstPost.id}`, {
+    method: 'DELETE',
+    headers: providerCookie,
+  });
+  assert.equal(deleteResponse.status, 204);
+  assert.equal(storedObjects.size, 0);
 });
 
 test('posts migration adds persisted views and an archived lifecycle state', async () => {

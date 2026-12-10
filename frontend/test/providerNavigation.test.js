@@ -33,9 +33,9 @@ test('provider route catalog retains its existing groups and all internal destin
   ]) assert.ok(items.some((item) => item.key === key), `${key} should remain available`);
   assert.deepEqual(items.find((item) => item.key === 'provider-posts'), {
     key: 'provider-posts',
-    labelKey: 'nav.provider.posts',
-    route: '/provider/dashboard?workspace=services&view=posts',
-    icon: 'BookOpen',
+    labelKey: 'nav.provider.newPost',
+    route: '/provider/new-post',
+    icon: 'PlusSquare',
     permission: 'posts.manage_own',
     workspace: 'services',
     view: 'posts',
@@ -54,18 +54,19 @@ test('provider route catalog retains its existing groups and all internal destin
   ]);
 });
 
-test('provider sidebar groups six management modules into exactly three categories', () => {
+test('provider sidebar includes one standalone New Post destination in the required order', () => {
   assert.deepEqual(PROVIDER_DASHBOARD_SECTIONS.map(({ labelKey, icon }) => [labelKey, icon]), [
     ['nav.provider.dashboard', 'LayoutDashboard'],
     ['nav.provider.eventOperationsManagement', 'CalendarRange'],
     ['nav.provider.customerManagement', 'Users'],
     ['nav.provider.financeBusinessManagement', 'BriefcaseBusiness'],
+    ['nav.provider.newPost', 'PlusSquare'],
     ['nav.provider.reports', 'ChartNoAxesCombined'],
     ['nav.provider.support', 'LifeBuoy'],
     ['nav.provider.settings', 'Settings'],
   ]);
-  assert.equal(new Set(PROVIDER_DASHBOARD_SECTIONS.map(({ id }) => id)).size, 7);
-  assert.equal(PROVIDER_DASHBOARD_SECTIONS.length + 1, 8, 'seven primary sections and Logout form the eight sidebar items');
+  assert.equal(new Set(PROVIDER_DASHBOARD_SECTIONS.map(({ id }) => id)).size, 8);
+  assert.equal(PROVIDER_DASHBOARD_SECTIONS.length, 8, 'the sidebar has eight navigation destinations');
   const sectionItemKeys = PROVIDER_DASHBOARD_SECTIONS.flatMap(({ itemKeys }) => itemKeys);
   const sectionViews = PROVIDER_DASHBOARD_SECTIONS.flatMap(({ views }) => views);
   assert.equal(new Set(sectionItemKeys).size, sectionItemKeys.length, 'management items should not be duplicated');
@@ -74,7 +75,7 @@ test('provider sidebar groups six management modules into exactly three categori
   assert.deepEqual(
     PROVIDER_DASHBOARD_SECTIONS.filter(({ id }) => id.startsWith('provider-section-') && ![
       'provider-section-dashboard', 'provider-section-reports', 'provider-section-support',
-      'provider-section-account',
+      'provider-section-account', 'provider-section-new-post',
     ].includes(id)).map(({ id }) => id),
     [
       'provider-section-event-operations',
@@ -84,7 +85,7 @@ test('provider sidebar groups six management modules into exactly three categori
   );
   assert.equal(
     PROVIDER_DASHBOARD_SECTIONS.find(({ id }) => id === 'provider-section-event-operations').itemKeys.length,
-    21,
+    20,
   );
   const customerSection = PROVIDER_DASHBOARD_SECTIONS.find(({ id }) => id === 'provider-section-customers');
   const customerDestinationLabels = customerSection.itemKeys.map((key) => (
@@ -172,6 +173,7 @@ test('provider views retain their approved main-section active state', () => {
   assert.equal(getProviderDashboardSectionId('events', 'notifications'), 'provider-section-event-operations');
   assert.equal(getProviderDashboardSectionId('events', 'budget'), 'provider-section-finance-business');
   assert.equal(getProviderDashboardSectionId('services', 'verification'), 'provider-section-finance-business');
+  assert.equal(getProviderDashboardSectionId('services', 'posts'), 'provider-section-new-post');
   assert.equal(getProviderDashboardSectionId('events', 'reports'), 'provider-section-reports');
   assert.equal(getProviderDashboardSectionId('services', 'support'), 'provider-section-support');
   assert.equal(getProviderDashboardSectionId('events', 'support'), 'provider-section-support');
@@ -189,6 +191,7 @@ test('each provider sidebar section opens its own authorized default destination
     ['provider-section-event-operations', 'events', 'events'],
     ['provider-section-customers', 'services', 'customers'],
     ['provider-section-finance-business', 'services', 'payments'],
+    ['provider-section-new-post', 'services', 'posts'],
     ['provider-section-reports', 'events', 'reports'],
     ['provider-section-support', 'services', 'support'],
     ['provider-section-account', 'services', 'account'],
@@ -249,7 +252,7 @@ test('provider URLs resolve independently and navigation follows browser history
 
   for (const item of destinations) {
     const selection = resolveProviderDashboardSelection(
-      new URL(item.route, 'http://localhost').search,
+      item.route === '/provider/new-post' ? item.route : new URL(item.route, 'http://localhost').search,
       capabilities,
     );
     assert.deepEqual(selection, { workspace: item.workspace, view: item.view }, `${item.key} URL`);
@@ -260,6 +263,10 @@ test('provider URLs resolve independently and navigation follows browser history
       `${item.key} should map to one active sidebar section`,
     );
   }
+  assert.deepEqual(
+    resolveProviderDashboardSelection('/provider/new-post', { hasEventCapability: true }),
+    { workspace: 'events', view: 'posts' },
+  );
 
   assert.match(providerDashboardSource, /window\.history\.pushState/);
   assert.match(providerDashboardSource, /window\.addEventListener\('popstate',\s*syncProviderDashboardRoute\)/);
@@ -279,6 +286,8 @@ test('provider account settings are the default settings destination', () => {
 });
 
 test('provider navigation labels exist in English and Amharic', () => {
+  assert.equal(publicMarketplaceMessages.en['nav.provider.newPost'], 'New Post');
+  assert.ok(publicMarketplaceMessages.am['nav.provider.newPost']);
   assert.equal(publicMarketplaceMessages.en['nav.provider.eventOperationsManagement'], 'Event & Operations Management');
   assert.equal(publicMarketplaceMessages.en['nav.provider.financeBusinessManagement'], 'Finance & Business Management');
   assert.equal(publicMarketplaceMessages.en['nav.provider.serviceQuotations'], 'Service Quotations');

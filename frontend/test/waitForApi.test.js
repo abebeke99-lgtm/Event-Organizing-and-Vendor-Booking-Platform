@@ -16,7 +16,7 @@ test('waits through an unhealthy response until the API becomes ready', async ()
       ok: true,
       status: 200,
       async json() {
-        return { status: 'ok', database: 'connected', databaseMode: 'neon-test' };
+        return { status: 'ok', service: 'EventHub API', database: true, databaseMode: 'neon-test' };
       },
     },
   ];

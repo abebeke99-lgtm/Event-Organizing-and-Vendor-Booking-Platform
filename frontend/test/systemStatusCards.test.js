@@ -53,9 +53,9 @@ test('connection cards report real backend, database, and frontend health indepe
   assert.match(statusCards, /system-status-indicator" aria-hidden="true"/);
   assert.match(stylesSource, /system-status-card-checked-at/);
   assert.match(stylesSource, /system-status-spin/);
-  assert.match(stylesSource, /is-success \.system-status-indicator\{background:#187747\}/);
-  assert.match(stylesSource, /is-warning \.system-status-indicator\{background:#946200\}/);
-  assert.match(stylesSource, /is-error \.system-status-indicator\{background:#b42318\}/);
-  assert.match(stylesSource, /\.system-status-card-value\.is-muted\{color:#5e6a80\}/);
-  assert.match(stylesSource, /html\[data-theme="dark"\] \.system-status-card-value\{color:#e7edf7\}/);
+  assert.match(stylesSource, /is-success \.system-status-indicator\{background:var\(--theme-success-dark\)\}/);
+  assert.match(stylesSource, /is-warning \.system-status-indicator\{background:var\(--theme-warning-dark\)\}/);
+  assert.match(stylesSource, /is-error \.system-status-indicator\{background:var\(--theme-danger-dark\)\}/);
+  assert.match(stylesSource, /\.system-status-card-value\.is-muted\{color:var\(--theme-text\)\}/);
+  assert.match(stylesSource, /html\[data-theme="dark"\] \.system-status-card-value\{color:var\(--theme-white\)\}/);
 });

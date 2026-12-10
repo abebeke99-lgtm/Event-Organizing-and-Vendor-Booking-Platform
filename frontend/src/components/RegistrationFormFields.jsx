@@ -8,10 +8,10 @@ export function FormField({ id, label, required = false, error = '', className =
   return (
     <div className={`min-w-0 ${className}`.trim()}>
       <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
-        {label}{required && <span className="ml-1 text-red-600" aria-hidden="true">*</span>}
+        {label}{required && <span className="ml-1 text-[var(--theme-danger)]" aria-hidden="true">*</span>}
       </label>
       {children}
-      {error && <p id={errorId} className="mt-1 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}
+      {error && <p id={errorId} className="mt-1 text-sm text-[var(--theme-danger-text)]" role="alert">{error}</p>}
     </div>
   );
 }

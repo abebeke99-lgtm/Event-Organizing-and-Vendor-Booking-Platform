@@ -56,6 +56,46 @@ try {
          AND column_name = 'verification_token_hash'
      ) AS has_token_hash`,
   );
+  const customerProductSchema = await database.runtimeAdapter.query(
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'products'
+           AND column_name = 'customer_id'
+       ) AS has_customer_owner,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'products'
+           AND column_name = 'customer_create_key'
+       ) AS has_customer_create_key,
+       to_regclass('public.customer_product_images') IS NOT NULL AS has_private_images`,
+  );
+  const providerPostSchema = await database.runtimeAdapter.query(
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'posts'
+           AND column_name = 'post_type'
+       ) AS has_post_type,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'posts'
+           AND column_name = 'approval_status'
+       ) AS has_approval_status,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'posts'
+           AND column_name = 'visibility'
+       ) AS has_visibility,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public' AND indexname = 'idx_posts_author_idempotency_key'
+       ) AS has_idempotency_index,
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'public' AND indexname = 'idx_posts_public_approval_visibility'
+       ) AS has_public_visibility_index`,
+  );
   const mediaColumns = await database.runtimeAdapter.query(
     `SELECT table_name, column_name, is_nullable
      FROM information_schema.columns
@@ -532,6 +572,8 @@ try {
     || !appliedMigrations.rows.some((row) => row.migration_name === '088_product_marketplace.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '089_provider_event_archival.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '090_customer_profile_address.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '090_customer_owned_products.sql')
+    || !appliedMigrations.rows.some((row) => row.migration_name === '091_provider_posts_marketplace.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '053_allow_passwordless_invited_users.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '054_dashboard_tasks.sql')
     || !appliedMigrations.rows.some((row) => row.migration_name === '055_account_verification_link_tokens.sql')
@@ -541,6 +583,14 @@ try {
     || !actualTables.has('dashboard_tasks')
     || !actualTables.has('account_email_change_otp_challenges')
     || !verificationLinkColumn.rows[0]?.has_token_hash
+    || !customerProductSchema.rows[0]?.has_customer_owner
+    || !customerProductSchema.rows[0]?.has_customer_create_key
+    || !customerProductSchema.rows[0]?.has_private_images
+    || !providerPostSchema.rows[0]?.has_post_type
+    || !providerPostSchema.rows[0]?.has_approval_status
+    || !providerPostSchema.rows[0]?.has_visibility
+    || !providerPostSchema.rows[0]?.has_idempotency_index
+    || !providerPostSchema.rows[0]?.has_public_visibility_index
     || !actualTables.has('event_media')
     || !verificationColumns.rows.some((column) => (
       column.column_name === 'email_verified'

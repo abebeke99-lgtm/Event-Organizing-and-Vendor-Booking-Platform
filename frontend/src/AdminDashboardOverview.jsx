@@ -40,10 +40,10 @@ const STATUS_LABELS = {
   frontend: 'Frontend Connection',
 };
 const KPI_CONFIG = [
-  { key: 'events', label: 'Total Events', icon: CalendarDays, target: 'events', color: '#315C9C' },
-  { key: 'bookings', label: 'Total Bookings', icon: ClipboardList, target: 'bookings', color: '#24947b' },
-  { key: 'users', label: 'Total Users', icon: Users, target: 'users', color: '#315C9C' },
-  { key: 'revenue', label: 'Total Revenue', icon: DollarSign, target: 'financial-reports', color: '#d69536' },
+  { key: 'events', label: 'Total Events', icon: CalendarDays, target: 'events', color: 'var(--theme-primary)' },
+  { key: 'bookings', label: 'Total Bookings', icon: ClipboardList, target: 'bookings', color: 'var(--theme-success)' },
+  { key: 'users', label: 'Total Users', icon: Users, target: 'users', color: 'var(--theme-primary)' },
+  { key: 'revenue', label: 'Total Revenue', icon: DollarSign, target: 'financial-reports', color: 'var(--theme-warning-dark)' },
 ];
 
 function safeTimezone(timezone) {
@@ -215,9 +215,9 @@ function SystemStatusCard({ statusItems, timezone }) {
 function PlatformAnalytics({ series, range, onRangeChange, currency, timezone, canViewRevenue }) {
   const [visibleSeries, setVisibleSeries] = useState({ events: true, bookings: true, revenue: true });
   const toggles = [
-    ['events', 'Events', '#315C9C'],
-    ['bookings', 'Bookings', '#24947b'],
-    ...(canViewRevenue ? [['revenue', 'Revenue', '#d69536']] : []),
+    ['events', 'Events', 'var(--theme-primary)'],
+    ['bookings', 'Bookings', 'var(--theme-success)'],
+    ...(canViewRevenue ? [['revenue', 'Revenue', 'var(--theme-warning-dark)']] : []),
   ];
   const hasData = series.some((row) => Number(row.events) || Number(row.bookings) || (canViewRevenue && Number(row.revenue)));
 
@@ -248,22 +248,22 @@ function PlatformAnalytics({ series, range, onRangeChange, currency, timezone, c
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={series} margin={{ top: 10, right: 12, bottom: 4, left: -18 }}>
           <defs>
-            <linearGradient id="overview-events-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#315C9C" stopOpacity={0.24}/><stop offset="95%" stopColor="#315C9C" stopOpacity={0.01}/></linearGradient>
-            <linearGradient id="overview-bookings-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#24947b" stopOpacity={0.2}/><stop offset="95%" stopColor="#24947b" stopOpacity={0.01}/></linearGradient>
-            <linearGradient id="overview-revenue-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#d69536" stopOpacity={0.2}/><stop offset="95%" stopColor="#d69536" stopOpacity={0.01}/></linearGradient>
+            <linearGradient id="overview-events-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--theme-primary)" stopOpacity={0.24}/><stop offset="95%" stopColor="var(--theme-primary)" stopOpacity={0.01}/></linearGradient>
+            <linearGradient id="overview-bookings-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--theme-success)" stopOpacity={0.2}/><stop offset="95%" stopColor="var(--theme-success)" stopOpacity={0.01}/></linearGradient>
+            <linearGradient id="overview-revenue-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--theme-warning-dark)" stopOpacity={0.2}/><stop offset="95%" stopColor="var(--theme-warning-dark)" stopOpacity={0.01}/></linearGradient>
           </defs>
-          <CartesianGrid stroke="#e9eef4" strokeDasharray="4 5" vertical={false}/>
-          <XAxis dataKey="period" tickFormatter={formatPeriod} minTickGap={22} tickLine={false} axisLine={false} tick={{ fill: '#718096', fontSize: 11 }}/>
-          <YAxis yAxisId="count" allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#718096', fontSize: 11 }}/>
-          {canViewRevenue && <YAxis yAxisId="revenue" orientation="right" tickLine={false} axisLine={false} tickFormatter={(value) => formatCompact(value)} tick={{ fill: '#718096', fontSize: 11 }}/>}
+          <CartesianGrid stroke="var(--theme-border)" strokeDasharray="4 5" vertical={false}/>
+          <XAxis dataKey="period" tickFormatter={formatPeriod} minTickGap={22} tickLine={false} axisLine={false} tick={{ fill: 'var(--theme-muted)', fontSize: 11 }}/>
+          <YAxis yAxisId="count" allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: 'var(--theme-muted)', fontSize: 11 }}/>
+          {canViewRevenue && <YAxis yAxisId="revenue" orientation="right" tickLine={false} axisLine={false} tickFormatter={(value) => formatCompact(value)} tick={{ fill: 'var(--theme-muted)', fontSize: 11 }}/>}
           <Tooltip
             labelFormatter={(value) => formatPeriod(value)}
             formatter={(value, name) => [name === 'Revenue' ? formatCurrency(value, currency) : Number(value).toLocaleString(), name]}
-            contentStyle={{ background: 'var(--eh-surface, #fff)', border: '1px solid var(--eh-border, #e5eaf0)', borderRadius: 10, color: 'var(--eh-text, #1d2b3a)' }}
+            contentStyle={{ background: 'var(--theme-white)', border: '1px solid var(--theme-border)', borderRadius: 10, color: 'var(--theme-text)' }}
           />
-          {visibleSeries.events && <Area yAxisId="count" type="monotone" dataKey="events" name="Events" stroke="#315C9C" strokeWidth={2.5} fill="url(#overview-events-fill)" dot={false} activeDot={{ r: 4 }}/>}
-          {visibleSeries.bookings && <Area yAxisId="count" type="monotone" dataKey="bookings" name="Bookings" stroke="#24947b" strokeWidth={2.5} fill="url(#overview-bookings-fill)" dot={false} activeDot={{ r: 4 }}/>}
-          {canViewRevenue && visibleSeries.revenue && <Area yAxisId="revenue" type="monotone" dataKey="revenue" name="Revenue" stroke="#d69536" strokeWidth={2.5} fill="url(#overview-revenue-fill)" dot={false} activeDot={{ r: 4 }}/>}
+          {visibleSeries.events && <Area yAxisId="count" type="monotone" dataKey="events" name="Events" stroke="var(--theme-primary)" strokeWidth={2.5} fill="url(#overview-events-fill)" dot={false} activeDot={{ r: 4 }}/>}
+          {visibleSeries.bookings && <Area yAxisId="count" type="monotone" dataKey="bookings" name="Bookings" stroke="var(--theme-success)" strokeWidth={2.5} fill="url(#overview-bookings-fill)" dot={false} activeDot={{ r: 4 }}/>}
+          {canViewRevenue && visibleSeries.revenue && <Area yAxisId="revenue" type="monotone" dataKey="revenue" name="Revenue" stroke="var(--theme-warning-dark)" strokeWidth={2.5} fill="url(#overview-revenue-fill)" dot={false} activeDot={{ r: 4 }}/>}
         </AreaChart>
       </ResponsiveContainer>
     </div> : <div className="overview-empty-state"><Activity size={18}/><span>No data for this period</span></div>}

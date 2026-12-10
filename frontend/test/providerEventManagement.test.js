@@ -24,6 +24,11 @@ test('provider event management includes the requested status tabs, filters, tab
   assert.match(pageSource, /Date: latest first/);
 });
 
+test('empty provider event state opens the shared create form without an event argument', () => {
+  assert.match(pageSource, /Create your first event[\s\S]*?onClick=\{\(\) => openForm\(\)\}/);
+  assert.doesNotMatch(pageSource, /onClick=\{openCreate\}/);
+});
+
 test('provider event form supports validation, image upload and ordered cover selection', () => {
   assert.match(pageSource, /Basic info', 'Date, time and location', 'Capacity and pricing', 'Images', 'Review and publish/);
   assert.match(pageSource, /A new event must start in the future/);

@@ -44,7 +44,7 @@ function UserProfileDropdown({ user, onNavigate, onLogout, role }) {
             <Settings size={14} className="align-middle ml-1"/>
           </button>
           <button
-            className="w-full justify-start text-left px-2 py-1.5 text-sm hover:bg-red-50/10 text-red-600 transition-colors"
+            className="w-full justify-start text-left px-2 py-1.5 text-sm hover:bg-[color-mix(in_srgb,var(--theme-danger)_10%,transparent)] text-[var(--theme-danger-text)] transition-colors"
             onClick={onLogout}
           >
             Sign out

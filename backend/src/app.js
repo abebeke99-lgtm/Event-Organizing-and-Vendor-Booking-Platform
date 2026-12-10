@@ -274,7 +274,9 @@ export function createApp({
       : databaseDialect === 'mysql' ? 'mysql' : 'unknown';
     const healthResponse = (databaseConnected, latencyMs, schema = 'outdated', missingMigrations = []) => ({
       status: databaseConnected && schema === 'ok' ? 'ok' : 'error',
-      database: databaseConnected ? 'connected' : 'unavailable',
+      service: 'EventHub API',
+      database: databaseConnected,
+      databaseStatus: databaseConnected ? 'connected' : 'unavailable',
       schema,
       missingMigrations,
       ...(databaseMode ? { databaseMode } : {}),
@@ -289,8 +291,10 @@ export function createApp({
     });
 
     const checkedAt = Date.now();
+    let databaseConnected = false;
     try {
       await database.query('SELECT 1');
+      databaseConnected = true;
       const requiredTables = Object.keys(REQUIRED_HEALTH_SCHEMA);
       const migrationDirectory = fileURLToPath(new URL('./database/migrations/', import.meta.url));
       const availableMigrations = (await readdir(migrationDirectory))
@@ -331,7 +335,6 @@ export function createApp({
       } else {
         console.error('Database health check failed:', formatDatabaseError(error));
       }
-      const databaseConnected = !isTransientPostgresError(error);
       return res.status(503).json(healthResponse(
         databaseConnected,
         Date.now() - checkedAt,
@@ -447,7 +450,7 @@ export function createApp({
   }));
   app.use('/api', createPostgresHomepageRouter({ database: normalizedDatabase }));
   app.use('/api/public', createPublicGuestRsvpRouter({ database: normalizedDatabase }));
-  const postRouters = createPostRouters({ database: normalizedDatabase });
+  const postRouters = createPostRouters({ database: normalizedDatabase, storage });
   app.use('/api/public', postRouters.publicRouter);
   const contentManagementRouters = createPostgresAdminContentManagementRouter({ database: normalizedDatabase });
   app.use('/api', contentManagementRouters.publicRouter);

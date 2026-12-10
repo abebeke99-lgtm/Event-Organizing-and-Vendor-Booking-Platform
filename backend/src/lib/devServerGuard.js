@@ -31,7 +31,8 @@ export async function inspectExistingEventHubServer({
     } catch {
       return { state: 'unhealthy' };
     }
-    if (health?.status !== 'ok' || health?.database !== 'connected') {
+    if (health?.status !== 'ok'
+      || (health?.database !== true && health?.database !== 'connected')) {
       return { state: 'unhealthy' };
     }
     return health.databaseMode === expectedDatabaseMode

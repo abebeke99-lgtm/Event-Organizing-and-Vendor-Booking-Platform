@@ -11,8 +11,11 @@ import {
   customerDiscoverSearchPath,
 } from '../src/customerNavigation.js';
 import { publicMarketplaceMessages } from '../src/i18n/modules/publicMarketplace.js';
+import { customerProductsMessages } from '../src/i18n/modules/customerProducts.js';
+import { translate } from '../src/language.js';
 
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const customerProductsSource = await readFile(new URL('../src/CustomerProductsManagement.jsx', import.meta.url), 'utf8');
 
 test('customer sidebar has exactly nine ordered main destinations', () => {
   assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId), [
@@ -45,14 +48,14 @@ test('customer sidebar has exactly nine ordered main destinations', () => {
     ['nav.customer.myEvents', 'nav.customer.guestList', 'nav.customer.myTickets'],
     ['nav.dashboard.myBookings', 'nav.customer.bookingHistory', 'nav.customer.requestQuotations'],
     ['nav.customer.payments', 'nav.customer.invoices', 'nav.customer.refunds'],
-    ['nav.customer.products', 'nav.customer.productRequests', 'nav.customer.productOrders', 'nav.customer.productPayments'],
+    ['nav.customer.groupProducts'],
     ['nav.customer.wishlist', 'nav.customer.reviews', 'nav.customer.messages', 'nav.dashboard.notifications'],
     ['nav.customer.support', 'nav.customer.complaints'],
     ['nav.customer.myProfile', 'nav.customer.settings', 'logout'],
   ]);
 });
 
-test('customer sidebar renders the eight destinations flat without duplicate group headings', () => {
+test('customer sidebar renders the nine destinations flat without duplicate group headings', () => {
   const sidebarStart = appSource.indexOf("<DashboardSidebar roleTitle={t('customerDashboard')");
   const sidebarEnd = appSource.indexOf('/>', sidebarStart);
   const sidebarInvocation = appSource.slice(sidebarStart, sidebarEnd);
@@ -70,6 +73,10 @@ test('customer dashboard does not render the removed horizontal section navigati
   assert.deepEqual(
     CUSTOMER_DASHBOARD_NAVIGATION.find(({ id }) => id === 'my-events').items.map(({ id }) => id),
     ['events', 'guests', 'tickets'],
+  );
+  assert.deepEqual(
+    CUSTOMER_DASHBOARD_NAVIGATION.find(({ id }) => id === 'products').items.map(({ id }) => id),
+    ['products'],
   );
 });
 
@@ -94,6 +101,11 @@ test('customer main destinations retain active highlighting for their existing v
     ['payments', 'payments'],
     ['invoices', 'payments'],
     ['refunds', 'payments'],
+    ['products', 'products'],
+    ['product-marketplace', 'products'],
+    ['product-requests', 'products'],
+    ['product-orders', 'products'],
+    ['product-payments', 'products'],
     ['favorites', 'favorites'],
     ['reviews', 'favorites'],
     ['messages', 'favorites'],
@@ -118,10 +130,34 @@ test('customer sidebar labels are localized in English and Amharic', () => {
   assert.equal(publicMarketplaceMessages.am['nav.customer.payments'], 'ክፍያዎች');
   assert.equal(publicMarketplaceMessages.am['nav.customer.myProfile'], 'የእኔ መገለጫ');
   assert.equal(publicMarketplaceMessages.en['nav.customer.groupDashboard'], 'Dashboard');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.groupDiscover'], 'Discover');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.groupEvents'], 'My Events');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.groupBookings'], 'Bookings');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.groupPayments'], 'Payments');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.groupProducts'], 'My Products');
+  assert.equal(publicMarketplaceMessages.am['nav.customer.groupProducts'], 'የእኔ ምርቶች');
+  assert.equal(translate('nav.customer.groupProducts', 'en'), 'My Products');
+  assert.equal(translate('nav.customer.groupProducts', 'am'), 'የእኔ ምርቶች');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.groupEngagement'], 'Engagement');
+  assert.equal(publicMarketplaceMessages.en['nav.customer.groupSupport'], 'Support');
   assert.equal(publicMarketplaceMessages.en['nav.customer.settings'], 'Settings');
   assert.equal(publicMarketplaceMessages.en['nav.customer.invoices'], 'Invoices & Receipts');
   assert.equal(publicMarketplaceMessages.en['nav.customer.refunds'], 'Refund Requests');
   assert.equal(publicMarketplaceMessages.en['nav.customer.complaints'], 'Complaints');
+});
+
+test('customer product management labels are available in English and Amharic', () => {
+  assert.deepEqual(
+    Object.keys(customerProductsMessages.am).sort(),
+    Object.keys(customerProductsMessages.en).sort(),
+  );
+  assert.equal(translate('customerProducts.title', 'en'), 'My Products');
+  assert.equal(translate('customerProducts.title', 'am'), 'የእኔ ምርቶች');
+  assert.equal(translate('customerProducts.overview', 'en'), 'My Products Overview');
+  assert.equal(translate('customerProducts.overview', 'am'), 'የምርቶቼ አጠቃላይ እይታ');
+  assert.match(customerProductsSource, /\/customer\/products/);
+  assert.match(customerProductsSource, /\/customer\/product-categories/);
+  assert.match(customerProductsSource, /\/image/);
 });
 
 test('customer dashboard routes restore valid views and safely default invalid views', () => {
@@ -141,6 +177,10 @@ test('customer dashboard routes restore valid views and safely default invalid v
   assert.equal(getCustomerDashboardView('?view=not-a-customer-view'), 'overview');
   assert.equal(getCustomerDashboardView('?view=logout'), 'overview');
   assert.equal(customerDashboardViewPath('admin'), null);
+  for (const view of ['product-marketplace', 'product-requests', 'product-orders', 'product-payments']) {
+    assert.equal(getCustomerDashboardView(`?view=${view}`), view);
+    assert.equal(customerDashboardViewPath(view), `/customer/dashboard?view=${view}`);
+  }
 });
 
 test('customer dashboard preserves existing internal destinations for in-page actions', () => {
