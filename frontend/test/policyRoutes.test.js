@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const searchSource = await readFile(new URL('../src/HomepageSearch.jsx', import.meta.url), 'utf8');
-const footerSource = await readFile(new URL('../src/AppFooter.js', import.meta.url), 'utf8');
+const footerSource = await readFile(new URL('../src/GlobalFooter.js', import.meta.url), 'utf8');
 
 test('footer policy links have their own direct public routes', () => {
   assert.match(footerSource, /href: '\/cookie-policy'/);

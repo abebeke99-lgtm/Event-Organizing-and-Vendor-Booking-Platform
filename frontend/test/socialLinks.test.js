@@ -8,14 +8,14 @@ import { setLanguage, translate } from '../src/language.js';
 setLanguage('en');
 import { getFooterSocialLinks, getTopBarSocialLinks } from '../src/socialLinks.js';
 import SocialMediaLink from '../src/SocialMediaLink.js';
-import AppFooter from '../src/AppFooter.js';
+import GlobalFooter from '../src/GlobalFooter.js';
 import ContactTopBar from '../src/ContactTopBar.js';
 
 function renderFooterWithContactSettings(settings, socialEnvironment) {
   const previousDocument = globalThis.document;
   globalThis.document = { documentElement: { dataset: settings } };
   try {
-    return renderToStaticMarkup(React.createElement(AppFooter, { socialEnvironment }));
+    return renderToStaticMarkup(React.createElement(GlobalFooter, { socialEnvironment }));
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
@@ -102,7 +102,7 @@ test('footer includes contact details and only links verified social profiles', 
 });
 
 test('footer omits unconfigured contact details and WhatsApp', () => {
-  const markup = renderToStaticMarkup(React.createElement(AppFooter, {
+  const markup = renderToStaticMarkup(React.createElement(GlobalFooter, {
     socialEnvironment: {
       VITE_TELEGRAM_URL: '',
       VITE_YOUTUBE_URL: '',
@@ -126,7 +126,7 @@ test('footer includes configured support contact details', () => {
 });
 
 test('footer consumes configured contact and social settings from its public layout', () => {
-  const markup = renderToStaticMarkup(React.createElement(AppFooter, {
+  const markup = renderToStaticMarkup(React.createElement(GlobalFooter, {
     contactInfo: {
       email: 'support@eventhub.test',
       phone: '+251 11 222 3333',
@@ -148,13 +148,13 @@ test('footer replaces technical or sensitive platform descriptions with public c
 });
 
 test('footer service categories link opens the service category listing', () => {
-  const markup = renderToStaticMarkup(React.createElement(AppFooter));
+  const markup = renderToStaticMarkup(React.createElement(GlobalFooter));
   assert.match(markup, /href="\/service-categories">Service Categories<\/a>/);
 });
 
 test('footer places copyright and developer credit in the bottom bar', () => {
   const year = new Date().getFullYear();
-  const markup = renderToStaticMarkup(React.createElement(AppFooter));
+  const markup = renderToStaticMarkup(React.createElement(GlobalFooter));
   assert.match(markup, new RegExp('class="site-footer-bottom"[^>]*>[\\s\\S]*class="footer-attribution"[^>]*>[\\s\\S]*' + year + ' EventHub\\. All Rights Reserved\\.[\\s\\S]*Developed by Bekele Abebe'));
 });
 test('footer attribution aligns responsively below the link columns', async () => {
@@ -167,7 +167,7 @@ test('footer attribution aligns responsively below the link columns', async () =
 });
 
 test('footer exposes all three existing role portal routes with role labels', () => {
-  const markup = renderToStaticMarkup(React.createElement(AppFooter));
+  const markup = renderToStaticMarkup(React.createElement(GlobalFooter));
   assert.match(markup, /href="\/admin\/login"/);
   assert.match(markup, /href="\/provider\/dashboard"/);
   assert.match(markup, /href="\/customer\/dashboard"/);
@@ -338,7 +338,7 @@ test('top bar ignores invalid profile URLs without changing footer output', () =
     VITE_INSTAGRAM_URL: 'https://instagram.com/',
   }).map(({ id }) => id), []);
 
-  const footerWithProfiles = renderToStaticMarkup(React.createElement(AppFooter, {
+  const footerWithProfiles = renderToStaticMarkup(React.createElement(GlobalFooter, {
     socialEnvironment: {
       VITE_TELEGRAM_URL: 'https://t.me/eventhub',
       VITE_YOUTUBE_URL: 'https://youtube.com/@eventhub',

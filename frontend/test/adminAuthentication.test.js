@@ -336,7 +336,7 @@ test('unified login includes localization without quick logins or developer cred
   assert.equal(translate('emailVerificationInstructions', 'am'), 'የኢሜይል ማረጋገጫ ከአስተዳዳሪ ማጽደቅ የተለየ ነው። ኮድ ይጠይቁና ከታች ያስገቡ።');
   assert.doesNotMatch(appSource, /function AdminLogin|function Login\(/);
   assert.match(appSource, /routePath === '\/admin\/login'/);
-  assert.match(appSource, /return <LoginPage onLogin=\{loginAdministrator\} onOAuthLink=\{linkAdministratorOAuth\} onNavigate=\{navigatePublic\} administrator \/>/);
+  assert.match(appSource, /routePath === '\/admin\/login'[\s\S]*?return <PublicSiteLayout[\s\S]*?<LoginPage onLogin=\{loginAdministrator\} onOAuthLink=\{linkAdministratorOAuth\} onNavigate=\{navigatePublic\} administrator \/>/);
   assert.match(appSource, /issue\?\.code === 'ADMIN_LOGIN_REQUIRED'[\s\S]*navigatePublic\('\/admin\/login'\)/);
   assert.match(oauthButtonsSource, /allowedProviders = \['google', 'microsoft'\]/);
   assert.match(oauthButtonsSource, /aria-busy=\{busy\}/);
@@ -350,7 +350,7 @@ test('unified login includes localization without quick logins or developer cred
 
 test('public Customer and Provider login supports email and password with optional OAuth while Admin login remains unchanged', () => {
   assert.doesNotMatch(appSource, /'\/login': <LoginPage/);
-  assert.match(appSource, /if \(routePath === '\/login'\) return <><LoginPage onLogin=\{loginPublic\}/);
+  assert.match(appSource, /if \(routePath === '\/login'\) return <PublicSiteLayout[\s\S]*?<LoginPage onLogin=\{loginPublic\}/);
   assert.match(appSource, /onOAuthLink=\{linkPublicOAuth\}/);
   assert.equal((appSource.match(/function LoginPage\(/g) || []).length, 1);
   assert.match(loginSource, /showPanelLogo=\{false\}/);
@@ -362,11 +362,11 @@ test('public Customer and Provider login supports email and password with option
   assert.match(loginSource, /showSocialLogin = true/);
   assert.match(loginSource, /\{showSocialLogin && <>[\s\S]*?<OAuthButtons/);
   assert.match(appSource, /authenticatePlatformUser\(api, email, password, rememberMe\)/);
-  assert.match(appSource, /return <LoginPage onLogin=\{loginAdministrator\}[\s\S]*?administrator \/>/);
+  assert.match(appSource, /return <PublicSiteLayout[\s\S]*?<LoginPage onLogin=\{loginAdministrator\}[\s\S]*?administrator \/>/);
 });
 
 test('registration uses the shared layout for customer-only signup without password confirmation', () => {
-  assert.match(registerSource, /languageSelector=\{<LanguageSelector\/>\}/);
+  assert.doesNotMatch(registerSource, /languageSelector=/);
   assert.match(registerSource, /className="registration-auth-layout\s/);
   assert.doesNotMatch(registerSource, /t\('registerAsRole'\)/);
   assert.match(registerSource, /noValidate/);

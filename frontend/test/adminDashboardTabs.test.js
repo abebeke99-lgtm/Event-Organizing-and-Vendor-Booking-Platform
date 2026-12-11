@@ -48,7 +48,7 @@ test('administrator navigation separates user and role management into permissio
   assert.doesNotMatch(appSource, /\['permission-groups', 'nav\.admin\.permissionGroups'\]/);
   assert.doesNotMatch(appSource, /\['assign-roles', 'nav\.admin\.assignRoles'\]/);
   assert.match(appSource, /legacyRoleManagementTabForPath\(routePath\)/);
-  assert.match(appSource, /\['logout', 'nav\.dashboard\.logout', LogOut\]/);
+  assert.doesNotMatch(appSource, /\['logout', 'nav\.dashboard\.logout', LogOut\]/);
   const sectionsStart = appSource.indexOf('const adminSectionTabs =');
   const userSectionStart = appSource.indexOf("id: 'users',", sectionsStart);
   const providerSectionStart = appSource.indexOf("id: 'providers',", userSectionStart);

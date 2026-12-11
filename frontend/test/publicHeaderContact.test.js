@@ -64,8 +64,11 @@ test('contact details lead the left-side group and social icons follow the email
     assert.ok(markup.includes(`href="${url}"`), `missing configured social URL ${url}`);
   }
   assert.doesNotMatch(markup, /href="https:\/\/t\.me\//);
-  assert.ok(actionsContent.indexOf('contact-top-bar-actions-divider') > -1);
+  assert.doesNotMatch(actionsContent, /utility-divider|contact-top-bar-actions-divider/);
   assert.ok(actionsContent.indexOf('id="language-switcher"') > -1);
+  assert.match(styleSource, /\.contact-top-bar \.language-picker\{[^}]*border:0;[^}]*box-shadow:none;/);
+  assert.match(styleSource, /\.language-picker-flag\{[^}]*border:0;[^}]*border-radius:0;[^}]*box-shadow:none(?:;|})/);
+  assert.doesNotMatch(styleSource, /utility-divider/);
 });
 
 test('mobile drawer shows full central contact details with tappable links', () => {

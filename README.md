@@ -125,7 +125,7 @@ Authentication integration fixtures use a unique test-run UUID, verify the live 
 ### Netlify frontend
 
 - Base directory: repository root; build command: `npm ci && npm run build`; publish directory: `frontend/dist`.
-- Before the production build, open the deployed backend service in the Render Dashboard and copy its actual HTTPS service URL. In Netlify, set the build environment variable `VITE_API_URL` to that confirmed URL, with `/api` appended (for example, copy the real hostname from Render; do not use a placeholder or localhost). `VITE_API_URL` is a public build-time setting, not a secret. No production hostname is baked into the repository. Production Vite builds reject missing, non-HTTPS, and loopback API URLs; after changing the value, trigger a fresh Netlify deploy. The client accepts either the API origin or its `/api` base path and sends credentialed requests.
+- Before the production build, open the deployed backend service in the Render Dashboard and copy its actual HTTPS service URL. Set the Netlify build environment variable `VITE_API_URL` to that confirmed URL with `/api` appended. `netlify.toml` currently declares the repository's configured Render URL; override it in Netlify when the service URL changes. `VITE_API_URL` is a public build-time setting, not a secret. Production Vite builds reject missing, non-HTTPS, and loopback API URLs; after changing the value, trigger a fresh Netlify deploy. The client accepts either the API origin or its `/api` base path and sends credentialed requests.
 - Set `VITE_TELEGRAM_URL`, `VITE_YOUTUBE_URL`, `VITE_FACEBOOK_URL`, `VITE_LINKEDIN_URL`, and `VITE_WHATSAPP_URL` to confirmed official profile URLs in Netlify, Vercel, or your frontend host's build environment. These public values are compiled into the frontend build. Vite reads `.env` files only when it starts, so restart the local dev server after changing them and rebuild/redeploy after changing deployment settings. Do not enter credentials in profile URLs.
 - The public header's phone and email are configured centrally in `frontend/src/siteSettings.js`; social profile links remain build-time settings. For local development, set the social profile URLs in `frontend/.env.development`.
 - The SPA fallback is defined once in `frontend/public/_redirects` and copied into `frontend/dist` by Vite.
@@ -256,18 +256,27 @@ The platform includes the requested features for:
 
 ## 8. Project Structure
 
-- backend/ — Express API and database logic
-- backend/src/routes — auth, admin, and platform routes
-- backend/src/lib — reusable business rules and helpers
-- frontend/src — React UI and dashboard
-- README.md — project overview and local setup guide
+- `backend/` — Express API, PostgreSQL access, tests, and backend-only environment files
+- `backend/src/routes/` — auth, admin, platform, marketplace, and support routes
+- `backend/src/lib/` — reusable business rules and helpers
+- `frontend/` — React + Vite application
+- `frontend/src/` — UI, dashboard, route, and API client code
+- `scripts/` — development, database, maintenance, and deployment helpers
+- `docs/` — project reports and operational documentation
+- `netlify.toml` — frontend build, publish directory, and build-time API URL
+- `render.yaml` — backend Blueprint for the repository-root Node service
+- `package.json` — npm-workspace orchestrator for both applications
+- `README.md` — project overview and setup guide
 
 ## 9. Local Setup
 
-1. Use Node.js 20 and install dependencies from the repository root with `npm install`.
-2. The frontend always uses the Express API; browser-only demo authentication and sample API data are disabled. Configure `VITE_API_URL` for the API, and configure the backend with the isolated Neon test database in `backend/.env.neon-test` for local development. Use production Neon secrets only in the production environment.
-3. Run `npm run dev` from the repository root to start the backend API and then the frontend at `http://127.0.0.1:5173`. The frontend waits for the API health check before Vite starts; starting only the frontend workspace requires the backend to already be healthy.
-4. Apply only reviewed migrations to the intended Neon database with `npm run migrate`; startup does not reset or seed the database.
+1. Use Node.js 20 and install the workspace dependencies from the repository root with `npm ci`. The root package is an orchestrator; backend packages live in `backend/package.json` and frontend packages live in `frontend/package.json`.
+2. Copy `backend/.env.example` to `backend/.env` for backend-only local settings. Create `backend/.env.neon-test` from the locally provided test configuration and set its pooled `DATABASE_URL` and direct `DIRECT_URL` for a dedicated Neon `eventhub` branch. Never commit either file.
+3. Copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_URL` to the API base URL, for example `http://127.0.0.1:4000/api`. `VITE_` variables are public; never put database credentials or private keys in them.
+4. Run `npm run dev` from the repository root. It starts the backend workspace and frontend workspace together; the frontend waits for the API health check before Vite starts at `http://127.0.0.1:5173`.
+5. Apply only reviewed migrations to the intended Neon database with `npm run migrate`; startup does not reset or seed the database.
+
+The root `package.json` owns only workspace orchestration and shared test tooling. Do not add backend or frontend runtime dependencies to the root manifest; add them to the corresponding workspace package instead. Use `npm run dev:api` or `npm run dev:web` to start only one workspace, and use `npm run start:backend` for the cross-platform backend start command.
 
 The ignored `backend/.env.neon-test` file is created with deliberately nonfunctional placeholders. Replace both values locally with the pooled and direct connection strings for a dedicated Neon test branch, targeting the `eventhub` database and using `sslmode=require`. The ignored `backend/.env` file contains local backend defaults and documents the production branch identity required by the isolation guard. Set the actual production host identity there (or in the backend process environment); the guard parses it for comparison and the test loader overwrites the database URLs with the test values before connecting. The guard fails closed if production identity is unavailable. Never put production credentials in the test file. The frontend development API URL is set in ignored `frontend/.env.development`. Once the separate test branch and production identity are configured, verify connectivity with `npm run db:check:neon-test --workspace backend` and apply only the guarded migration allowlist with `npm run migrate:neon-test --workspace backend -- --target=isolated-neon-eventhub --authorize-allowlisted-migrations`. These commands reject production mode and verify the target database before changing schema.
 

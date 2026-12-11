@@ -22,7 +22,7 @@ function getPublicPlatformDescription(value, fallback) {
     : description;
 }
 
-export default function AppFooter({ socialEnvironment, contactInfo = {} }) {
+export default function GlobalFooter({ socialEnvironment, contactInfo = {} }) {
   const language = useLanguage();
   const branding = typeof document === 'undefined' ? {} : document.documentElement.dataset;
   const platformName = branding.platformName || 'EventHub';

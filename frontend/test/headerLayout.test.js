@@ -50,8 +50,8 @@ test('tablet and mobile breakpoints keep the navigation drawer available', () =>
 
 test('skip-to-content and primary content targets are present on public pages', () => {
   assert.match(appSource, /className="skip-to-content" href="#main-content"/);
-  assert.match(appSource, /className="platform-landing" id="main-content"/);
-  assert.match(appSource, /id="main-content"/);
-  assert.match(appSource, /className="public-main-content[^\"]*"/);
+  assert.match(appSource, /mainTag="main"[\s\S]*?mainClassName="platform-landing"/);
+  assert.match(appSource, /<Main[\s\S]*?id="main-content"/);
+  assert.match(appSource, /mainClassName = 'public-main-content'/);
   assert.match(styleSource, /\.skip-to-content:focus\{transform:translateY\(0\)/);
 });

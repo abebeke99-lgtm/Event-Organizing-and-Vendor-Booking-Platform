@@ -254,7 +254,6 @@ export default function ProviderDashboardOverview({
         <p>Manage your events, services and bookings from one place.</p>
       </div>
     </header>
-
     <section className="provider-overview-stats" aria-label="Business summary">
       {statCards.map(({ label, value, note, icon: Icon, color }) => <article className={`provider-overview-stat provider-overview-stat-${color}`} key={label}>
         <span className="provider-overview-stat-icon"><Icon size={21}/></span>

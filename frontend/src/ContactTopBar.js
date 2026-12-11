@@ -138,10 +138,6 @@ export default function ContactTopBar({
           statusText,
           contactError && onRetryContact && h('button', { type: 'button', onClick: onRetryContact }, translate('retry', language)),
         ),
-        children && h('span', {
-          className: 'utility-divider contact-top-bar-actions-divider',
-          'aria-hidden': 'true',
-        }),
         children)),
   );
 }

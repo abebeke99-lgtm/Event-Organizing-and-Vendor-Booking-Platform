@@ -82,7 +82,6 @@ export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
     items: Object.freeze([
       navigationItem('profile', 'nav.customer.myProfile'),
       navigationItem('account-settings', 'nav.customer.settings'),
-      navigationItem('logout', 'logout'),
     ]),
   }),
 ]);

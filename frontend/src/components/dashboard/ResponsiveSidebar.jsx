@@ -41,8 +41,8 @@ function ResponsiveSidebar({ roleTitle, groups, activePage, onNavigate, collapse
           className={`nav-item ${activePage === id ? 'active' : ''}`}
           title={accessibleLabel}
           data-tooltip={accessibleLabel}
-          aria-label=${unreadCount ? `${accessibleLabel}, ${unreadCount} unread` : accessibleLabel}
-          aria-current=${activePage === id ? 'page' : undefined}
+          aria-label={unreadCount ? `${accessibleLabel}, ${unreadCount} unread` : accessibleLabel}
+          aria-current={activePage === id ? 'page' : undefined}
           onClick={() => {
             onNavigate(id);
             if (window.matchMedia(`(max-width: ${mobileBreakpoint}px)`).matches) onCloseMobile();

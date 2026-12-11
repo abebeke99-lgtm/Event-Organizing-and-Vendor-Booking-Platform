@@ -40,8 +40,15 @@ async function writeAudit(executor, req, action, details, severity = 'info') {
   await executor.query(
     `INSERT INTO audit_logs
       (actor_id, action, entity_type, entity_id, details, ip_address, severity)
-     VALUES ($1, $2, 'user', $1, $3::jsonb, $4, $5)`,
-    [req.platformUser.id, action, JSON.stringify(details), req.ip || null, severity],
+     VALUES ($1, $2, 'user', $3, $4::jsonb, $5, $6)`,
+    [
+      req.platformUser.id,
+      action,
+      String(req.platformUser.id),
+      JSON.stringify(details),
+      req.ip || null,
+      severity,
+    ],
   );
 }
 

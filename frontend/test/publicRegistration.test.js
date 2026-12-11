@@ -255,7 +255,7 @@ test('provider sign-in and registration buttons use guarded provider discovery',
   assert.match(registrationSource, /getConfiguredOAuthProviders\(response\)/);
   assert.doesNotMatch(registrationSource, /oauthAvailability\.status === 'unconfigured'/);
   assert.doesNotMatch(registrationSource, /oauthNotConfigured/);
-  assert.doesNotMatch(registrationSource, /<p>\{t\('registrationIntro'\)\}<\/p>/);
+  assert.match(registrationSource, /<p>\{t\('registrationIntro'\)\}<\/p>/);
   assert.match(registrationSource, /id="registration-terms"/);
   assert.match(registrationSource, /!registrationEnabled/);
   assert.doesNotMatch(appSource, /showSocialLogin=\{false\}/);

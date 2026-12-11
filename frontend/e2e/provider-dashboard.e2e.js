@@ -77,6 +77,44 @@ function isApiResponse(response, path, method) {
   return url.pathname === `/api${path}` && response.request().method() === method;
 }
 
+async function assertResponsiveProfileDropdown(page) {
+  for (const width of [1280, 900, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.locator('.dashboard-profile-trigger').click();
+    const menu = page.locator('.dashboard-profile-popover');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Profile' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Logout' })).toBeVisible();
+    await expect(menu.locator('.dashboard-profile-menu-header small')).toBeVisible();
+
+    const triggerBox = await page.locator('.dashboard-profile-trigger').boundingBox();
+    const menuBox = await menu.boundingBox();
+    const avatarBox = await menu.locator('.dashboard-profile-menu-avatar').boundingBox();
+    expect(avatarBox.width).toBeLessThanOrEqual(44);
+    expect(menuBox.width).toBeLessThanOrEqual(340);
+    expect(menuBox.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(width);
+    expect(menuBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height);
+    expect(menuBox.y - (triggerBox.y + triggerBox.height)).toBeLessThanOrEqual(12);
+    const overflow = await menu.evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(overflow).toBeFalsy();
+
+    await page.keyboard.press('Escape');
+    await expect(menu).not.toBeVisible();
+  }
+
+  async function assertCleanDashboardHeader(page) {
+    await expect(page.locator('.dashboard-header .language-picker')).toHaveCount(0);
+    await expect(page.locator('.dashboard-header .theme-toggle')).toBeVisible();
+    await expect(page.locator('.dashboard-header .notification-toggle')).toBeVisible();
+    await expect(page.locator('.dashboard-header .dashboard-profile-trigger')).toBeVisible();
+    await expect(page.locator('.dashboard-header .dashboard-profile-copy strong')).toBeVisible();
+    await expect(page.locator('.dashboard-header .dashboard-profile-copy small')).toBeVisible();
+  }
+  await page.setViewportSize({ width: 1280, height: 844 });
+}
+
 test('Edge opens the login page and redirects unauthenticated dashboard access', async ({ page }) => {
   const diagnostics = collectDiagnostics(page);
   try {
@@ -147,6 +185,8 @@ test('Provider authenticates, retains the session, and logs out', async ({ page,
 
   await expect(page).toHaveURL(/\/provider\/dashboard(?:\/|$|\?)/, { timeout: 15_000 });
   await expect(page.locator('.provider-dashboard-shell')).toBeVisible();
+  await assertCleanDashboardHeader(page);
+  await assertResponsiveProfileDropdown(page);
 
   const sessionResponse = await page.request.get('/api/platform/me');
   expect(sessionResponse.ok()).toBeTruthy();
@@ -184,7 +224,7 @@ test('Provider authenticates, retains the session, and logs out', async ({ page,
   expect((await directSessionPromise).ok()).toBeTruthy();
   await expect(page.locator('.provider-dashboard-shell')).toBeVisible();
   await expect(page.locator('.provider-dashboard-shell .sidebar .nav-item')).toHaveCount(7);
-  await expect(page.locator('.provider-dashboard-shell .provider-sidebar-logout')).toBeVisible();
+  await expect(page.locator('.provider-dashboard-shell .provider-sidebar-logout')).toHaveCount(0);
   await expect(page.locator('.provider-overview-stat')).toHaveCount(5);
   await expect(page.getByRole('heading', { name: 'Event Performance' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recent Bookings' })).toBeVisible();
@@ -217,8 +257,14 @@ test('Provider authenticates, retains the session, and logs out', async ({ page,
   const logoutResponsePromise = page.waitForResponse(
     (response) => isApiResponse(response, '/platform/logout', 'POST'),
   );
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.locator('.dashboard-logout').click();
+  await page.locator('.dashboard-profile-trigger').click();
+  await page.locator('.dashboard-profile-menu-logout').click();
+  await expect(page.getByRole('dialog', { name: 'Confirm Logout' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog', { name: 'Confirm Logout' })).not.toBeVisible();
+  await page.locator('.dashboard-profile-trigger').click();
+  await page.locator('.dashboard-profile-menu-logout').click();
+  await page.getByRole('button', { name: 'Yes, Logout' }).click();
   expect((await logoutResponsePromise).ok()).toBeTruthy();
   await expect(page.locator('#login-email')).toBeVisible();
   expect((await context.cookies()).some((cookie) => cookie.name === 'platform_session')).toBe(false);
@@ -259,6 +305,8 @@ test('Customer authenticates, retains the session, and cannot access Provider or
   expect(loginUser?.role).toBe('customer');
   await expect(page).toHaveURL(/\/customer\/dashboard(?:\/|$|\?)/, { timeout: 15_000 });
   await expect(page.locator('.customer-dashboard-shell')).toBeVisible();
+  await assertCleanDashboardHeader(page);
+  await assertResponsiveProfileDropdown(page);
 
   const sessionResponse = await page.request.get('/api/platform/me');
   expect(sessionResponse.ok()).toBeTruthy();
@@ -290,8 +338,13 @@ test('Customer authenticates, retains the session, and cannot access Provider or
   const logoutResponsePromise = page.waitForResponse(
     (response) => isApiResponse(response, '/platform/logout', 'POST'),
   );
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.locator('.dashboard-logout').click();
+  await page.locator('.dashboard-profile-trigger').click();
+  await page.locator('.dashboard-profile-menu-logout').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Confirm Logout' })).not.toBeVisible();
+  await page.locator('.dashboard-profile-trigger').click();
+  await page.locator('.dashboard-profile-menu-logout').click();
+  await page.getByRole('button', { name: 'Yes, Logout' }).click();
   expect((await logoutResponsePromise).ok()).toBeTruthy();
   await expect(page.locator('#login-email')).toBeVisible();
   expect((await context.cookies()).some((cookie) => cookie.name === 'platform_session')).toBe(false);
@@ -323,6 +376,8 @@ test('Admin authenticates, retains the session, and logs out', async ({ page, co
   expect(loginBody?.user?.role).toBe('admin');
   await expect(page).toHaveURL(/\/admin\/dashboard(?:\/|$|\?)/, { timeout: 15_000 });
   await expect(page.locator('.admin-dashboard-sidebar')).toBeVisible();
+  await assertCleanDashboardHeader(page);
+  await assertResponsiveProfileDropdown(page);
 
   const sessionResponse = await page.request.get('/api/auth/me');
   expect(sessionResponse.ok()).toBeTruthy();
@@ -341,8 +396,13 @@ test('Admin authenticates, retains the session, and logs out', async ({ page, co
   const logoutResponsePromise = page.waitForResponse(
     (response) => isApiResponse(response, '/auth/logout', 'POST'),
   );
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.locator('.admin-sidebar-logout').click();
+  await page.locator('.dashboard-profile-trigger').click();
+  await page.locator('.dashboard-profile-menu-logout').click();
+  await page.locator('.logout-modal-backdrop').click({ position: { x: 5, y: 5 } });
+  await expect(page.getByRole('dialog', { name: 'Confirm Logout' })).not.toBeVisible();
+  await page.locator('.dashboard-profile-trigger').click();
+  await page.locator('.dashboard-profile-menu-logout').click();
+  await page.getByRole('button', { name: 'Yes, Logout' }).click();
   expect((await logoutResponsePromise).ok()).toBeTruthy();
   await expect(page.locator('#login-email')).toBeVisible();
   expect((await context.cookies()).some((cookie) => cookie.name === 'admin_session')).toBe(false);

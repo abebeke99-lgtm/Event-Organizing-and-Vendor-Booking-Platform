@@ -22,7 +22,7 @@ export const runtimeMessages = {
     runtimeValidNamePhone: 'Enter a valid name and phone number.',
     registrationEyebrow: 'JOIN EVENTHUB',
     customerRegistrationHeading: 'Customer Registration',
-    registrationIntro: 'Create your account and start planning amazing events.',
+    registrationIntro: 'Create your account to get started with EventHub',
     registrationHeroSubtitle: 'Discover amazing events, book services, and be part of our vibrant community.',
     registrationHeroFeatureEvents: 'Find Events & Services',
     registrationHeroFeatureBooking: 'Book with Ease',

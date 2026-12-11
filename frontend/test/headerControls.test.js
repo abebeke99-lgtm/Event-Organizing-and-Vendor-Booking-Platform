@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { formatNotificationBadgeCount, getMissingTranslationKeys, translate } from '../src/language.js';
 
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const profileDropdownSource = await readFile(new URL('../src/components/dashboard/UserProfileDropdown.jsx', import.meta.url), 'utf8');
 const navigationSource = await readFile(new URL('../src/PublicNavigation.jsx', import.meta.url), 'utf8');
 const homepageSearchSource = await readFile(new URL('../src/HomepageSearch.jsx', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
@@ -42,7 +43,7 @@ test('language and theme controls persist choices and expose both localized labe
   assert.doesNotMatch(await readFile(new URL('../src/language.js', import.meta.url), 'utf8'), /languagePreferenceSaveFailed/);
   assert.match(appSource, /<option value="en">English<\/option>/);
   assert.match(appSource, /<option value="am">አማርኛ<\/option>/);
-  assert.match(appSource, /<LanguageSelector user=\{user\} showIcon=\{false\} \/>/);
+  assert.doesNotMatch(appSource, /<LanguageSelector user=\{user\} showIcon=\{false\} \/>/);
   assert.match(appSource, /function LanguageSelector\(\{ user, isAdmin = false, showIcon = true \}\)/);
   assert.match(appSource, /\{showIcon && <Languages size=\{16\} aria-hidden="true" \/>}/);
   assert.match(appSource, /aria-label=\{translate\('languageLabel', language\)\}/);
@@ -75,22 +76,22 @@ test('language and theme controls persist choices and expose both localized labe
 });
 
 test('logged-out actions switch to a role-aware account menu when signed in', () => {
-  assert.match(appSource, /function renderAuthActions\(menuRef\)[\s\S]*if \(!isAuthenticated\)[\s\S]*<details className="public-account" ref=\{menuRef\}/);
+  assert.match(appSource, /function renderAuthActions\(menuRef\)[\s\S]*if \(!isAuthenticated\)[\s\S]*<UserProfileDropdown/);
+  assert.match(profileDropdownSource, /<details className="public-account" ref=\{containerRef\}/);
   assert.match(appSource, /<button type="button" className="public-login-button" onClick={onOpenLogin}/);
   assert.match(appSource, /<button type="button" className="public-register-button" onClick={onOpenRegister}/);
   const topBarStart = appSource.indexOf('<ContactTopBar');
   const topBarEnd = appSource.indexOf('</ContactTopBar>', topBarStart);
   const themeTogglePosition = appSource.indexOf('<ThemeToggle />');
-  const languageSelectorPosition = appSource.indexOf('<LanguageSelector user={user} showIcon={false} />');
   assert.ok(topBarStart >= 0 && themeTogglePosition > topBarStart && themeTogglePosition < topBarEnd);
-  assert.ok(languageSelectorPosition > themeTogglePosition && languageSelectorPosition < topBarEnd);
+  assert.ok(appSource.indexOf('<LanguageSelector user={user} showIcon={false} />', topBarEnd) === -1);
   assert.ok(appSource.indexOf('<ThemeToggle />', topBarEnd) === -1);
   assert.match(appSource, /mobileActions=\{renderAuthActions\(mobileAccountMenuRef\)\}/);
   assert.match(appSource, /public-header-auth-desktop">\{renderAuthActions\(accountMenuRef\)\}/);
-  assert.match(appSource, /translate\(`\$\{role\}Dashboard`, language\)/);
-  assert.match(appSource, /onNavigate\(dashboardPath\)/);
-  assert.match(appSource, /onNavigate\(accountSettingsPath\)/);
-  assert.match(appSource, /onLogout\(\)/);
+  assert.match(appSource, /roleLabel=\{translate\(`\$\{mainRole\}Dashboard`, language\)\}/);
+  assert.match(appSource, /profileTarget=\{profilePath\}/);
+  assert.match(appSource, /settingsTarget=\{accountSettingsPath\}/);
+  assert.match(appSource, /onLogout=\{\(\) => setLogoutConfirmOpen\(true\)\}/);
 });
 
 test('mobile navigation is operable, scroll-locks, restores focus, and closes on route changes', () => {

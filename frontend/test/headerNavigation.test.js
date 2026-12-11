@@ -34,12 +34,26 @@ test('navigation focus outline is focus-visible only, and open menus have a hove
 });
 
 test('one global header renders navigation and the new shortcuts reach working controls', () => {
-  const appHeader = appSource.slice(appSource.indexOf('function AppHeader'), appSource.indexOf('function PublicOverview'));
+  const appHeader = appSource.slice(appSource.indexOf('function GlobalHeader'), appSource.indexOf('function PublicOverview'));
   assert.equal((appHeader.match(/<PublicNavigation\b/g) || []).length, 1);
   assert.match(appSource, /params\.get\('focus'\) !== 'search'/);
   assert.match(appSource, /id="vendor-directory-search"/);
   assert.match(appSource, /params\.get\('section'\) !== 'updates'/);
   assert.match(homepageFeedSource, /id="homepage-featured-updates"/);
+});
+
+test('public website routes share one header and footer layout', () => {
+  const publicOverview = appSource.slice(appSource.indexOf('function PublicOverview'), appSource.indexOf('function PublicSiteLayout'));
+  const publicLayout = appSource.slice(appSource.indexOf('function PublicSiteLayout'), appSource.indexOf('function PublicPageLayout'));
+  assert.equal((publicLayout.match(/<GlobalHeader\b/g) || []).length, 1);
+  assert.equal((publicLayout.match(/<GlobalFooter\b/g) || []).length, 1);
+  assert.doesNotMatch(publicOverview, /<GlobalHeader\b|<GlobalFooter\b/);
+  assert.match(appSource, /'\/': <PublicSiteLayout[\s\S]*?mainTag="main"[\s\S]*?<PublicOverview/);
+  assert.match(appSource, /routePath === '\/about'[\s\S]*?<PublicPageLayout[\s\S]*?<AboutPage/);
+  assert.match(appSource, /routePath === '\/contact'[\s\S]*?<PublicPageLayout[\s\S]*?<ContactPage/);
+  assert.match(appSource, /routePath === '\/login'[\s\S]*?<PublicSiteLayout[\s\S]*?<LoginPage/);
+  assert.match(appSource, /routePath === '\/register'[\s\S]*?<PublicSiteLayout[\s\S]*?<RegisterPage/);
+  assert.match(styleSource, /\.public-site-layout>\.public-main-content\.auth-public-main>\.auth-layout\{[^}]*min-height:720px/);
 });
 
 test('About routes render one dedicated view without the removed closing banner', async () => {

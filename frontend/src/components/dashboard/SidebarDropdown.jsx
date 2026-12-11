@@ -34,7 +34,7 @@ function SidebarDropdown({ id, label, items, icon, onNavigate, activePage, disab
               title={itemLabel}
               data-tooltip={itemLabel}
               aria-label={itemLabel}
-              aria-current=${activePage === itemId ? 'page' : undefined}
+              aria-current={activePage === itemId ? 'page' : undefined}
               onClick={() => onNavigate(itemId)}
             >
               <span>{itemLabel}</span>

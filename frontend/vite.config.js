@@ -74,7 +74,7 @@ export default defineConfig(({ mode }) => {
               || id.includes('/src/HomeHeroSlider.jsx')
               || id.includes('/src/HomepageSearch.jsx')
               || id.includes('/src/HomepageImage.jsx')
-              || id.includes('/src/AppFooter.js')
+              || id.includes('/src/GlobalFooter.js')
               || id.includes('/src/ContactTopBar.js')
               || id.includes('/src/GuestRsvpPage.jsx')
               || id.includes('/src/components/Header/')

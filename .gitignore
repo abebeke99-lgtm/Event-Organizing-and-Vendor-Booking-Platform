@@ -2,6 +2,10 @@
 .env
 .env.*
 !.env.example
+*_output.txt
+test-output.txt
+response.json
+uploads/
 backend/.env
 dist/
 coverage/

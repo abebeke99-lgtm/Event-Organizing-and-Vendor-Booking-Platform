@@ -6,16 +6,53 @@ const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'ut
 const stylesSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const emailFormSource = await readFile(new URL('../src/components/account/AccountEmailChangeForm.jsx', import.meta.url), 'utf8');
 const passwordFormSource = await readFile(new URL('../src/components/account/AccountPasswordFields.jsx', import.meta.url), 'utf8');
+const logoutModalSource = await readFile(new URL('../src/components/dashboard/LogoutConfirmationModal.jsx', import.meta.url), 'utf8');
+const profileDropdownSource = await readFile(new URL('../src/components/dashboard/UserProfileDropdown.jsx', import.meta.url), 'utf8');
 
-test('all dashboard roles share the header profile menu and retain logout/photo actions', () => {
-  assert.match(appSource, /className="dashboard-popover dashboard-profile-popover"/);
-  assert.match(appSource, /aria-expanded=\{activePanel === 'profile'\}/);
-  assert.match(appSource, /translate\('nav\.customer\.myProfile', language\)/);
-  assert.match(appSource, /Manage profile photo/);
-  assert.match(appSource, /Account settings/);
-  assert.match(appSource, /onLogout\(\)/);
-  assert.match(appSource, /setViewingPhoto\(true\)/);
+test('all dashboard roles share the header profile menu and confirmation modal', () => {
+  assert.match(profileDropdownSource, /className="dashboard-popover dashboard-profile-popover"/);
+  assert.match(profileDropdownSource, /aria-expanded=\{open\}/);
+  assert.match(appSource, /profileLabel=\{translate\('profile', language\)\}/);
+  assert.match(profileDropdownSource, /<strong>\{displayName\}<\/strong>/);
+  assert.doesNotMatch(profileDropdownSource, /displayEmail|email=\{user\.email\}/);
+  assert.match(profileDropdownSource, /<small>\{displayRole\}<\/small>/);
+  assert.match(profileDropdownSource, /<span>\{profileLabel\}<\/span>/);
+  assert.match(profileDropdownSource, /<span>\{settingsLabel\}<\/span>/);
+  assert.match(appSource, /setLogoutConfirmOpen\(true\)/);
+  assert.match(appSource, /<LogoutConfirmationModal/);
+  assert.doesNotMatch(appSource, /Manage profile photo/);
   assert.doesNotMatch(appSource, /\{isCustomer && <div className="dashboard-popover-anchor">\s*<button className="icon-button customer-profile-menu-toggle"/);
+});
+
+test('shared profile dropdown has compact role-safe desktop, tablet, and mobile CSS', () => {
+  assert.match(stylesSource, /\.dashboard-profile-anchor > \.dashboard-profile-popover\{/);
+  assert.match(stylesSource, /width:min\(340px,calc\(100vw - 24px\)\)/);
+  assert.match(stylesSource, /@media\(min-width:761px\) and \(max-width:1024px\)/);
+  assert.match(stylesSource, /@media\(max-width:760px\)/);
+  assert.match(stylesSource, /\.dashboard-profile-anchor \.dashboard-profile-menu-avatar\{/);
+  assert.match(stylesSource, /\.dashboard-profile-anchor \.dashboard-profile-menu-item\{/);
+  assert.match(stylesSource, /\.dashboard-profile-anchor \.dashboard-profile-menu-logout,/);
+});
+
+test('profile and settings are black, divider is light gray, and logout stays red', () => {
+  assert.match(stylesSource, /\.dashboard-profile-anchor \.dashboard-profile-menu-item:not\(\.dashboard-profile-menu-logout\)[\s\S]*?color:#111111/);
+  assert.match(stylesSource, /\.dashboard-profile-anchor \.dashboard-profile-menu-divider,[\s\S]*?background:#e5e7eb/);
+  assert.match(stylesSource, /\.dashboard-profile-anchor \.dashboard-profile-menu-logout,[\s\S]*?color:#dc2626/);
+});
+
+test('profile and settings labels remain visible without pseudo-element artifacts', () => {
+  assert.match(stylesSource, /\.dashboard-profile-anchor \.dashboard-profile-menu-item>span\{[\s\S]*?visibility:visible[\s\S]*?overflow:visible/);
+  assert.match(stylesSource, /\.dashboard-profile-anchor \.dashboard-profile-menu-item::before,[\s\S]*?content:none/);
+});
+
+test('logout confirmation supports cancel, escape, outside click, and guarded confirm', () => {
+  assert.match(logoutModalSource, /Confirm Logout/);
+  assert.match(logoutModalSource, /Are you sure you want to log out\?/);
+  assert.match(logoutModalSource, /Cancel/);
+  assert.match(logoutModalSource, /Yes, Logout/);
+  assert.match(logoutModalSource, /event\.key === 'Escape'/);
+  assert.match(logoutModalSource, /event\.target === event\.currentTarget/);
+  assert.match(logoutModalSource, /if \(submitting\) return/);
 });
 
 test('scrollable dashboard sidebars use a themed scrollbar thumb', () => {

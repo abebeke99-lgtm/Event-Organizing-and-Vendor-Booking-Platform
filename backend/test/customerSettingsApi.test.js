@@ -174,6 +174,12 @@ test('profile reads verified email and updates only the authenticated customer p
   const updateSql = statements.findLast((statement) => statement.sql.includes('UPDATE users SET full_name = $1'));
   assert.equal(updateSql.values[4], userId);
   assert.equal(updateSql.values[0], 'Updated Customer');
+
+  const auditSql = statements.findLast((statement) => statement.sql.includes(
+    'INSERT INTO audit_logs',
+  ));
+  assert.equal(auditSql.values[0], userId);
+  assert.equal(auditSql.values[2], String(userId));
 });
 
 test('profile validation rejects arbitrary email changes and malformed fields', async () => {

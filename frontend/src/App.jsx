@@ -9,7 +9,10 @@ import {
   getEmailDeliveryStatus,
   getNotificationStatusLabel,
 } from './notificationChannelStatus.js';
-import { Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, Banknote, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Home, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Package, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, PlusSquare, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X } from 'lucide-react';
+import {
+  Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, Banknote, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Home, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Package, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, PlusSquare, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X
+} from 'lucide-react';
+import UserProfileDropdown from './components/dashboard/UserProfileDropdown';
 import {
   GENERAL_SETTINGS_SECTIONS,
   getGeneralSettingsSectionDirty,
@@ -88,8 +91,9 @@ import Header from './components/Header/Header.jsx';
 import BrandLogo from './components/common/BrandLogo.jsx';
 import Logo from './components/Logo.js';
 import SplashScreen from './components/SplashScreen.jsx';
+import LogoutConfirmationModal from './components/dashboard/LogoutConfirmationModal.jsx';
 import ContactTopBar from './ContactTopBar.js';
-import AppFooter from './AppFooter.js';
+import GlobalFooter from './GlobalFooter.js';
 import GuestRsvpPage from './GuestRsvpPage.jsx';
 import PublicNavigation from './PublicNavigation.jsx';
 import aboutHeroImage from './assets/auth-bg.jpg';
@@ -184,7 +188,6 @@ const menuGroups = [
       ['reports', 'nav.admin.groupReports', ChartNoAxesCombined],
       ['settings', 'nav.admin.groupSystemManagement', Settings],
       ['account-settings', 'nav.admin.groupAccount', Settings],
-      ['logout', 'nav.dashboard.logout', LogOut],
     ],
   },
 ];
@@ -377,7 +380,6 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
   const isFlat = flat || groups.length === 1 && !groups[0].label;
   const activeSidebarPage = adminUser ? adminSidebarParentByRoute[activePage] || activePage : activePage;
   const activeGroupId = groups.find((group) => group.items.some(([itemId]) => itemId === activePage))?.id;
-  const hasCustomerLogoutMenuItem = groups.some((group) => group.items.some(([itemId]) => itemId === 'logout'));
   const [expandedGroups, setExpandedGroups] = useState(() => Object.fromEntries(groups.map((group) => [group.id, group.id === activeGroupId])));
   const [pendingProviderCount, setPendingProviderCount] = useState(null);
   const [vendorCountError, setProviderCountError] = useState('');
@@ -478,7 +480,6 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
           <span>Customer account</span>
         </div>
       </div>
-      {!hasCustomerLogoutMenuItem && <button className="customer-sidebar-logout" type="button" onClick={onLogout}><LogOut size={17}/><span>{translate('logout', language)}</span></button>}
     </section>}
     {providerUser && <section className="provider-sidebar-account" aria-label="Provider account">
       <div className="provider-sidebar-profile">
@@ -488,10 +489,6 @@ function Sidebar({ roleTitle, groups, activePage, onNavigate, collapsed, mobileO
           <small>Provider</small>
         </span>
       </div>
-      <button className="provider-sidebar-logout" type="button" onClick={onLogout}>
-        <LogOut size={17}/>
-        <span>{translate('logout', language)}</span>
-      </button>
     </section>}
   </aside>;
 }
@@ -782,7 +779,7 @@ function SessionRecoveryPage({ sessionState, sessionMode }) {
   </section></main>;
 }
 
-function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpenRegister, onContactInfoChange }) {
+function GlobalHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpenRegister, onContactInfoChange }) {
   const language = useLanguage();
   const authSessionState = useAuthSessionSnapshot();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -802,6 +799,7 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
   const [contactInfoLoading, setContactInfoLoading] = useState(true);
   const [contactInfoError, setContactInfoError] = useState(false);
   const [contactInfoRetry, setContactInfoRetry] = useState(0);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const isAuthenticated = Boolean(user);
   const routePath = currentPath.split('?')[0];
   const accountMenuRef = useRef(null);
@@ -832,20 +830,20 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
       </div>;
     }
 
-    return <details className="public-account" ref={menuRef}>
-      <summary className="public-account-trigger" aria-label={`${displayName}, ${translate(`${role}Dashboard`, language)}. ${translate('accountControl', language)}`}>
-        <span className="public-account-avatar" aria-hidden="true">{displayName.trim().charAt(0).toUpperCase()}</span>
-        <span className="public-account-copy"><strong>{displayName}</strong><small>{translate(`${mainRole}Dashboard`, language)}</small></span>
-        <ChevronDown size={15} aria-hidden="true" />
-      </summary>
-      <div className="public-account-menu">
-        {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { menuRef.current.open = false; onNavigate('/ai-chat'); }}>{translate('aiChatAssistant', language)}</button>}
-        <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(dashboardPath); }}>{translate('goToDashboard', language)}</button>
-        <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(accountSettingsPath); }}>{translate('accountSettings', language)}</button>
-        <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(profilePath); }}>{translate('profile', language)}</button>
-        <button type="button" onClick={() => { menuRef.current.open = false; onLogout(); }}>{translate('signOut', language)}</button>
-      </div>
-    </details>;
+    return (<UserProfileDropdown
+      user={user}
+      onNavigate={onNavigate}
+      onLogout={() => setLogoutConfirmOpen(true)}
+      role={role}
+      roleLabel={translate(`${mainRole}Dashboard`, language)}
+      profileTarget={profilePath}
+      settingsTarget={accountSettingsPath}
+      variant="public"
+      containerRef={menuRef}
+      profileLabel={translate('profile', language)}
+      settingsLabel={translate('nav.customer.settings', language)}
+      logoutLabel={translate('logout', language)}
+    />);
   }
 
   useEffect(() => {
@@ -1016,7 +1014,8 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
     onNavigate(role === 'admin' ? '/admin/notifications' : `${dashboardPath}?view=notifications`);
   }
 
-  return <Header>
+  return <>
+  <Header>
     <a className="skip-to-content" href="#main-content">{translate('skipToContent', language)}</a>
     <ContactTopBar
       contactInfo={siteContactInfo}
@@ -1025,7 +1024,6 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
       onRetryContact={() => setContactInfoRetry((retry) => retry + 1)}
     >
       <ThemeToggle />
-      <LanguageSelector user={user} showIcon={false} />
     </ContactTopBar>
     <header className="site-header">
       <div className="site-header-inner">
@@ -1083,7 +1081,13 @@ function AppHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, onOpe
       </div>
     </header>
     {['error', 'rate-limited', 'waking'].includes(authSessionState.status) && <SessionStatusNotice sessionState={authSessionState} />}
-  </Header>;
+  </Header>
+  <LogoutConfirmationModal
+    open={logoutConfirmOpen}
+    onCancel={() => setLogoutConfirmOpen(false)}
+    onConfirm={onLogout}
+  />
+  </>;
 }
 
 function LanguageFlag({ language }) {
@@ -1209,6 +1213,7 @@ function Navbar({
   const language = useLanguage();
   const authSessionState = useAuthSessionSnapshot();
   const [activePanel, setActivePanel] = useState('');
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const [globalSearchStatus, setGlobalSearchStatus] = useState('');
   const [viewingPhoto, setViewingPhoto] = useState(false);
@@ -1556,7 +1561,8 @@ function Navbar({
     setGlobalSearch('');
   }
 
-  return <header className={`dashboard-header ${sidebarExpanded ? 'sidebar-expanded' : ''}`} ref={headerRef}>
+  return <>
+  <header className={`dashboard-header ${sidebarExpanded ? 'sidebar-expanded' : ''}`} ref={headerRef}>
     <div className={`dashboard-header-start${isCustomer ? ' customer-header-start' : ''}`}>
       <button className="icon-button dashboard-sidebar-toggle" type="button" onClick={onToggleSidebar} aria-label={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)} aria-expanded={sidebarExpanded} title={translate(sidebarExpanded ? 'nav.admin.collapseSidebar' : 'nav.admin.expandSidebar', language)}>{sidebarExpanded ? <PanelLeftClose size={19}/> : <PanelLeftOpen size={19}/>}</button>
     </div>
@@ -1567,8 +1573,7 @@ function Navbar({
       {isProvider && globalSearchStatus && <span className="dashboard-search-feedback" role="status">{globalSearchStatus}</span>}
     </form>}
     <div className="dashboard-header-actions">
-      {!isAdmin && !isCustomer && <LanguageSelector user={user}/>}
-      {!isCustomer && <ThemeToggle/>}
+      <ThemeToggle/>
       {(!isAdmin || hasAdminPermission(user, 'notifications.view')) && <div className="dashboard-popover-anchor">
         <button className="icon-button notification-toggle" type="button" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread notifications` : ''}`} aria-expanded={activePanel === 'notifications'} onClick={() => { const opening = activePanel !== 'notifications'; setActivePanel(opening ? 'notifications' : ''); if (opening && hasServerNotifications) loadAdminNotifications(); }}><Bell size={19}/>{unreadCount > 0 && <span className="notification-count" aria-label={`${unreadCount} unread notifications`}>{formatNotificationBadgeCount(unreadCount)}</span>}</button>
         {activePanel === 'notifications' && <section className="dashboard-popover notification-popover" aria-label="Notifications">
@@ -1578,55 +1583,32 @@ function Navbar({
           <div className="popover-footer">{hasServerNotifications ? <button className="text-action" type="button" onClick={() => { setActivePanel(''); onNavigate?.('notifications'); }}>View all notifications</button> : <button className="text-action subtle-danger" type="button" onClick={() => setItems([])} disabled={!items.length}>Clear notifications</button>}</div>
         </section>}
       </div>}
-      <div className="dashboard-popover-anchor dashboard-profile-anchor">
-        <button
-          ref={photoButtonRef}
-          className="dashboard-photo-toggle dashboard-profile-trigger"
-          type="button"
-          aria-label={`Open account menu for ${name}`}
-          aria-haspopup="menu"
-          aria-expanded={activePanel === 'profile'}
-          aria-controls="dashboard-account-menu"
-          title={name}
-          onClick={() => setActivePanel((current) => current === 'profile' ? '' : 'profile')}
-        >
-          <span className="dashboard-avatar">{avatar ? <img src={avatar} alt="" /> : name.trim().charAt(0).toUpperCase()}</span>
-          <span className="dashboard-profile-copy"><strong>{name}</strong><small>{roleLabel}</small></span>
-          <ChevronDown className={`dashboard-profile-caret ${activePanel === 'profile' ? 'is-open' : ''}`} size={15} aria-hidden="true"/>
-        </button>
-        {activePanel === 'profile' && <section
-          ref={profileMenuRef}
-          id="dashboard-account-menu"
-          className="dashboard-popover dashboard-profile-popover"
-          role="menu"
-          aria-label={isAdmin ? 'Administrator account menu' : 'Profile menu'}
-        >
-          {isCustomer ? <>
-            <button className="dashboard-profile-menu-item" type="button" role="menuitem" onClick={() => { setActivePanel(''); onNavigate?.('profile'); }}><UserRound size={16} aria-hidden="true"/><span>{translate('nav.customer.myProfile', language)}</span></button>
-            <button className="dashboard-profile-menu-item" type="button" role="menuitem" onClick={() => { setActivePanel(''); onNavigate?.('account-settings'); }}><Settings size={16} aria-hidden="true"/><span>{translate('nav.customer.settings', language)}</span></button>
-          </> : isAdmin ? <>
-            <div className="dashboard-profile-menu-header" role="group" aria-label="Signed-in administrator">
-              <span className="dashboard-profile-menu-avatar">{avatar ? <img src={avatar} alt=""/> : name.trim().charAt(0).toUpperCase()}</span>
-              <div><strong>{name}</strong><span>{user.email}</span><small>{accountRoleLabel}</small></div>
-            </div>
-            <a className="dashboard-profile-menu-item" role="menuitem" href="/admin/account-settings#profile-photo" onClick={(event) => {
-              event.preventDefault();
-              setActivePanel('');
-              onNavigate?.('account-settings#profile-photo');
-            }}><Image size={16} aria-hidden="true"/><span>Manage profile photo</span></a>
-            <a className="dashboard-profile-menu-item" role="menuitem" href="/admin/account-settings" onClick={(event) => {
-              event.preventDefault();
-              setActivePanel('');
-              onNavigate?.('account-settings');
-            }}><Settings size={16} aria-hidden="true"/><span>Account settings</span></a>
-          </> : <>
-            <button className="dashboard-profile-menu-item" type="button" role="menuitem" onClick={() => { setActivePanel(''); setPhotoError(''); setPhotoSuccess(''); setViewingPhoto(true); }}><Image size={16} aria-hidden="true"/><span>Manage profile photo</span></button>
-            <button className="dashboard-profile-menu-item" type="button" role="menuitem" onClick={() => { setActivePanel(''); onNavigate?.(isCustomer ? 'account-settings' : providerWorkspace === 'services' ? 'account' : 'profile'); }}><Settings size={16} aria-hidden="true"/><span>Account settings</span></button>
-          </>}
-          <div className="dashboard-profile-menu-divider" role="separator"/>
-          <button className="dashboard-profile-menu-item dashboard-profile-menu-logout" type="button" role="menuitem" onClick={() => { setActivePanel(''); onLogout(); }}><LogOut size={16} aria-hidden="true"/><span>{isAdmin ? 'Logout' : translate('logout', language)}</span></button>
-        </section>}
-      </div>
+      <UserProfileDropdown
+        user={user}
+        avatar={avatar}
+        name={name}
+        role={role}
+        roleLabel={roleLabel}
+        accountRoleLabel={accountRoleLabel}
+        profileTarget="profile"
+        settingsTarget={isAdmin
+          ? 'account-settings'
+          : isProvider && providerWorkspace === 'services'
+            ? 'account'
+            : isCustomer
+              ? 'account-settings'
+              : 'profile'}
+        onNavigate={onNavigate}
+        onLogout={() => setLogoutConfirmOpen(true)}
+        open={activePanel === 'profile'}
+        onToggle={() => setActivePanel((current) => current === 'profile' ? '' : 'profile')}
+        onClose={() => setActivePanel('')}
+        triggerRef={photoButtonRef}
+        menuRef={profileMenuRef}
+        profileLabel={translate('profile', language)}
+        settingsLabel={translate('nav.customer.settings', language)}
+        logoutLabel={translate('logout', language)}
+      />
     </div>
     {viewingPhoto && <div className="profile-photo-overlay" onClick={(event) => { if (event.target === event.currentTarget) closeProfilePhoto(); }}>
       <section className="profile-photo-modal" role="dialog" aria-modal="true" aria-labelledby="profile-photo-title">
@@ -1652,7 +1634,14 @@ function Navbar({
         </div>
       </section>
     </div>}
-  </header>;
+  </header>
+  <LogoutConfirmationModal
+    open={logoutConfirmOpen}
+    onCancel={() => setLogoutConfirmOpen(false)}
+    onConfirm={onLogout}
+  />
+  </>
+  ;
 }
 
 const DashboardHeader = Navbar;
@@ -2035,7 +2024,6 @@ function ProviderApplicationPage({ user, onNavigate }) {
 function PublicOverview({ user, currentPath, onNavigate, onLogout }) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
-  const [siteContactInfo, setSiteContactInfo] = useState(buildContactInfo);
 
   useEffect(() => {
     const params = new URLSearchParams(String(currentPath).split('?')[1] || '');
@@ -2050,9 +2038,6 @@ function PublicOverview({ user, currentPath, onNavigate, onLogout }) {
   }, [currentPath]);
 
   return <>
-    <div className="public-site-layout">
-      <AppHeader user={user} currentPath={currentPath || '/'} onNavigate={onNavigate} onLogout={onLogout} onOpenLogin={() => onNavigate('/login')} onOpenRegister={() => onNavigate('/register')} onContactInfoChange={setSiteContactInfo} />
-      <main className="platform-landing" id="main-content" tabIndex="-1">
       <section className="homepage-hero">
         <HomeHeroSlider onNavigate={onNavigate}/>
         <div className="homepage-hero-content">
@@ -2067,24 +2052,60 @@ function PublicOverview({ user, currentPath, onNavigate, onLogout }) {
         <HomepageSearch api={api} onNavigate={onNavigate} />
       </div>
       <PostsFeed api={api} onNavigate={onNavigate} showHeading={false} showFilters homepageSections/>
-      </main>
-      <AppFooter contactInfo={siteContactInfo}/>
+      <BackToTopButton/>
+  </>;
+}
+
+function PublicSiteLayout({
+  currentPath,
+  user,
+  onNavigate,
+  onLogout,
+  children,
+  mainTag = 'div',
+  mainClassName = 'public-main-content',
+  pageShell = false,
+  authLayout = false,
+}) {
+  const [siteContactInfo, setSiteContactInfo] = useState(buildContactInfo);
+  const Main = mainTag;
+  const mainContent = pageShell
+    ? <div className="ui-page-shell">{children}</div>
+    : children;
+  return <>
+    <div className="public-site-layout">
+      <GlobalHeader
+        user={user}
+        currentPath={currentPath}
+        onNavigate={onNavigate}
+        onLogout={onLogout}
+        onOpenLogin={() => onNavigate('/login')}
+        onOpenRegister={() => onNavigate('/register')}
+        onContactInfoChange={setSiteContactInfo}
+      />
+      <Main
+        id="main-content"
+        className={`${mainClassName}${authLayout ? ' auth-public-main' : ''}`}
+        tabIndex="-1"
+      >
+        {mainContent}
+      </Main>
+      <GlobalFooter contactInfo={siteContactInfo} />
     </div>
-    <BackToTopButton/>
     <AIChatWidget user={user} onNavigate={onNavigate}/>
   </>;
 }
 
 function PublicPageLayout({ currentPath, user, onNavigate, onLogout, children }) {
-  const [siteContactInfo, setSiteContactInfo] = useState(buildContactInfo);
-  return <>
-    <div className="public-site-layout">
-      <AppHeader user={user} currentPath={currentPath} onNavigate={onNavigate} onLogout={onLogout} onOpenLogin={() => onNavigate('/login')} onOpenRegister={() => onNavigate('/register')} onContactInfoChange={setSiteContactInfo} />
-      <div id="main-content" className="public-main-content" tabIndex="-1"><div className="ui-page-shell">{children}</div></div>
-      <AppFooter contactInfo={siteContactInfo} />
-    </div>
-    <AIChatWidget user={user} onNavigate={onNavigate}/>
-  </>;
+  return <PublicSiteLayout
+    currentPath={currentPath}
+    user={user}
+    onNavigate={onNavigate}
+    onLogout={onLogout}
+    pageShell
+  >
+    {children}
+  </PublicSiteLayout>;
 }
 
 function getBrowseEventStatus(event) {
@@ -4803,7 +4824,6 @@ function RegisterPage({
   }
   return <AuthLayout
     className="registration-auth-layout auth-showcase-layout min-h-screen overflow-y-auto"
-    languageSelector={<LanguageSelector/>}
     showBrandingContent={false}
     showBackgroundImage={false}
     showPanelLogo={false}
@@ -4811,6 +4831,7 @@ function RegisterPage({
     <header className="registration-heading">
       <span className="auth-page-icon" aria-hidden="true"><UserPlus size={32}/></span>
       <h1>{t('customerRegistrationHeading')}</h1>
+      <p>{t('registrationIntro')}</p>
     </header>
     {!registrationEnabled && <div className="alert warning" role="status">{t('publicRegistrationDisabled')}</div>}
     {callbackError && <div className="oauth-callback-notice" role="alert">
@@ -5496,7 +5517,7 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
 
     switch (slug) {
       case 'overview':
-        return <div className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('providerDashboard')}</p><h2>{t('businessOverview')}</h2><p className="muted">{t('monitorBusiness')}</p></div><button className="button secondary" onClick={onLogout}>{t('logout')}</button></div><div className="metric-grid"><article className="metric-card"><p>{t('totalListedServices')}</p><strong>{data.overview?.totalServices ?? 0}</strong><span>{data.overview?.activeServices ?? 0} {t('activeLabel')}</span></article><article className="metric-card"><p>{t('pendingRequests')}</p><strong>{data.overview?.pendingBookings ?? 0}</strong><span>{data.overview?.pendingQuotations ?? 0} {t('pendingQuotations')}</span></article><article className="metric-card"><p>{t('confirmedBookingsLabel')}</p><strong>{data.overview?.confirmedBookings ?? 0}</strong><span>{data.overview?.upcomingDates ?? 0} {t('upcomingDates')}</span></article><article className="metric-card"><p>{t('grossEarnings')}</p><strong>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(data.overview?.totalEarnings ?? 0)}</strong><span>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(data.overview?.pendingPayouts ?? 0)} {t('pendingPayouts')}</span></article></div><div className="two-column-layout"><article className="panel"><div className="panel-header"><h3>{t('recentBookingRequests')}</h3><button className="button secondary small">{t('openRequests')}</button></div><div className="list-stack">{(data['booking-requests'] || []).slice(0, 3).map((entry) => <div key={entry.id} className="list-card"><div><strong>{entry.customer}</strong><small>{entry.service} • {entry.date}</small></div><span className="pill pending">{translateText(entry.status, language)}</span></div>)}</div></article><article className="panel"><div className="panel-header"><h3>{t('topPerformers')}</h3></div><div className="list-stack">{(data.services || []).slice(0, 3).map((service) => <div key={service.id} className="list-card"><div><strong>{service.name}</strong><small>{service.category}</small></div><span className="pill active">{translateText(service.status, language)}</span></div>)}</div></article></div></div>;
+        return <div className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('providerDashboard')}</p><h2>{t('businessOverview')}</h2><p className="muted">{t('monitorBusiness')}</p></div></div><div className="metric-grid"><article className="metric-card"><p>{t('totalListedServices')}</p><strong>{data.overview?.totalServices ?? 0}</strong><span>{data.overview?.activeServices ?? 0} {t('activeLabel')}</span></article><article className="metric-card"><p>{t('pendingRequests')}</p><strong>{data.overview?.pendingBookings ?? 0}</strong><span>{data.overview?.pendingQuotations ?? 0} {t('pendingQuotations')}</span></article><article className="metric-card"><p>{t('confirmedBookingsLabel')}</p><strong>{data.overview?.confirmedBookings ?? 0}</strong><span>{data.overview?.upcomingDates ?? 0} {t('upcomingDates')}</span></article><article className="metric-card"><p>{t('grossEarnings')}</p><strong>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(data.overview?.totalEarnings ?? 0)}</strong><span>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(data.overview?.pendingPayouts ?? 0)} {t('pendingPayouts')}</span></article></div><div className="two-column-layout"><article className="panel"><div className="panel-header"><h3>{t('recentBookingRequests')}</h3><button className="button secondary small">{t('openRequests')}</button></div><div className="list-stack">{(data['booking-requests'] || []).slice(0, 3).map((entry) => <div key={entry.id} className="list-card"><div><strong>{entry.customer}</strong><small>{entry.service} • {entry.date}</small></div><span className="pill pending">{translateText(entry.status, language)}</span></div>)}</div></article><article className="panel"><div className="panel-header"><h3>{t('topPerformers')}</h3></div><div className="list-stack">{(data.services || []).slice(0, 3).map((service) => <div key={service.id} className="list-card"><div><strong>{service.name}</strong><small>{service.category}</small></div><span className="pill active">{translateText(service.status, language)}</span></div>)}</div></article></div></div>;
       case 'profile':
         return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">BUSINESS PROFILE</p><h2>Business information</h2><p className="muted">Manage your public-facing vendor identity and service coverage.</p></div><button className="button secondary">Preview public profile</button></div><div className="panel profile-panel"><div className="profile-avatar">{data.profile?.businessName?.slice(0,1) || 'G'}</div><div><h3>{data.profile?.businessName}</h3><p className="muted">{data.profile?.businessType}</p><p>{data.profile?.serviceLocation}</p></div></div><div className="panel" style={{padding:'20px'}}><div className="field"><span>Business name</span><input value={data.profile?.businessName || ''} readOnly /></div><div className="field"><span>Business description</span><textarea rows="4" value={data.profile?.description || ''} readOnly /></div><div className="field"><span>Website</span><input value={data.profile?.website || ''} readOnly /></div></div></div>;
       case 'verification':
@@ -5531,9 +5552,6 @@ function ProviderServicesWorkspace({ user, onLogout, onUserChange, activeView, o
         return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">REPORTS</p><h2>Business performance</h2><p className="muted">View real vendor-specific reports only for the data you own.</p></div></div><div className="panel" style={{padding:'20px'}}><div className="budget-stack"><div className="report-row"><span>Total listings</span><strong>{data.reports?.totalListings || 0}</strong></div><div className="report-row"><span>Popular service</span><strong>{(data.reports?.popularServices || [])[0] || '—'}</strong></div><div className="report-row"><span>Accepted bookings</span><strong>{data.reports?.bookingStatus?.accepted || 0}</strong></div></div></div></div>;
       case 'account':
         return <div className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">PROFILE</p><h2>Personal account</h2><p className="muted">Manage your login profile separately from your public business profile.</p></div></div><div className="panel profile-panel"><ProfilePhotoDisplay user={user}/><div><h3>{user.name || user.full_name}</h3><p className="muted">{user.email}</p><p>{t('providerDashboard')}</p></div></div><div className="panel" style={{padding:'20px'}}><div className="field"><span>Full name</span><input value={data.account?.fullName || ''} readOnly /></div><div className="field"><span>Email</span><input value={data.account?.email || ''} readOnly /></div><div className="field"><span>Role</span><input value={t('providerDashboard')} readOnly /></div></div></div>;
-      case 'logout':
-        onLogout();
-        return null;
       default:
         return <div className="alert warning">This vendor module is ready for expansion.</div>;
     }
@@ -5751,7 +5769,7 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
 
     switch (slug) {
       case 'overview':
-        return <section className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('customerDashboard')}</p><h2>{t('customerWelcome')}, {user.name || user.full_name || t('customerArea')}</h2><p className="muted">{t('trackBookings')}</p></div><div className="header-actions"><LanguageSelector user={user}/><button className="button secondary" onClick={onLogout}>{t('logout')}</button></div></div><div className="metric-grid"><article className="metric-card"><p>{t('totalBookings')}</p><strong>{data.overview?.totalBookings ?? 0}</strong><span>{data.overview?.pendingBookings ?? 0} {t('pendingLabel')}</span></article><article className="metric-card"><p>{t('confirmedLabel')}</p><strong>{data.overview?.confirmedBookings ?? 0}</strong><span>{data.overview?.upcomingEvents ?? 0} {t('upcomingEvents')}</span></article><article className="metric-card"><p>{t('outstandingPayments')}</p><strong>{data.overview?.outstandingPayments ?? 0}</strong><span>{data.overview?.pendingQuotations ?? 0} {t('openQuotations')}</span></article><article className="metric-card"><p>{t('unreadMessages')}</p><strong>{data.overview?.unreadMessages ?? 0}</strong><span>{data.overview?.unreadNotifications ?? 0} {t('notificationsLabel')}</span></article></div><div className="two-column-layout"><article className="panel"><div className="panel-header"><h3>{t('recentBookings')}</h3><button className="button secondary small">{t('openBookings')}</button></div><div className="list-stack">{(data.bookings || []).slice(0,4).map((booking) => <div key={booking.id} className="list-card"><div><strong>{booking.serviceTitle}</strong><small>{booking.reference} • {translateText(booking.status, language)}</small></div><span>{formatCustomerMoney(booking.quotedAmount, booking.currency)}</span></div>)}</div></article><article className="panel"><div className="panel-header"><h3>{t('savedProviders')}</h3></div><div className="list-stack">{(data.favorites || []).slice(0,3).map((vendor) => <div key={vendor.id} className="list-card"><div><strong>{vendor.name}</strong><small>{vendor.city}</small></div><span className="pill active">{t('savedProviders')}</span></div>)}</div></article></div></section>;
+        return <section className="organizer-shell"><div className="welcome"><div><p className="eyebrow">{t('customerDashboard')}</p><h2>{t('customerWelcome')}, {user.name || user.full_name || t('customerArea')}</h2><p className="muted">{t('trackBookings')}</p></div></div><div className="metric-grid"><article className="metric-card"><p>{t('totalBookings')}</p><strong>{data.overview?.totalBookings ?? 0}</strong><span>{data.overview?.pendingBookings ?? 0} {t('pendingLabel')}</span></article><article className="metric-card"><p>{t('confirmedLabel')}</p><strong>{data.overview?.confirmedBookings ?? 0}</strong><span>{data.overview?.upcomingEvents ?? 0} {t('upcomingEvents')}</span></article><article className="metric-card"><p>{t('outstandingPayments')}</p><strong>{data.overview?.outstandingPayments ?? 0}</strong><span>{data.overview?.pendingQuotations ?? 0} {t('openQuotations')}</span></article><article className="metric-card"><p>{t('unreadMessages')}</p><strong>{data.overview?.unreadMessages ?? 0}</strong><span>{data.overview?.unreadNotifications ?? 0} {t('notificationsLabel')}</span></article></div><div className="two-column-layout"><article className="panel"><div className="panel-header"><h3>{t('recentBookings')}</h3><button className="button secondary small">{t('openBookings')}</button></div><div className="list-stack">{(data.bookings || []).slice(0,4).map((booking) => <div key={booking.id} className="list-card"><div><strong>{booking.serviceTitle}</strong><small>{booking.reference} • {translateText(booking.status, language)}</small></div><span>{formatCustomerMoney(booking.quotedAmount, booking.currency)}</span></div>)}</div></article><article className="panel"><div className="panel-header"><h3>{t('savedProviders')}</h3></div><div className="list-stack">{(data.favorites || []).slice(0,3).map((vendor) => <div key={vendor.id} className="list-card"><div><strong>{vendor.name}</strong><small>{vendor.city}</small></div><span className="pill active">{t('savedProviders')}</span></div>)}</div></article></div></section>;
       case 'vendors':
         return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">BROWSE VENDORS</p><h2>Discover trusted event service providers</h2><p className="muted">Search by city, category, rating, and price to compare and save the right match.</p></div></div><div className="panel" style={{ padding: '20px' }}><div className="toolbar"><input className="field-input" placeholder="Search vendor name" /><select className="filter-select"><option>All categories</option>{(data.categories || []).map((category) => <option key={category.id} value={category.name}>{category.name}</option>)}</select><select className="filter-select"><option>Any rating</option><option>4.5+</option><option>4.8+</option></select></div><div className="table-wrap"><table><thead><tr><th>Provider</th><th>Category</th><th>Location</th><th>Verified</th><th>Rating</th><th>From</th></tr></thead><tbody>{(data.vendors || []).map((vendor) => <tr key={vendor.id}><td>{vendor.name}</td><td>{vendor.category}</td><td>{vendor.city}</td><td><span className="pill active">{vendor.verified ? 'Verified' : 'Unverified'}</span></td><td>{vendor.rating?.toFixed ? vendor.rating.toFixed(1) : '—'}★</td><td>{new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 0 }).format(vendor.priceFrom || 0)}</td></tr>)}</tbody></table></div></div></section>;
       case 'services':
@@ -5778,9 +5796,6 @@ function CustomerDashboard({ user, onLogout, onUserChange, onNavigatePublic }) {
         return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">NOTIFICATIONS</p><h2>Important updates</h2><p className="muted">Stay current with booking changes, quotations, and payment updates.</p></div></div><div className="list-stack">{(data.notifications || []).map((notification) => <div key={notification.id} className="list-card"><div><strong>{notification.title}</strong><small>{notification.message}</small></div><span className="pill pending">{notification.read ? 'Read' : 'New'}</span></div>)}</div></section>;
       case 'profile':
         return <section className="organizer-shell"><div className="page-heading"><div><p className="eyebrow">PROFILE</p><h2>Personal account</h2><p className="muted">Maintain your details and notification preferences securely.</p></div></div><div className="panel profile-panel"><ProfilePhotoDisplay user={user}/><div><h3>{user.name || user.full_name}</h3><p className="muted">{user.email}</p><p>{t('providerDashboard')}</p></div></div><div className="panel" style={{ padding: '20px' }}><div className="field"><span>Full name</span><input value={data.profile?.fullName || ''} readOnly /></div><div className="field"><span>Email</span><input value={data.profile?.email || ''} readOnly /></div><div className="field"><span>Phone</span><input value={data.profile?.phone || ''} readOnly /></div></div></section>;
-      case 'logout':
-        onLogout();
-        return null;
       default:
         return <div className="alert warning">This customer module is ready for expansion.</div>;
     }
@@ -10148,10 +10163,8 @@ export default function App(){
       detail: { destination: 'logout', hasUnsavedChanges: false },
       cancelable: true,
     });
-    if (!window.dispatchEvent(navigationEvent)) return;
+    if (!window.dispatchEvent(navigationEvent)) return false;
     const isAdministrator = user?.isAdministrator === true;
-    if ((navigationEvent.detail.hasUnsavedChanges || !isAdministrator)
-      && !window.confirm(translate('confirmLogout', language))) return;
     let logoutIssue = null;
     try {
       if (DEMO_AUTH_ENABLED) clearDemoSession();
@@ -10175,20 +10188,39 @@ export default function App(){
     const loginPath = isAdministrator ? '/admin/login' : '/login';
     window.history.replaceState({}, '', loginPath);
     setCurrentPath(loginPath);
+    return true;
   }
 
   const publicRoutes = {
-    '/': <PublicOverview user={user} currentPath={currentPath} onNavigate={navigatePublic} onLogout={logout} />,
+    '/': <PublicSiteLayout
+      currentPath={currentPath}
+      user={user}
+      onNavigate={navigatePublic}
+      onLogout={logout}
+      mainTag="main"
+      mainClassName="platform-landing"
+    >
+      <PublicOverview user={user} currentPath={currentPath} onNavigate={navigatePublic} onLogout={logout} />
+    </PublicSiteLayout>,
     '/events': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><EventsPage onNavigate={navigatePublic} user={user} currentPath={currentPath} /></PublicPageLayout>,
     '/vendors': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ProvidersPage user={user} onNavigate={navigatePublic} currentPath={currentPath} /></PublicPageLayout>,
     '/services': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServicesPage onNavigate={navigatePublic} user={user} currentPath={currentPath} /></PublicPageLayout>,
     '/service-categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><ServiceCategoriesPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>,
     '/categories': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><CategoriesPage onNavigate={navigatePublic} /></PublicPageLayout>,
-    '/register': <RegisterPage
-      onRegister={registerPublic}
-      registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
-      emailVerificationConfigured={platformAvailability?.emailVerificationConfigured}
-    />,
+    '/register': <PublicSiteLayout
+      currentPath={currentPath}
+      user={user}
+      onNavigate={navigatePublic}
+      onLogout={logout}
+      mainClassName="public-main-content"
+      authLayout
+    >
+      <RegisterPage
+        onRegister={registerPublic}
+        registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
+        emailVerificationConfigured={platformAvailability?.emailVerificationConfigured}
+      />
+    </PublicSiteLayout>,
     '/forgot-password': <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />,
     '/set-password': <SetPasswordPage onSubmit={setPassword} />,
     '/help': <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><HelpPage /></PublicPageLayout>,
@@ -10237,7 +10269,16 @@ export default function App(){
         ? <Navigate to="/admin/dashboard" replace />
         : <Navigate to="/login" replace />;
     }
-    return <LoginPage onLogin={loginAdministrator} onOAuthLink={linkAdministratorOAuth} onNavigate={navigatePublic} administrator />;
+    return <PublicSiteLayout
+      currentPath={currentPath}
+      user={user}
+      onNavigate={navigatePublic}
+      onLogout={logout}
+      mainClassName="public-main-content"
+      authLayout
+    >
+      <LoginPage onLogin={loginAdministrator} onOAuthLink={linkAdministratorOAuth} onNavigate={navigatePublic} administrator />
+    </PublicSiteLayout>;
   }
   if (routePath === '/verify-email') return <EmailVerificationPage onNavigate={navigatePublic} />;
   if (routePath === '/account/connections') {
@@ -10351,12 +10392,30 @@ export default function App(){
     return <PublicPageLayout currentPath={currentPath} user={user} onNavigate={navigatePublic} onLogout={logout}><MyEventBookingsPage api={api} onNavigate={navigatePublic} /></PublicPageLayout>;
   }
   if(!user){
-    if (routePath === '/login') return <><LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
-    if (routePath === '/register') return <><RegisterPage
-      onRegister={registerPublic}
-      registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
-      emailVerificationConfigured={platformAvailability?.emailVerificationConfigured}
-    /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
+    if (routePath === '/login') return <PublicSiteLayout
+      currentPath={currentPath}
+      user={null}
+      onNavigate={navigatePublic}
+      onLogout={logout}
+      mainClassName="public-main-content"
+      authLayout
+    >
+      <LoginPage onLogin={loginPublic} onOAuthLink={linkPublicOAuth} onNavigate={navigatePublic} showForgotPassword oauthNotice={oauthNoticeFromPath(currentPath, language)} />
+    </PublicSiteLayout>;
+    if (routePath === '/register') return <PublicSiteLayout
+      currentPath={currentPath}
+      user={null}
+      onNavigate={navigatePublic}
+      onLogout={logout}
+      mainClassName="public-main-content"
+      authLayout
+    >
+      <RegisterPage
+        onRegister={registerPublic}
+        registrationEnabled={platformAvailability?.publicRegistrationEnabled ?? true}
+        emailVerificationConfigured={platformAvailability?.emailVerificationConfigured}
+      />
+    </PublicSiteLayout>;
     if (routePath === '/forgot-password') return <ForgotPasswordPage onSubmit={requestPasswordResetOtp} onVerify={verifyPasswordResetOtp} onReset={resetPassword} />;
     if (routePath === '/set-password') return <><SetPasswordPage onSubmit={setPassword} /><AIChatWidget user={null} onNavigate={navigatePublic}/></>;
     if (currentPath === '/help') return <PublicPageLayout currentPath={currentPath} user={null} onNavigate={navigatePublic} onLogout={logout}><HelpPage /></PublicPageLayout>;

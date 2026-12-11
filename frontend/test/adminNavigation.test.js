@@ -38,15 +38,14 @@ test('administrator sidebar exposes Settings and retains operational navigation'
     ['reports', 'nav.admin.groupReports', 'ChartNoAxesCombined'],
     ['settings', 'nav.admin.groupSystemManagement', 'Settings'],
     ['account-settings', 'nav.admin.groupAccount', 'Settings'],
-    ['logout', 'nav.dashboard.logout', 'LogOut'],
   ];
   const adminSidebarStart = appSource.lastIndexOf('<DashboardSidebar', appSource.indexOf('className="admin-dashboard-sidebar"'));
   const adminSidebarInvocation = appSource.slice(adminSidebarStart, appSource.indexOf('/>', adminSidebarStart));
   const slugs = entries.map(([slug]) => slug);
-  assert.equal(entries.length, 13);
+  assert.equal(entries.length, 12);
   assert.deepEqual(entries, expectedItems);
-  assert.equal(new Set(slugs).size, 13);
-  assert.ok(slugs.filter((slug) => slug !== 'logout').every((slug) => ADMIN_DASHBOARD_SLUGS.includes(slug)));
+  assert.equal(new Set(slugs).size, 12);
+  assert.ok(slugs.every((slug) => ADMIN_DASHBOARD_SLUGS.includes(slug)));
   assert.match(menuSource, /id: 'admin-main-menu',\s+label: '',\s+items:/);
   assert.match(adminSidebarInvocation, /\bflat\b/);
   assert.doesNotMatch(menuSource, /ChevronDown|undefined,\s*true|accountSettings|adminProfile/);
@@ -76,7 +75,7 @@ test('administrator sidebar exposes Settings and retains operational navigation'
   assert.match(appSource, /onNavigate\(id\)/);
   assert.match(sidebarSource, /aria-current=\{isActive \? 'page' : undefined\}/);
   assert.match(adminSidebarInvocation, /onNavigate=\{navigate\}/);
-  for (const slug of slugs.filter((item) => item !== 'logout')) {
+  for (const slug of slugs) {
     assert.equal(adminSlugFromPath(adminPathForSlug(slug)), slug === 'categories' ? 'services' : slug);
   }
 });
@@ -104,9 +103,9 @@ test('administrator flat-menu destinations remain filtered by RBAC permissions',
   const adminItems = filterAdminMenuItems(entries, fullAdmin);
   const limitedItems = filterAdminMenuItems(entries, limitedAdmin);
 
-  assert.equal(adminItems.length, 13);
+  assert.equal(adminItems.length, 12);
   assert.deepEqual(limitedItems.map(([slug]) => slug), [
-    'overview', 'posts', 'logout',
+    'overview', 'posts',
   ]);
   assert.ok(limitedItems.length < adminItems.length);
 });
@@ -169,19 +168,18 @@ test('provider management retains its operational routes without account-managem
   assert.equal(adminPathForSlug('about-us-content'), null);
 });
 
-test('Settings and Logout remain the final sidebar items', () => {
+test('Settings remains the final sidebar item and logout is profile-only', () => {
   assert.match(stylesSource, /\.dashboard-admin-shell \.sidebar nav,[\s\S]*?min-height:0;[\s\S]*?overflow-y:auto;/);
   assert.match(menuSource, /\['account-settings', 'nav\.admin\.groupAccount', Settings\]/);
   const menuSlugs = [...menuSource.matchAll(/\['([^']+)'/g)].map(([, slug]) => slug);
-  assert.equal(menuSlugs.at(-2), 'account-settings');
-  assert.equal(menuSlugs.at(-1), 'logout');
+  assert.equal(menuSlugs.at(-1), 'account-settings');
   assert.equal(adminPathForSlug('profile'), '/admin/profile');
   assert.equal(adminPathForSlug('account-settings'), '/admin/account-settings');
   assert.match(appSource, /slug === 'account-settings' \? <AdminAccountSettings user=\{user\} onUserChange=\{setUser\}\/>/);
   assert.match(appSource, /activePage=\{\['homepage-content', 'hero-images'\]\.includes\(slug\) \? 'posts' : slug\}/);
   assert.match(appSource, /showGlobalSearch=\{\['overview', 'account-settings'\]\.includes\(slug\)\}/);
-  assert.equal(adminPathForSlug('logout'), '/admin/logout');
   assert.match(appSource, /onLogout=\{logout\}/);
+  assert.doesNotMatch(menuSource, /\['logout'/);
   assert.doesNotMatch(sidebarSource, /admin-sidebar-account|admin-sidebar-profile|admin-sidebar-logout/);
 });
 
@@ -267,10 +265,9 @@ test('administrator menu and direct routes require the matching database permiss
   const menu = [
     ['overview', 'Dashboard'],
     ['vendors', 'Provider management'],
-    ['logout', 'Logout'],
   ];
   const user = { permissions: ['dashboard.view', 'vendors.view'] };
-  assert.deepEqual(filterAdminMenuItems(menu, user).map(([slug]) => slug), ['overview', 'vendors', 'logout']);
+  assert.deepEqual(filterAdminMenuItems(menu, user).map(([slug]) => slug), ['overview', 'vendors']);
   assert.equal(adminPermissionForSlug('vendors'), 'vendors.view');
   assert.equal(adminPermissionForSlug('categories'), 'categories.view');
   assert.equal(adminPermissionForSlug('loyalty'), 'loyalty.view');
@@ -289,9 +286,7 @@ test('administrator menu and direct routes require the matching database permiss
   assert.equal(hasAdminPermission({ role: 'admin', permissions: ['*'] }, 'dashboard.view'), true);
   const menuEntries = [...menuSource.matchAll(/\['([^']+)',\s*'([^']+)'/g)]
     .map(([, slug, label]) => [slug, label]);
-  assert.deepEqual(filterAdminMenuItems(menuEntries, { permissions: [] }), [
-    ['logout', 'nav.dashboard.logout'],
-  ]);
+  assert.deepEqual(filterAdminMenuItems(menuEntries, { permissions: [] }), []);
   assert.deepEqual(
     filterAdminMenuItems(menuEntries, { permissions: ['*'] }).map(([slug]) => slug),
     menuEntries.map(([slug]) => slug),

@@ -8,6 +8,7 @@ const settingsStyles = await readFile(new URL('../src/adminAccountSettings.css',
 const userManagementSource = await readFile(new URL('../src/AdminUserManagement.jsx', import.meta.url), 'utf8');
 const profileSource = await readFile(new URL('../src/AdminProfile.jsx', import.meta.url), 'utf8');
 const auditSource = await readFile(new URL('../src/AdminAuditLogs.jsx', import.meta.url), 'utf8');
+const profileDropdownSource = await readFile(new URL('../src/components/dashboard/UserProfileDropdown.jsx', import.meta.url), 'utf8');
 
 test('administrator account settings uses its API-backed view without duplicate section navigation', () => {
   assert.match(appSource, /slug === 'account-settings' \? <AdminAccountSettings user=\{user\} onUserChange=\{setUser\}\/>/);
@@ -22,8 +23,8 @@ test('legacy profile view omits duplicate navigation, heading, and security summ
   assert.match(profileSource, /Change password/);
   assert.doesNotMatch(appSource, /dashboard-profile-summary/);
   assert.doesNotMatch(appSource, /<span>Edit profile<\/span>/);
-  assert.match(appSource, /<span>Manage profile photo<\/span>/);
-  assert.match(appSource, /<span>Account settings<\/span>/);
+  assert.match(profileDropdownSource, /<span>\{profileLabel\}<\/span>/);
+  assert.match(profileDropdownSource, /<span>\{settingsLabel\}<\/span>/);
 });
 
 test('system settings hides the marked duplicate tabs and audit heading', () => {

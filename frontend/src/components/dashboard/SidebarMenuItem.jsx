@@ -47,7 +47,7 @@ function SidebarMenuItem({ id, label, icon, badgeCount, onNavigate, disabled, ac
       title={label}
       data-tooltip={label}
       aria-label={label}
-      aria-current=${activePage === id ? 'page' : undefined}
+      aria-current={activePage === id ? 'page' : undefined}
       onClick={() => onNavigate(id)}
       disabled={disabled}
     >

@@ -4,6 +4,7 @@ import { useTheme, setTheme } from '../theme.js';
 import Logo from '../common/Logo.jsx';
 import BrandLogo from '../common/BrandLogo.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
+import UserProfileDropdown from '../dashboard/UserProfileDropdown';
 
 function DashboardHeader({ user, onNavigate, onLogout, onToggleSidebar, roleTitle, currentPath, showGlobalSearch = false }) {
   const language = useLanguage();
@@ -50,20 +51,12 @@ function DashboardHeader({ user, onNavigate, onLogout, onToggleSidebar, roleTitl
       </div>);
     }
 
-    return (<details className="public-account" ref={menuRef}>
-      <summary className="public-account-trigger" aria-label={`${displayName}, ${translate(`${role}Dashboard`, language)}. ${translate('accountControl', language)}`}>
-        <span className="public-account-avatar" aria-hidden="true">{displayName.trim().charAt(0).toUpperCase()}</span>
-        <span className="public-account-copy"><strong>{displayName}</strong><small>{translate(`${mainRole}Dashboard`, language)}</small></span>
-        <ChevronDown size={15} aria-hidden="true" />
-      </summary>
-      <div className="public-account-menu">
-        {role !== 'admin' && !DEMO_AUTH_ENABLED && <button type="button" onClick={() => { menuRef.current.open = false; onNavigate('/ai-chat'); }}>{translate('aiChatAssistant', language)}</button>}
-        <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(dashboardPath); }}>{translate('goToDashboard', language)}</button>
-        <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(accountSettingsPath); }}>{translate('accountSettings', language)}</button>
-        <button type="button" onClick={() => { menuRef.current.open = false; onNavigate(profilePath); }}>{translate('profile', language)}</button>
-        <button type="button" onClick={() => { menuRef.current.open = false; onLogout(); }}>{translate('signOut', language)}</button>
-      </div>
-    </details>);
+    return (<UserProfileDropdown
+      user={user}
+      onNavigate={onNavigate}
+      onLogout={onLogout}
+      role={role}
+    />);
   }
 
   useEffect(() => {

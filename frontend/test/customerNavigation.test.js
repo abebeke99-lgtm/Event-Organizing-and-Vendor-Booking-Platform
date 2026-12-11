@@ -51,7 +51,7 @@ test('customer sidebar has exactly nine ordered main destinations', () => {
     ['nav.customer.groupProducts'],
     ['nav.customer.wishlist', 'nav.customer.reviews', 'nav.customer.messages', 'nav.dashboard.notifications'],
     ['nav.customer.support', 'nav.customer.complaints'],
-    ['nav.customer.myProfile', 'nav.customer.settings', 'logout'],
+    ['nav.customer.myProfile', 'nav.customer.settings'],
   ]);
 });
 
@@ -114,7 +114,6 @@ test('customer main destinations retain active highlighting for their existing v
     ['complaints', 'support'],
     ['profile', 'profile'],
     ['account-settings', 'profile'],
-    ['logout', 'profile'],
   ]);
   for (const [view, mainItem] of expectedMainItems) {
     assert.equal(getCustomerDashboardMainMenuItem(view), mainItem);
@@ -163,11 +162,6 @@ test('customer product management labels are available in English and Amharic', 
 test('customer dashboard routes restore valid views and safely default invalid views', () => {
   for (const { items } of CUSTOMER_DASHBOARD_NAVIGATION) {
     for (const { id } of items) {
-      if (id === 'logout') {
-        assert.equal(customerDashboardViewPath(id), null);
-        continue;
-      }
-
       const path = customerDashboardViewPath(id);
       assert.equal(path, `/customer/dashboard?view=${id}`);
       assert.equal(getCustomerDashboardView(new URL(path, 'https://eventhub.test').search), id);

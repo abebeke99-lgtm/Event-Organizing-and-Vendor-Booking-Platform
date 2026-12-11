@@ -7,6 +7,7 @@ const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'ut
 const accountSettingsSource = await readFile(new URL('../src/AdminAccountSettings.jsx', import.meta.url), 'utf8');
 const roleManagementSource = await readFile(new URL('../src/AdminRoleManagement.jsx', import.meta.url), 'utf8');
 const sharedDashboardHeaderSource = await readFile(new URL('../src/components/dashboard/DashboardHeader.jsx', import.meta.url), 'utf8');
+const profileDropdownSource = await readFile(new URL('../src/components/dashboard/UserProfileDropdown.jsx', import.meta.url), 'utf8');
 const stylesSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 
 const navbarStart = appSource.indexOf('function Navbar(');
@@ -16,9 +17,8 @@ const logoutStart = appSource.indexOf('  async function logout(){');
 const logoutEnd = appSource.indexOf('\n\n  const publicRoutes', logoutStart);
 const logoutSource = appSource.slice(logoutStart, logoutEnd);
 
-test('administrator top bar omits language selector and renders one responsive dashboard search', () => {
-  assert.match(navbarSource, /!isAdmin && !isCustomer && <LanguageSelector user=\{user\}\/>/);
-  assert.equal((navbarSource.match(/<LanguageSelector\b/g) || []).length, 1);
+test('dashboard header omits language selector and renders one responsive dashboard search', () => {
+  assert.doesNotMatch(navbarSource, /<LanguageSelector\b/);
   assert.doesNotMatch(sharedDashboardHeaderSource, /LanguageSelector/);
   assert.equal((sharedDashboardHeaderSource.match(/className="dashboard-global-search"/g) || []).length, 1);
   assert.match(stylesSource, /\.dashboard-admin-shell \.dashboard-profile-copy,\.dashboard-admin-shell \.dashboard-profile-caret\{display:none\}/);
@@ -26,37 +26,38 @@ test('administrator top bar omits language selector and renders one responsive d
 });
 
 test('administrator account menu exposes real account details and supports keyboard navigation', () => {
-  assert.match(navbarSource, /aria-haspopup="menu"/);
-  assert.match(navbarSource, /aria-expanded=\{activePanel === 'profile'\}/);
+  assert.match(profileDropdownSource, /aria-haspopup="menu"/);
+  assert.match(profileDropdownSource, /aria-expanded=\{open\}/);
   assert.match(navbarSource, /setActivePanel\(\(current\) => current === 'profile' \? '' : 'profile'\)/);
-  assert.match(navbarSource, /role="menu"/);
-  assert.match(navbarSource, /role="menuitem"/);
-  assert.match(navbarSource, /<strong>\{name\}<\/strong><span>\{user\.email\}<\/span><small>\{accountRoleLabel\}<\/small>/);
+  assert.match(profileDropdownSource, /role="menu"/);
+  assert.match(profileDropdownSource, /role="menuitem"/);
+  assert.match(profileDropdownSource, /<strong>\{displayName\}<\/strong>\s*<small>\{roleLabel\}<\/small>/);
   assert.match(navbarSource, /activePanel === 'profile'\) photoButtonRef\.current\?\.focus\(\)/);
   assert.match(navbarSource, /\['ArrowDown', 'ArrowUp', 'Home', 'End'\]/);
   assert.match(navbarSource, /profileMenuRef\.current\?\.contains\(event\.target\)/);
-  assert.match(navbarSource, /dashboard-profile-caret \$\{activePanel === 'profile' \? 'is-open' : ''\}/);
-  assert.match(navbarSource, /dashboard-profile-menu-logout[\s\S]*?onLogout\(\)/);
+  assert.match(profileDropdownSource, /dashboard-profile-caret \$\{open \? 'is-open' : ''\}/);
+  assert.match(profileDropdownSource, /dashboard-profile-menu-logout[\s\S]*?closeAndLogout/);
 });
 
-test('administrator account menu navigates to the profile photo anchor and settings route', () => {
-  assert.match(navbarSource, /href="\/admin\/account-settings#profile-photo"/);
-  assert.match(navbarSource, /onNavigate\?\.\('account-settings#profile-photo'\)/);
-  assert.match(navbarSource, /href="\/admin\/account-settings"/);
-  assert.match(navbarSource, /onNavigate\?\.\('account-settings'\)/);
+test('administrator account menu navigates to profile and settings routes', () => {
+  assert.match(navbarSource, /profileTarget="profile"/);
+  assert.match(navbarSource, /settingsTarget=\{isAdmin\s*\? 'account-settings'/);
+  assert.match(profileDropdownSource, /closeAndNavigate\(profilePath\)/);
+  assert.match(profileDropdownSource, /closeAndNavigate\(settingsPath\)/);
   assert.match(appSource, /history\.pushState\(\{\}, '', `\$\{path\}\$\{hash \? `#\$\{hash\}` : ''\}`\)/);
   assert.match(accountSettingsSource, /id="profile-photo" ref=\{profilePhotoSection\} tabIndex=\{-1\}/);
   assert.match(accountSettingsSource, /if \(photoRequested\) profilePhotoSection\.current\?\.focus\(\{ preventScroll: true \}\)/);
 });
 
-test('administrator logout confirms only for reported unsaved changes and retains server logout', () => {
+test('administrator logout uses the shared confirmation and retains server logout', () => {
   const systemSettingsStart = appSource.indexOf('if (!dirty) return undefined;', appSource.indexOf('function ApiSettingsPage'));
   const systemSettingsGuard = appSource.slice(systemSettingsStart, appSource.indexOf('function selectTab', systemSettingsStart));
   assert.match(logoutSource, /hasUnsavedChanges: false/);
-  assert.match(logoutSource, /\(navigationEvent\.detail\.hasUnsavedChanges \|\| !isAdministrator\)\s*&& !window\.confirm/);
+  assert.doesNotMatch(logoutSource, /window\.confirm/);
+  assert.match(logoutSource, /return false/);
   assert.match(logoutSource, /api\(isAdministrator \? '\/auth\/logout' : '\/platform\/logout'/);
   assert.match(logoutSource, /isAdministrator \? '\/admin\/login' : '\/login'/);
-  assert.match(navbarSource, /onClick=\{\(\) => \{ setActivePanel\(''\); onLogout\(\); \}\}/);
+  assert.match(navbarSource, /setLogoutConfirmOpen\(true\)/);
   assert.match(accountSettingsSource, /event\.detail\?\.destination === 'logout'\) event\.detail\.hasUnsavedChanges = true/);
   assert.match(roleManagementSource, /event\.detail\?\.destination === 'logout'\) \{\s*event\.detail\.hasUnsavedChanges = true;/);
   assert.match(systemSettingsGuard, /event\.detail\?\.destination === 'logout'\) event\.detail\.hasUnsavedChanges = true/);
