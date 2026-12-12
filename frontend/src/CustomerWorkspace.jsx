@@ -15,7 +15,6 @@ import EventGuestManagement from './EventGuestManagement.jsx';
 import CustomerEventsWorkspace from './CustomerEventsWorkspace.jsx';
 import CustomerSupportWorkspace from './CustomerSupportWorkspace.jsx';
 import PostsFeed from './PostsFeed.jsx';
-import AdminPosts from './AdminPosts.jsx';
 import './customerWorkspace.css';
 
 const formatDate = (value) => {
@@ -848,7 +847,7 @@ export default function CustomerWorkspace({ view, data = {}, api, user = {}, onN
     }
   }
 
-  if (view === 'updates') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="EVENTHUB NEWSROOM" title="Updates & Announcements" description="The latest news, announcements, event highlights, and offers from EventHub."/><PostsFeed api={api} endpoint="/customer/posts" limit={9} sort="latest" returnToCustomerUpdates showHeading={false} onNavigate={onNavigatePublic}/><section className="customer-workspace-posts"><PageHeading eyebrow="MY POSTS" title="Manage My Posts" description="Create products or services, save drafts, and submit posts for Administrator review."/><AdminPosts apiBasePath="/customer/posts/manage" canFeature={false} canPublish={false} embedded/></section></section>;
+  if (view === 'updates') return <section className="customer-workspace">{feedback}<PageHeading eyebrow="EVENTHUB NEWSROOM" title="Updates & Announcements" description="The latest news, announcements, event highlights, and offers from EventHub."/><PostsFeed api={api} endpoint="/customer/posts" limit={9} sort="latest" returnToCustomerUpdates showHeading={false} onNavigate={onNavigatePublic}/></section>;
 
   if (view === 'overview') {
     const paidTotals = Array.isArray(overview.totalPaidByCurrency) ? overview.totalPaidByCurrency : [];

@@ -6,11 +6,12 @@ const theme = await readFile(new URL('../src/theme.css', import.meta.url), 'utf8
 const sidebarStyles = await readFile(new URL('../src/dashboardSidebar.css', import.meta.url), 'utf8');
 const entrypoint = await readFile(new URL('../src/main.jsx', import.meta.url), 'utf8');
 
-test('all dashboard roles share the accessible blue sidebar and clean dashboard surfaces', () => {
-  assert.match(theme, /--theme-sidebar-gradient-start:\s*#126C9B/);
-  assert.match(theme, /--theme-sidebar-gradient-end:\s*#1479B0/);
-  assert.match(theme, /--theme-sidebar-active-background:\s*#FFFFFF/);
-  assert.match(theme, /--theme-sidebar-active-text:\s*#0B4E75/);
+test('all dashboard roles share the accessible primary sidebar and clean dashboard surfaces', () => {
+  assert.match(theme, /--primary-color:\s*#027BAA/);
+  assert.match(theme, /--theme-sidebar-gradient-start:\s*#015B7A/);
+  assert.match(theme, /--theme-sidebar-gradient-end:\s*#027BAA/);
+  assert.match(theme, /--theme-sidebar-active-background:\s*#027BAA/);
+  assert.match(theme, /--theme-sidebar-active-text:\s*#FFFFFF/);
   assert.match(theme, /--theme-dashboard-page:\s*#F7F9FC/);
   assert.match(theme, /--theme-dashboard-border:\s*#E5EAF0/);
   assert.ok(sidebarStyles.includes('.app-shell.dashboard-admin-shell'));

@@ -7,6 +7,7 @@ import {
   hasPermission,
   getRolePermissionPolicy,
   getMainRoleName,
+  getAdminRequestPermission,
   isCriticalPermission,
   getSystemLockState,
   getModuleLockState,
@@ -27,6 +28,8 @@ test('role permission matrix exposes only the three canonical main roles', () =>
   assert.ok(ROLE_PERMISSION_MATRIX.provider.includes('quotes.manage_own'));
   assert.equal(ROLE_PERMISSION_MATRIX.provider.includes('admin:*'), false);
   assert.ok(ROLE_PERMISSION_MATRIX.customer.includes('bookings.view_own'));
+  assert.ok(ROLE_PERMISSION_MATRIX.provider.includes('posts.manage_own'));
+  assert.equal(ROLE_PERMISSION_MATRIX.customer.includes('posts.manage_own'), false);
 });
 
 test('permission checks honor wildcard and nested permissions', () => {
@@ -34,6 +37,33 @@ test('permission checks honor wildcard and nested permissions', () => {
   assert.equal(hasPermission(['events.manage_own', 'bookings.view_own'], 'events.manage_own'), true);
   assert.equal(hasPermission(['events.manage_own'], 'events.view_own'), false);
   assert.equal(hasPermission(['system:*'], 'system.modules.manage'), true);
+  assert.equal(hasPermission(['posts.approve'], 'posts.publish'), true);
+});
+
+test('homepage content publication uses the dedicated publish permission', () => {
+  assert.equal(getAdminRequestPermission({
+    originalUrl: '/api/admin/homepage-content/12/status',
+    method: 'PATCH',
+  }), 'posts.publish');
+});
+
+test('financial report and transfer routes require scoped payment permissions', () => {
+  assert.equal(getAdminRequestPermission({
+    originalUrl: '/api/admin/financial/overview',
+    method: 'GET',
+  }), 'payments.reports');
+  assert.equal(getAdminRequestPermission({
+    originalUrl: '/api/bank-transfers',
+    method: 'POST',
+  }), 'payments.manage');
+  assert.equal(getAdminRequestPermission({
+    originalUrl: '/api/bank-transfers/14/decision',
+    method: 'PATCH',
+  }), 'payments.process');
+  assert.equal(getAdminRequestPermission({
+    originalUrl: '/api/bank-transfers/export',
+    method: 'GET',
+  }), 'payments.export');
 });
 
 test('permission normalization removes duplicates and empty values', () => {

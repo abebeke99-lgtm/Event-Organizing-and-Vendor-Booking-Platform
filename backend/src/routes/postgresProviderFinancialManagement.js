@@ -463,5 +463,93 @@ export function createPostgresProviderFinancialManagementRouter({ database: data
     });
   }));
 
+  router.get('/transfers', asyncHandler(async (req, res) => {
+    const parsed = z.object({
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      currency: z.string().trim().length(3).regex(/^[A-Za-z]{3}$/).transform((value) => value.toUpperCase()).optional(),
+      status: z.enum(['all', 'pending', 'completed', 'rejected', 'failed', 'cancelled']).default('all'),
+      page: z.coerce.number().int().min(1).max(10000).default(1),
+      pageSize: z.coerce.number().int().min(1).max(50).default(10),
+    }).strict().safeParse(req.query);
+    if (!parsed.success || !validDateRange(parsed.data.from, parsed.data.to)) {
+      return res.status(400).json({ error: 'Transfer filters are invalid.' });
+    }
+
+    const { from, to, currency, status, page, pageSize } = parsed.data;
+    const values = [req.user.id, from, to, currency || null];
+    const conditions = [
+      '(t.sender_user_id = $1 OR t.receiver_user_id = $1)',
+      't.created_at >= $2::date AND t.created_at < ($3::date + INTERVAL \'1 day\')',
+      '($4::char(3) IS NULL OR t.currency = $4)',
+    ];
+    if (status !== 'all') {
+      values.push(status);
+      conditions.push(`t.status = $${values.length}`);
+    }
+    const where = conditions.join(' AND ');
+    const [countResult, rows, summary] = await Promise.all([
+      database.query(`SELECT COUNT(*)::int AS total FROM bank_transfers t WHERE ${where}`, values),
+      database.query(
+        `SELECT t.id, t.from_account, t.to_account, t.sender_name, t.receiver_name,
+                t.amount, t.currency, t.reference, t.status, t.decision_reason,
+                t.created_at, t.decided_at
+         FROM bank_transfers t WHERE ${where}
+         ORDER BY t.created_at DESC, t.id DESC
+         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+        [...values, pageSize, (page - 1) * pageSize],
+      ),
+      database.query(
+        `SELECT
+           COALESCE(SUM(amount) FILTER (WHERE receiver_user_id = $1 AND status = 'completed'), 0) AS total_received,
+           COALESCE(SUM(amount) FILTER (WHERE sender_user_id = $1 AND status = 'completed'), 0) AS total_sent,
+           COALESCE(SUM(amount) FILTER (WHERE receiver_user_id = $1 AND status = 'pending'), 0) AS total_pending,
+           COUNT(*) FILTER (WHERE receiver_user_id = $1 AND status = 'completed')::int AS completed_count,
+           COUNT(*) FILTER (WHERE receiver_user_id = $1 AND status IN ('failed', 'rejected', 'cancelled'))::int AS failed_count,
+           (SELECT COALESCE(SUM(amount), 0) FROM bank_transfers
+             WHERE receiver_user_id = $1 AND status = 'completed' AND ($4::char(3) IS NULL OR currency = $4))
+           - (SELECT COALESCE(SUM(amount), 0) FROM bank_transfers
+             WHERE sender_user_id = $1 AND status = 'completed' AND ($4::char(3) IS NULL OR currency = $4)) AS balance
+         FROM bank_transfers
+         WHERE (sender_user_id = $1 OR receiver_user_id = $1)
+           AND created_at >= $2::date AND created_at < ($3::date + INTERVAL '1 day')
+           AND ($4::char(3) IS NULL OR currency = $4)`,
+        [req.user.id, from, to, currency || null],
+      ),
+    ]);
+    const total = Number(countResult.rows[0]?.total || 0);
+
+    return res.json({
+      success: true,
+      data: rows.rows.map((row) => ({
+        id: Number(row.id),
+        fromAccount: row.from_account,
+        toAccount: row.to_account,
+        sender: row.sender_name,
+        receiver: row.receiver_name,
+        reference: row.reference,
+        amount: amount(row.amount),
+        currency: String(row.currency || 'ETB').trim().toUpperCase(),
+        status: row.status,
+        date: row.created_at,
+        decisionReason: row.decision_reason,
+      })),
+      summary: {
+        totalReceived: amount(summary.rows[0]?.total_received),
+        totalTransferred: amount(summary.rows[0]?.total_sent),
+        totalPending: amount(summary.rows[0]?.total_pending),
+        completedCount: Number(summary.rows[0]?.completed_count || 0),
+        failedCount: Number(summary.rows[0]?.failed_count || 0),
+        currentBalance: amount(summary.rows[0]?.balance),
+      },
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    });
+  }));
+
   return router;
 }

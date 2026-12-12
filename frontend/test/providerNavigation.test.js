@@ -33,9 +33,9 @@ test('provider route catalog retains its existing groups and all internal destin
   ]) assert.ok(items.some((item) => item.key === key), `${key} should remain available`);
   assert.deepEqual(items.find((item) => item.key === 'provider-posts'), {
     key: 'provider-posts',
-    labelKey: 'nav.provider.newPost',
+    labelKey: 'nav.admin.groupContentManagement',
     route: '/provider/new-post',
-    icon: 'PlusSquare',
+    icon: 'FileText',
     permission: 'posts.manage_own',
     workspace: 'services',
     view: 'posts',
@@ -54,13 +54,13 @@ test('provider route catalog retains its existing groups and all internal destin
   ]);
 });
 
-test('provider sidebar includes one standalone New Post destination in the required order', () => {
+test('provider sidebar includes one standalone Content Management destination in the required order', () => {
   assert.deepEqual(PROVIDER_DASHBOARD_SECTIONS.map(({ labelKey, icon }) => [labelKey, icon]), [
     ['nav.provider.dashboard', 'LayoutDashboard'],
     ['nav.provider.eventOperationsManagement', 'CalendarRange'],
     ['nav.provider.customerManagement', 'Users'],
     ['nav.provider.financeBusinessManagement', 'BriefcaseBusiness'],
-    ['nav.provider.newPost', 'PlusSquare'],
+    ['nav.admin.groupContentManagement', 'FileText'],
     ['nav.provider.reports', 'ChartNoAxesCombined'],
     ['nav.provider.support', 'LifeBuoy'],
     ['nav.provider.settings', 'Settings'],

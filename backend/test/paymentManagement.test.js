@@ -35,6 +35,7 @@ function createPaymentDatabase({
     history: [],
     audits: [],
     providerEvents: new Map(),
+    notifications: [],
     nextRefundId: 1,
     rollbacks: 0,
   };
@@ -117,6 +118,14 @@ function createPaymentDatabase({
       const matches = state.payment.provider === values[0] && state.payment.provider_reference === values[1];
       return [matches ? [{ ...state.payment, order_id: state.payment.order_id ?? null }] : [], []];
     }
+    if (statement.startsWith('select p.id, p.booking_id, p.order_id, p.amount, p.currency, p.status')) {
+      const matches = state.payment.provider === values[0] && state.payment.provider_reference === values[1];
+      return [matches ? [{
+        ...state.payment,
+        order_id: state.payment.order_id ?? null,
+        customer_id: state.payment.customer_id,
+      }] : [], []];
+    }
     if (statement.startsWith('select id, booking_id, amount, currency, status from payments')) {
       const matches = state.payment.provider === values[0] && state.payment.provider_reference === values[1];
       return [matches ? [{ ...state.payment }] : [], []];
@@ -138,6 +147,10 @@ function createPaymentDatabase({
     if (statement.startsWith('insert into payment_history')) {
       state.history.push({ payment_id: values[0], refund_id: values[1], actor_id: values[2], action: values[3], from_status: values[4], to_status: values[5] });
       return [{ insertId: state.history.length, affectedRows: 1 }, []];
+    }
+    if (statement.startsWith('insert into notifications')) {
+      state.notifications.push(values);
+      return [{ insertId: state.notifications.length, affectedRows: 1 }, []];
     }
     if (statement.startsWith('insert into audit_logs')) {
       if (failAudit) throw new Error('Audit storage unavailable.');
@@ -206,6 +219,7 @@ function createPaymentDatabase({
             history: structuredClone(state.history),
             audits: structuredClone(state.audits),
             providerEvents: structuredClone(state.providerEvents),
+            notifications: structuredClone(state.notifications),
           };
         },
         async commit() {},
@@ -215,6 +229,7 @@ function createPaymentDatabase({
           state.history = snapshot.history;
           state.audits = snapshot.audits;
           state.providerEvents = snapshot.providerEvents;
+          state.notifications = snapshot.notifications;
           state.rollbacks += 1;
         },
         release() {},
@@ -457,6 +472,9 @@ test('provider webhook endpoint rejects unsigned callbacks and only records veri
   });
   assert.equal(verified.status, 200);
   assert.equal(database.state.payment.status, 'paid');
+  assert.equal(database.state.notifications.length, 1);
+  assert.equal(database.state.notifications[0][0], database.state.payment.customer_id);
+  assert.equal(database.state.notifications[0][1], 'Payment confirmed');
 });
 
 test('admin financial actions require an administrator session', async (context) => {

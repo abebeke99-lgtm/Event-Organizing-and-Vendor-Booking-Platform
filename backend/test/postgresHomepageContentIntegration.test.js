@@ -65,7 +65,7 @@ test('homepage content create and status updates work on isolated Neon PostgreSQ
     const app = express();
     app.use(express.json());
     app.use('/api/admin', (req, _res, next) => {
-      req.admin = { id: admin.rows[0].id };
+      req.admin = { id: admin.rows[0].id, permissions: ['posts.create', 'posts.edit', 'posts.delete', 'posts.publish'] };
       next();
     }, routers.adminRouter);
     app.use('/api', routers.publicRouter);

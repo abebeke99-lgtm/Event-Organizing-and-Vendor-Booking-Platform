@@ -24,7 +24,14 @@ function createSlideFormData({ file, altText, linkUrl, isActive = true }) {
   return formData;
 }
 
-export default function AdminHeroImages({ embedded = false, editTargetId = null, editRequest = 0 }) {
+export default function AdminHeroImages({
+  embedded = false,
+  editTargetId = null,
+  editRequest = 0,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+}) {
   const language = useLanguage();
   const t = (key) => translate(key, language);
   const fileInputRef = useRef(null);
@@ -78,7 +85,7 @@ export default function AdminHeroImages({ embedded = false, editTargetId = null,
     return () => window.clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
-    if (editRequest <= 0 || lastEditRequest.current === editRequest) return;
+    if (!canEdit || editRequest <= 0 || lastEditRequest.current === editRequest) return;
     const slide = slides.find((item) => String(item.id) === String(editTargetId));
     if (!slide) return;
     lastEditRequest.current = editRequest;
@@ -86,7 +93,7 @@ export default function AdminHeroImages({ embedded = false, editTargetId = null,
     setEditAltText(slide.altText);
     setEditLinkUrl(slide.linkUrl || '');
     setEditActive(Boolean(slide.isActive));
-  }, [editRequest, editTargetId, slides]);
+  }, [canEdit, editRequest, editTargetId, slides]);
 
   useEffect(() => {
     if (!file) {
@@ -113,6 +120,7 @@ export default function AdminHeroImages({ embedded = false, editTargetId = null,
 
   async function submitUpload(event) {
     event.preventDefault();
+    if (!canCreate) return;
     if (!file) return setFormError(t('heroImagesFileRequired'));
     if (!altText.trim()) return setFormError(t('heroImagesEnterAltText'));
     if (altText.trim().length > 150) return setFormError(t('heroImagesAltTooLong'));
@@ -143,6 +151,7 @@ export default function AdminHeroImages({ embedded = false, editTargetId = null,
   }
 
   async function updateSlide(slide, changes, imageFile) {
+    if (!canEdit) return false;
     setBusyId(slide.id);
     try {
       const data = createSlideFormData({
@@ -205,6 +214,7 @@ export default function AdminHeroImages({ embedded = false, editTargetId = null,
   }
 
   async function reorderSlide(index, direction) {
+    if (!canEdit) return;
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= slides.length) return;
     const next = [...slides];
@@ -222,7 +232,7 @@ export default function AdminHeroImages({ embedded = false, editTargetId = null,
   }
 
   async function deleteSlide() {
-    if (!deleteTarget) return;
+    if (!canDelete || !deleteTarget) return;
     setBusyId(deleteTarget.id);
     try {
       await apiClient.delete(`/admin/hero-slides/${deleteTarget.id}`);
@@ -249,7 +259,7 @@ export default function AdminHeroImages({ embedded = false, editTargetId = null,
 
     {toast && <div className={`hero-images-toast ${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'}>{toast.text}<button type="button" onClick={() => setToast(null)} aria-label={t('dismiss')}><X size={16}/></button></div>}
 
-    <form className="panel hero-images-upload-form" onSubmit={submitUpload} noValidate>
+    {canCreate && <form className="panel hero-images-upload-form" onSubmit={submitUpload} noValidate>
       <div className="hero-images-upload-title"><ImagePlus size={19}/><h2>{t('heroImagesUpload')}</h2></div>
       <p className="muted">{t('heroImagesHint')}</p>
       <label className="field">
@@ -262,7 +272,7 @@ export default function AdminHeroImages({ embedded = false, editTargetId = null,
       {formError && <p className="hero-images-form-error" role="alert">{formError}</p>}
       {uploading && <div className="hero-images-progress" role="status" aria-label={`${uploadProgress}%`}><span style={{ width: `${uploadProgress}%` }}/><small>{uploadProgress}%</small></div>}
       <button className="button" type="submit" disabled={uploading || slides.length >= MAX_HERO_SLIDES}>{uploading ? t('heroImagesUploading') : <><Upload size={15}/>{t('heroImagesUpload')}</>}</button>
-    </form>
+    </form>}
 
     {loading ? <div className="panel hero-images-state" role="status"><span className="spinner"/>{t('heroImagesLoading')}</div>
       : loadError ? <div className="panel hero-images-state error" role="alert"><p>{loadError || t('heroImagesLoadError')}</p><button className="button secondary" type="button" onClick={() => setRetryKey((current) => current + 1)}><RefreshCw size={15}/>{t('heroImagesRetry')}</button></div>
@@ -274,28 +284,28 @@ export default function AdminHeroImages({ embedded = false, editTargetId = null,
                 <div className="hero-images-card-title"><strong>{t('heroSlidePosition').replace('{current}', String(index + 1)).replace('{total}', String(slides.length))}</strong>{index === 0 && <span>{t('heroImagesFirstSlide')}</span>}</div>
                 <p>{slide.altText}</p>
                 {slide.linkUrl && <a href={slide.linkUrl} className="hero-images-link-preview" target="_blank" rel="noopener noreferrer">{slide.linkUrl}</a>}
-                <label className="hero-images-active-toggle"><input type="checkbox" checked={slide.isActive} disabled={busyId === slide.id} onChange={(event) => updateSlide(slide, { isActive: event.target.checked })}/><span>{t('heroImagesActive')}</span></label>
+                {canEdit && <label className="hero-images-active-toggle"><input type="checkbox" checked={slide.isActive} disabled={busyId === slide.id} onChange={(event) => updateSlide(slide, { isActive: event.target.checked })}/><span>{t('heroImagesActive')}</span></label>}
               </div>
               <div className="hero-images-card-actions">
-                <button className="button secondary" type="button" onClick={() => { setEditingSlide(slide); setEditAltText(slide.altText); setEditLinkUrl(slide.linkUrl || ''); setEditActive(Boolean(slide.isActive)); setFormError(''); }} disabled={busyId === slide.id}>Edit details</button>
-                <button className="button secondary" type="button" onClick={() => { setReplaceId(slide.id); replaceInputRef.current?.click(); }} disabled={busyId === slide.id}><RefreshCw size={15}/>{t('heroImagesReplace')}</button>
-                <button className="button secondary" type="button" onClick={() => reorderSlide(index, -1)} disabled={index === 0 || busyId === slide.id} aria-label={`${t('heroImagesMoveUp')}: ${slide.altText}`}><ArrowUp size={15}/>{t('heroImagesMoveUp')}</button>
-                <button className="button secondary" type="button" onClick={() => reorderSlide(index, 1)} disabled={index === slides.length - 1 || busyId === slide.id} aria-label={`${t('heroImagesMoveDown')}: ${slide.altText}`}><ArrowDown size={15}/>{t('heroImagesMoveDown')}</button>
-                <button className="button danger" type="button" onClick={() => setDeleteTarget(slide)} disabled={busyId === slide.id}><Trash2 size={15}/>{t('heroImagesDelete')}</button>
+                {canEdit && <button className="button secondary" type="button" onClick={() => { setEditingSlide(slide); setEditAltText(slide.altText); setEditLinkUrl(slide.linkUrl || ''); setEditActive(Boolean(slide.isActive)); setFormError(''); }} disabled={busyId === slide.id}>Edit details</button>}
+                {canEdit && <button className="button secondary" type="button" onClick={() => { setReplaceId(slide.id); replaceInputRef.current?.click(); }} disabled={busyId === slide.id}><RefreshCw size={15}/>{t('heroImagesReplace')}</button>}
+                {canEdit && <button className="button secondary" type="button" onClick={() => reorderSlide(index, -1)} disabled={index === 0 || busyId === slide.id} aria-label={`${t('heroImagesMoveUp')}: ${slide.altText}`}><ArrowUp size={15}/>{t('heroImagesMoveUp')}</button>}
+                {canEdit && <button className="button secondary" type="button" onClick={() => reorderSlide(index, 1)} disabled={index === slides.length - 1 || busyId === slide.id} aria-label={`${t('heroImagesMoveDown')}: ${slide.altText}`}><ArrowDown size={15}/>{t('heroImagesMoveDown')}</button>}
+                {canDelete && <button className="button danger" type="button" onClick={() => setDeleteTarget(slide)} disabled={busyId === slide.id}><Trash2 size={15}/>{t('heroImagesDelete')}</button>}
               </div>
             </article>)}
           </div>}
 
-    <input ref={replaceInputRef} className="visually-hidden" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onChange={handleReplacement} aria-label={t('heroImagesReplace')}/>
+    {canEdit && <input ref={replaceInputRef} className="visually-hidden" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onChange={handleReplacement} aria-label={t('heroImagesReplace')}/>}
 
-    {deleteTarget && <div className="overlay hero-images-delete-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDeleteTarget(null); }}>
+    {canDelete && deleteTarget && <div className="overlay hero-images-delete-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDeleteTarget(null); }}>
       <section className="modal hero-images-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="hero-images-delete-title">
         <div className="modal-head"><h2 id="hero-images-delete-title">{t('heroImagesDeleteTitle')}</h2><button className="icon-button" type="button" onClick={() => setDeleteTarget(null)} aria-label={t('heroImagesCancel')}><X size={17}/></button></div>
         <div className="modal-body"><p>{t('heroImagesDeleteDescription')}</p><strong>{deleteTarget.altText}</strong></div>
         <div className="modal-foot"><button className="button secondary" type="button" onClick={() => setDeleteTarget(null)}>{t('heroImagesCancel')}</button><button className="button danger" type="button" onClick={deleteSlide} disabled={busyId === deleteTarget.id}>{t('heroImagesConfirmDelete')}</button></div>
       </section>
     </div>}
-    {editingSlide && <div className="overlay hero-images-delete-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingSlide(null); }}>
+    {canEdit && editingSlide && <div className="overlay hero-images-delete-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingSlide(null); }}>
       <form className="modal hero-images-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="hero-images-edit-title" onSubmit={(event) => void saveSlideDetails(event)}>
         <div className="modal-head"><h2 id="hero-images-edit-title">Edit banner details</h2><button className="icon-button" type="button" onClick={() => setEditingSlide(null)} aria-label={t('heroImagesCancel')}><X size={17}/></button></div>
         <div className="modal-body">

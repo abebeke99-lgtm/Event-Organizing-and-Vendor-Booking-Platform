@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { createApp } from '../src/app.js';
 import { createPostgresHomepageContentRouters } from '../src/routes/postgresHomepageContent.js';
 
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -171,7 +170,12 @@ test('homepage content API supports draft, publish, edit, archive, and delete wo
   app.use(express.json());
   app.use('/api', routers.publicRouter);
   app.use('/api/admin', (req, _res, next) => {
-    req.admin = { id: 7 };
+    req.admin = {
+      id: 7,
+      permissions: req.headers['x-test-permissions']
+        ? req.headers['x-test-permissions'].split(',')
+        : ['posts.create', 'posts.edit', 'posts.delete', 'posts.publish'],
+    };
     next();
   }, routers.adminRouter);
   const { server, baseUrl } = await listen(app);
@@ -201,6 +205,24 @@ test('homepage content API supports draft, publish, edit, archive, and delete wo
     assert.equal((await publicDrafts.json()).data.length, 0);
     const hiddenDetail = await fetch(`${baseUrl}/api/homepage-content/${draft.id}`);
     assert.equal(hiddenDetail.status, 404);
+
+    const publishOnCreate = await fetch(`${baseUrl}/api/admin/homepage-content`, {
+      method: 'POST',
+      headers: { 'x-test-permissions': 'posts.create' },
+      body: formData({ status: 'published' }),
+    });
+    assert.equal(publishOnCreate.status, 403);
+    assert.equal(database.insertCount, 2);
+
+    const publishOnEdit = formData({ status: 'published' });
+    publishOnEdit.delete('idempotencyKey');
+    const unauthorizedPublish = await fetch(`${baseUrl}/api/admin/homepage-content/${draft.id}`, {
+      method: 'PUT',
+      headers: { 'x-test-permissions': 'posts.edit' },
+      body: publishOnEdit,
+    });
+    assert.equal(unauthorizedPublish.status, 403);
+    assert.equal(database.content.status, 'draft');
 
     const publishResponse = await fetch(`${baseUrl}/api/admin/homepage-content/${draft.id}/status`, {
       method: 'PATCH',
@@ -307,6 +329,7 @@ test('homepage content API supports draft, publish, edit, archive, and delete wo
 });
 
 test('homepage content APIs reject invalid images and unauthenticated admin access', async () => {
+  const { createApp } = await import('../src/app.js');
   const database = makeDatabase();
   const routers = createPostgresHomepageContentRouters({ database });
   const app = express();

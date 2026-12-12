@@ -74,7 +74,7 @@ test('public registration only renders customer fields and excludes role selecti
   assert.match(loginSource, /showBackgroundImage=\{false\}/);
   assert.match(appSource, /<AuthLayout className="login-auth-layout" showBrandingContent=\{false\} showBackgroundImage=\{false\}>/);
   assert.match(registrationSource, /customerRegistrationHeading/);
-  assert.match(registrationSource, /form\.password && <PasswordPolicyChecklist/);
+  assert.doesNotMatch(registrationSource, /PasswordPolicyChecklist/);
   assert.match(registrationSource, /disabled=\{busy \|\| !registrationEnabled \|\| !registrationValid\}/);
   assert.match(registrationSource, /role="alert"/);
   assert.match(registrationSource, /submitRegistration\(\)\} disabled=\{busy\}/);
@@ -90,6 +90,9 @@ test('public registration only renders customer fields and excludes role selecti
   assert.match(registrationSource, /<OAuthButtons/);
   assert.match(registrationSource, /intent="register"/);
   assert.match(registrationSource, /api\('\/platform\/oauth\/providers'/);
+  assert.match(registrationSource, /oauthRegistrationRequired = searchParams\.get\('oauth'\) === 'registration_required'/);
+  assert.match(registrationSource, /if \(!oauthRegistrationRequired\)/);
+  assert.match(registrationSource, /oauthRegistrationRequestRef\.current/);
   assert.match(registrationSource, /api\('\/platform\/oauth\/registration'/);
   assert.match(registrationSource, /readOnly=\{Boolean\(oauthRegistrationIdentity\)\}/);
   assert.match(registrationSource, /oauthRegistrationIdentity/);

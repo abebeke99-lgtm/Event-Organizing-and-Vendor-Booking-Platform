@@ -2,6 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { asyncHandler } from '../middleware/asyncHandler.js';
+import { hasPermission } from '../lib/rbac.js';
 import {
   MAX_HOMEPAGE_CONTENT_IMAGE_BYTES,
   toHomepageContentRecord,
@@ -56,6 +57,11 @@ const contentSchema = z.object({
 }).strict();
 const statusSchema = z.object({ status: z.enum(['draft', 'published', 'archived']) }).strict();
 const featuredSchema = z.object({ isFeatured: z.boolean() }).strict();
+function canPublishHomepageContent(req) {
+  const permissions = req.user?.permissions ?? req.permissions ?? req.admin?.permissions ?? [];
+  return hasPermission(permissions, 'posts.publish');
+}
+
 const listSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(12),
@@ -232,6 +238,9 @@ export function createPostgresHomepageContentRouters({ database }) {
   adminRouter.post('/homepage-content', parseImage, asyncHandler(async (req, res) => {
     const parsed = contentSchema.safeParse(req.body || {});
     if (!parsed.success) return invalidRequest(res, parsed.error);
+    if (parsed.data.status === 'published' && !canPublishHomepageContent(req)) {
+      return res.status(403).json({ error: 'Publishing homepage content requires publication permission.' });
+    }
     if (!await categoryIsActive(database, parsed.data.category)) {
       return res.status(400).json({ error: 'Choose an active content category.' });
     }
@@ -308,6 +317,9 @@ export function createPostgresHomepageContentRouters({ database }) {
       );
       const current = selected.rows[0];
       if (!current) return null;
+      if (current.status !== record.status && !canPublishHomepageContent(req)) {
+        return { forbiddenStatusChange: true };
+      }
       const categoryUnchanged = current.category.trim().toLowerCase() === record.category.trim().toLowerCase();
       if (!categoryUnchanged && !await categoryIsActive(transaction, record.category)) {
         return { invalidCategory: true };
@@ -349,6 +361,9 @@ export function createPostgresHomepageContentRouters({ database }) {
       return result.rows[0];
     });
     if (!result) return res.status(404).json({ error: 'Content not found.' });
+    if (result.forbiddenStatusChange) {
+      return res.status(403).json({ error: 'Changing homepage content publication status requires publication permission.' });
+    }
     if (result.invalidCategory) return res.status(400).json({ error: 'Choose an active content category.' });
     if (result.missingImage) return res.status(400).json({ error: 'Upload an image before publishing content.' });
     return res.json({ data: toHomepageContentRecord(result, { admin: true }) });

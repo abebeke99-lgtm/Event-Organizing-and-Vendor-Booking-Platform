@@ -2989,7 +2989,12 @@ html[data-theme="dark"] .horizontal-carousel-arrow{border-color:var(--line);back
 .contact-top-bar-actions{gap:12px;flex:0 0 auto}
 .contact-top-bar-error{color:var(--theme-warning-text);font-size:11px}
 .language-picker-wrap{position:relative;display:inline-flex;align-items:center}
-.language-picker{position:relative;min-height:44px;display:inline-flex;align-items:center;gap:7px;padding:0 5px;color:var(--theme-white)}
+.language-picker{position:relative;min-height:44px;display:inline-flex;align-items:center;gap:2px;padding:3px;border:1px solid color-mix(in srgb,var(--theme-border) 35%,transparent);border-radius:999px;background:color-mix(in srgb,var(--theme-primary-dark) 18%,transparent);color:var(--theme-white)}
+.language-option{min-width:40px;height:36px;padding:0 9px;border:0;border-radius:999px;background:transparent;color:inherit;font:700 12px/1 'DM Sans','Noto Sans Ethiopic',sans-serif;cursor:pointer;transition:background .18s ease,color .18s ease,box-shadow .18s ease}
+.language-option:hover:not(:disabled){background:color-mix(in srgb,var(--theme-white) 14%,transparent)}
+.language-option.is-selected{background:var(--theme-primary);color:var(--theme-white);box-shadow:0 2px 8px color-mix(in srgb,var(--theme-primary-dark) 24%,transparent)}
+.language-option:focus-visible{outline:2px solid var(--theme-border);outline-offset:2px}
+.language-option:disabled{cursor:wait;opacity:.72}
 .language-picker>svg{flex:0 0 auto}
 .language-picker select{max-width:112px;height:38px;appearance:none;border:0;padding:0 15px 0 0;background:transparent;color:var(--theme-white);font:600 12px/1 'DM Sans','Noto Sans Ethiopic',sans-serif;cursor:pointer}
 .contact-top-bar-actions .language-picker select{height:44px}
@@ -5959,29 +5964,19 @@ html[data-theme="dark"] .public-account-menu > button.dashboard-profile-menu-log
   }
   .contact-top-bar .language-picker{
     min-height:64px;
-    gap:12px;
-    padding:0 20px;
+    gap:2px;
+    padding:6px;
     border:0;
     border-radius:24px;
     background:color-mix(in srgb,var(--theme-primary) 82%,var(--theme-primary-dark));
     box-shadow:none;
   }
-  .contact-top-bar .language-picker-flag{
-    width:34px;
-    height:22px;
-    flex-basis:34px;
-  }
-  .contact-top-bar .language-picker select{
-    max-width:150px;
-    height:58px;
-    padding-right:32px;
+  .contact-top-bar .language-option{
+    min-width:52px;
+    height:52px;
+    padding:0 12px;
     font-size:18px;
     font-weight:700;
-  }
-  .contact-top-bar .language-picker>svg:last-child{
-    right:18px;
-    width:22px;
-    height:22px;
   }
   .site-header .public-login-button,
   .site-header .public-register-button{
@@ -6006,24 +6001,16 @@ html[data-theme="dark"] .public-account-menu > button.dashboard-profile-menu-log
   }
   .contact-top-bar .language-picker{
     min-height:48px;
-    gap:7px;
-    padding:0 12px;
+    gap:2px;
+    padding:4px;
     border:0;
     border-radius:18px;
   }
-  .contact-top-bar .language-picker-flag{
-    width:26px;
-    height:17px;
-    flex-basis:26px;
-  }
-  .contact-top-bar .language-picker select{
-    max-width:104px;
-    height:44px;
-    padding-right:24px;
+  .contact-top-bar .language-option{
+    min-width:40px;
+    height:40px;
+    padding:0 8px;
     font-size:14px;
-  }
-  .contact-top-bar .language-picker>svg:last-child{
-    right:10px;
   }
   .site-header .public-login-button,
   .site-header .public-register-button{

@@ -22,7 +22,10 @@ test('customer payments display required totals, pending balance, methods and tr
     assert.ok(componentSource.includes(label), `missing payments section: ${label}`);
   }
   for (const column of ['Transaction ID', 'Date', 'Booking/Event', 'Method', 'Amount', 'Status', 'Receipt']) {
-    assert.ok(componentSource.includes(`<th>${column}</th>`), `missing history column: ${column}`);
+    assert.ok(
+      componentSource.includes(`<th>{t('${column}')}</th>`) || componentSource.includes(`<th>${column}</th>`),
+      `missing history column: ${column}`,
+    );
   }
   assert.match(componentSource, /Saved payment methods are not configured/);
 });
@@ -37,7 +40,7 @@ test('payment actions use idempotent checkout, server receipts, CSV export and p
 });
 
 test('payments show loading, error, empty and responsive receipt states', () => {
-  assert.match(componentSource, /aria-label="Loading payments"/);
+  assert.match(componentSource, /aria-label=\{translateText\('Loading payments', language\)\}/);
   assert.match(componentSource, /role="alert"/);
   assert.match(componentSource, /No pending payments/);
   assert.match(componentSource, /No payment history yet/);

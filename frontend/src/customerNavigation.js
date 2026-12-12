@@ -76,6 +76,14 @@ export const CUSTOMER_DASHBOARD_NAVIGATION = Object.freeze([
     ]),
   }),
   Object.freeze({
+    id: 'content-management',
+    mainItemId: 'updates',
+    labelKey: 'nav.admin.groupContentManagement',
+    items: Object.freeze([
+      navigationItem('updates', 'nav.admin.groupContentManagement'),
+    ]),
+  }),
+  Object.freeze({
     id: 'settings',
     mainItemId: 'profile',
     labelKey: 'nav.customer.settings',
@@ -90,6 +98,7 @@ export function getCustomerDashboardMainMenuItem(view) {
   if (['product-marketplace', 'product-requests', 'product-orders', 'product-payments'].includes(view)) {
     return 'products';
   }
+  if (view === 'updates') return 'updates';
   return CUSTOMER_DASHBOARD_NAVIGATION.find(({ items }) => items.some(({ id }) => id === view))
     ?.mainItemId || 'overview';
 }

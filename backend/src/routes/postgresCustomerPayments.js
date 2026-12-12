@@ -30,6 +30,10 @@ function formatPhoneNumber(phone) {
   return /^0[79]\d{8}$/.test(local) ? local : undefined;
 }
 
+function amount(value) {
+  return Number(value || 0);
+}
+
 function frontendReturnUrl(transactionReference) {
   const configured = String(process.env.PAYMENT_RETURN_URL || '').trim();
   const frontend = String(process.env.FRONTEND_URL || process.env.WEB_ORIGIN || '').split(',')[0].trim();
@@ -440,6 +444,76 @@ export function createPostgresCustomerPaymentsRouter({
         }))
         .sort((left, right) => left.name.localeCompare(right.name)),
     });
+  }));
+
+  router.get('/financial-summary', requireCustomer, asyncHandler(async (req, res) => {
+    const settingResult = await database.query(
+      "SELECT setting_value FROM system_settings WHERE setting_key = 'platform_currency'",
+    );
+    const configuredCurrency = String(settingResult.rows[0]?.setting_value || 'ETB').trim().toUpperCase();
+    const currency = /^[A-Z]{3}$/.test(configuredCurrency) ? configuredCurrency : 'ETB';
+    const summary = await database.query(
+      `SELECT COALESCE(SUM(p.amount), 0) AS total_paid,
+              COALESCE(SUM(refunds.refunded), 0) AS total_refunded
+       FROM payments p
+       JOIN bookings b ON b.id = p.booking_id
+       JOIN events e ON e.id = b.event_id
+       LEFT JOIN LATERAL (
+         SELECT SUM(r.amount) AS refunded
+         FROM refund_requests r
+         WHERE r.payment_id = p.id AND r.status = 'succeeded'
+       ) refunds ON TRUE
+       WHERE e.organizer_id = $1
+         AND UPPER(COALESCE(NULLIF(BTRIM(p.currency), ''), $2)) = $2
+         AND p.status IN ('paid', 'partially_refunded', 'refunded')`,
+      [req.platformUser.id, currency],
+    );
+    const [[totalRow]] = summary;
+    return res.json({
+      success: true,
+      data: {
+        currency,
+        totalPaid: amount(totalRow?.total_paid || 0),
+        totalRefunded: amount(totalRow?.total_refunded || 0),
+        currentBalance: amount(totalRow?.total_paid || 0) - amount(totalRow?.total_refunded || 0),
+      },
+    });
+  }));
+
+  router.get('/notifications', requireCustomer, asyncHandler(async (req, res) => {
+    const notifications = await database.query(
+      `SELECT id, notification_type, title, message, created_at, read_at, status
+       FROM notifications
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 20`,
+      [req.platformUser.id],
+    );
+    return res.json({
+      success: true,
+      data: notifications.rows.map((row) => ({
+        id: Number(row.id),
+        type: row.notification_type,
+        title: row.title,
+        message: row.message,
+        createdAt: row.created_at,
+        read: Boolean(row.read_at) || row.status === 'read',
+      })),
+    });
+  }));
+
+  router.post('/notifications/:id/read', requireCustomer, asyncHandler(async (req, res) => {
+    const id = z.coerce.number().int().positive().safeParse(req.params.id);
+    if (!id.success) throw httpError(400, 'Notification ID is invalid.');
+    const updated = await database.query(
+      `UPDATE notifications
+       SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP), status = 'read'
+       WHERE id = $1 AND user_id = $2
+       RETURNING id`,
+      [id.data, req.platformUser.id],
+    );
+    if (!updated.rowCount) throw httpError(404, 'Notification not found.');
+    return res.json({ success: true, data: { id: id.data, read: true } });
   }));
 
   router.post(['/bookings/:bookingId/payments', '/payments/:bookingId/pay'], requireCustomer, initiateLimiter,

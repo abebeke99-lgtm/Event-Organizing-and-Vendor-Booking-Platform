@@ -1,0 +1,199 @@
+.customer-payments-notifications {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2rem;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.customer-payments-header {
+  text-align: center;
+  margin-bottom: 2rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--theme-border);
+}
+
+.customer-payments-header h1 {
+  font-size: 1.875rem;
+  font-weight: 600;
+  color: var(--theme-text);
+  margin-bottom: 0.5rem;
+}
+
+.customer-payments-header p {
+  color: var(--theme-muted);
+  font-size: 1rem;
+}
+
+.customer-payments-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.customer-payments-stat {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  padding: 1rem;
+  text-align: center;
+}
+
+.customer-payments-stat strong {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--theme-text);
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.customer-payments-stat span {
+  color: var(--theme-muted);
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.customer-payments-filters {
+  margin-bottom: 1.5rem;
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.customer-payments-filter-select {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--theme-border);
+  border-radius: 4px;
+  background: var(--theme-background);
+  margin-right: 0.5rem;
+}
+
+.customer-payments-payments {
+  margin-top: 1.5rem;
+}
+
+.customer-payments-payments h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.customer-payments-payments-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1rem;
+  font-size: 0.875rem;
+}
+
+.customer-payments-payments-table th,
+.customer-payments-payments-table td {
+  padding: 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--theme-border);
+}
+
+.customer-payments-payments-table th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  color: var(--theme-muted);
+  font-weight: 500;
+  background: var(--theme-background);
+}
+
+.customer-payments-payments-table td {
+  vertical-align: middle;
+}
+
+.customer-payments-payments-table tr:hover {
+  background: var(--theme-background);
+}
+
+.customer-payments-notifications {
+  margin-top: 2rem;
+}
+
+.customer-payments-notifications h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.customer-payments-notifications-list {
+  margin: 0;
+  padding: 0;
+}
+
+.customer-payments-notification-item {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.customer-payments-notification-item .customer-payments-notification-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.customer-payments-notification-item strong {
+  color: var(--theme-text);
+  font-size: 0.875rem;
+  margin-bottom: 0.25rem;
+  display: block;
+}
+
+.customer-payments-notification-item p {
+  color: var(--theme-muted);
+  font-size: 0.75rem;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.customer-payments-notification-item small {
+  color: var(--theme-muted);
+  font-size: 0.67rem;
+  margin-top: 0.25rem;
+}
+
+.customer-payments-notification-item .button {
+  margin-left: 0.5rem;
+}
+
+.customer-payments-downloads {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--theme-border);
+}
+
+.customer-payments-download-options {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.customer-payments-download-options .button {
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+}
+
+.customer-payments-empty {
+  padding: 2rem;
+  text-align: center;
+  color: var(--theme-muted);
+}
+
+.customer-payments-error {
+  padding: 2rem;
+  text-align: center;
+  background: var(--theme-danger-light);
+  border: 1px solid var(--theme-danger);
+  border-radius: 4px;
+  margin: 2rem 0;
+}

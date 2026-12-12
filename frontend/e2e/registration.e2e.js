@@ -99,11 +99,7 @@ test('registration is responsive and completes the email verification workflow',
     expect(bounds.cardRight, `${viewport.name} card right edge`).toBeLessThanOrEqual(bounds.viewportWidth);
   }
 
-  const languageSelector = page.locator('.auth-layout-language select');
-  await languageSelector.selectOption('am');
-  await expect(page.locator('.registration-heading .registration-eyebrow')).not.toHaveText('JOIN EVENTHUB');
-  await expect(page.locator('label[for="registration-terms"]')).toHaveText('በውሎች እና ሁኔታዎች እስማማለሁ።');
-  await languageSelector.selectOption('en');
+  await expect(page.locator('.auth-layout-language')).toHaveCount(0);
 
   const password = page.getByRole('textbox', { name: 'Password', exact: true });
   const passwordStrengthRule = page.locator('[data-testid="password-strength-indicator"]');

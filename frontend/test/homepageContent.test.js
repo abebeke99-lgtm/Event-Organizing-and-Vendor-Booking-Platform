@@ -51,6 +51,12 @@ test('homepage content management has an administrator route and the public home
   assert.match(admin, /apiClient\.patch\(`\/admin\/homepage-content/);
   assert.match(admin, /apiClient\.patch\(`\/admin\/homepage-content\/\$\{encodeURIComponent\(item\.id\)\}\/featured`/);
   assert.match(admin, /checked=\{form\.isFeatured\}/);
+  assert.match(admin, /if \(!canPublish &&/);
+  assert.match(admin, /\{canDelete && <button className="danger"/);
+
+  const contentManagement = await readFile(new URL('../src/AdminContentManagement.jsx', import.meta.url), 'utf8');
+  assert.match(contentManagement, /canPublish=\{permissions\.publish\} canFeature=\{permissions\.feature\}/);
+  assert.match(contentManagement, /canCreate=\{permissions\.create\} canEdit=\{permissions\.edit\} canDelete=\{permissions\.delete\}/);
 
   const customer = await readFile(new URL('../src/CustomerWorkspace.jsx', import.meta.url), 'utf8');
   assert.match(customer, /<PostsFeed api=\{api\} endpoint="\/customer\/posts" limit=\{3\} sort="latest" compact title="Latest Updates & Announcements"/);
@@ -69,7 +75,8 @@ test('homepage content management has an administrator route and the public home
   assert.match(postsFeed, /viewCountLabel/);
 
   const adminPosts = await readFile(new URL('../src/AdminPosts.jsx', import.meta.url), 'utf8');
-  assert.match(adminPosts, /apiBasePath = '\/admin\/posts', canFeature = true/);
+  assert.match(adminPosts, /apiBasePath = '\/admin\/posts'/);
+  assert.match(adminPosts, /canFeature = true/);
   assert.match(adminPosts, /if \(canFeature\) payload\.append\('is_featured'/);
   assert.match(adminPosts, /apiClient\.get\(apiBasePath/);
   assert.match(adminPosts, /value="archived"[^>]*>Archived/);

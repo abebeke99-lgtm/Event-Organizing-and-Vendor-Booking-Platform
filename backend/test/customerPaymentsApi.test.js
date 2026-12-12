@@ -64,6 +64,22 @@ async function executeQuery(sql, values = []) {
   if (sql.includes("setting_key = 'platform_currency'")) {
     return queryResult([{ setting_value: 'ETB' }]);
   }
+  if (sql.includes('FROM notifications') && sql.includes('WHERE user_id = $1')) {
+    return queryResult([{
+      id: 91,
+      notification_type: 'payment',
+      title: 'Payment confirmed',
+      message: 'Payment confirmed.',
+      created_at: '2026-01-02T10:00:00.000Z',
+      read_at: null,
+      status: 'sent',
+    }]);
+  }
+  if (sql.includes('UPDATE notifications') && sql.includes('WHERE id = $1 AND user_id = $2')) {
+    return Number(values[0]) === 91 && Number(values[1]) === customerId
+      ? queryResult([{ id: 91 }])
+      : queryResult([]);
+  }
   if (sql.includes('AS total_paid') && sql.includes('AS total_refunded')) {
     return queryResult([{ total_paid: '8750.00', total_refunded: '1200.00' }]);
   }
@@ -239,6 +255,25 @@ test('customer receipt endpoint returns only verified receipts owned by the cust
 
   const missingResponse = await request('/api/customer/payments/999/receipt');
   assert.equal(missingResponse.status, 404);
+});
+
+test('customer notifications are listed and marked read only for their owner', async () => {
+  const response = await request('/api/customer/notifications');
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.data[0].title, 'Payment confirmed');
+  assert.equal(result.data[0].read, false);
+  const listQuery = statements.find(({ sql }) => sql.includes('FROM notifications') && sql.includes('WHERE user_id = $1'));
+  assert.deepEqual(listQuery.values, [customerId]);
+
+  const markedRead = await request('/api/customer/notifications/91/read', { method: 'POST' });
+  assert.equal(markedRead.status, 200);
+  const ownershipQuery = statements.find(({ sql }) => sql.includes('UPDATE notifications'));
+  assert.match(ownershipQuery.sql, /WHERE id = \$1 AND user_id = \$2/);
+  assert.deepEqual(ownershipQuery.values, [91, customerId]);
+
+  const foreignNotification = await request('/api/customer/notifications/92/read', { method: 'POST' });
+  assert.equal(foreignNotification.status, 404);
 });
 
 test('customer checkout derives outstanding amount server-side and uses idempotency', async () => {

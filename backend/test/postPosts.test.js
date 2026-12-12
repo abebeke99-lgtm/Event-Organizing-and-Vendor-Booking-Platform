@@ -115,7 +115,14 @@ before(async () => {
             permission_keys: ['dashboard.view'],
           }] };
         }
-        return { rows: [{ id: 21, full_name: 'Customer', role: 'customer', permission_keys: [] }] };
+        return {
+          rows: [{
+            id: 21,
+            full_name: 'Customer',
+            role: 'customer',
+            permission_keys: [],
+          }],
+        };
       }
       if (sql.includes('COUNT(*)')) {
         const total = sql.includes('author_id = $1')
@@ -399,6 +406,10 @@ test('public detail and customer GET expose only the read-only post handlers', a
     ['PUT', `${origin}/api/customer/posts/9`],
     ['PATCH', `${origin}/api/customer/posts/9/publish`],
     ['DELETE', `${origin}/api/customer/posts/9`],
+    ['GET', `${origin}/api/customer/posts/manage`],
+    ['POST', `${origin}/api/customer/posts/manage`],
+    ['PUT', `${origin}/api/customer/posts/manage/9`],
+    ['DELETE', `${origin}/api/customer/posts/manage/9`],
   ]) {
     const response = await fetch(url, {
       method,

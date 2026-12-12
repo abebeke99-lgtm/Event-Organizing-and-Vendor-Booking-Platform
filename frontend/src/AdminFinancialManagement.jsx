@@ -27,12 +27,15 @@ import {
 import apiClient from './api/axios.js';
 import { hasAdminPermission } from './adminNavigation.js';
 import AdminFinancialTransactions from './AdminFinancialTransactions.jsx';
+import AdminBankTransfers from './AdminBankTransfers.jsx';
+import { translateText, useLanguage } from './language.js';
 import './adminFinancialManagement.css';
 
 const MANAGEMENT_TABS = [
   { id: 'overview', label: 'Overview', icon: BarChart3 },
   { id: 'revenue', label: 'Revenue Analytics', icon: TrendingUp },
   { id: 'transactions', label: 'Payment Transactions', icon: CreditCard },
+  { id: 'transfers', label: 'Bank Transfers', icon: Landmark },
   { id: 'commissions', label: 'Commission Management', icon: CircleDollarSign },
   { id: 'payouts', label: 'Provider Payouts', icon: WalletCards },
   { id: 'refunds', label: 'Refund Management', icon: RefreshCw },
@@ -132,18 +135,31 @@ function currencyTotals(rows, acceptedStatuses) {
   return result;
 }
 
-function describeTotals(totals, { includeCount = false, empty = 'No recorded activity' } = {}) {
+function totalsByCurrency(rows, valueKey) {
+  const result = new Map();
+  for (const row of rows || []) {
+    const currency = String(row.currency || '').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) continue;
+    const current = result.get(currency) || { amount: 0, count: 0 };
+    current.amount += safeNumber(row[valueKey]);
+    current.count += safeNumber(row.count);
+    result.set(currency, current);
+  }
+  return result;
+}
+
+function describeTotals(totals, { includeCount = false, empty = 'No recorded activity', t = (value) => value } = {}) {
   const entries = [...totals.entries()].sort(([left], [right]) => left.localeCompare(right));
-  if (!entries.length) return <span className="financial-card-empty">{empty}</span>;
+  if (!entries.length) return <span className="financial-card-empty">{t(empty)}</span>;
   return (
     <div className="financial-amount-list">
       {entries.slice(0, 3).map(([currency, value]) => (
         <span key={currency}>
           <strong>{formatAmount(value.amount, currency)}</strong>
-          {includeCount && <small>{new Intl.NumberFormat().format(value.count)} transactions</small>}
+          {includeCount && <small>{t('{count} transactions').replace('{count}', new Intl.NumberFormat().format(value.count))}</small>}
         </span>
       ))}
-      {entries.length > 3 && <small>{entries.length - 3} additional currencies</small>}
+      {entries.length > 3 && <small>{t('{count} additional currencies').replace('{count}', String(entries.length - 3))}</small>}
     </div>
   );
 }
@@ -215,6 +231,8 @@ export default function AdminFinancialManagement({
   initialTab = 'overview',
   reportsContent = null,
 }) {
+  const language = useLanguage();
+  const t = (value) => translateText(value, language);
   const [activeTab, setActiveTab] = useState(() => (
     MANAGEMENT_TABS.some(({ id }) => id === initialTab) ? initialTab : 'overview'
   ));
@@ -222,6 +240,8 @@ export default function AdminFinancialManagement({
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [summary, setSummary] = useState(null);
+  const [ledgerOverview, setLedgerOverview] = useState(null);
+  const [ledgerOverviewError, setLedgerOverviewError] = useState('');
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState('');
   const [activities, setActivities] = useState([]);
@@ -268,6 +288,22 @@ export default function AdminFinancialManagement({
       count: completedRefundCounts.get(item.currency)?.count || 0,
     },
   ]));
+  const receivedByCurrency = totalsByCurrency(ledgerOverview?.paymentsByCurrency, 'received');
+  const transferredByCurrency = totalsByCurrency(
+    (ledgerOverview?.transferTotals || []).filter((item) => item.status === 'completed'),
+    'amount',
+  );
+  const transferRows = ledgerOverview?.transferTotals || [];
+  const paymentCounts = ledgerOverview?.paymentsByCurrency || [];
+  const countRows = (rows, key) => rows.reduce((total, row) => total + safeNumber(row[key]), 0);
+  const paymentCountByStatus = (status) => countRows(
+    ledgerOverview?.paymentStatuses?.filter((item) => item.status === status) || [],
+    'count',
+  );
+  const transferCountByStatus = (status) => countRows(
+    transferRows.filter((item) => item.status === status),
+    'count',
+  );
   const netRevenue = new Map((summary?.revenueTotals || []).map((item) => [
     item.currency,
     { amount: safeNumber(item.netRevenue), count: 0 },
@@ -352,6 +388,30 @@ export default function AdminFinancialManagement({
   }, [canViewPayments, dateBounds, refreshKey, validRange]);
 
   useEffect(() => {
+    if (!canViewPayments) {
+      setLedgerOverview(null);
+      setLedgerOverviewError('');
+      return undefined;
+    }
+    const controller = new AbortController();
+    setLedgerOverviewError('');
+    apiClient.get('/admin/financial/overview', { signal: controller.signal })
+      .then((response) => {
+        if (!Array.isArray(response.data?.data?.paymentsByCurrency)
+          || !Array.isArray(response.data?.data?.transferTotals)) {
+          throw new Error('The financial ledger summary response was invalid.');
+        }
+        setLedgerOverview(response.data.data);
+      })
+      .catch((issue) => {
+        if (issue.name === 'AbortError' || issue.code === 'ERR_CANCELED') return;
+        setLedgerOverview(null);
+        setLedgerOverviewError(issue.response?.data?.error || issue.message || 'Financial ledger totals could not be loaded.');
+      });
+    return () => controller.abort();
+  }, [canViewPayments, refreshKey]);
+
+  useEffect(() => {
     if (!canViewReports || !canViewPayments || activeTab !== 'revenue') {
       setRevenue(null);
       setRevenueLoading(false);
@@ -406,13 +466,15 @@ export default function AdminFinancialManagement({
     try {
       const tabEndpoint = activeTab === 'transactions'
         ? '/admin/payments/export'
-        : activeTab === 'refunds' ? '/admin/refunds/export' : null;
+        : activeTab === 'refunds' ? '/admin/refunds/export'
+          : activeTab === 'transfers' ? '/bank-transfers/export' : null;
       if (tabEndpoint && canExportPayments) {
         const response = await apiClient.get(tabEndpoint, {
           params: dateBounds,
           responseType: 'blob',
         });
-        downloadBlob(response.data, activeTab === 'refunds' ? 'refund-report.csv' : 'payment-report.csv');
+        downloadBlob(response.data, activeTab === 'refunds' ? 'refund-report.csv'
+          : activeTab === 'transfers' ? 'bank-transfers.csv' : 'payment-report.csv');
       } else {
         const response = await apiClient.get('/admin/reports/export', {
           params: reportParams(range, startDate, endDate),
@@ -432,21 +494,21 @@ export default function AdminFinancialManagement({
       title: 'Total Revenue',
       icon: TrendingUp,
       detail: 'Captured payments minus confirmed refunds',
-      content: describeTotals(netRevenue, { empty: summary ? 'No captured revenue in this period' : 'Summary unavailable' }),
+      content: describeTotals(netRevenue, { empty: summary ? 'No captured revenue in this period' : 'Summary unavailable', t }),
       unavailable: false,
     },
     {
       title: 'Total Payments',
       icon: CreditCard,
       detail: `${[...successfulPayments.values()].reduce((count, item) => count + item.count, 0)} successful transactions`,
-      content: describeTotals(successfulPayments, { includeCount: true, empty: summary ? 'No successful payments in this period' : 'Summary unavailable' }),
+      content: describeTotals(successfulPayments, { includeCount: true, empty: summary ? 'No successful payments in this period' : 'Summary unavailable', t }),
       unavailable: false,
     },
     {
       title: 'Pending Payments',
       icon: Clock3,
       detail: `${[...pendingPayments.values()].reduce((count, item) => count + item.count, 0)} pending or authorized`,
-      content: describeTotals(pendingPayments, { includeCount: true, empty: summary ? 'No pending payments in this period' : 'Summary unavailable' }),
+      content: describeTotals(pendingPayments, { includeCount: true, empty: summary ? 'No pending payments in this period' : 'Summary unavailable', t }),
       unavailable: false,
     },
     {
@@ -467,7 +529,7 @@ export default function AdminFinancialManagement({
       title: 'Refunds',
       icon: RefreshCw,
       detail: `${[...completedRefunds.values()].reduce((count, item) => count + item.count, 0)} confirmed refunds`,
-      content: describeTotals(completedRefunds, { includeCount: true, empty: summary ? 'No confirmed refunds in this period' : 'Summary unavailable' }),
+      content: describeTotals(completedRefunds, { includeCount: true, empty: summary ? 'No confirmed refunds in this period' : 'Summary unavailable', t }),
       unavailable: false,
     },
   ];
@@ -483,39 +545,39 @@ export default function AdminFinancialManagement({
         <div className="financial-title">
           <span className="financial-title-icon" aria-hidden="true"><Landmark size={20}/></span>
           <div>
-            <p className="eyebrow">Administrator Dashboard</p>
-            <h1 id="financial-management-title">Financial Management</h1>
-            <p className="muted">Monitor platform revenue, payments, transactions, commissions, refunds, and financial performance.</p>
+            <p className="eyebrow">{t('Administrator Dashboard')}</p>
+            <h1 id="financial-management-title">{t('Financial Management')}</h1>
+            <p className="muted">{t('Monitor platform revenue, payments, transactions, commissions, refunds, and financial performance.')}</p>
           </div>
         </div>
         <div className="financial-header-actions">
           <div className="financial-date-filter">
             <CalendarRange size={16} aria-hidden="true"/>
-            <label className="sr-only" htmlFor="financial-date-range">Financial date range</label>
+            <label className="sr-only" htmlFor="financial-date-range">{t('Financial date range')}</label>
             <select id="financial-date-range" value={range} onChange={(event) => setRange(event.target.value)}>
-              {RANGE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              {RANGE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
             </select>
           </div>
           {range === 'custom' && (
             <div className="financial-custom-range">
-              <label><span>From</span><input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)}/></label>
-              <label><span>To</span><input type="date" min={startDate || undefined} value={endDate} onChange={(event) => setEndDate(event.target.value)}/></label>
+              <label><span>{t('From')}</span><input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)}/></label>
+              <label><span>{t('To')}</span><input type="date" min={startDate || undefined} value={endDate} onChange={(event) => setEndDate(event.target.value)}/></label>
             </div>
           )}
           <button className="button secondary" type="button" onClick={refresh} disabled={summaryLoading || activityLoading || revenueLoading}>
-            <RefreshCw size={15} aria-hidden="true"/> Refresh
+            <RefreshCw size={15} aria-hidden="true"/> {t('Refresh')}
           </button>
           <button
             className="button"
             type="button"
             onClick={() => void exportFinancialReport()}
             disabled={exporting || !validRange
-              || (['transactions', 'refunds'].includes(activeTab)
+              || (['transactions', 'refunds', 'transfers'].includes(activeTab)
                 ? !canExportPayments
                 : !canExportReports || !canExportPayments)}
             title={!canExportPayments ? 'Your account cannot export financial records.' : undefined}
           >
-            <Download size={15} aria-hidden="true"/> {exporting ? 'Exporting…' : 'Export Financial Report'}
+            <Download size={15} aria-hidden="true"/> {exporting ? t('Exporting…') : t('Export Financial Report')}
           </button>
         </div>
       </header>
@@ -524,9 +586,9 @@ export default function AdminFinancialManagement({
         {summaryLoading ? 'Updating financial data…' : lastUpdated ? `Last updated ${lastUpdated}` : 'Financial update time unavailable'}
       </div>
       {exportError && <div className="alert error" role="alert">{exportError}</div>}
-      {!validRange && <div className="alert error" role="alert">Select a valid custom date range to view financial records.</div>}
+      {!validRange && <div className="alert error" role="alert">{t('Select a valid custom date range to view financial records.')}</div>}
 
-      <nav className="financial-tabs" role="tablist" aria-label="Financial management sections">
+      <nav className="financial-tabs" role="tablist" aria-label={t('Financial management sections')}>
         {MANAGEMENT_TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -538,7 +600,7 @@ export default function AdminFinancialManagement({
             aria-controls="financial-tab-panel"
             onClick={() => setActiveTab(id)}
           >
-            <Icon size={15} aria-hidden="true"/><span>{label}</span>
+            <Icon size={15} aria-hidden="true"/><span>{t(label)}</span>
           </button>
         ))}
       </nav>
@@ -552,36 +614,53 @@ export default function AdminFinancialManagement({
                 <article className={`financial-summary-card ${unavailable ? 'is-unavailable' : ''}`} key={title}>
                   <div className="financial-summary-heading"><span>{title}</span><span className="financial-summary-icon"><Icon size={17} aria-hidden="true"/></span></div>
                   {summaryLoading ? <span className="financial-skeleton" aria-label={`Loading ${title}`}/> : content}
-                  <small>{detail}</small>
-                  {!unavailable && <small className="financial-comparison-note">Previous-period comparison is not provided by the available API.</small>}
+                  <small>{t(detail)}</small>
+                  {!unavailable && <small className="financial-comparison-note">{t('Previous-period comparison is not provided by the available API.')}</small>}
                 </article>
               ))}
             </div>
             <section className="panel financial-activity-panel">
               <div className="financial-section-heading">
-                <div><h2>Recent Financial Activities</h2><p>Latest payment and refund records in the selected date range.</p></div>
+                <div><h2>{t('Complete financial totals')}</h2><p>{t('Verified payment and completed transfer records, grouped by currency.')}</p></div>
+                <Landmark size={18} aria-hidden="true"/>
+              </div>
+              {ledgerOverviewError && <div className="alert error" role="alert">{ledgerOverviewError}</div>}
+              <div className="financial-summary-grid">
+                <article className="financial-summary-card"><div className="financial-summary-heading"><span>{t('Total Received')}</span></div>{describeTotals(receivedByCurrency, { empty: ledgerOverview ? 'No recorded activity' : 'Summary unavailable', t })}</article>
+                <article className="financial-summary-card"><div className="financial-summary-heading"><span>{t('Total Transferred')}</span></div>{describeTotals(transferredByCurrency, { empty: ledgerOverview ? 'No recorded activity' : 'Summary unavailable', t })}</article>
+                <article className="financial-summary-card"><div className="financial-summary-heading"><span>{t('Total Customer Payments')}</span></div><strong>{new Intl.NumberFormat().format(countRows(paymentCounts, 'customer_payment_count'))}</strong></article>
+                <article className="financial-summary-card"><div className="financial-summary-heading"><span>{t('Total Provider Payments')}</span></div><strong>{new Intl.NumberFormat().format(countRows(paymentCounts, 'provider_payment_count'))}</strong></article>
+                <article className="financial-summary-card"><div className="financial-summary-heading"><span>{t('Total Pending Transactions')}</span></div><strong>{new Intl.NumberFormat().format(paymentCountByStatus('pending') + paymentCountByStatus('authorized') + paymentCountByStatus('refund_pending') + transferCountByStatus('pending'))}</strong></article>
+                <article className="financial-summary-card"><div className="financial-summary-heading"><span>{t('Total Successful Transactions')}</span></div><strong>{new Intl.NumberFormat().format(paymentCountByStatus('paid') + paymentCountByStatus('partially_refunded') + paymentCountByStatus('refunded') + transferCountByStatus('completed'))}</strong></article>
+                <article className="financial-summary-card"><div className="financial-summary-heading"><span>{t('Total Failed Transactions')}</span></div><strong>{new Intl.NumberFormat().format(paymentCountByStatus('failed') + paymentCountByStatus('cancelled') + transferCountByStatus('failed'))}</strong></article>
+              </div>
+              <p className="financial-footnote"><Database size={14} aria-hidden="true"/>{t('Amounts are not combined across different currencies. Account-level balances are shown in Bank Transfers.')}</p>
+            </section>
+            <section className="panel financial-activity-panel">
+              <div className="financial-section-heading">
+                <div><h2>{t('Recent Financial Activities')}</h2><p>{t('Latest payment and refund records in the selected date range.')}</p></div>
                 <Activity size={18} aria-hidden="true"/>
               </div>
               {activityError && <div className="alert error" role="alert">{activityError}</div>}
               <div className="financial-table-scroll">
                 <table className="financial-activity-table">
-                  <thead><tr><th>Activity</th><th>Reference</th><th>Customer</th><th>Amount</th><th>Date</th><th>Status</th></tr></thead>
+                  <thead><tr><th>{t('Activity')}</th><th>{t('Reference')}</th><th>{t('Customer')}</th><th>{t('Amount')}</th><th>{t('Date')}</th><th>{t('Status')}</th></tr></thead>
                   <tbody>
                     {activityLoading
-                      ? <tr><td colSpan="6">Loading recent financial activity…</td></tr>
+                      ? <tr><td colSpan="6">{t('Loading recent financial activity…')}</td></tr>
                       : revenueActivities.length
                         ? revenueActivities.map((row) => (
                           <tr key={row.id}>
-                            <td>{row.type}</td><td>{row.reference}</td><td>{row.customer}</td>
+                            <td>{t(row.type)}</td><td>{row.reference}</td><td>{row.customer}</td>
                             <td>{formatAmount(row.amount, row.currency || 'ETB')}</td><td>{formatDate(row.date)}</td>
-                            <td><span className={`financial-status status-${row.status}`}>{formatStatus(row.status)}</span></td>
+                            <td><span className={`financial-status status-${row.status}`}>{t(formatStatus(row.status))}</span></td>
                           </tr>
                         ))
-                        : <tr><td colSpan="6" className="financial-empty-state">{activityError ? 'Activity is unavailable.' : 'No financial activity for this date range.'}</td></tr>}
+                        : <tr><td colSpan="6" className="financial-empty-state">{activityError ? t('Activity is unavailable.') : t('No financial activity for this date range.')}</td></tr>}
                   </tbody>
                 </table>
               </div>
-              <p className="financial-footnote"><Database size={14} aria-hidden="true"/> Commission and payout activity is not included because the backend has no corresponding records.</p>
+              <p className="financial-footnote"><Database size={14} aria-hidden="true"/>{t('Commission and payout activity is not included because the backend has no corresponding records.')}</p>
             </section>
           </div>
         )}
@@ -589,31 +668,31 @@ export default function AdminFinancialManagement({
         {activeTab === 'revenue' && (
           <section className="panel financial-revenue-panel">
             <div className="financial-section-heading">
-              <div><h2>Revenue Analytics</h2><p>Captured payments adjusted for provider-confirmed refunds. Amounts remain separated by currency.</p></div>
+              <div><h2>{t('Revenue Analytics')}</h2><p>{t('Captured payments adjusted for provider-confirmed refunds. Amounts remain separated by currency.')}</p></div>
               <TrendingUp size={18} aria-hidden="true"/>
             </div>
             {!canViewReports || !canViewPayments
-              ? <div className="financial-unavailable-panel"><ShieldAlert size={18}/><span>Revenue analytics requires both Reports and Payment view permissions.</span></div>
+              ? <div className="financial-unavailable-panel"><ShieldAlert size={18}/><span>{t('Revenue analytics requires both Reports and Payment view permissions.')}</span></div>
               : <>
                 <div className="financial-chart-toolbar">
-                  <div className="financial-granularity-controls" role="group" aria-label="Revenue chart interval">
+                  <div className="financial-granularity-controls" role="group" aria-label={t('Revenue chart interval')}>
                     {['daily', 'weekly', 'monthly', 'yearly'].map((value) => (
                       <button key={value} type="button" className={granularity === value ? 'is-active' : ''} onClick={() => setGranularity(value)}>
-                        {value[0].toUpperCase() + value.slice(1)}
+                        {t(value[0].toUpperCase() + value.slice(1))}
                       </button>
                     ))}
                   </div>
-                  {currencies.length > 1 && <label className="financial-currency-filter"><span>Currency</span>
+                  {currencies.length > 1 && <label className="financial-currency-filter"><span>{t('Currency')}</span>
                     <select value={selectedCurrency} onChange={(event) => setSelectedCurrency(event.target.value)}>
                       {currencies.map((currency) => <option value={currency} key={currency}>{currency}</option>)}
                     </select>
                   </label>}
-                  {selectedCurrency && <div className="financial-chart-total"><small>Net revenue · {selectedCurrency}</small><strong>{formatAmount(chartTotal, selectedCurrency)}</strong></div>}
+                  {selectedCurrency && <div className="financial-chart-total"><small>{t('Net revenue')} · {selectedCurrency}</small><strong>{formatAmount(chartTotal, selectedCurrency)}</strong></div>}
                 </div>
                 {revenueError && <div className="alert error" role="alert">{revenueError}</div>}
                 <div className="financial-chart-area">
                   {revenueLoading
-                    ? <div className="financial-chart-empty">Loading revenue analytics…</div>
+                    ? <div className="financial-chart-empty">{t('Loading revenue analytics…')}</div>
                     : chartData.length
                       ? <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={chartData} margin={{ top: 12, right: 12, left: 4, bottom: 4 }}>
@@ -621,16 +700,16 @@ export default function AdminFinancialManagement({
                           <XAxis dataKey="period" minTickGap={24} tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
                           <YAxis tick={{ fill: 'var(--theme-muted)', fontSize: 10 }}/>
                           <Tooltip formatter={(value, name) => [selectedCurrency ? formatAmount(safeNumber(value), selectedCurrency) : value, formatStatus(name)]}/>
-                          <Line type="monotone" dataKey="grossPayments" name="Captured payments" stroke="var(--theme-primary)" strokeWidth={2.5} dot={false}/>
-                          <Line type="monotone" dataKey="refunds" name="Confirmed refunds" stroke="var(--theme-warning-dark)" strokeWidth={2} dot={false}/>
-                          <Line type="monotone" dataKey="netRevenue" name="Net revenue" stroke="var(--theme-success)" strokeWidth={2.5} dot={false}/>
+                          <Line type="monotone" dataKey="grossPayments" name={t('Captured payments')} stroke="var(--theme-primary)" strokeWidth={2.5} dot={false}/>
+                          <Line type="monotone" dataKey="refunds" name={t('Confirmed refunds')} stroke="var(--theme-warning-dark)" strokeWidth={2} dot={false}/>
+                          <Line type="monotone" dataKey="netRevenue" name={t('Net revenue')} stroke="var(--theme-success)" strokeWidth={2.5} dot={false}/>
                         </LineChart>
                       </ResponsiveContainer>
-                      : <div className="financial-chart-empty">{revenue ? 'No recognized-currency revenue exists for this range.' : 'Revenue data is unavailable.'}</div>}
+                      : <div className="financial-chart-empty">{revenue ? t('No recognized-currency revenue exists for this range.') : t('Revenue data is unavailable.')}</div>}
                 </div>
                 <div className="financial-trend-limitations">
-                  <span><CircleDollarSign size={15}/> Platform commission trend unavailable: no commission ledger is recorded.</span>
-                  <span><WalletCards size={15}/> Provider payout trend unavailable: no administrator payout workflow exists.</span>
+                  <span><CircleDollarSign size={15}/>{t('Platform commission trend unavailable: no commission ledger is recorded.')}</span>
+                  <span><WalletCards size={15}/>{t('Provider payout trend unavailable: no administrator payout workflow exists.')}</span>
                 </div>
               </>}
           </section>
@@ -638,32 +717,33 @@ export default function AdminFinancialManagement({
 
         {activeTab === 'transactions' && (validRange
           ? <AdminFinancialTransactions key={`payments-${refreshKey}`} mode="payments" dateFrom={dateBounds.dateFrom} dateTo={dateBounds.dateTo} canExport={canExportPayments}/>
-          : <div className="alert error" role="alert">Choose a valid date range to view transactions.</div>)}
+          : <div className="alert error" role="alert">{t('Choose a valid date range to view transactions.')}</div>)}
         {activeTab === 'refunds' && (validRange
           ? <AdminFinancialTransactions key={`refunds-${refreshKey}`} mode="refunds" dateFrom={dateBounds.dateFrom} dateTo={dateBounds.dateTo} canManageRefunds={hasAdminPermission(user, 'payments.refund')} canExport={canExportPayments}/>
-          : <div className="alert error" role="alert">Choose a valid date range to view refunds.</div>)}
+          : <div className="alert error" role="alert">{t('Choose a valid date range to view refunds.')}</div>)}
+        {activeTab === 'transfers' && canViewPayments && <AdminBankTransfers user={user}/>}
         {activeTab === 'commissions' && (
           <section className="panel financial-unavailable-panel">
             <ShieldAlert size={21} aria-hidden="true"/>
-            <div><h2>Commission Management unavailable</h2>
-              <p>The existing PostgreSQL schema and APIs do not store commission rates, per-booking commission calculations, or a commission history. No values or editing controls are shown.</p>
-              <p>Adding commission accounting requires an approved business rule and an additive database/API design; this page does not infer a rate from payment amounts.</p>
+            <div><h2>{t('Commission Management unavailable')}</h2>
+              <p>{t('The existing PostgreSQL schema and APIs do not store commission rates, per-booking commission calculations, or a commission history. No values or editing controls are shown.')}</p>
+              <p>{t('Adding commission accounting requires an approved business rule and an additive database/API design; this page does not infer a rate from payment amounts.')}</p>
             </div>
           </section>
         )}
         {activeTab === 'payouts' && (
           <section className="panel financial-unavailable-panel">
             <ShieldAlert size={21} aria-hidden="true"/>
-            <div><h2>Provider Payouts unavailable</h2>
-              <p>The existing backend has no administrator payout records, payout states, or provider-confirmed payout API. No approve, reject, or completion actions are offered.</p>
-              <p>Provider earnings summaries do not prove a payout was made and are not presented as payout history.</p>
+            <div><h2>{t('Provider Payouts unavailable')}</h2>
+              <p>{t('The existing backend has no administrator payout records, payout states, or provider-confirmed payout API. No approve, reject, or completion actions are offered.')}</p>
+              <p>{t('Provider earnings summaries do not prove a payout was made and are not presented as payout history.')}</p>
             </div>
           </section>
         )}
         {activeTab === 'reports' && (
           <section className="financial-reports-content">
             {reportsContent || (
-              <div className="panel financial-unavailable-panel"><FileText size={20}/><span>Financial report service is unavailable.</span></div>
+              <div className="panel financial-unavailable-panel"><FileText size={20}/><span>{t('Financial report service is unavailable.')}</span></div>
             )}
           </section>
         )}

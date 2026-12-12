@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Facebook, Instagram, Linkedin, Mail, MessageCircle, Phone, Send, Youtube, ChevronDown } from 'lucide-react';
+import { Facebook, Instagram, Linkedin, Mail, MessageCircle, Phone, Send, Youtube } from 'lucide-react';
 import { getTopBarSocialLinks } from '../../socialLinks.js';
+import LanguageSelector from '../LanguageSelector.jsx';
 
 const viteEnvironment = typeof import.meta.env === 'undefined' ? {} : import.meta.env;
 
@@ -13,7 +13,7 @@ const SOCIAL_ICONS = {
   instagram: { label: 'Instagram', Icon: Instagram },
 };
 
-export default function TopBar({ language: languageProp, onLanguageChange, environment = viteEnvironment }) {
+export default function TopBar({ environment = viteEnvironment }) {
   const configuredSocialLinks = new Map(
     getTopBarSocialLinks(environment).map((item) => [item.id, item.url]),
   );
@@ -23,46 +23,6 @@ export default function TopBar({ language: languageProp, onLanguageChange, envir
     id,
     url: configuredSocialLinks.get(id) || null,
   }));
-  const [language, setLanguage] = useState(() => {
-    try {
-      return localStorage.getItem('eventhub-language') || languageProp || 'en';
-    } catch {
-      return languageProp || 'en';
-    }
-  });
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef(null);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('eventhub-language', language);
-    } catch {
-      // ignore storage errors
-    }
-    if (typeof onLanguageChange === 'function') onLanguageChange(language);
-  }, [language, onLanguageChange]);
-
-  useEffect(() => {
-    function onClickOutside(event) {
-      if (menuRef.current && !menuRef.current.contains(event.target)) setOpen(false);
-    }
-    function onKeyDown(event) {
-      if (event.key === 'Escape' && open) {
-        setOpen(false);
-        menuRef.current?.querySelector('button')?.focus();
-      }
-    }
-    document.addEventListener('mousedown', onClickOutside);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onClickOutside);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
-  const languageLabel = language === 'am' ? 'አማርኛ' : 'English';
-  const flag = language === 'am' ? '🇪🇹' : '🇬🇧';
-
   return (
     <div className="eventhub-topbar">
       <div className="eventhub-topbar-inner">
@@ -116,26 +76,7 @@ export default function TopBar({ language: languageProp, onLanguageChange, envir
         </div>
 
         <div className="eventhub-topbar-right">
-          <div className="eventhub-language-picker-wrap" ref={menuRef}>
-            <button
-              type="button"
-              className="eventhub-language-trigger"
-              aria-haspopup="menu"
-              aria-expanded={open}
-              onClick={() => setOpen((value) => !value)}
-            >
-              <span className="eventhub-flag" aria-hidden="true">{flag}</span>
-              <span>{languageLabel}</span>
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-            {open && (
-              <ul className="eventhub-language-menu" role="menu">
-                <li role="none">
-                  <button type="button" role="menuitemradio" aria-checked={language === 'en'} onClick={() => { setLanguage('en'); setOpen(false); }}>🇬🇧 English</button>
-                </li>
-              </ul>
-            )}
-          </div>
+          <LanguageSelector />
         </div>
       </div>
     </div>

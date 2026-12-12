@@ -23,7 +23,18 @@ const blankForm = {
 const errorMessage = (error) => error?.response?.data?.error || error?.message || 'The post could not be saved.';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : '—';
 
-export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = true, canPublish = true, embedded = false, createRequest = 0, editTargetId = null, editRequest = 0 }) {
+export default function AdminPosts({
+  apiBasePath = '/admin/posts',
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+  canFeature = true,
+  canPublish = true,
+  embedded = false,
+  createRequest = 0,
+  editTargetId = null,
+  editRequest = 0,
+}) {
   const [posts, setPosts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [page, setPage] = useState(1);
@@ -79,20 +90,20 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
     return () => { active = false; };
   }, [apiBasePath]);
   useEffect(() => {
-    if (createRequest <= 0 || lastCreateRequest.current === createRequest) return;
+    if (!canCreate || createRequest <= 0 || lastCreateRequest.current === createRequest) return;
     lastCreateRequest.current = createRequest;
     closeEditor(true);
     const nextForm = { ...blankForm, category: categories.find((item) => item.isActive !== false)?.name || '' };
     initialFormRef.current = JSON.stringify(nextForm);
     setForm(nextForm);
     setEditor(true);
-  }, [categories, createRequest]);
+  }, [canCreate, categories, createRequest]);
   useEffect(() => {
-    if (editRequest <= 0 || lastEditRequest.current === editRequest) return;
+    if (!canEdit || editRequest <= 0 || lastEditRequest.current === editRequest) return;
     if (!editTargetId) return;
     lastEditRequest.current = editRequest;
     void openEdit({ id: editTargetId });
-  }, [editRequest, editTargetId]);
+  }, [canEdit, editRequest, editTargetId]);
 
   function setImage(file) {
     if (!file) return;
@@ -127,6 +138,7 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
   }
 
   function openCreate() {
+    if (!canCreate) return;
     closeEditor(true);
     const nextForm = { ...blankForm, category: categories.find((item) => item.isActive !== false)?.name || '' };
     initialFormRef.current = JSON.stringify(nextForm);
@@ -135,6 +147,7 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
   }
 
   async function openEdit(post) {
+    if (!canEdit) return;
     setNotice(null);
     try {
       const response = await apiClient.get(`${apiBasePath}/${encodeURIComponent(post.id)}`);
@@ -169,6 +182,7 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
 
   async function savePost(event, nextStatus) {
     event.preventDefault();
+    if (editingId ? !canEdit : !canCreate) return;
     if (form.title.trim().length < 2 || form.description.trim().length < 2) {
       setFormError('Enter a title and description with at least two characters.');
       return;
@@ -257,7 +271,7 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
   }
 
   return <section className="admin-posts">
-    {!embedded && <header className="admin-posts-heading"><div><p className="eyebrow">EDITORIAL</p><h1>Posts &amp; Announcements</h1><p>{canPublish ? 'Publish updates for the EventHub homepage and customer dashboard.' : 'Submit posts for Administrator review before they appear to Customers.'}</p></div><button className="button" type="button" onClick={openCreate}><Plus size={17}/>Create Post</button></header>}
+    {!embedded && <header className="admin-posts-heading"><div><p className="eyebrow">EDITORIAL</p><h1>Posts &amp; Announcements</h1><p>{canPublish ? 'Publish updates for the EventHub homepage and customer dashboard.' : 'Submit posts for Administrator review before they appear to Customers.'}</p></div>{canCreate && <button className="button" type="button" onClick={openCreate}><Plus size={17}/>Create Post</button>}</header>}
     {notice && <div className={`admin-posts-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : 'status'}>{notice.text}</div>}
     {capabilities && (!capabilities.archiving || !capabilities.viewCounts) && <p className="admin-posts-schema-note" role="status">Post archiving and view tracking will be available after the ordered Posts database migration is applied.</p>}
     <div className="admin-posts-toolbar">
@@ -275,12 +289,12 @@ export default function AdminPosts({ apiBasePath = '/admin/posts', canFeature = 
         {canFeature && <td><span aria-label={post.isFeatured ? 'Featured' : 'Not featured'}>{post.isFeatured ? '★' : '☆'}</span></td>}<td>{dateLabel(post.publishedAt || post.createdAt)}</td>
         <td title={post.viewCount == null ? 'View tracking requires the posts database migration.' : undefined}>{post.viewCount == null ? '—' : new Intl.NumberFormat().format(post.viewCount)}</td>
         <td><div className="admin-posts-actions">
-          <button type="button" aria-label={`Edit ${post.title}`} title="Edit" onClick={() => void openEdit(post)}><Pencil size={16}/></button>
+          {canEdit && <button type="button" aria-label={`Edit ${post.title}`} title="Edit" onClick={() => void openEdit(post)}><Pencil size={16}/></button>}
           {canPublish && <button type="button" aria-label={post.status === 'published' ? `Unpublish ${post.title}` : `Publish ${post.title}`} title={post.status === 'published' ? 'Unpublish' : 'Publish'} onClick={() => void togglePost(post, 'publish')}><Eye size={16}/></button>}
           {canPublish && post.authorId != null && post.status !== 'published' && post.approvalStatus !== 'rejected' && <button type="button" aria-label={`Reject ${post.title}`} title="Reject and return to provider" onClick={() => void rejectPost(post)}><X size={16}/></button>}
           {canFeature && <button type="button" aria-label={post.isFeatured ? `Unfeature ${post.title}` : `Feature ${post.title}`} title={post.isFeatured ? 'Unfeature' : 'Feature'} onClick={() => void togglePost(post, 'feature')}><Star size={16} fill={post.isFeatured ? 'currentColor' : 'none'}/></button>}
           <button type="button" disabled={capabilities == null || !capabilities.archiving} aria-label={post.status === 'archived' ? `Restore ${post.title}` : `Archive ${post.title}`} title={capabilities == null || !capabilities.archiving ? 'Archive requires the Posts database migration' : post.status === 'archived' ? 'Restore' : 'Archive'} onClick={() => void togglePost(post, 'archive')}>{post.status === 'archived' ? <ArchiveRestore size={16}/> : <Archive size={16}/>}</button>
-          <button type="button" aria-label={`Delete ${post.title}`} title="Delete" onClick={() => setDeleteTarget(post)}><Trash2 size={16}/></button>
+          {canDelete && <button type="button" aria-label={`Delete ${post.title}`} title="Delete" onClick={() => setDeleteTarget(post)}><Trash2 size={16}/></button>}
         </div></td>
       </tr>)}
     </tbody></table></div>

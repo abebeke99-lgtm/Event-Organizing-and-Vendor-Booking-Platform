@@ -10,7 +10,7 @@ const route = await readFile(new URL('../../backend/src/routes/postgresProviderF
 
 test('provider financial page shows the finance workspace, authorized analytics, and management sections', () => {
   for (const label of [
-    'Finance &amp; Business Management',
+    'Finance & Business Management',
     'Total Revenue',
     'Monthly Revenue',
     'Gross Revenue',
@@ -72,7 +72,7 @@ test('finance content bypasses unrelated vendor loading and profile requests', (
 });
 
 test('payouts and fees are clearly unavailable rather than presented as fabricated amounts', () => {
-  assert.match(page, /No payout balance ledger is available/);
+  assert.match(page, /Net completed transfers only; excludes unsettled payments/);
   assert.match(page, /does not record commission rates, per-transaction fees, or a commission ledger/);
   assert.match(page, /Payout management is not configured/);
   assert.match(route, /payoutsConfigured: false/);
@@ -80,6 +80,14 @@ test('payouts and fees are clearly unavailable rather than presented as fabricat
   assert.match(page, /Refund decisions are restricted to authorized administrators/);
   assert.match(route, /COALESCE\(b\.vendor_id, po\.vendor_id\)/);
   assert.match(route, /byProduct:/);
+});
+
+test('provider transfer history uses real provider-scoped records and remains view-only', () => {
+  assert.match(page, /\/provider\/financial-management\/transfers/);
+  assert.match(page, /Transfers recorded for your provider account\. This view is read-only\./);
+  assert.match(route, /t\.sender_user_id = \$1 OR t\.receiver_user_id = \$1/);
+  assert.match(route, /FROM bank_transfers/);
+  assert.doesNotMatch(page, /api\([^)]*\{\s*method:\s*'(POST|PATCH|PUT|DELETE)'/);
 });
 
 test('provider workspace routes Payments & Earnings to the financial page', () => {

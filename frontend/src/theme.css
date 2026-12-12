@@ -1,11 +1,11 @@
 :root {
   color-scheme: light;
-  --primary-color: #337CED;
-  --primary-hover: #2468D5;
-  --primary-light: #EAF2FF;
+  --primary-color: #027BAA;
+  --primary-hover: #02698F;
+  --primary-light: #E5F4F8;
   --theme-primary: var(--primary-color);
   --theme-primary-hover: var(--primary-hover);
-  --theme-primary-dark: #1F3F7A;
+  --theme-primary-dark: #015B7A;
   --theme-primary-light: var(--primary-light);
   --theme-border: #E5EAF0;
   --theme-page-background: #F7F9FC;
@@ -17,11 +17,11 @@
   --theme-gold: #E0A100;
   --theme-dashboard-page: #F7F9FC;
   --theme-dashboard-border: #E5EAF0;
-  --theme-sidebar-gradient-start: #126C9B;
-  --theme-sidebar-gradient-end: #1479B0;
+  --theme-sidebar-gradient-start: #015B7A;
+  --theme-sidebar-gradient-end: #027BAA;
   --theme-sidebar-text: #FFFFFF;
-  --theme-sidebar-active-background: #FFFFFF;
-  --theme-sidebar-active-text: #0B4E75;
+  --theme-sidebar-active-background: #027BAA;
+  --theme-sidebar-active-text: #FFFFFF;
   --theme-sidebar-hover: color-mix(in srgb, var(--theme-primary-dark) 18%, transparent);
   --theme-sidebar-scrollbar: color-mix(in srgb, var(--theme-white) 38%, transparent);
   --theme-success: #2E9E5B;

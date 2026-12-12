@@ -5,6 +5,7 @@ import { formatNotificationBadgeCount, getMissingTranslationKeys, translate } fr
 
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const profileDropdownSource = await readFile(new URL('../src/components/dashboard/UserProfileDropdown.jsx', import.meta.url), 'utf8');
+const languageSelectorSource = await readFile(new URL('../src/components/LanguageSelector.jsx', import.meta.url), 'utf8');
 const navigationSource = await readFile(new URL('../src/PublicNavigation.jsx', import.meta.url), 'utf8');
 const homepageSearchSource = await readFile(new URL('../src/HomepageSearch.jsx', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
@@ -35,18 +36,17 @@ test('notifications remain authenticated-only and display capped unread counts',
 });
 
 test('language and theme controls persist choices and expose both localized labels', async () => {
-  assert.match(appSource, /setLanguage\(nextLanguage\)/);
-  assert.ok(appSource.indexOf('setLanguage(nextLanguage)') < appSource.indexOf("await api(endpoint"));
-  assert.match(appSource, /if \(import\.meta\.env\.DEV\) \{\s*console\.warn\(/);
+  assert.match(languageSelectorSource, /setLanguage\(nextLanguage\)/);
+  assert.ok(languageSelectorSource.indexOf('setLanguage(nextLanguage)') < languageSelectorSource.indexOf('await apiClient.patch'));
+  assert.match(languageSelectorSource, /if \(import\.meta\.env\.DEV\) \{\s*console\.warn\(/);
   assert.doesNotMatch(appSource, /languagePreferenceSaveFailed|language-preference-error/);
   assert.doesNotMatch(styleSource, /language-preference-error/);
   assert.doesNotMatch(await readFile(new URL('../src/language.js', import.meta.url), 'utf8'), /languagePreferenceSaveFailed/);
-  assert.match(appSource, /<option value="en">English<\/option>/);
-  assert.match(appSource, /<option value="am">አማርኛ<\/option>/);
-  assert.doesNotMatch(appSource, /<LanguageSelector user=\{user\} showIcon=\{false\} \/>/);
-  assert.match(appSource, /function LanguageSelector\(\{ user, isAdmin = false, showIcon = true \}\)/);
-  assert.match(appSource, /\{showIcon && <Languages size=\{16\} aria-hidden="true" \/>}/);
-  assert.match(appSource, /aria-label=\{translate\('languageLabel', language\)\}/);
+  assert.match(languageSelectorSource, />\s*EN\s*</);
+  assert.match(languageSelectorSource, />\s*AM\s*</);
+  assert.match(languageSelectorSource, /aria-pressed=\{language === 'en'\}/);
+  assert.match(languageSelectorSource, /aria-pressed=\{language === 'am'\}/);
+  assert.match(languageSelectorSource, /aria-label=\{translate\('languageLabel', language\)\}/);
   const flagSequences = [
     String.fromCodePoint(0x1f1ea, 0x1f1f9),
     String.fromCodePoint(0x1f1fa, 0x1f1f8),
@@ -55,13 +55,11 @@ test('language and theme controls persist choices and expose both localized labe
   ];
   assert.ok(flagSequences.every((sequence) => !appSource.includes(sequence)));
   assert.doesNotMatch(appSource, new RegExp(String.fromCodePoint(0xfffd)));
-  assert.match(appSource, /function LanguageFlag\(\{ language \}\)/);
-  assert.match(appSource, /className="language-picker-flag"/);
-  assert.match(styleSource, /\.language-picker-flag\{width:18px;height:12px/);
+  assert.doesNotMatch(languageSelectorSource, /language-picker-flag/);
   assert.match(indexSource, /<meta charset="UTF-8"/);
   assert.match(indexSource, /Plan · Book · Celebrate/);
   assert.match(styleSource, /\.language-picker\{[^}]*display:inline-flex/);
-  assert.match(styleSource, /\.language-picker select:focus-visible/);
+  assert.match(styleSource, /\.language-option:focus-visible/);
   assert.doesNotMatch(styleSource, /\.language-picker(?:-wrap)?\{[^}]*display:none/);
   assert.match(appSource, /onClick=\{\(\) => setTheme\(nextTheme\)\}/);
   assert.match(appSource, /aria-pressed=\{theme === 'dark'\}/);
@@ -82,9 +80,11 @@ test('logged-out actions switch to a role-aware account menu when signed in', ()
   assert.match(appSource, /<button type="button" className="public-register-button" onClick={onOpenRegister}/);
   const topBarStart = appSource.indexOf('<ContactTopBar');
   const topBarEnd = appSource.indexOf('</ContactTopBar>', topBarStart);
+  const languageSelectorPosition = appSource.indexOf('<LanguageSelector user={user} />');
   const themeTogglePosition = appSource.indexOf('<ThemeToggle />');
   assert.ok(topBarStart >= 0 && themeTogglePosition > topBarStart && themeTogglePosition < topBarEnd);
-  assert.ok(appSource.indexOf('<LanguageSelector user={user} showIcon={false} />', topBarEnd) === -1);
+  assert.ok(languageSelectorPosition > topBarStart && languageSelectorPosition < themeTogglePosition);
+  assert.ok(appSource.indexOf('<LanguageSelector user={user} />', topBarEnd) === -1);
   assert.ok(appSource.indexOf('<ThemeToggle />', topBarEnd) === -1);
   assert.match(appSource, /mobileActions=\{renderAuthActions\(mobileAccountMenuRef\)\}/);
   assert.match(appSource, /public-header-auth-desktop">\{renderAuthActions\(accountMenuRef\)\}/);
@@ -107,8 +107,8 @@ test('remaining header controls have touch-sized targets and bilingual labels', 
   assert.match(styleSource, /\.public-header-icon-button\{[^}]*width:44px;height:44px/);
   assert.match(styleSource, /\.public-header-icon-button:focus-visible/);
   assert.match(styleSource, /\.public-login-button,.public-register-button\{min-height:44px/);
-  assert.match(styleSource, /\.contact-top-bar-actions \.language-picker select\{height:44px\}/);
-  assert.match(styleSource, /\.language-picker select:focus-visible/);
+  assert.match(styleSource, /\.contact-top-bar \.language-option\{[^}]*height:40px/);
+  assert.match(styleSource, /\.language-option:focus-visible/);
   assert.match(styleSource, /\.public-search-panel/);
   for (const key of ['searchAll', 'searchLoading', 'searchNoResults', 'searchFailed', 'contactInfoUnavailable', 'skipToContent', 'accountSettings', 'signOut', 'notificationsLoading', 'notificationUpdateFailed']) {
     assert.ok(translate(key, 'en'), `missing English translation for ${key}`);

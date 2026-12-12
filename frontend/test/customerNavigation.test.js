@@ -17,7 +17,7 @@ import { translate } from '../src/language.js';
 const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const customerProductsSource = await readFile(new URL('../src/CustomerProductsManagement.jsx', import.meta.url), 'utf8');
 
-test('customer sidebar has exactly nine ordered main destinations', () => {
+test('customer sidebar has exactly ten ordered main destinations', () => {
   assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId), [
     'overview',
     'discover',
@@ -27,9 +27,10 @@ test('customer sidebar has exactly nine ordered main destinations', () => {
     'products',
     'favorites',
     'support',
+    'updates',
     'profile',
   ]);
-  assert.equal(new Set(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId)).size, 9);
+  assert.equal(new Set(CUSTOMER_DASHBOARD_NAVIGATION.map(({ mainItemId }) => mainItemId)).size, 10);
 
   assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ labelKey }) => labelKey), [
     'nav.customer.groupDashboard',
@@ -40,6 +41,7 @@ test('customer sidebar has exactly nine ordered main destinations', () => {
     'nav.customer.groupProducts',
     'nav.customer.groupEngagement',
     'nav.customer.groupSupport',
+    'nav.admin.groupContentManagement',
     'nav.customer.settings',
   ]);
   assert.deepEqual(CUSTOMER_DASHBOARD_NAVIGATION.map(({ items }) => items.map(({ labelKey }) => labelKey)), [
@@ -51,11 +53,12 @@ test('customer sidebar has exactly nine ordered main destinations', () => {
     ['nav.customer.groupProducts'],
     ['nav.customer.wishlist', 'nav.customer.reviews', 'nav.customer.messages', 'nav.dashboard.notifications'],
     ['nav.customer.support', 'nav.customer.complaints'],
+    ['nav.admin.groupContentManagement'],
     ['nav.customer.myProfile', 'nav.customer.settings'],
   ]);
 });
 
-test('customer sidebar renders the nine destinations flat without duplicate group headings', () => {
+test('customer sidebar renders the ten destinations flat without duplicate group headings', () => {
   const sidebarStart = appSource.indexOf("<DashboardSidebar roleTitle={t('customerDashboard')");
   const sidebarEnd = appSource.indexOf('/>', sidebarStart);
   const sidebarInvocation = appSource.slice(sidebarStart, sidebarEnd);
@@ -91,7 +94,7 @@ test('customer main destinations retain active highlighting for their existing v
     ['vendors', 'discover'],
     ['services', 'discover'],
     ['categories', 'discover'],
-    ['updates', 'discover'],
+    ['updates', 'updates'],
     ['events', 'events'],
     ['guests', 'events'],
     ['tickets', 'events'],

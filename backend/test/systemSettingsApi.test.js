@@ -150,7 +150,7 @@ test('public availability returns only non-sensitive system settings', async () 
       supportEmail: 'support@example.com',
       supportPhone: '+251986481821',
       brandingLogoUrl: '',
-      platformLocale: 'am',
+      platformLocale: 'en',
       platformCurrency: 'ETB',
       reportTimezone: 'Africa/Addis_Ababa',
     },

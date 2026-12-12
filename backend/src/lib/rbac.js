@@ -38,7 +38,6 @@ const CUSTOMER_PERMISSION_SET = Object.freeze([
   'bookings.create', 'bookings.view_own', 'bookings.cancel_own',
   'vendors.view', 'events.view_own', 'events.create_own', 'events.manage_own',
   'payments.view_own', 'favorites.manage_own', 'messages.view_own', 'notifications.view_own',
-  'posts.manage_own',
   'support.tickets.view_own', 'support.tickets.create_own', 'support.tickets.reply_own',
   'reviews.create', 'reviews.view', 'reviews.edit', 'reviews.delete'
 ]);
@@ -160,7 +159,7 @@ export function hasPermission(permissionSet = [], requiredPermission = '') {
     'posts.delete': ['content.delete'],
     'posts.edit': ['content.edit'],
     'posts.manage': ['content.manage'],
-    'posts.publish': ['content.publish'],
+    'posts.publish': ['content.publish', 'posts.approve'],
     'posts.view': ['content.view'],
     'reviews.view': ['posts.view', 'reviews.moderate'],
     'reviews.moderate': ['posts.approve', 'posts.manage'],
@@ -249,6 +248,7 @@ export function getAdminRequestPermission(req) {
   if (/^\/users(?:\/|$)/.test(pathname)) return actionFor('users');
   if (/^\/dashboard(?:\/|$)/.test(pathname)) return 'dashboard.view';
   if (/^\/reports(?:\/|$)/.test(pathname)) return actionFor('reports');
+  if (/^\/financial(?:\/|$)/.test(pathname)) return 'payments.reports';
   if (/^\/loyalty-customers\/\d+\/adjustments$/.test(pathname)) return 'loyalty.adjust';
   if (/^\/loyalty-(?:programs|customers)(?:\/|$)/.test(pathname)) return actionFor('loyalty');
   if (/^\/audit-logs(?:\/|$)/.test(pathname)) return actionFor('audit_logs');
@@ -290,6 +290,14 @@ export function getAdminRequestPermission(req) {
     if (/^\/refunds\/\d+\/decision$/.test(pathname)) return 'payments.refund';
     return actionFor('payments');
   }
+  if (/^\/(?:api\/)?bank-transfers(?:\/|$)/.test(pathname)) {
+    if (/\/export(?:\/|$)/.test(pathname)) return 'payments.export';
+    if (/\/accounts\/summary$/.test(pathname)) return 'payments.reports';
+    if (/\/\d+\/decision$/.test(pathname)) return 'payments.process';
+    if (method === 'POST') return 'payments.manage';
+    if (method === 'PATCH' || method === 'PUT' || method === 'DELETE') return 'payments.manage';
+    return 'payments.view';
+  }
   if (/^\/notifications(?:\/|$)/.test(pathname)) {
     if (pathname === '/notifications/management' && method === 'GET') return 'notifications.view';
     if (/^\/notifications\/(?:recipients|campaigns)(?:\/|$)/.test(pathname)) return 'notifications.manage';
@@ -300,6 +308,7 @@ export function getAdminRequestPermission(req) {
     return method === 'GET' ? 'contact.view' : 'contact.manage';
   }
   if (/^\/posts\/\d+\/(?:publish|archive)$/.test(pathname)) return 'posts.publish';
+  if (/^\/homepage-content\/\d+\/status$/.test(pathname)) return 'posts.publish';
   if (/^\/(?:posts|homepage-content|hero-slides|about)(?:\/|$)/.test(pathname)) {
     return actionFor('posts');
   }

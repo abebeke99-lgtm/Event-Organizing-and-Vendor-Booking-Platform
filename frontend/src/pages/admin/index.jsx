@@ -7,6 +7,7 @@ export { default as AdminBookingManagement } from '../../AdminBookingManagement.
 export { default as AdminReviewsComplaints } from '../../AdminReviewsComplaints.jsx';
 export { default as AdminPaymentManagement } from '../../AdminPaymentManagement.jsx';
 export { default as AdminPaymentsManagement } from '../../AdminPaymentsManagement.jsx';
+export { default as AdminFinancialManagement } from '../../AdminFinancialManagement.jsx';
 export { default as AdminRefundManagement } from '../../AdminRefundManagement.jsx';
 export { default as AdminNotifications } from '../../AdminNotifications.jsx';
 export { default as AdminDashboardOverview } from '../../AdminDashboardOverview.jsx';

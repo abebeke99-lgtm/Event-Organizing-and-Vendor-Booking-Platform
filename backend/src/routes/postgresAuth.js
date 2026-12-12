@@ -1672,7 +1672,18 @@ export function createPostgresAuthRouter({
           code: 'DB_SCHEMA_INCOMPLETE',
         });
       }
-      return next(error);
+      if (isTransientPostgresError(error)) {
+        logRouteFailure('auth.login.database', error);
+        return res.status(503).json({
+          message: 'Database is waking up, please retry',
+          code: 'DATABASE_UNAVAILABLE',
+        });
+      }
+      logRouteFailure('auth.login', error);
+      return res.status(503).json({
+        message: 'Sign-in is temporarily unavailable. Please try again.',
+        code: 'LOGIN_UNAVAILABLE',
+      });
     }
   });
 

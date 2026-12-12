@@ -53,7 +53,7 @@ function StatCard({ title, value, icon: Icon, tone }) {
   </article>;
 }
 
-function ContentDetails({ item, onClose, onEdit }) {
+function ContentDetails({ item, onClose, onEdit, canEdit }) {
   if (!item) return null;
   return <div className="admin-content-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <section className="admin-content-dialog admin-content-detail" role="dialog" aria-modal="true" aria-labelledby="admin-content-detail-title">
@@ -70,7 +70,7 @@ function ContentDetails({ item, onClose, onEdit }) {
           <div><dt>Featured</dt><dd>{item.isFeatured ? 'Yes' : 'No'}</dd></div>
         </dl>
       </div>
-      <footer><button className="button secondary" type="button" onClick={onClose}>Close</button><button className="button" type="button" onClick={() => onEdit(item)}><Pencil size={15}/>Edit</button></footer>
+      <footer><button className="button secondary" type="button" onClick={onClose}>Close</button>{canEdit && <button className="button" type="button" onClick={() => onEdit(item)}><Pencil size={15}/>Edit</button>}</footer>
     </section>
   </div>;
 }
@@ -286,6 +286,7 @@ export default function AdminContentManagement({
   }
 
   function createContent(type) {
+    if (!permissions.create) return;
     setCreateMenuOpen(false);
     if (type === 'post' || type === 'homepage') {
       setTab(type === 'post' ? 'posts' : 'homepage');
@@ -296,6 +297,7 @@ export default function AdminContentManagement({
   }
 
   function editContent(item) {
+    if (!permissions.edit) return;
     setDetail(null);
     const tabId = item.contentType === 'post' ? 'posts' : item.contentType === 'homepage' ? 'homepage' : 'banners';
     setTab(tabId);
@@ -460,12 +462,12 @@ export default function AdminContentManagement({
       <footer className="admin-content-pagination"><span>{selectedKeys.length ? `${selectedKeys.length} selected · ` : ''}{total ? `Showing ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}` : '0 items'}</span><label>Rows per page<select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); setSelectedKeys([]); }}>{PAGE_SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}</select></label><div><button className="button secondary small" type="button" disabled={page <= 1 || loading} onClick={() => { setSelectedKeys([]); setPage((current) => current - 1); }}>Previous</button><span>Page {page} of {totalPages}</span><button className="button secondary small" type="button" disabled={page >= totalPages || loading} onClick={() => { setSelectedKeys([]); setPage((current) => current + 1); }}>Next</button></div></footer>
     </>}
 
-    {tab === 'posts' && <AdminPosts key={`posts-${refreshKey}`} embedded canFeature={permissions.feature} canPublish={permissions.publish} createRequest={createRequest.post} editTargetId={editRequest.id} editRequest={rowEditRequest({ id: editRequest.id, contentType: 'post' })}/>}
-    {tab === 'homepage' && <AdminHomepageContent key={`homepage-${refreshKey}`} embedded createRequest={createRequest.homepage} editTargetId={editRequest.id} editRequest={rowEditRequest({ id: editRequest.id, contentType: 'homepage' })}/>}
-    {tab === 'banners' && <AdminHeroImages key={`banners-${refreshKey}`} embedded editTargetId={editRequest.id} editRequest={rowEditRequest({ id: editRequest.id, contentType: 'banner' })}/>}
+    {tab === 'posts' && <AdminPosts key={`posts-${refreshKey}`} embedded canCreate={permissions.create} canEdit={permissions.edit} canDelete={permissions.delete} canFeature={permissions.feature} canPublish={permissions.publish} createRequest={createRequest.post} editTargetId={editRequest.id} editRequest={rowEditRequest({ id: editRequest.id, contentType: 'post' })}/>}
+    {tab === 'homepage' && <AdminHomepageContent key={`homepage-${refreshKey}`} embedded canCreate={permissions.create} canEdit={permissions.edit} canDelete={permissions.delete} canPublish={permissions.publish} canFeature={permissions.feature} createRequest={createRequest.homepage} editTargetId={editRequest.id} editRequest={rowEditRequest({ id: editRequest.id, contentType: 'homepage' })}/>}
+    {tab === 'banners' && <AdminHeroImages key={`banners-${refreshKey}`} embedded canCreate={permissions.create} canEdit={permissions.edit} canDelete={permissions.delete} editTargetId={editRequest.id} editRequest={rowEditRequest({ id: editRequest.id, contentType: 'banner' })}/>}
     {tab === 'categories' && <CategoriesTab canCreate={permissions.create} canEdit={permissions.edit} canDelete={permissions.delete}/>}
 
-    <ContentDetails item={detail} onClose={() => setDetail(null)} onEdit={editContent}/>
+    <ContentDetails item={detail} onClose={() => setDetail(null)} onEdit={editContent} canEdit={permissions.edit}/>
     {deleteTarget && <div className="admin-content-overlay"><section className="admin-content-dialog admin-content-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="admin-content-delete-title">
       <h2 id="admin-content-delete-title">Delete content?</h2><p><strong>{deleteTarget.title}</strong> will be permanently deleted. This cannot be undone.</p>
       <footer><button className="button secondary" type="button" onClick={() => setDeleteTarget(null)}>Cancel</button><button className="button danger" type="button" onClick={() => void deleteContent()}>Delete content</button></footer>

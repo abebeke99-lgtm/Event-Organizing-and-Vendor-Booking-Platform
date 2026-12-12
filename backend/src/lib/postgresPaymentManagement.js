@@ -444,13 +444,23 @@ export async function decidePostgresRefundRequest(database, {
 async function findPayment(transaction, providerName, transactionReference, paymentId) {
   const result = paymentId === undefined
     ? await transaction.query(
-      `SELECT id, booking_id, order_id, amount, currency, status FROM payments
-       WHERE provider = $1 AND provider_reference = $2 FOR UPDATE`,
+      `SELECT p.id, p.booking_id, p.order_id, p.amount, p.currency, p.status,
+              COALESCE(e.organizer_id, po.customer_id) AS customer_id
+       FROM payments p
+       LEFT JOIN bookings b ON b.id = p.booking_id
+       LEFT JOIN events e ON e.id = b.event_id
+       LEFT JOIN product_orders po ON po.id = p.order_id
+       WHERE p.provider = $1 AND p.provider_reference = $2 FOR UPDATE OF p`,
       [providerName, transactionReference],
     )
     : await transaction.query(
-      `SELECT id, booking_id, order_id, amount, currency, status FROM payments
-       WHERE id = $1 AND provider = $2 AND provider_reference = $3 FOR UPDATE`,
+      `SELECT p.id, p.booking_id, p.order_id, p.amount, p.currency, p.status,
+              COALESCE(e.organizer_id, po.customer_id) AS customer_id
+       FROM payments p
+       LEFT JOIN bookings b ON b.id = p.booking_id
+       LEFT JOIN events e ON e.id = b.event_id
+       LEFT JOIN product_orders po ON po.id = p.order_id
+       WHERE p.id = $1 AND p.provider = $2 AND p.provider_reference = $3 FOR UPDATE OF p`,
       [paymentId, providerName, transactionReference],
     );
   return result.rows[0] || null;
@@ -668,6 +678,20 @@ export async function processVerifiedPostgresProviderEvent(database, provider, u
           toStatus: nextStatus,
           details: { provider: providerName, eventId: normalized.eventId },
         });
+        if (payment.customer_id) {
+          const title = nextStatus === 'paid' ? 'Payment confirmed'
+            : nextStatus === 'failed' ? 'Payment failed' : 'Payment cancelled';
+          await transaction.query(
+            `INSERT INTO notifications
+               (user_id, title, message, notification_type, related_entity_type,
+                related_entity_id, idempotency_key)
+             VALUES ($1, $2, $3, 'payment', 'payment', $4, $5)
+             ON CONFLICT (idempotency_key) DO NOTHING`,
+            [payment.customer_id, title,
+              `${title} for payment #${payment.id} (${payment.currency} ${Number(payment.amount).toFixed(2)}).`,
+              String(payment.id), `customer-payment-${payment.id}-${nextStatus}`],
+          );
+        }
       }
       return { duplicate: false, eventId: normalized.eventId };
     }

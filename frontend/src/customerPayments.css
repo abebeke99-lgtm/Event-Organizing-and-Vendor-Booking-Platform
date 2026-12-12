@@ -874,6 +874,50 @@
     gap: 0.8rem;
   }
 
+  .customer-payment-notification {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.8rem 0.9rem;
+    border-bottom: 1px solid var(--theme-border);
+  }
+
+  .customer-payment-notification:last-child {
+    border-bottom: 0;
+  }
+
+  .customer-payment-notification.is-read {
+    opacity: 0.72;
+  }
+
+  .customer-payment-notification > div {
+    min-width: 0;
+  }
+
+  .customer-payment-notification p {
+    margin: 0.3rem 0;
+    color: var(--theme-text);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+
+  .customer-payment-notification small {
+    color: var(--theme-muted);
+    font-size: 0.7rem;
+  }
+
+  .customer-payment-notification button {
+    flex: 0 0 auto;
+    border: 0;
+    background: transparent;
+    color: var(--theme-primary);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
   .customer-payments-hero {
     min-height: 100px;
     padding: 1rem;

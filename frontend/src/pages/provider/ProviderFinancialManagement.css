@@ -1,0 +1,217 @@
+.provider-financial-management {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2rem;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.provider-financial-header {
+  text-align: center;
+  margin-bottom: 2rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--theme-border);
+}
+
+.provider-financial-header h1 {
+  font-size: 1.875rem;
+  font-weight: 600;
+  color: var(--theme-text);
+  margin-bottom: 0.5rem;
+}
+
+.provider-financial-header p {
+  color: var(--theme-muted);
+  font-size: 1rem;
+}
+
+.provider-financial-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.provider-financial-stat-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.provider-financial-stat-card strong {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--theme-text);
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.provider-financial-stat-card span {
+  color: var(--theme-muted);
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.provider-financial-balance {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  padding: 1.5rem;
+  text-align: center;
+  margin: 1rem 0;
+}
+
+.provider-financial-balance strong {
+  font-size: 2rem;
+  font-weight: 600;
+  color: var(--theme-text);
+}
+
+.provider-financial-balance span {
+  color: var(--theme-muted);
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.provider-financial-transfers {
+  margin-top: 2rem;
+}
+
+.provider-financial-transfers h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.provider-financial-transfer-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.provider-financial-transfer-item {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  padding: 1rem;
+  text-align: center;
+}
+
+.provider-financial-transfer-item strong {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--theme-text);
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.provider-financial-transfer-item span {
+  color: var(--theme-muted);
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.provider-financial-transfer-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1rem;
+  font-size: 0.875rem;
+}
+
+.provider-financial-transfer-table th,
+.provider-financial-transfer-table td {
+  padding: 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--theme-border);
+}
+
+.provider-financial-transfer-table th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  color: var(--theme-muted);
+  font-weight: 500;
+  background: var(--theme-background);
+}
+
+.provider-financial-transfer-table tr:hover {
+  background: var(--theme-background);
+}
+
+.provider-financial-transfer-table td {
+  vertical-align: middle;
+}
+
+.provider-financial-downloads {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--theme-border);
+}
+
+.provider-financial-download-options {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.provider-financial-download-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: var(--theme-primary);
+  color: white;
+  border: none;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.provider-financial-download-btn:hover {
+  background: var(--theme-primary-hover);
+}
+
+.provider-financial-trends {
+  margin-top: 2rem;
+}
+
+.provider-financial-trends h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.provider-financial-trends ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.provider-financial-trends li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--theme-border);
+  font-size: 0.875rem;
+  display: flex;
+  justify-content: space-between;
+}
+
+.provider-financial-empty {
+  padding: 2rem;
+  text-align: center;
+  color: var(--theme-muted);
+}
+
+.provider-financial-error {
+  padding: 2rem;
+  text-align: center;
+  background: var(--theme-danger-light);
+  border: 1px solid var(--theme-danger);
+  border-radius: 4px;
+  margin: 2rem 0;
+}

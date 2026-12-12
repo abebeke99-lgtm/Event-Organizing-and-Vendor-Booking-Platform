@@ -81,6 +81,9 @@ test('Home slider and Admin page expose the expected accessible controls and man
   assert.match(adminSource, /onChange=\{\(event\) => updateSlide/);
   assert.match(appSource, /\['posts', 'homepage-content', 'hero-images'\]\.includes\(slug\) \? <AdminContentManagement/);
   assert.match(contentManagementSource, /<AdminHeroImages key=\{`banners-\$\{refreshKey\}`\} embedded/);
+  assert.match(contentManagementSource, /canCreate=\{permissions\.create\} canEdit=\{permissions\.edit\} canDelete=\{permissions\.delete\}/);
+  assert.match(adminSource, /if \(!canEdit\) return false/);
+  assert.match(adminSource, /\{canDelete && <button className="button danger"/);
   assert.match(styles, /scroll-snap-type:x mandatory/);
   assert.match(styles, /@media\(max-width:640px\)/);
   assert.match(styles, /html\[data-theme="dark"\] \.hero-images-heading/);

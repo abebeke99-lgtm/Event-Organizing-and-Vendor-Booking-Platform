@@ -39,7 +39,7 @@ export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
   platform_description: 'Event organizing and vendor booking platform.',
   branding_logo_url: '',
   branding_favicon_url: '',
-  platform_locale: 'am',
+  platform_locale: 'en',
   platform_date_format: 'yyyy-MM-dd',
   support_email: 'bekelea906@gmail.com',
   support_phone: '+251986481821',

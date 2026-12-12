@@ -6,7 +6,6 @@ import { translate, mainRoleForRole, dashboardPathForRole } from '../App.jsx';
 import Logo from '../common/Logo.jsx';
 import BrandLogo from '../common/BrandLogo.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
-import LanguageSelector from './LanguageSelector.jsx';
 import { formatNotificationBadgeCount } from '../App.jsx';
 import DashboardHeader from './DashboardHeader.jsx';
 import DashboardSidebar from './DashboardSidebar.jsx';

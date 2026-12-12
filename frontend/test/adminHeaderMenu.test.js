@@ -17,7 +17,7 @@ const logoutStart = appSource.indexOf('  async function logout(){');
 const logoutEnd = appSource.indexOf('\n\n  const publicRoutes', logoutStart);
 const logoutSource = appSource.slice(logoutStart, logoutEnd);
 
-test('dashboard header omits language selector and renders one responsive dashboard search', () => {
+test('dashboard header omits the language selector and renders one responsive dashboard search', () => {
   assert.doesNotMatch(navbarSource, /<LanguageSelector\b/);
   assert.doesNotMatch(sharedDashboardHeaderSource, /LanguageSelector/);
   assert.equal((sharedDashboardHeaderSource.match(/className="dashboard-global-search"/g) || []).length, 1);

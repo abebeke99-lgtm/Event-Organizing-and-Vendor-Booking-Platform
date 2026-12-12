@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import axios from 'axios';
 import { io } from 'socket.io-client';
 import { LockKeyhole, Mail } from 'lucide-react';
@@ -10,7 +10,7 @@ import {
   getNotificationStatusLabel,
 } from './notificationChannelStatus.js';
 import {
-  Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, Banknote, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Home, Image, Inbox, Info, Languages, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Package, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, PlusSquare, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X
+  Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, Banknote, BarChart3, Bell, Bookmark, BookOpen, BriefcaseBusiness, Building2, Cake, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, Church, Circle, CircleCheck, ClipboardCheck, ClipboardList, Clock3, Compass, Copy, CreditCard, Database, Download, ExternalLink, Eye, EyeOff, FileText, GraduationCap, Heart, History, Home, Image, Inbox, Info, LayoutDashboard, LifeBuoy, LogOut, MapPin, Maximize2, Menu, MessagesSquare, MessageSquareWarning, MonitorSmartphone, Moon, Music2, Package, Palette, PanelLeftClose, PanelLeftOpen, PartyPopper, Phone, Plug, PlusSquare, Printer, Puzzle, RefreshCw, RotateCcw, Search, Send, Server, Settings, Share2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, Store, Sun, Tags, Target, Ticket, TrendingUp, Trophy, Upload, User, UserCircle, UserPlus, UserRound, UserRoundCog, Users, Wallet, WalletCards, Wrench, X
 } from 'lucide-react';
 import UserProfileDropdown from './components/dashboard/UserProfileDropdown';
 import {
@@ -88,6 +88,7 @@ import HomepageImage from './HomepageImage.jsx';
 import AuthLayout from './components/AuthLayout.jsx';
 import AuthCard from './components/AuthCard.jsx';
 import Header from './components/Header/Header.jsx';
+import LanguageSelector from './components/LanguageSelector.jsx';
 import BrandLogo from './components/common/BrandLogo.jsx';
 import Logo from './components/Logo.js';
 import SplashScreen from './components/SplashScreen.jsx';
@@ -113,7 +114,6 @@ import { readDemoProfilePhoto, removeDemoProfilePhoto, saveDemoProfilePhoto } fr
 import { buildOAuthStartUrl, getConfiguredOAuthProviders } from './oauthProviders.js';
 import { isValidRegistrationPhone, validateRegistrationForm } from './registrationValidation.js';
 import { FormField, PasswordInput, RegistrationInput } from './components/RegistrationFormFields.jsx';
-import PasswordPolicyChecklist from './components/PasswordPolicyChecklist.jsx';
 import { usePasswordPolicy } from './usePasswordPolicy.js';
 const pageModules = () => import('./pages/index.jsx');
 const EventCountdown = React.lazy(() => pageModules().then(({ EventCountdown }) => ({ default: EventCountdown })));
@@ -365,6 +365,7 @@ const customerSidebarGroupIcons = {
   products: Package,
   engagement: Heart,
   support: LifeBuoy,
+  'content-management': FileText,
   settings: Settings,
   logout: LogOut,
 };
@@ -1023,6 +1024,7 @@ function GlobalHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, on
       contactError={contactInfoError}
       onRetryContact={() => setContactInfoRetry((retry) => retry + 1)}
     >
+      <LanguageSelector user={user} />
       <ThemeToggle />
     </ContactTopBar>
     <header className="site-header">
@@ -1088,67 +1090,6 @@ function GlobalHeader({ user, currentPath, onNavigate, onLogout, onOpenLogin, on
     onConfirm={onLogout}
   />
   </>;
-}
-
-function LanguageFlag({ language }) {
-  if (language === 'en') {
-    return <svg className="language-picker-flag" viewBox="0 0 60 30" aria-hidden="true" focusable="false">
-      <rect width="60" height="30" fill="#012169" />
-      <path d="M0 0 60 30M60 0 0 30" stroke="#fff" strokeWidth="6" />
-      <path d="M0 0 60 30M60 0 0 30" stroke="#c8102e" strokeWidth="2" />
-      <path d="M30 0v30M0 15h60" stroke="#fff" strokeWidth="10" />
-      <path d="M30 0v30M0 15h60" stroke="#c8102e" strokeWidth="6" />
-    </svg>;
-  }
-
-  return <svg className="language-picker-flag" viewBox="0 0 60 30" aria-hidden="true" focusable="false">
-    <rect width="60" height="10" fill="#078930" />
-    <rect y="10" width="60" height="10" fill="#fcdd09" />
-    <rect y="20" width="60" height="10" fill="#da121a" />
-    <circle cx="30" cy="15" r="6" fill="#0f47af" />
-    <path d="M30 9v12m-5-6h10m-8.5-4.2 7 8.4m0-8.4-7 8.4" stroke="#fcdd09" strokeWidth=".45" />
-    <path d="m30 10.1 1.4 3.1 3.4.3-2.6 2.2.8 3.3-3-1.7-3 1.7.8-3.3-2.6-2.2 3.4-.3z" fill="#fcdd09" />
-  </svg>;
-}
-
-function LanguageSelector({ user, isAdmin = false, showIcon = true }) {
-  const language = useLanguage();
-  const selectorId = useId();
-  const [savingPreference, setSavingPreference] = useState(false);
-  async function changeLanguage(event) {
-    const nextLanguage = event.target.value;
-    setLanguage(nextLanguage);
-    if (!user || DEMO_AUTH_ENABLED) return;
-    const roles = Array.isArray(user.roles) ? user.roles : String(user.roles || '').split(',');
-    const adminAccount = isAdmin || user.role === 'admin' || roles.some((roleName) => roleName.trim().toLowerCase() === 'admin');
-    const endpoint = adminAccount ? '/admin/profile/language' : '/platform/preferences/language';
-    setSavingPreference(true);
-    try {
-      await api(endpoint, {
-        method: 'PATCH',
-        body: JSON.stringify({ language: nextLanguage }),
-      });
-    } catch {
-      if (import.meta.env.DEV) {
-        console.warn('Could not save language preference to the backend; keeping the local selection.');
-      }
-    } finally {
-      setSavingPreference(false);
-    }
-  }
-
-  return <span className="language-picker-wrap">
-    <label className="language-picker" htmlFor={selectorId}>
-      <span className="visually-hidden">{translate('languageLabel', language)}</span>
-      <LanguageFlag language={language} />
-      {showIcon && <Languages size={16} aria-hidden="true" />}
-      <select id={selectorId} name="language" value={language} aria-label={translate('languageLabel', language)} onChange={changeLanguage} disabled={savingPreference}>
-        <option value="en">English</option>
-        <option value="am">አማርኛ</option>
-      </select>
-      <ChevronDown size={14} aria-hidden="true" />
-    </label>
-  </span>;
 }
 
 function ThemeToggle() {
@@ -4696,6 +4637,8 @@ function RegisterPage({
   const [callbackError, setCallbackError] = useState(() => searchParams.get('oauth') === 'error'
     ? { reason: searchParams.get('reason') || '', provider: searchParams.get('provider') || '' }
     : null);
+  const oauthRegistrationRequired = searchParams.get('oauth') === 'registration_required';
+  const oauthRegistrationRequestRef = useRef(null);
   useEffect(() => {
     if (!callbackError) return undefined;
     const currentUrl = new URL(window.location.href);
@@ -4711,10 +4654,19 @@ function RegisterPage({
   }, [callbackError]);
   const [oauthRegistration, setOAuthRegistration] = useState({ status: 'loading', identity: null });
   useEffect(() => {
-    const controller = new AbortController();
-    api('/platform/oauth/registration', { signal: controller.signal })
-      .then((response) => {
-        const identity = response?.identity || null;
+    if (!oauthRegistrationRequired) {
+      setOAuthRegistration({ status: 'none', identity: null });
+      return undefined;
+    }
+    let active = true;
+    if (!oauthRegistrationRequestRef.current) {
+      oauthRegistrationRequestRef.current = api('/platform/oauth/registration')
+        .then((response) => response?.identity || null)
+        .catch(() => null);
+    }
+    oauthRegistrationRequestRef.current
+      .then((identity) => {
+        if (!active) return;
         setOAuthRegistration({ status: identity ? 'ready' : 'none', identity });
         if (identity) {
           setForm((current) => ({
@@ -4723,13 +4675,11 @@ function RegisterPage({
             email: identity.email || current.email,
           }));
         }
-      })
-      .catch((issue) => {
-        if (issue?.name === 'AbortError') return;
-        setOAuthRegistration({ status: 'none', identity: null });
       });
-    return () => controller.abort();
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [oauthRegistrationRequired]);
   const oauthRegistrationIdentity = oauthRegistration.identity;
   useEffect(() => {
     const controller = new AbortController();
@@ -4945,12 +4895,6 @@ function RegisterPage({
           onChange={(event) => updateFormField('password', event.target.value)}
           onBlur={() => validateField('password')}
         />
-        {form.password && <PasswordPolicyChecklist
-          password={form.password}
-          rules={passwordPolicy.rules}
-          loading={passwordPolicy.loading}
-          error={passwordPolicy.error}
-        />}
       </FormField>
       <FormField
         id="registration-confirm-password"

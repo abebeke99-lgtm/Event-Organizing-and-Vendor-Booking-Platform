@@ -20,6 +20,7 @@ import { appDashboardMessages } from './i18n/modules/appDashboard.js';
 import { runtimeMessages } from './i18n/modules/runtimeMessages.js';
 import { heroSlidesMessages } from './i18n/modules/heroSlides.js';
 import { aiChatMessages } from './i18n/modules/aiChat.js';
+import { financialManagementMessages } from './i18n/modules/financialManagement.js';
 
 const messages = {
   en: {
@@ -131,6 +132,7 @@ const messages = {
     confirmLogout: "Are you sure you want to log out?",
     logoutFailed: "Logout could not be completed. Please try again.",
     languageEnglish: "English",
+    languageAmharic: "Amharic",
     homeHeroEyebrow: "EVENT ORGANIZING & VENDOR BOOKING",
     homeHeroTitle: "Design Unforgettable Events with Trusted Partners.",
     homeHeroCopy: "Discover trusted vendors, compare service packages, and organize memorable events through one convenient platform.",
@@ -1272,6 +1274,7 @@ const messages = {
     ...customerProductsMessages.en,
     ...heroSlidesMessages.en,
     ...aiChatMessages.en,
+    ...financialManagementMessages.en,
     ...appDashboardMessages.en,
     ...runtimeMessages.en,
   },
@@ -1385,6 +1388,7 @@ const messages = {
     confirmLogout: "ከመለያዎ መውጣት ይፈልጋሉ?",
     logoutFailed: "መውጣት አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
     languageEnglish: "እንግሊዝኛ",
+    languageAmharic: "አማርኛ",
     homeHeroEyebrow: "የዝግጅት አደረጃጀት እና የአገልግሎት ሰጪ ቦታ ማስያዝ",
     homeHeroTitle: "ከታመኑ አጋሮች ጋር የማይረሱ ዝግጅቶችን ያዘጋጁ።",
     homeHeroCopy: "የተረጋገጡ አገልግሎት ሰጪዎችን ያግኙ፣ ጥቅሎችን ያወዳድሩ እና ከቦታ ማስያዝ እስከ አፈጻጸም ያስተባብሩ።",
@@ -2526,6 +2530,7 @@ const messages = {
     ...customerProductsMessages.am,
     ...heroSlidesMessages.am,
     ...aiChatMessages.am,
+    ...financialManagementMessages.am,
     ...appDashboardMessages.am,
     ...runtimeMessages.am,
   },
@@ -2536,9 +2541,9 @@ function readSavedLanguage() {
     const savedLanguage = typeof window !== 'undefined'
       ? window.localStorage.getItem('eventhub-language')
       : null;
-    return savedLanguage === 'en' ? 'en' : 'am';
+    return savedLanguage === 'en' || savedLanguage === 'am' ? savedLanguage : 'en';
   } catch {
-    return 'am';
+    return 'en';
   }
 }
 

@@ -226,15 +226,15 @@ test('language changes update localStorage immediately and survive storage write
   }
 });
 
-test('missing and unsupported stored language values initialize as Amharic while explicit English is preserved', async () => {
+test('missing and unsupported stored language values initialize as English while explicit Amharic is preserved', async () => {
   const stateKey = Symbol.for('eventflow.language-state');
   const originalState = globalThis[stateKey];
   const originalWindow = globalThis.window;
 
   try {
     for (const [storedLanguage, expectedLanguage] of [
-      [null, 'am'],
-      ['unsupported', 'am'],
+      [null, 'en'],
+      ['unsupported', 'en'],
       ['am', 'am'],
       ['en', 'en'],
     ]) {

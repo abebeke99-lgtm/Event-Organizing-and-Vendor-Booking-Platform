@@ -7,6 +7,7 @@ const source = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 test('Customer Updates loads newest posts through the customer-only feed and returns from details', async () => {
   const workspace = await source('../src/CustomerWorkspace.jsx');
   assert.match(workspace, /endpoint="\/customer\/posts" limit=\{9\} sort="latest" returnToCustomerUpdates/);
+  assert.doesNotMatch(workspace, /AdminPosts|Manage My Posts|apiBasePath="\/customer\/posts\/manage"/);
 
   const feed = await source('../src/PostsFeed.jsx');
   assert.match(feed, /post\.businessName \|\| post\.authorName \|\| 'EventHub'/);
@@ -41,6 +42,14 @@ test('provider dashboard uses the dedicated post editor and keeps publishing app
   const adminPosts = await source('../src/AdminPosts.jsx');
   assert.match(adminPosts, /apiClient\.patch\(`\$\{apiBasePath\}\/\$\{encodeURIComponent\(post\.id\)\}\/reject`/);
   assert.match(adminPosts, /canPublish && <button[^>]*>[\s\S]*?Publish/);
+  assert.match(adminPosts, /canCreate = true/);
+  assert.match(adminPosts, /canEdit = true/);
+  assert.match(adminPosts, /canDelete = true/);
+  assert.match(adminPosts, /canCreate && <button/);
+  assert.match(adminPosts, /canEdit && <button/);
+  assert.match(adminPosts, /canDelete && <button/);
+  const contentManagement = await source('../src/AdminContentManagement.jsx');
+  assert.match(contentManagement, /canCreate=\{permissions\.create\} canEdit=\{permissions\.edit\} canDelete=\{permissions\.delete\}/);
 });
 
 test('provider post editor has collapsible sections, camera uploads, live preview, and discard protection', async () => {

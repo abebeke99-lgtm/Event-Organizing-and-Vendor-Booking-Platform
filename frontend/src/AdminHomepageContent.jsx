@@ -35,7 +35,17 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
 }
 
-export default function AdminHomepageContent({ embedded = false, createRequest = 0, editTargetId = null, editRequest = 0 }) {
+export default function AdminHomepageContent({
+  embedded = false,
+  createRequest = 0,
+  editTargetId = null,
+  editRequest = 0,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+  canPublish = true,
+  canFeature = true,
+}) {
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
@@ -99,7 +109,7 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
     return () => { active = false; };
   }, []);
   useEffect(() => {
-    if (createRequest <= 0 || lastCreateRequest.current === createRequest) return;
+    if (!canCreate || createRequest <= 0 || lastCreateRequest.current === createRequest) return;
     lastCreateRequest.current = createRequest;
     closeEditor(true);
     createKeyRef.current = window.crypto.randomUUID();
@@ -107,13 +117,13 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
     initialFormRef.current = JSON.stringify(nextForm);
     setForm(nextForm);
     setEditing({ id: null });
-  }, [categories, createRequest]);
+  }, [canCreate, categories, createRequest]);
   useEffect(() => {
-    if (editRequest <= 0 || lastEditRequest.current === editRequest) return;
+    if (!canEdit || editRequest <= 0 || lastEditRequest.current === editRequest) return;
     if (!editTargetId) return;
     lastEditRequest.current = editRequest;
     void openEdit({ id: editTargetId });
-  }, [editRequest, editTargetId]);
+  }, [canEdit, editRequest, editTargetId]);
 
   function closeEditor(force = false) {
     if (submitting && !force) return;
@@ -134,6 +144,7 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
   }
 
   function openCreate() {
+    if (!canCreate) return;
     closeEditor(true);
     createKeyRef.current = window.crypto.randomUUID();
     const nextForm = { ...emptyForm, category: categories.find((item) => item.isActive)?.name || '' };
@@ -143,6 +154,7 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
   }
 
   async function openEdit(item) {
+    if (!canEdit) return;
     setFormError('');
     setLoadError('');
     try {
@@ -206,6 +218,8 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
     event.preventDefault();
     if (submitting) return;
     const nextStatus = selectedStatus || form.status;
+    if (!canPublish && ((nextStatus === 'published') || (editing?.status && nextStatus !== editing.status))) return;
+    if (editing?.id ? !canEdit : !canCreate) return;
     if (nextStatus === 'published' && !imageFile && (!existingImage || imageRemoved)) {
       setFormError('Upload an image before publishing content.');
       return;
@@ -240,6 +254,7 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
   }
 
   async function changeStatus(item, nextStatus) {
+    if (!canPublish) return;
     try {
       await apiClient.patch(`/admin/homepage-content/${encodeURIComponent(item.id)}/status`, { status: nextStatus });
       setNotice({ type: 'success', text: nextStatus === 'published' ? 'Content published.' : nextStatus === 'archived' ? 'Content archived.' : 'Content unpublished.' });
@@ -250,6 +265,7 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
   }
 
   async function changeFeatured(item) {
+    if (!canFeature) return;
     const isFeatured = !item.isFeatured;
     try {
       await apiClient.patch(`/admin/homepage-content/${encodeURIComponent(item.id)}/featured`, { isFeatured });
@@ -261,7 +277,7 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
   }
 
   async function deleteContent() {
-    if (!deleteTarget) return;
+    if (!canDelete || !deleteTarget) return;
     try {
       await apiClient.delete(`/admin/homepage-content/${encodeURIComponent(deleteTarget.id)}`);
       setNotice({ type: 'success', text: 'Content deleted.' });
@@ -292,7 +308,7 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
   return <section className="admin-homepage-content">
     {!embedded && <header className="admin-homepage-content-heading">
       <div><p className="eyebrow">CONTENT</p><h1>Homepage Content Management</h1><p>Create and publish announcements, event highlights, and updates shown on the homepage and customer dashboard.</p></div>
-      <button className="button" type="button" onClick={openCreate}><Plus size={17}/>Add Content</button>
+      {canCreate && <button className="button" type="button" onClick={openCreate}><Plus size={17}/>Add Content</button>}
     </header>}
     {notice && <div className={`homepage-content-notice ${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>{notice.text}<button type="button" aria-label="Dismiss notification" onClick={() => setNotice(null)}><X size={16}/></button></div>}
     <div className="admin-homepage-content-toolbar">
@@ -316,12 +332,12 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
             <td>{formatDate(item.publishedAt)}</td>
             <td><div className="admin-homepage-content-actions">
               <button type="button" title="View" aria-label={`View ${item.title}`} onClick={() => void openView(item)}><Eye size={16}/></button>
-              <button type="button" title="Edit" aria-label={`Edit ${item.title}`} onClick={() => void openEdit(item)}><Pencil size={16}/></button>
-              <button type="button" title={item.isFeatured ? 'Remove from featured' : 'Feature on homepage'} aria-label={item.isFeatured ? `Remove ${item.title} from featured` : `Feature ${item.title} on homepage`} onClick={() => void changeFeatured(item)}><Star size={16} fill={item.isFeatured ? 'currentColor' : 'none'}/></button>
-              {item.status !== 'published' && <button type="button" title="Publish" aria-label={`Publish ${item.title}`} onClick={() => void changeStatus(item, 'published')}><Upload size={16}/></button>}
-              {item.status === 'published' && <button type="button" title="Unpublish" aria-label={`Unpublish ${item.title}`} onClick={() => void changeStatus(item, 'draft')}><X size={16}/></button>}
-              {item.status !== 'archived' && <button type="button" title="Archive" aria-label={`Archive ${item.title}`} onClick={() => void changeStatus(item, 'archived')}><Archive size={16}/></button>}
-              <button className="danger" type="button" title="Delete" aria-label={`Delete ${item.title}`} onClick={() => setDeleteTarget(item)}><Trash2 size={16}/></button>
+              {canEdit && <button type="button" title="Edit" aria-label={`Edit ${item.title}`} onClick={() => void openEdit(item)}><Pencil size={16}/></button>}
+              {canFeature && <button type="button" title={item.isFeatured ? 'Remove from featured' : 'Feature on homepage'} aria-label={item.isFeatured ? `Remove ${item.title} from featured` : `Feature ${item.title} on homepage`} onClick={() => void changeFeatured(item)}><Star size={16} fill={item.isFeatured ? 'currentColor' : 'none'}/></button>}
+              {canPublish && item.status !== 'published' && <button type="button" title="Publish" aria-label={`Publish ${item.title}`} onClick={() => void changeStatus(item, 'published')}><Upload size={16}/></button>}
+              {canPublish && item.status === 'published' && <button type="button" title="Unpublish" aria-label={`Unpublish ${item.title}`} onClick={() => void changeStatus(item, 'draft')}><X size={16}/></button>}
+              {canPublish && item.status !== 'archived' && <button type="button" title="Archive" aria-label={`Archive ${item.title}`} onClick={() => void changeStatus(item, 'archived')}><Archive size={16}/></button>}
+              {canDelete && <button className="danger" type="button" title="Delete" aria-label={`Delete ${item.title}`} onClick={() => setDeleteTarget(item)}><Trash2 size={16}/></button>}
             </div></td>
           </tr>)}
         </tbody>
@@ -351,17 +367,17 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
             <label className="field"><span>Optional Event Date</span><input type="date" value={form.eventDate} onChange={(event) => setForm((current) => ({ ...current, eventDate: event.target.value }))}/></label>
             <label className="field"><span>Optional Event Location</span><input maxLength="160" value={form.eventLocation} onChange={(event) => setForm((current) => ({ ...current, eventLocation: event.target.value }))}/></label>
             <label className="field"><span>Display Position</span><input type="number" min="0" max="100000" value={form.displayPosition} onChange={(event) => setForm((current) => ({ ...current, displayPosition: event.target.value }))}/></label>
-            <label className="field"><span>Publication Status</span><select value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))}><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option></select></label>
-            <label className="homepage-content-feature-toggle"><input type="checkbox" checked={form.isFeatured} onChange={(event) => setForm((current) => ({ ...current, isFeatured: event.target.checked }))}/><span>Feature on homepage and customer dashboard</span></label>
+            {canPublish && <label className="field"><span>Publication Status</span><select value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))}><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option></select></label>}
+            {canFeature && <label className="homepage-content-feature-toggle"><input type="checkbox" checked={form.isFeatured} onChange={(event) => setForm((current) => ({ ...current, isFeatured: event.target.checked }))}/><span>Feature on homepage and customer dashboard</span></label>}
             <label className="field homepage-content-form-wide"><span>Publish Date</span><input type="datetime-local" value={form.publishedAt} onChange={(event) => setForm((current) => ({ ...current, publishedAt: event.target.value }))}/><small>Leave blank to publish immediately.</small></label>
           </div>
         </div>
         <footer className="homepage-content-editor-footer">
           <button className="button secondary" type="button" disabled={submitting} onClick={() => setPreviewOpen(true)}>Preview</button>
           <button className="button secondary" type="button" disabled={submitting} onClick={closeEditor}>Cancel</button>
-          <button className="button secondary" type="button" disabled={submitting} onClick={(event) => void saveContent(event, 'draft')}>{submitting ? 'Saving…' : 'Save Draft'}</button>
-          {editing.id && <button className="button secondary" type="button" disabled={submitting} onClick={(event) => void saveContent(event)}>{submitting ? 'Saving…' : 'Update'}</button>}
-          <button className="button" type="button" disabled={submitting} onClick={(event) => void saveContent(event, 'published')}>{submitting ? 'Saving…' : 'Publish'}</button>
+          {(editing.id ? canEdit : canCreate) && (canPublish || form.status === 'draft') && <button className="button secondary" type="button" disabled={submitting} onClick={(event) => void saveContent(event, 'draft')}>{submitting ? 'Saving…' : 'Save Draft'}</button>}
+          {editing.id && canEdit && <button className="button secondary" type="button" disabled={submitting} onClick={(event) => void saveContent(event)}>{submitting ? 'Saving…' : 'Update'}</button>}
+          {canPublish && <button className="button" type="button" disabled={submitting} onClick={(event) => void saveContent(event, 'published')}>{submitting ? 'Saving…' : 'Publish'}</button>}
         </footer>
       </form>
     </div>}
@@ -376,6 +392,6 @@ export default function AdminHomepageContent({ embedded = false, createRequest =
     </div>}
 
     {detail && <div className="homepage-content-overlay" onMouseDown={(event) => event.target === event.currentTarget && setDetail(null)}><section className="homepage-content-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-content-detail-title"><button className="homepage-content-close" type="button" aria-label="Close details" onClick={() => setDetail(null)}><X size={20}/></button>{detail.imageUrl && <HomepageImage className="homepage-content-detail-image" src={detail.imageUrl} alt={detail.title}/>}<div className="homepage-content-detail-body"><span className={`homepage-content-status ${detail.status}`}>{detail.status}</span><h2 id="admin-content-detail-title">{detail.title}</h2><p>{detail.fullDescription}</p><small>{detail.category.replaceAll('-', ' ')} · {formatDate(detail.publishedAt)}</small></div></section></div>}
-    {deleteTarget && <div className="homepage-content-overlay"><section className="homepage-content-confirm" role="alertdialog" aria-modal="true" aria-labelledby="homepage-content-delete-title"><h2 id="homepage-content-delete-title">Delete this content?</h2><p><strong>{deleteTarget.title}</strong> and its uploaded image will be permanently removed.</p><div><button className="button secondary" type="button" onClick={() => setDeleteTarget(null)}>Cancel</button><button className="button danger" type="button" onClick={() => void deleteContent()}>Delete</button></div></section></div>}
+    {canDelete && deleteTarget && <div className="homepage-content-overlay"><section className="homepage-content-confirm" role="alertdialog" aria-modal="true" aria-labelledby="homepage-content-delete-title"><h2 id="homepage-content-delete-title">Delete this content?</h2><p><strong>{deleteTarget.title}</strong> and its uploaded image will be permanently removed.</p><div><button className="button secondary" type="button" onClick={() => setDeleteTarget(null)}>Cancel</button><button className="button danger" type="button" onClick={() => void deleteContent()}>Delete</button></div></section></div>}
   </section>;
 }

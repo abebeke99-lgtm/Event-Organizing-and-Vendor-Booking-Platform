@@ -112,6 +112,8 @@ export const REQUIRED_HEALTH_SCHEMA = Object.freeze({
   events: ['ticket_price', 'currency', 'archived_at'],
 });
 import adminPaymentRoutes from './routes/adminPayments.js';
+import createPostgresBankTransfersRouter from './routes/postgresBankTransfers.js';
+import { createAdminFinancialManagementRouter } from './routes/adminFinancialManagement.js';
 import adminReviewsComplaintsRoutes from './routes/adminReviewsComplaints.js';
 import adminNotificationsRoutes from './routes/adminNotifications.js';
 import adminReportsRoutes from './routes/adminReports.js';
@@ -489,6 +491,9 @@ export function createApp({
   useAdminRouter('/api/admin', createPostgresAdminReportsRouter({ database: normalizedDatabase }));
   useAdminRouter('/api/admin', createPostgresAdminReviewsComplaintsRouter({ database: normalizedDatabase }));
   useAdminRouter('/api/admin', createPostgresAdminPaymentsRouter({ database: normalizedDatabase }));
+  useAdminRouter('/api/admin', createAdminFinancialManagementRouter({ database: normalizedDatabase }));
+  app.use('/api/bank-transfers', requireAdmin,
+    createPostgresBankTransfersRouter({ database: normalizedDatabase }));
   useAdminRouter('/api/admin', createPostgresAdminLoyaltyRouter({ database: normalizedDatabase }));
   useAdminRouter('/api/admin', createPostgresAdminSettingsRouter({ database: normalizedDatabase, storage }));
   useAdminRouter('/api/admin', createPostgresAdminBackupsRouter({ database: normalizedDatabase, storage }));

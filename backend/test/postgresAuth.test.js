@@ -1837,7 +1837,7 @@ test('PostgreSQL login returns a generic error for an unknown email', async () =
   assert.equal((await unknown.json()).message, 'Invalid username/email or password');
 });
 
-test('PostgreSQL login hides database details from clients and forwards failures to the global error handler', async () => {
+test('PostgreSQL login hides database details and returns a safe availability response', async () => {
   const failure = Object.assign(new Error('Sensitive database detail'), { code: 'XX000' });
   const loggedErrors = [];
   const originalConsoleError = console.error;
@@ -1856,17 +1856,18 @@ test('PostgreSQL login hides database details from clients and forwards failures
     database.setLoginQueryFailure(null);
   }
 
-  assert.equal(response.status, 500);
+  assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), {
-    message: 'The request could not be completed.',
-    code: 'XX000',
+    message: 'Sign-in is temporarily unavailable. Please try again.',
+    code: 'LOGIN_UNAVAILABLE',
   });
   const loggedOutput = loggedErrors
     .flatMap((args) => args.map((value) => (
       typeof value === 'string' ? value : JSON.stringify(value)
     )))
     .join('\n');
-  assert.match(loggedOutput, /Request failed: POST \/api\/platform\/login \[XX000\]: Sensitive database detail/);
+  assert.match(loggedOutput, /\[auth\.login\] request failed/);
+  assert.match(loggedOutput, /code.*XX000/);
   assert.match(loggedOutput, /Error: Sensitive database detail/);
 });
 

@@ -34,6 +34,30 @@ function createServer() {
       if (sql.includes('GROUP BY poi.product_name_snapshot')) return { rows: [{ product: 'Table Centerpiece', net_earnings: '150.00' }] };
       if (sql.includes('SELECT DISTINCT UPPER')) return { rows: [{ currency: 'ETB' }, { currency: 'USD' }] };
       if (sql.includes('COUNT(*)::int AS total')) return { rows: [{ total: 1 }] };
+      if (sql.includes('FROM bank_transfers t WHERE') && sql.includes('ORDER BY t.created_at')) {
+        return { rows: [{
+          id: 33,
+          from_account: 'Platform Bank',
+          to_account: 'Provider Bank',
+          sender_name: 'EventHub',
+          receiver_name: 'Provider',
+          amount: '300.00',
+          currency: 'ETB',
+          reference: 'TRF-provider-33',
+          status: 'completed',
+          created_at: '2026-12-10T12:00:00.000Z',
+        }] };
+      }
+      if (sql.includes('AS total_received') && sql.includes('FROM bank_transfers')) {
+        return { rows: [{
+          total_received: '300.00',
+          total_sent: '20.00',
+          total_pending: '25.00',
+          completed_count: 1,
+          failed_count: 0,
+          balance: '280.00',
+        }] };
+      }
       if (sql.includes('COALESCE(refunds.refunded, 0)::numeric AS refunded')) {
         return { rows: [{
           id: 501,
@@ -199,6 +223,26 @@ test('provider financial history includes verified product-order payments', asyn
     const rows = statements.find(({ sql }) => sql.includes('SELECT p.id, p.booking_id'));
     assert.match(rows.sql, /LEFT JOIN product_orders po ON po.id = p\.order_id/);
     assert.match(rows.sql, /vp\.user_id = \$1/);
+  });
+});
+
+test('provider transfer history and balances are scoped to the authenticated provider', async () => {
+  await withServer(async (root, { statements }) => {
+    const response = await fetch(`${root}/transfers?from=2026-12-01&to=2026-12-31&status=completed`);
+    assert.equal(response.status, 200, await response.clone().text());
+    const result = await response.json();
+    assert.equal(result.data[0].reference, 'TRF-provider-33');
+    assert.equal(result.data[0].fromAccount, 'Platform Bank');
+    assert.equal(result.data[0].toAccount, 'Provider Bank');
+    assert.equal(result.summary.totalReceived, 300);
+    assert.equal(result.summary.currentBalance, 280);
+    const transferQueries = statements.filter(({ sql }) => sql.includes('FROM bank_transfers'));
+    assert.equal(transferQueries.length, 3);
+    assert.match(transferQueries[0].sql, /t\.sender_user_id = \$1 OR t\.receiver_user_id = \$1/);
+    assert.match(transferQueries[1].sql, /t\.sender_user_id = \$1 OR t\.receiver_user_id = \$1/);
+    assert.ok(transferQueries.every(({ values }) => values[0] === 17));
+    assert.match(transferQueries[2].sql, /receiver_user_id = \$1/);
+    assert.match(transferQueries[2].sql, /sender_user_id = \$1/);
   });
 });
 
