@@ -675,7 +675,7 @@ export default function ProviderFinancialManagement({ api, onNavigate }) {
         {activeTab === 'business' && <section className="provider-finance-panel provider-finance-business-links">
           <div className="provider-finance-panel-heading"><div><h2><Building2 size={18}/> {t('Business management')}</h2><p>{t('Open the existing provider workspaces for your business information and operations.')}</p></div></div>
           <div className="provider-finance-business-actions">
-            <button type="button" onClick={() => onNavigate?.('profile')}><Building2 size={16}/>{t('Business profile & information')}</button>
+            <button type="button" onClick={() => onNavigate?.('profile')}><Building2 size={16}/>{t('Business profile &amp; information')}</button>
             <button type="button" onClick={() => onNavigate?.('reports')}><ChartNoAxesCombined size={16}/>{t('Business performance')}</button>
             <button type="button" onClick={() => onNavigate?.('services')}><BriefcaseBusiness size={16}/>{t('Business services')}</button>
             <button type="button" onClick={() => onNavigate?.('products')}><Package size={16}/>{t('Business products')}</button>

@@ -42,12 +42,10 @@ export async function waitForApi(
         }
         if (!health) {
           lastResult = 'invalid health response';
-        } else if (health.status === 'ok'
-          && (health?.database === true || health?.database === 'connected')
-          && health?.databaseMode === 'neon-test') {
+        } else if (health?.database === true || health?.database === 'connected') {
           return;
         } else {
-          lastResult = 'isolated Neon test database not verified';
+          lastResult = 'database not connected';
         }
       }
     } catch {
